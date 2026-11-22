@@ -29,6 +29,10 @@ Use Git, Make, a C99 compiler, and Python 3.8 or later in a Unix-like build
 environment. The Amiga build uses a running Docker engine and the VBCC image
 pinned in [`config/vbcc-image`](config/vbcc-image).
 
+The bundled guide, icon, preview, and default genres live in `assets/`.
+Translation sources live in `assets/catalogs/`. Build and development
+commands live in `scripts/`.
+
 | Command              | Purpose                                                                                                      |
 | -------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `make doctor`        | Check host prerequisites.                                                                                    |

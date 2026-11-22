@@ -33,7 +33,7 @@ KEEP_MARKER = '.keep-artifacts'
 RUN_RETENTION_DAYS = 7
 RUN_RETENTION_LIMIT = 20
 EXE = os.environ.get('IGAME_WINUAE_EXE', r'C:\Program Files\WinUAE\winuae64.exe')
-VBCC = ROOT / 'tools/vbcc'
+VBCC = ROOT / 'scripts/run-vbcc.sh'
 CORE_CHECKS = ('window', 'close', 'keyboard', 'hidden')
 MUI_REPO = Path(os.environ.get('IGAME_MUI_REFERENCE', ROOT.parent / 'iGame')).expanduser().resolve()
 PACKAGE_DRAWER = 'iGame-68K'
@@ -160,11 +160,11 @@ def verify_package(shared, args):
     if expected != members or (shared / f'{PACKAGE_DRAWER}.info').exists():
         raise RuntimeError(f'Unexpected installed files or drawer icon: {sorted(expected ^ members)}')
     build = shared.parent / 'build'
-    inputs = {'iGame': 'build/iGame', 'iGame.000': 'build/iGame.000', 'iGame.info': 'required_files/iGame.info',
-              'iGame.guide': 'docs/iGame.guide', 'igame.iff': 'required_files/igame.iff',
+    inputs = {'iGame': 'build/iGame', 'iGame.000': 'build/iGame.000', 'iGame.info': 'assets/iGame.info',
+              'iGame.guide': 'assets/iGame.guide', 'igame.iff': 'assets/igame.iff',
               'LICENSE': 'LICENSE', **catalogs}
     if not args.previous_release:
-        inputs['genres'] = 'required_files/genres'
+        inputs['genres'] = 'assets/genres'
     for name, original in (() if args.archive else inputs.items()):
         if not filecmp.cmp(drawer / name, build / original, shallow=False):
             raise RuntimeError(f'Installed {name} differs from the release input')
@@ -813,10 +813,12 @@ def stage_build(build, shared, plan):
         if args.workflow == 'edit-reopen':
             instrument_mui_rows(build)
     else:
-        for name in ('src', 'catalogs'):
+        for name in ('src', 'assets'):
             shutil.copytree(ROOT / name, build / name,
                             ignore=shutil.ignore_patterns('*.o', 'iGame_strings.h', '*.catalog'))
         shutil.copyfile(ROOT / 'Makefile.docker', build / 'Makefile.docker')
+        (build / 'scripts').mkdir()
+        shutil.copyfile(ROOT / 'scripts/check-po-order.py', build / 'scripts/check-po-order.py')
     if args.workflow in ('settings', 'title-settings'):
         instrument_settings(build)
     if args.workflow in ('game-edit', 'game-information', 'real-icon'):
@@ -827,8 +829,7 @@ def stage_build(build, shared, plan):
         else:
             instrument_preview(build, args.workflow == 'title-settings')
     if args.packaged and args.native:
-        for name in ('required_files', 'docs', 'scripts'):
-            shutil.copytree(ROOT / name, build / name)
+        shutil.copyfile(ROOT / 'scripts/package-release.sh', build / 'scripts/package-release.sh')
         shutil.copyfile(ROOT / 'LICENSE', build / 'LICENSE')
     if args.workflow == 'locale' and not args.packaged:
         instrument_french_catalog(build)
@@ -963,7 +964,7 @@ def stage_test(shared, plan):
                 drawer = shared / f'Preview {kind}'
                 drawer.mkdir()
                 (drawer / filename).touch()
-            files = ROOT / 'required_files'
+            files = ROOT / 'assets'
             (shared / 'igame.iff').write_bytes(solid_ilbm(160, 128))
             (shared / 'Preview Image/igame.iff').write_bytes(solid_ilbm(160, 96))
             (shared / 'Preview Small/igame.iff').write_bytes(solid_ilbm(16, 24))
@@ -975,7 +976,7 @@ def stage_test(shared, plan):
         if args.workflow in ('joystick', 'joystick-autosense'):
             build_probe(shared, 'joystick-fixture')
             shutil.copyfile(shared / 'joystick-fixture', shared / 'Joystick Game')
-            shutil.copyfile(ROOT / 'required_files/iGame.info', shared / 'Joystick Game.info')
+            shutil.copyfile(ROOT / 'assets/iGame.info', shared / 'Joystick Game.info')
         if args.recover_save:
             stage_interrupted_save(shared, args.recover_save)
         if packaged:
@@ -1338,7 +1339,7 @@ def checkout_state():
         revision = run('git', 'rev-parse', 'HEAD', cwd=ROOT, text=True,
                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip()
         changes = run('git', 'status', '--porcelain', '--untracked-files=normal', '--',
-                      'src', 'catalogs', 'Makefile.docker', 'required_files', 'docs', 'scripts', 'LICENSE',
+                      'src', 'assets', 'Makefile.docker', 'scripts', 'LICENSE',
                       cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
     except (OSError, subprocess.CalledProcessError):
         return None, None

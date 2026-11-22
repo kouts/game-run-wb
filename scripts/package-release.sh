@@ -15,8 +15,7 @@ package="$stage/$drawer"
 mkdir "$package"
 install -m 755 build/iGame "$package/iGame"
 install -m 755 build/iGame.000 "$package/iGame.000"
-cp required_files/iGame.info required_files/genres required_files/igame.iff LICENSE "$package/"
-cp docs/iGame.guide "$package/iGame.guide"
+cp assets/iGame.info assets/genres assets/igame.iff assets/iGame.guide LICENSE "$package/"
 
 # AmigaOS 3 uses the localized language names, encoded as single bytes on disk.
 copy_catalog() {

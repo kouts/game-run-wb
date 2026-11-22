@@ -13,15 +13,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cp -R -- src catalogs required_files docs scripts Makefile.docker LICENSE "$build/"
-./tools/vbcc "$build" make -f Makefile.docker release-native
+cp -R -- src assets Makefile.docker LICENSE "$build/"
+mkdir -- "$build/scripts"
+cp -- scripts/package-release.sh scripts/check-po-order.py "$build/scripts/"
+./scripts/run-vbcc.sh "$build" make -f Makefile.docker release-native
 
 output="$PWD/tmp"
 mkdir -p -- "$output"
 staged=$(mktemp -d "$output/.iGame-build.XXXXXX")
 install -m 755 -- "$build/build/iGame" "$staged/iGame"
 install -m 755 -- "$build/build/iGame.000" "$staged/iGame.000"
-cp -p -- "$build/required_files/iGame.info" "$build/required_files/igame.iff" "$staged/"
+cp -p -- "$build/assets/iGame.info" "$build/assets/igame.iff" "$staged/"
 cp -p -- "$build/build/iGame-68K.lha" "$staged/iGame-68K.lha"
 
 exec {output_lock}<"$output"

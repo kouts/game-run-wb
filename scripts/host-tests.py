@@ -55,11 +55,11 @@ def run_suite(name):
 
 def native_index_record():
     # Use the pinned NDK with its portable prototypes. VBCC still builds the app.
-    subprocess.run([str(ROOT / 'tools/vbcc'), str(ROOT), 'make', '-f', 'Makefile.docker',
+    subprocess.run([str(ROOT / 'scripts/run-vbcc.sh'), str(ROOT), 'make', '-f', 'Makefile.docker',
                     'build/iGame_strings.h'], check=True)
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='clangd-ndk-') as ndk:
         relative = Path(ndk).relative_to(ROOT)
-        subprocess.run([str(ROOT / 'tools/vbcc'), str(ROOT), 'sh', '-c',
+        subprocess.run([str(ROOT / 'scripts/run-vbcc.sh'), str(ROOT), 'sh', '-c',
                         'cp -R "$NDK32_INC"/. "/opt/code/$1"', 'copy-ndk', str(relative)],
                        check=True)
         target = ROOT / 'build/clangd-ndk'

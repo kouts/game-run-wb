@@ -75,14 +75,16 @@ $(call native_objects,gameList.o): src/gameList.h src/iGameExtern.h src/strfuncs
 $(call native_objects,textSearch.o): src/strfuncs.h
 $(call native_objects,fileReplacement.o fileReplacementDos.o): src/fileReplacement.h
 
-build/iGame_strings.h: catalogs/iGame.cd catalogs/CatComp_h.sd build/.vbcc-image
+catalog_dir := assets/catalogs
+
+build/iGame_strings.h: $(catalog_dir)/iGame.cd $(catalog_dir)/CatComp_h.sd build/.vbcc-image
 	mkdir -p $(dir $@)
-	cd catalogs && flexcat iGame.cd ../$@=CatComp_h.sd
+	cd $(catalog_dir) && flexcat iGame.cd "$(abspath $@)=CatComp_h.sd"
 
-catalogs := $(patsubst catalogs/po/%.po,build/catalogs/%/iGame.catalog,$(wildcard catalogs/po/*.po))
+catalogs := $(patsubst $(catalog_dir)/po/%.po,build/catalogs/%/iGame.catalog,$(wildcard $(catalog_dir)/po/*.po))
 
-build/catalogs/%/iGame.catalog: catalogs/po/%.po catalogs/iGame.cd catalogs/check-po-order.py build/.vbcc-image
-	python3 catalogs/check-po-order.py catalogs/iGame.cd $<
+build/catalogs/%/iGame.catalog: $(catalog_dir)/po/%.po $(catalog_dir)/iGame.cd scripts/check-po-order.py build/.vbcc-image
+	python3 scripts/check-po-order.py $(catalog_dir)/iGame.cd $<
 	mkdir -p $(dir $@)
 	@catalog=$$(mktemp "$@.XXXXXX"); \
 	trap 'rm -f -- "$$catalog"' EXIT; \
@@ -92,5 +94,5 @@ build/catalogs/%/iGame.catalog: catalogs/po/%.po catalogs/iGame.cd catalogs/chec
 
 release-native: build/iGame-68K.lha
 
-build/iGame-68K.lha: build/iGame build/iGame.000 $(catalogs) scripts/native-release.sh docs/iGame.guide required_files/iGame.info required_files/igame.iff required_files/genres LICENSE
-	sh scripts/native-release.sh
+build/iGame-68K.lha: build/iGame build/iGame.000 $(catalogs) scripts/package-release.sh assets/iGame.guide assets/iGame.info assets/igame.iff assets/genres LICENSE
+	sh scripts/package-release.sh

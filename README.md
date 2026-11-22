@@ -48,7 +48,7 @@ AmigaOS 3.2 and 3.2.2.1.
    standalone executable.
 
 Open **Actions > iGame Guide...** for the manual, or press **Help** while
-the game list has focus. [Bundled AmigaGuide](docs/iGame.guide)
+the game list has focus. [Bundled AmigaGuide](assets/iGame.guide)
 
 ## Bring over an existing iGame library
 

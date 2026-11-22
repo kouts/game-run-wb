@@ -13,7 +13,7 @@ endif
 ifneq ($(origin NATIVE_LDFLAGS),undefined)
 export NATIVE_LDFLAGS
 endif
-vbcc = ./tools/vbcc "$(CURDIR)" make -f Makefile.docker
+vbcc = ./scripts/run-vbcc.sh "$(CURDIR)" make -f Makefile.docker
 
 .PHONY: all build package test test-sanitize compdb doctor smoke
 all: build
@@ -28,19 +28,19 @@ test:
 	sh tests/host/saved-list.sh
 	sh tests/host/repository.sh
 	sh tests/host/native-settings.sh
-	$(PYTHON) tools/host-tests.py game-list
-	$(PYTHON) tools/host-tests.py file-replacement
-	$(PYTHON) tools/host-tests.py game-launch
+	$(PYTHON) scripts/host-tests.py game-list
+	$(PYTHON) scripts/host-tests.py file-replacement
+	$(PYTHON) scripts/host-tests.py game-launch
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests/winuae -p 'test_*.py'
 
 test-sanitize:
 	$(MAKE) test CC=clang CFLAGS="$(CFLAGS) $(SANITIZER_FLAGS)" LDFLAGS="$(LDFLAGS) $(SANITIZER_FLAGS)"
 
 compdb:
-	$(PYTHON) tools/host-tests.py compdb $(if $(filter native,$(COMPDB_SCOPE)),--native)
+	$(PYTHON) scripts/host-tests.py compdb $(if $(filter native,$(COMPDB_SCOPE)),--native)
 
 doctor:
-	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/doctor.py $(if $(filter guest,$(DOCTOR_SCOPE)),--guest)
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/doctor.py $(if $(filter guest,$(DOCTOR_SCOPE)),--guest)
 
 smoke:
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tests/winuae/smoke.py $(SMOKE_ARGS)
