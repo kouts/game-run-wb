@@ -92,5 +92,5 @@ build/catalogs/%/iGame.catalog: catalogs/po/%.po catalogs/iGame.cd catalogs/chec
 
 release-native: build/iGame-68K.lha
 
-build/iGame-68K.lha: build/iGame build/iGame.000 $(catalogs) packaging/native-release.sh packaging/iGame.guide required_files/iGame.info required_files/igame.iff required_files/genres LICENSE
-	sh packaging/native-release.sh
+build/iGame-68K.lha: build/iGame build/iGame.000 $(catalogs) scripts/native-release.sh docs/iGame.guide required_files/iGame.info required_files/igame.iff required_files/genres LICENSE
+	sh scripts/native-release.sh

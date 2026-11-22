@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 build=$(mktemp -d)
 staged=
@@ -13,7 +13,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cp -R -- src catalogs required_files packaging Makefile.docker LICENSE "$build/"
+cp -R -- src catalogs required_files docs scripts Makefile.docker LICENSE "$build/"
 ./tools/vbcc "$build" make -f Makefile.docker release-native
 
 output="$PWD/tmp"

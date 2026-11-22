@@ -161,7 +161,7 @@ def verify_package(shared, args):
         raise RuntimeError(f'Unexpected installed files or drawer icon: {sorted(expected ^ members)}')
     build = shared.parent / 'build'
     inputs = {'iGame': 'build/iGame', 'iGame.000': 'build/iGame.000', 'iGame.info': 'required_files/iGame.info',
-              'iGame.guide': 'packaging/iGame.guide', 'igame.iff': 'required_files/igame.iff',
+              'iGame.guide': 'docs/iGame.guide', 'igame.iff': 'required_files/igame.iff',
               'LICENSE': 'LICENSE', **catalogs}
     if not args.previous_release:
         inputs['genres'] = 'required_files/genres'
@@ -827,7 +827,7 @@ def stage_build(build, shared, plan):
         else:
             instrument_preview(build, args.workflow == 'title-settings')
     if args.packaged and args.native:
-        for name in ('required_files', 'packaging'):
+        for name in ('required_files', 'docs', 'scripts'):
             shutil.copytree(ROOT / name, build / name)
         shutil.copyfile(ROOT / 'LICENSE', build / 'LICENSE')
     if args.workflow == 'locale' and not args.packaged:
@@ -1338,7 +1338,7 @@ def checkout_state():
         revision = run('git', 'rev-parse', 'HEAD', cwd=ROOT, text=True,
                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip()
         changes = run('git', 'status', '--porcelain', '--untracked-files=normal', '--',
-                      'src', 'catalogs', 'Makefile.docker', 'required_files', 'packaging', 'LICENSE',
+                      'src', 'catalogs', 'Makefile.docker', 'required_files', 'docs', 'scripts', 'LICENSE',
                       cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
     except (OSError, subprocess.CalledProcessError):
         return None, None

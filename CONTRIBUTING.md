@@ -38,6 +38,10 @@ pinned in [`config/vbcc-image`](config/vbcc-image).
 | `make build`         | Build `build/iGame` for 68020 and `build/iGame.000` for 68000.                                               |
 | `make package`       | Build the distributable `build/iGame-68K.lha`.                                                               |
 
+Run `./scripts/build-workbench-test-drawer.sh` to stage both executables,
+the Workbench icon, the default preview, and the LhA in `tmp/` for a manual
+guest check.
+
 ## WinUAE tests
 
 Use Windows with WSL, WinUAE, Docker available from WSL, and an
