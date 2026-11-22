@@ -1,0 +1,252 @@
+/* ReAction settings dialog. */
+
+#include "nativeSettings.h"
+
+#include <clib/alib_protos.h>
+#include <dos/dos.h>
+#define __NOLIBBASE__
+#include <proto/checkbox.h>
+#undef __NOLIBBASE__
+#include <proto/chooser.h>
+#include <proto/exec.h>
+#include <proto/intuition.h>
+#include <proto/label.h>
+#include <proto/layout.h>
+#include <proto/string.h>
+#include <proto/window.h>
+#include <reaction/reaction_macros.h>
+
+#define iGame_NUMBERS
+#include "iGame_strings.h"
+#include "strfuncs.h"
+
+static struct Library *CheckBoxBase;
+
+enum { SETTINGS_SAVE = 1, SETTINGS_USE, SETTINGS_CANCEL, SETTINGS_TITLES,
+       SETTINGS_SCREENSHOTS, SETTINGS_SIZE };
+
+struct SettingsGadgets
+{
+	Object *filter, *saveStats, *smartSpaces, *titles, *hideScreenshots, *shotSize,
+	       *width, *height, *hidePanel, *favourites, *useData;
+};
+
+static Object *settingsCheck(ULONG id, ULONG label, BOOL checked)
+{
+	return CheckBoxObject,
+		GA_ID, id, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
+		GA_Text, GetMBString(label),
+		CHECKBOX_Checked, checked,
+	End;
+}
+
+static Object *sizeField(int value)
+{
+	return StringObject,
+		GA_TabCycle, TRUE, STRINGA_LongVal, value, STRINGA_MaxChars, 11,
+	End;
+}
+
+static ULONG choice(Object *object, ULONG attribute)
+{
+	ULONG value = 0;
+	GetAttr(attribute, object, &value);
+	return value;
+}
+
+static BOOL checked(Object *object)
+{
+	ULONG value = 0;
+	if (GetAttr(CHECKBOX_Checked, object, &value))
+		return value != 0;
+	return (((struct Gadget *)object)->Flags & GFLG_SELECTED) != 0;
+}
+
+static struct NativeSettingsDraft readDraft(const struct SettingsGadgets *gadgets)
+{
+	return (struct NativeSettingsDraft) {
+		.screenshotSize = choice(gadgets->shotSize, CHOOSER_Selected),
+		.width = (int)choice(gadgets->width, STRINGA_LongVal),
+		.height = (int)choice(gadgets->height, STRINGA_LongVal),
+		.filterUseEnter = checked(gadgets->filter),
+		.saveStatsOnExit = checked(gadgets->saveStats),
+		.noSmartSpaces = checked(gadgets->smartSpaces),
+		.titlesFromDirs = choice(gadgets->titles, CHOOSER_Selected) != 0,
+		.hideScreenshots = checked(gadgets->hideScreenshots),
+		.hideSidePanel = checked(gadgets->hidePanel),
+		.startWithFavourites = checked(gadgets->favourites),
+		.useDataTitle = checked(gadgets->useData),
+	};
+}
+
+static void updateControls(struct Window *window, const struct SettingsGadgets *gadgets)
+{
+	struct NativeSettingsDraft draft = readDraft(gadgets);
+	struct NativeSettingsControls controls = nativeSettingsControls(&draft);
+	SetGadgetAttrs((struct Gadget *)gadgets->shotSize, window, NULL, GA_Disabled, !controls.presetEnabled, TAG_DONE);
+	SetGadgetAttrs((struct Gadget *)gadgets->width, window, NULL, GA_Disabled, !controls.dimensionsEnabled, TAG_DONE);
+	SetGadgetAttrs((struct Gadget *)gadgets->height, window, NULL, GA_Disabled, !controls.dimensionsEnabled, TAG_DONE);
+	SetGadgetAttrs((struct Gadget *)gadgets->smartSpaces, window, NULL, GA_Disabled, !controls.smartSpacesEnabled, TAG_DONE);
+}
+
+static Object *createSettingsWindow(struct Window *parent, const igame_settings *settings,
+	struct SettingsGadgets *gadgets)
+{
+	STRPTR titles[] = { GetMBString(MSG_RA_TitlesFrom0), GetMBString(MSG_RA_TitlesFrom1), NULL };
+	STRPTR sizes[] = {
+		GetMBString(MSG_CY_ScreenshotSize0), GetMBString(MSG_CY_ScreenshotSize1),
+		GetMBString(MSG_CY_ScreenshotSize2), NULL,
+	};
+	ULONG size = nativeScreenshotSize(settings);
+
+	return WindowObject,
+		WA_Title, GetMBString(MSG_WI_Settings), WA_AutoAdjust, TRUE,
+		WA_DragBar, TRUE, WA_CloseGadget, TRUE, WA_Activate, TRUE,
+		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP,
+		WA_CustomScreen, parent->WScreen,
+		WINDOW_RefWindow, parent, WINDOW_Position, WPOS_CENTERWINDOW,
+		WINDOW_Layout, VLayoutObject,
+			LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
+			LAYOUT_AddChild, VLayoutObject,
+				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, GetMBString(MSG_GR_ScreenshotsTitle),
+				LAYOUT_AddChild, gadgets->hideScreenshots = settingsCheck(SETTINGS_SCREENSHOTS,
+					MSG_LA_HideScreenshots, settings->hide_screenshots),
+				LAYOUT_AddChild, HLayoutObject,
+					LAYOUT_AddChild, gadgets->shotSize = ChooserObject,
+						GA_ID, SETTINGS_SIZE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
+						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, sizes, CHOOSER_Selected, size,
+					End,
+					Label(GetMBString(MSG_LA_ScreenshotSize)),
+				End,
+				LAYOUT_AddChild, HLayoutObject,
+					LAYOUT_AddChild, gadgets->width = sizeField(settings->screenshot_width),
+					Label(GetMBString(MSG_LA_Width)),
+					LAYOUT_AddChild, gadgets->height = sizeField(settings->screenshot_height),
+					Label(GetMBString(MSG_LA_Height)),
+				End,
+			End,
+			LAYOUT_AddChild, VLayoutObject,
+				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, GetMBString(MSG_GR_TitlesTitle),
+				LAYOUT_AddChild, HLayoutObject,
+					LAYOUT_AddChild, gadgets->titles = ChooserObject,
+						GA_ID, SETTINGS_TITLES, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
+						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, titles,
+						CHOOSER_Selected, settings->titles_from_dirs != 0,
+					End,
+					Label(GetMBString(MSG_RA_TitlesFromTitle)),
+				End,
+				LAYOUT_AddChild, gadgets->smartSpaces = settingsCheck(0, MSG_LA_SmartSpaces,
+					settings->no_smart_spaces),
+				LAYOUT_AddChild, gadgets->useData = settingsCheck(0, MSG_LA_UseIgameDataTitle,
+					settings->useIgameDataTitle),
+			End,
+			LAYOUT_AddChild, VLayoutObject,
+				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, GetMBString(MSG_GR_MiscTitle),
+				LAYOUT_AddChild, gadgets->saveStats = settingsCheck(0, MSG_LA_SaveStatsOnExit,
+					settings->save_stats_on_exit),
+				LAYOUT_AddChild, gadgets->filter = settingsCheck(0, MSG_LA_FilterUseEnter,
+					settings->filter_use_enter),
+				LAYOUT_AddChild, gadgets->hidePanel = settingsCheck(0, MSG_HideSidePanelOnRestart,
+					settings->hide_side_panel),
+				LAYOUT_AddChild, gadgets->favourites = settingsCheck(0, MSG_LA_StartWithFavorites,
+					settings->start_with_favorites),
+			End,
+			LAYOUT_AddChild, HLayoutObject,
+				LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsSave), SETTINGS_SAVE),
+				LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsUse), SETTINGS_USE),
+				LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsCancel), SETTINGS_CANCEL),
+			End,
+		End,
+	End;
+}
+
+static void settingsMessage(struct Window *window, const char *message)
+{
+	struct EasyStruct box = {
+		sizeof(box), 0, GetMBString(MSG_WI_Settings), "%s", GetMBString(MSG_BT_AboutOK)
+	};
+	ULONG args[] = { (ULONG)message };
+	EasyRequestArgs(window, &box, NULL, args);
+}
+
+BOOL editNativeSettings(struct Window *parent, igame_settings *settings)
+{
+	CheckBoxBase = OpenLibrary("gadgets/checkbox.gadget", 47);
+	if (!CheckBoxBase)
+	{
+		settingsMessage(parent, "Could not open checkbox.gadget.");
+		return FALSE;
+	}
+	struct Requester blocker;
+	InitRequester(&blocker);
+	if (!Request(&blocker, parent))
+	{
+		settingsMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		CloseLibrary(CheckBoxBase);
+		CheckBoxBase = NULL;
+		return FALSE;
+	}
+	SetWindowPointer(parent, WA_BusyPointer, TRUE, TAG_DONE);
+
+	struct SettingsGadgets gadgets = {0};
+	Object *object = createSettingsWindow(parent, settings, &gadgets);
+	struct Window *window = object ? RA_OpenWindow(object) : NULL;
+	BOOL applied = FALSE;
+	if (!window)
+	{
+		settingsMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		goto done;
+	}
+	updateControls(window, &gadgets);
+	ULONG signals = 0;
+	GetAttr(WINDOW_SigMask, object, &signals);
+	while (TRUE)
+	{
+		if (Wait(signals | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)
+		{
+			Signal(FindTask(NULL), SIGBREAKF_CTRL_C);
+			goto done;
+		}
+		ULONG event;
+		WORD code;
+		while ((event = RA_HandleInput(object, &code)) != WMHI_LASTMSG)
+		{
+			if ((event & WMHI_CLASSMASK) == WMHI_CLOSEWINDOW)
+				goto done;
+			if ((event & WMHI_CLASSMASK) != WMHI_GADGETUP)
+				continue;
+			ULONG id = event & WMHI_GADGETMASK;
+			if (id == SETTINGS_CANCEL)
+				goto done;
+			if (id == SETTINGS_SCREENSHOTS || id == SETTINGS_TITLES || id == SETTINGS_SIZE)
+				updateControls(window, &gadgets);
+			if (id != SETTINGS_SAVE && id != SETTINGS_USE)
+				continue;
+			struct NativeSettingsDraft draft = readDraft(&gadgets);
+			igame_settings edited;
+			if (!applyNativeSettingsDraft(settings, &draft, &edited))
+			{
+				settingsMessage(window, "Enter a positive screenshot width and height.");
+				continue;
+			}
+			if (id == SETTINGS_SAVE && !saveNativeSettings(&edited))
+			{
+				settingsMessage(window, "Could not save igame.prefs.");
+				continue;
+			}
+			*settings = edited;
+			applied = TRUE;
+			goto done;
+		}
+	}
+
+done:
+	if (object)
+		DisposeObject(object);
+	EndRequest(&blocker, parent);
+	SetWindowPointer(parent, WA_BusyPointer, FALSE, TAG_DONE);
+	ActivateWindow(parent);
+	CloseLibrary(CheckBoxBase);
+	CheckBoxBase = NULL;
+	return applied;
+}

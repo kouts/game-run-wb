@@ -1,0 +1,10 @@
+#ifndef TEST_PROTO_EXEC_H
+#define TEST_PROTO_EXEC_H
+
+#include <exec/types.h>
+
+struct Library;
+struct Library *OpenLibrary(const char *, ULONG);
+void CloseLibrary(struct Library *);
+
+#endif

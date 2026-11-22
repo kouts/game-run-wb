@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Host-only checks for disposable WinUAE artifact handling."""
+import contextlib
+import fcntl
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import smoke
+
+
+class ArtifactTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.patch = mock.patch.object(smoke, 'BASE', self.base)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        self.windows = mock.patch.object(smoke, 'windows_path', return_value=r'C:\tests')
+        self.windows.start()
+        self.addCleanup(self.windows.stop)
+
+    def owned(self, name, legacy=False, age=10):
+        path = self.base / name
+        path.mkdir()
+        if legacy:
+            root = rf'C:\tests\{name}'
+            (path / 'test.uae').write_text(
+                f'hardfile2=rw,DH0:{root}\\test.hdf,32\n'
+                f'filesystem2=rw,DH1:IGAMETEST:{root}\\shared,0\n')
+        else:
+            (path / smoke.RUN_MARKER).write_bytes(smoke.RUN_MARKER_CONTENT)
+        stamp = time.time() - age * 86400
+        os.utime(path / ('test.uae' if legacy else smoke.RUN_MARKER), (stamp, stamp))
+        return path
+
+    def test_prune_preview_cutoff_and_delete_scope(self):
+        old = self.owned('run-abcdefgh')
+        legacy = self.owned('run-ijklmnop', legacy=True)
+        recent = self.owned('run-qrstuvwx', age=1)
+        unknown = self.base / 'run-12345678'
+        unknown.mkdir()
+        manual = self.base / 'manual'
+        manual.mkdir()
+        baseline = self.base / 'baseline.hdf'
+        baseline.write_text('baseline')
+        symlink = self.base / 'run-12345679'
+        symlink.symlink_to(old, target_is_directory=True)
+        with mock.patch.object(smoke, 'powershell', return_value='') as ps:
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                smoke.prune_runs(['--days', '7'])
+            self.assertIn(str(old), output.getvalue())
+            self.assertIn(str(legacy), output.getvalue())
+            self.assertNotIn(str(recent), output.getvalue())
+            self.assertTrue(old.exists())
+            ps.assert_not_called()
+            with contextlib.redirect_stdout(io.StringIO()):
+                smoke.prune_runs(['--days', '7', '--delete'])
+        self.assertFalse(old.exists())
+        self.assertFalse(legacy.exists())
+        for path in (recent, unknown, manual, baseline):
+            self.assertTrue(path.exists())
+        self.assertTrue(symlink.is_symlink())
+
+    def test_active_emulator_and_runner_lock_block_deletion(self):
+        run = self.owned('run-abcdefgh')
+        with mock.patch.object(smoke, 'powershell', return_value='RUNNING'):
+            with self.assertRaisesRegex(RuntimeError, 'Close WinUAE'):
+                smoke.prune_runs(['--delete'])
+        with (self.base / '.smoke.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertRaisesRegex(RuntimeError, 'Another WinUAE'):
+                smoke.prune_runs(['--delete'])
+        self.assertTrue(run.exists())
+
+    def test_automatic_retention_limits_age_and_count(self):
+        latest = self.owned('run-abcdefgh', age=1)
+        recent = self.owned('run-ijklmnop', age=2)
+        overflow = self.owned('run-qrstuvwx', age=3)
+        expired = self.owned('run-12345678', age=10)
+        kept = self.owned('run-12345679', age=11)
+        (kept / smoke.KEEP_MARKER).touch()
+        protected = self.owned('run-12345670', age=12)
+        fixture = protected / 'shared' / 'gameslist.csv'
+        with mock.patch.object(smoke, 'RUN_RETENTION_LIMIT', 2), \
+             mock.patch.object(smoke, 'powershell', return_value=''), \
+             contextlib.redirect_stdout(io.StringIO()):
+            smoke.remove_old_runs([fixture])
+        self.assertTrue(latest.exists())
+        self.assertTrue(recent.exists())
+        self.assertFalse(overflow.exists())
+        self.assertFalse(expired.exists())
+        self.assertTrue(kept.exists())
+        self.assertTrue(protected.exists())
+
+    def guest(self, *, keep=False, comparison=None, stage_error=None, launch_error=None,
+              wait_error=None, stop_error=None):
+        argv = ['--compare', comparison] if comparison else []
+        if keep:
+            argv.append('--keep-artifacts')
+        plan = smoke.plan_scenarios(smoke.parse_options(argv))[0]
+        events = []
+        self.guest_stdout = io.StringIO()
+        self.guest_stderr = io.StringIO()
+
+        def prepare(args, work, shared):
+            (work / 'test.hdf').write_text('disk')
+            (work / 'build').mkdir()
+            (shared / 'probe.log').write_text('evidence')
+            if comparison == 'real-repositories':
+                for name in smoke.REAL_REPOSITORIES:
+                    (shared / name).mkdir()
+                    (shared / name / 'game.slave').touch()
+                (shared / 'expected-slaves.txt').write_text('evidence')
+            if stage_error:
+                raise stage_error
+            return 'config'
+
+        def launch(config):
+            if launch_error:
+                raise launch_error
+            return 'identity'
+        def wait(args, shared, identity):
+            if wait_error:
+                raise wait_error
+        def stop(identity):
+            work = next(self.base.glob('run-*'))
+            self.assertTrue((work / 'test.hdf').exists())
+            self.assertTrue((work / 'build').exists())
+            events.append('stopped')
+            if stop_error:
+                raise stop_error
+        with mock.patch.object(smoke, 'prepare_guest', side_effect=prepare), \
+             mock.patch.object(smoke, 'launch_guest', side_effect=launch), \
+             mock.patch.object(smoke, 'wait_for_guest', side_effect=wait), \
+             mock.patch.object(smoke, 'stop_guest', side_effect=stop), \
+             contextlib.redirect_stdout(self.guest_stdout), contextlib.redirect_stderr(self.guest_stderr):
+            try:
+                smoke.run_guest(plan)
+            except BaseException as exc:
+                error = exc
+            else:
+                error = None
+        work = next(self.base.glob('run-*'))
+        self.assertEqual((work / 'shared/probe.log').read_text(), 'evidence')
+        report = json.loads((work / 'result.json').read_text())
+        self.assertEqual(report['run_id'], work.name)
+        self.assertEqual(report['artifacts'], str(work))
+        self.assertEqual(report['outcome'], 'FAIL' if error is not None else 'PASS')
+        self.assertEqual(report['error'], str(error) if error is not None else None)
+        line, = [line for line in self.guest_stdout.getvalue().splitlines()
+                 if line.startswith('RUN_RESULT ')]
+        self.assertEqual(json.loads(line.split(' ', 1)[1]), report)
+        return work, events, error
+
+    def test_pass_cleans_after_stop_and_keeps_logs(self):
+        work, events, error = self.guest()
+        self.assertIsNone(error)
+        self.assertEqual(events, ['stopped'])
+        self.assertFalse((work / 'test.hdf').exists())
+        self.assertFalse((work / 'build').exists())
+
+    def test_keep_artifacts(self):
+        work, events, error = self.guest(keep=True)
+        self.assertIsNone(error)
+        self.assertEqual(events, ['stopped'])
+        self.assertTrue((work / 'test.hdf').exists())
+        self.assertTrue((work / 'build').exists())
+        self.assertTrue((work / smoke.KEEP_MARKER).is_file())
+
+    def test_failed_staging_cleans(self):
+        work, events, error = self.guest(stage_error=RuntimeError('stage'))
+        self.assertEqual(str(error), 'stage')
+        self.assertEqual(events, [])
+        self.assertFalse((work / 'test.hdf').exists())
+        self.assertFalse((work / 'build').exists())
+
+    def test_failed_guest_and_interrupt_stop_and_clean(self):
+        for failure in (RuntimeError('guest'), KeyboardInterrupt(), SystemExit(143)):
+            with self.subTest(failure=type(failure).__name__):
+                work, events, error = self.guest(wait_error=failure)
+                self.assertIs(error, failure)
+                self.assertEqual(events, ['stopped'])
+                self.assertFalse((work / 'test.hdf').exists())
+                self.assertFalse((work / 'build').exists())
+                shutil.rmtree(work)
+
+    def test_real_repository_copies_are_disposable(self):
+        work, events, error = self.guest(comparison='real-repositories')
+        self.assertIsNone(error)
+        self.assertEqual(events, ['stopped'])
+        shared = work / 'shared'
+        self.assertEqual((shared / 'expected-slaves.txt').read_text(), 'evidence')
+        for name in smoke.REAL_REPOSITORIES:
+            self.assertFalse((shared / name).exists())
+
+    def test_unknown_launch_identity_retains_data(self):
+        failure = RuntimeError('identity')
+        work, events, error = self.guest(launch_error=failure)
+        self.assertIs(error, failure)
+        self.assertEqual(events, [])
+        self.assertTrue((work / 'test.hdf').exists())
+        self.assertTrue((work / 'build').exists())
+
+    def test_stop_failure_retains_data(self):
+        failure = RuntimeError('stop')
+        work, events, error = self.guest(stop_error=failure)
+        self.assertIs(error, failure)
+        self.assertEqual(events, ['stopped'])
+        self.assertTrue((work / 'test.hdf').exists())
+        self.assertIn('could not finish cleanup', self.guest_stderr.getvalue())
+        self.assertTrue((work / 'build').exists())
+
+    def test_cleanup_error_preserves_guest_failure(self):
+        failure = RuntimeError('guest')
+        work, events, error = self.guest(wait_error=failure, stop_error=RuntimeError('stop'))
+        self.assertIs(error, failure)
+        self.assertEqual(events, ['stopped'])
+        self.assertTrue((work / 'test.hdf').exists())
+
+    def test_disk_delete_failure_keeps_pass_result(self):
+        with mock.patch.object(smoke, 'discard_run_data', side_effect=PermissionError('disk')):
+            work, events, error = self.guest()
+        self.assertIsNone(error)
+        self.assertEqual(events, ['stopped'])
+        self.assertTrue((work / 'test.hdf').exists())
+        self.assertIn('could not finish cleanup', self.guest_stderr.getvalue())
+
+    def test_core_suite_checks_each_app_exit(self):
+        shared = self.base / 'shared'
+        shared.mkdir()
+        fixture = self.base / 'fixture.csv'
+        fixture.write_text('unchanged')
+        shutil.copyfile(fixture, shared / 'gameslist.csv')
+        (shared / 'result.txt').write_text('PASS\n')
+        for check in smoke.CORE_CHECKS:
+            (shared / f'{check}-app-result.txt').write_text('PASS\n')
+        plan, = smoke.plan_scenarios(smoke.parse_options(
+            ['--native', '--workflow', 'core-suite', '--fixture', str(fixture)]))
+        with mock.patch.object(smoke, 'powershell') as ps, contextlib.redirect_stdout(io.StringIO()):
+            smoke.wait_for_guest(plan, shared, 'process identity')
+            (shared / 'window-app-result.txt').write_text('FAIL\n')
+            with self.assertRaisesRegex(RuntimeError, 'failure status during the window check'):
+                smoke.wait_for_guest(plan, shared, 'process identity')
+            ps.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

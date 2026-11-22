@@ -1,0 +1,96 @@
+# Native 68020 and 68000 builds inside the VBCC container.
+CC = vc
+LINK = vc
+RELEASE_DATE ?= $(shell date +%F)
+VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE)
+
+.PHONY: all iGame.native release-native FORCE
+all: iGame.native build/iGame.000
+
+native_modules = iGameNative slavesList genresList chipsetList strfuncs repository savedListFile gameLaunch \
+	nativeSettings nativeSettingsDialog nativeRepositories nativeGameEdit nativePreview \
+	nativeListView gameList textSearch fileReplacement fileReplacementDos gameMetadata
+native_cpus = 68020 68000
+native_objects = $(foreach cpu,$(native_cpus),$(addprefix build/obj/$(cpu)/,$(1)))
+NATIVE_CFLAGS ?= +aos68k -O2 -c99 -I$(NDK32_INC) -Ibuild
+NATIVE_LDFLAGS ?= +aos68k
+
+# Recheck effective inputs, advancing timestamps only when the values change.
+quote = '$(subst ','"'"',$(1))'
+define track-inputs
+	@mkdir -p $(dir $@)
+	@value=$$(mktemp "$@.XXXXXX"); \
+	trap 'rm -f -- "$$value"' EXIT; \
+	printf '%s\n' $(1) > "$$value" && \
+	{ cmp -s "$$value" "$@" || mv -f -- "$$value" "$@"; }
+endef
+
+build/.vbcc-image: FORCE
+	$(call track-inputs,$(call quote,$(IGAME_VBCC_IMAGE)))
+
+build/.vbcc-compile: FORCE
+	$(call track-inputs,$(call quote,$(CC)) $(call quote,$(NATIVE_CFLAGS)))
+
+build/.vbcc-link: FORCE
+	$(call track-inputs,$(call quote,$(LINK)) $(call quote,$(NATIVE_LDFLAGS)))
+
+build/.vbcc-date: FORCE
+	$(call track-inputs,$(call quote,$(RELEASE_DATE)))
+
+iGame.native: build/iGame
+
+define native_variant
+build/$(1): $(addprefix build/obj/$(2)/,$(addsuffix .o,$(native_modules))) build/.vbcc-link
+	$$(LINK) $$(filter-out -cpu=%,$$(NATIVE_LDFLAGS)) -cpu=$(2) $$(filter %.o,$$^) -lamiga -o $$@
+
+build/obj/$(2)/%.o: src/%.c build/.vbcc-image build/.vbcc-compile
+	mkdir -p $$(dir $$@)
+	$$(CC) $$(filter-out -cpu=%,$$(NATIVE_CFLAGS)) -cpu=$(2) $$(VERSION_FLAGS) -c $$< -o $$@
+endef
+
+$(eval $(call native_variant,iGame,68020))
+$(eval $(call native_variant,iGame.000,68000))
+
+$(call native_objects,iGameNative.o): private VERSION_FLAGS = $(VERS_FLAGS) -DIGAME_TARGET_CPU=$(notdir $(@D))
+$(call native_objects,iGameNative.o): build/.vbcc-date build/iGame_strings.h src/iGameExtern.h src/slavesList.h src/genresList.h src/chipsetList.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
+	src/nativeSettings.h src/nativeRepositories.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h
+$(call native_objects,slavesList.o): src/iGameExtern.h src/slavesList.h src/strfuncs.h
+$(call native_objects,genresList.o): src/iGameExtern.h src/genresList.h src/strfuncs.h
+$(call native_objects,chipsetList.o): src/iGameExtern.h src/chipsetList.h src/strfuncs.h
+$(call native_objects,strfuncs.o): build/iGame_strings.h src/iGameExtern.h src/strfuncs.h
+$(call native_objects,repository.o): src/repository.h src/gameMetadata.h src/nativeSettings.h src/iGameExtern.h src/slavesList.h src/strfuncs.h
+$(call native_objects,savedListFile.o): src/fileReplacement.h src/savedListFile.c src/savedListFile.h src/iGameExtern.h src/slavesList.h
+$(call native_objects,gameLaunch.o): src/gameLaunch.c src/gameLaunch.h src/iGameExtern.h src/repository.h src/nativeSettings.h src/strfuncs.h
+$(call native_objects,nativeSettings.o): src/nativeSettings.h src/fileReplacement.h
+$(call native_objects,nativeSettingsDialog.o): src/nativeSettings.h build/iGame_strings.h src/strfuncs.h
+$(call native_objects,nativeRepositories.o): src/nativeRepositories.h src/fileReplacement.h build/iGame_strings.h src/iGameExtern.h src/strfuncs.h
+$(call native_objects,nativeGameEdit.o): src/nativeGameEdit.h build/iGame_strings.h src/iGameExtern.h src/slavesList.h src/strfuncs.h \
+	src/genresList.h src/repository.h src/nativeSettings.h src/gameMetadata.h
+$(call native_objects,nativePreview.o): src/nativePreview.h src/nativeSettings.h src/iGameExtern.h src/strfuncs.h
+$(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h build/iGame_strings.h src/iGameExtern.h src/slavesList.h src/genresList.h \
+	src/chipsetList.h src/strfuncs.h
+
+$(call native_objects,gameMetadata.o): src/gameMetadata.h src/repository.h src/nativeSettings.h src/iGameExtern.h src/strfuncs.h
+$(call native_objects,gameList.o): src/gameList.h src/iGameExtern.h src/strfuncs.h
+$(call native_objects,textSearch.o): src/strfuncs.h
+$(call native_objects,fileReplacement.o fileReplacementDos.o): src/fileReplacement.h
+
+build/iGame_strings.h: catalogs/iGame.cd catalogs/CatComp_h.sd build/.vbcc-image
+	mkdir -p $(dir $@)
+	cd catalogs && flexcat iGame.cd ../$@=CatComp_h.sd
+
+catalogs := $(patsubst catalogs/po/%.po,build/catalogs/%/iGame.catalog,$(wildcard catalogs/po/*.po))
+
+build/catalogs/%/iGame.catalog: catalogs/po/%.po catalogs/iGame.cd catalogs/check-po-order.py build/.vbcc-image
+	python3 catalogs/check-po-order.py catalogs/iGame.cd $<
+	mkdir -p $(dir $@)
+	@catalog=$$(mktemp "$@.XXXXXX"); \
+	trap 'rm -f -- "$$catalog"' EXIT; \
+	status=0; flexcat POFILE $< CATALOG "$$catalog" FILL QUIET || status=$$?; \
+	{ test "$$status" -eq 0 || test "$$status" -eq 5; } && \
+	test -s "$$catalog" && mv -f -- "$$catalog" "$@"
+
+release-native: build/iGame-68K.lha
+
+build/iGame-68K.lha: build/iGame build/iGame.000 $(catalogs) packaging/native-release.sh packaging/iGame.guide required_files/iGame.info required_files/igame.iff required_files/genres LICENSE
+	sh packaging/native-release.sh

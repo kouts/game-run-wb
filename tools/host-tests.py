@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Compile host suites or publish the same compiler arguments for clangd."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+UNITY = 'tests/host/fetch-unity.py'
+SUITES = {
+    'saved-list': ('src/slavesList.c', 'tests/host/string-stubs.c', 'tests/host/saved-list.c'),
+    'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/slavesList.c', 'src/textSearch.c',
+                   'src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/string-stubs.c',
+                   'tests/host/repository.c'),
+    'file-replacement': ('src/fileReplacement.c', 'tests/host/file-replacement.c'),
+    'game-list': ('src/gameList.c', 'src/textSearch.c', 'tests/host/game-list.c'),
+    'game-launch': ('src/gameLaunch.c', 'src/textSearch.c', 'tests/host/string-stubs.c',
+                    'tests/host/game-launch.c'),
+    'native-settings': ('src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/native-settings.c'),
+}
+FLAGS = ('-std=c99', '-Wall', '-Wextra', '-Werror', '-Itests/host/include', '-Isrc')
+
+
+def env_words(name, default=''):
+    return shlex.split(os.environ.get(name) or default)
+
+
+def recipe(name):
+    command = [*env_words('CC', 'cc'), *FLAGS, *env_words('CFLAGS')]
+    sources = SUITES[name]
+    if name == 'native-settings':
+        unity = subprocess.check_output([sys.executable, UNITY], cwd=ROOT, text=True).strip()
+        command += [f'-I{unity}/src']
+        sources += (f'{unity}/src/unity.c',)
+    return command, sources
+
+
+def run_suite(name):
+    command, sources = recipe(name)
+    with tempfile.TemporaryDirectory(prefix=f'igame-{name}-') as directory:
+        work = Path(directory)
+        binary = work / name
+        subprocess.run([*command, *sources, *env_words('LDFLAGS'), '-o', str(binary)],
+                       cwd=ROOT, check=True)
+        if name == 'repository':
+            (work / 'Repo/Ready').mkdir(parents=True)
+        subprocess.run([str(binary)], cwd=work, check=True)
+
+
+def native_index_record():
+    # Use the pinned NDK with its portable prototypes. VBCC still builds the app.
+    subprocess.run([str(ROOT / 'tools/vbcc'), str(ROOT), 'make', '-f', 'Makefile.docker',
+                    'build/iGame_strings.h'], check=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='clangd-ndk-') as ndk:
+        relative = Path(ndk).relative_to(ROOT)
+        subprocess.run([str(ROOT / 'tools/vbcc'), str(ROOT), 'sh', '-c',
+                        'cp -R "$NDK32_INC"/. "/opt/code/$1"', 'copy-ndk', str(relative)],
+                       check=True)
+        target = ROOT / 'build/clangd-ndk'
+        target.mkdir(exist_ok=True)
+        # Keep the include path stable across database updates.
+        shutil.copytree(ndk, target, dirs_exist_ok=True)
+    source = 'src/nativeSettingsDialog.c'
+    return {
+        'directory': str(ROOT), 'file': source,
+        'arguments': ['clang', '-std=c99', '-D_NO_INLINE', '-Ibuild', '-isystem',
+                      'build/clangd-ndk', '-c', source],
+    }
+
+
+def compile_database(include_native):
+    records = {}
+    for suite in SUITES:
+        command, sources = recipe(suite)
+        for source in sources:
+            records.setdefault(source, {
+                'directory': str(ROOT), 'file': source, 'arguments': [*command, '-c', source],
+            })
+    if include_native:
+        record = native_index_record()
+        records[record['file']] = record
+    destination = ROOT / 'build/compile_commands.json'
+    with tempfile.NamedTemporaryFile(mode='w', dir=destination.parent, delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            json.dump(list(records.values()), output, indent=2)
+            output.write('\n')
+            output.close()
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+    print(f'Wrote {destination}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('operation', choices=(*SUITES, 'compdb'))
+    parser.add_argument('--native', action='store_true', help='include the native indexing pilot')
+    args = parser.parse_args()
+    if args.operation == 'compdb':
+        compile_database(args.native)
+    else:
+        run_suite(args.operation)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode if error.returncode > 0 else 128 - error.returncode)
