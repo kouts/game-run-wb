@@ -8,8 +8,8 @@ problem. Keep ROMs, system disks, personal libraries, and guest logs local.
 ## Commits and releases
 
 Use Conventional Commits. Use `feat:` for new features and `fix:` for bug
-fixes. Mark a breaking change with `!` after the commit type or scope, or
-with a `BREAKING CHANGE:` footer. [Conventional Commits specification](https://www.conventionalcommits.org/en/v1.0.0/)
+fixes. Include a `BREAKING CHANGE:` footer for a breaking change so the
+release analyzer can detect it. [Conventional Commits specification](https://www.conventionalcommits.org/en/v1.0.0/)
 
 Release numbers follow Semantic Versioning (`MAJOR.MINOR.PATCH`). The
 compatibility contract includes supported AmigaOS versions, documented
@@ -19,9 +19,17 @@ launch behavior, and saved game lists, repositories, genres, and preferences.
 - Increment `MINOR` for compatible features or deprecations.
 - Increment `PATCH` for compatible bug fixes.
 
-Set the release version in [`src/version.h`](src/version.h) before building the
-archive. Tag the tested commit as `vMAJOR.MINOR.PATCH`. Treat published
-versions as immutable. [Semantic Versioning specification](https://semver.org/)
+On pushes to `main`, the [release workflow](.github/workflows/release.yml)
+runs host tests and uses Semantic Release to decide whether to publish. For
+a release, it sets the version in [`src/version.h`](src/version.h), runs
+`make package`, commits the header, tags that commit as `vMAJOR.MINOR.PATCH`,
+and publishes release notes and `iGame-68K.lha` on GitHub. Run WinUAE checks
+locally before merging release-ready changes. Treat published versions as
+immutable. [Semantic Versioning specification](https://semver.org/)
+
+If publication fails after the tag is pushed, finish the GitHub Release for
+that tag with an LhA built from its tagged source. Semantic Release treats
+the existing tag as already released on subsequent runs.
 
 ## Build and test
 

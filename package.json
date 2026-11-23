@@ -1,0 +1,8 @@
+{
+  "name": "igame-68k",
+  "private": true,
+  "devDependencies": {
+    "@semantic-release/git": "11.0.1",
+    "semantic-release": "25.0.9"
+  }
+}

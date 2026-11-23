@@ -32,6 +32,8 @@ AmigaOS 3.2 and 3.2.2.1.
 
 ## Install and play
 
+[Download the latest iGame-68K.lha](https://github.com/kouts/igame-68k/releases/latest/download/iGame-68K.lha)
+
 1. Extract `iGame-68K.lha` into a writable location. If the new drawer is
    hidden in Workbench, choose **Window > Show > All Files**.
 2. On a 68020 or later, open the `iGame-68K` drawer and double-click the
