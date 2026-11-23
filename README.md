@@ -40,9 +40,10 @@ AmigaOS 3.2 and 3.2.2.1.
    from Shell in the extracted drawer. This keeps `iGame.info` in place.
    Keep the guide, icon, default screenshot, genres, and `Catalogs` next to
    the executable.
-3. Choose **Preferences > Repositories...**. Use **Select path...** to
-   find a drawer that contains installed WHDLoad games, then choose **Add**.
-   Add your other game drawers and choose **Save**.
+3. Choose **Preferences > Repositories...**. Choose **Add drawer...** and
+   confirm a drawer that contains installed WHDLoad games. Use **Add by
+   path...** to enter an Amiga assign or an offline volume. Add your other
+   game drawers and choose **Save**.
 4. Choose **Actions > Scan Repositories**. When the games appear,
    double-click a title to start it. Use **Actions > Add game...** to add a
    standalone executable.

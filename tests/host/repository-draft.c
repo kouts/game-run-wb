@@ -48,6 +48,7 @@ static const struct {
 	{ "Shelf:ready", "Shelf:Ready" },
 	{ "Shelf:Ready", "Shelf:Ready" },
 	{ "Shelf:broken", NULL },
+	{ "Shelf:File", "Shelf:File" },
 };
 
 LONG IoErr(void) { return dosError; }
@@ -107,6 +108,29 @@ BOOL NameFromLock(BPTR lock, char *name, LONG size)
 		return strlcpy(name, canonical, size) < size;
 	SetIoErr(ERROR_OBJECT_IN_USE);
 	return FALSE;
+}
+
+void *AllocDosObject(ULONG kind, void *tags)
+{
+	assert(kind == DOS_FIB && !tags);
+	return calloc(1, sizeof(struct FileInfoBlock));
+}
+
+void FreeDosObject(ULONG kind, void *info)
+{
+	assert(kind == DOS_FIB && info);
+	free(info);
+}
+
+BOOL Examine(BPTR lock, struct FileInfoBlock *info)
+{
+	assert(lock >= 2 && (size_t)(lock - 2) < sizeof(drawers) / sizeof(drawers[0]));
+	assert(process.pr_WindowPtr == (APTR)~0UL);
+	const char *path = drawers[lock - 2].name;
+	if (!path)
+		return FALSE;
+	info->fib_DirEntryType = strcmp(path, "Shelf:File") ? ST_USERDIR : ST_FILE;
+	return TRUE;
 }
 
 BOOL AddPart(char *path, const char *part, LONG size)
@@ -515,8 +539,19 @@ static void checkInterruptedSaves(void)
 	puts("PASS: restart during staging, backup-only or after promotion and Save through a stale lock");
 }
 
+static void checkDrawerAvailability(void)
+{
+	assert(repositoryDrawerAvailable("Shelf:Ready"));
+	assert(!repositoryDrawerAvailable("Shelf:File"));
+	assert(!repositoryDrawerAvailable("Shelf:broken"));
+	assert(!repositoryDrawerAvailable("Gone:Games"));
+	assert(process.pr_WindowPtr == &process);
+	puts("PASS: drawer availability checks without DOS requesters");
+}
+
 int main(void)
 {
+	checkDrawerAvailability();
 	checkOrderAndPaths();
 	checkLoadAndDiscard();
 	checkSaveFailures();

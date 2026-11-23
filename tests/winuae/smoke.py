@@ -216,6 +216,16 @@ def verify_saved_list(shared, args):
                 saved_rows(saved) != expected):
             raise RuntimeError('Joystick launch or its saved play count did not match')
         return
+    if args.workflow == 'repositories':
+        expected = saved_rows(original)
+        for title, path in (('Added Repository Game', 'IGAMETEST:Added/Run.slave'),
+                            ('Existing Repository Game', 'IGAMETEST:Bench/Games/Run.slave')):
+            expected.append(['0', title, 'Unknown', path, '0', '0', '0', '0', '0', '', '0', '0', ''])
+        if saved_rows(saved) != expected:
+            raise RuntimeError('Save followed by scan did not visit repositories in reverse file order')
+        if (shared / 'first-app-result.txt').read_text(encoding='ascii').strip() != 'PASS':
+            raise RuntimeError('iGame did not exit cleanly before reopening repositories after restart')
+        return
     if args.workflow in ('scan-repositories', 'title-storage'):
         expected = saved_rows(original) if args.workflow == 'scan-repositories' else []
         for drawer, title in SAVED_REPO_GAMES:
@@ -586,6 +596,24 @@ def instrument_title_storage(build):
     source.write_text(text.replace(anchor, observer + anchor), encoding='utf-8')
 
 
+def instrument_repositories(build):
+    source = build / 'src/nativeRepositories.c'
+    shutil.copyfile(TESTS / 'repositories-input.h', source.with_name('repositories-input.h'))
+    text = source.read_text(encoding='utf-8')
+    for anchor, replacement in (
+        ('static void repositoryMessage', '#define IGAME_REPOSITORY_GEOMETRY\n'
+         '#include "repositories-input.h"\n\nstatic void repositoryMessage'),
+        ('\t\tWait(signal);', '\t\trecordRepositoryGeometry(window, browser, remove, rows);\n\t\tWait(signal);'),
+        ('\tActivateLayoutGadget((struct Gadget *)layout, window, NULL, (ULONG)field);\n\tULONG signals',
+         '\trecordPathCancel(window);\n'
+         '\tActivateLayoutGadget((struct Gadget *)layout, window, NULL, (ULONG)field);\n\tULONG signals'),
+    ):
+        if text.count(anchor) != 1:
+            raise RuntimeError('Cannot attach the repository editor observer')
+        text = text.replace(anchor, replacement)
+    source.write_text(text, encoding='utf-8')
+
+
 def instrument_game_edit(build, workflow):
     source = build / 'src/nativeGameEdit.c'
     shutil.copyfile(TESTS / 'game-edit-input.h', source.with_name('game-edit-input.h'))
@@ -847,6 +875,8 @@ def stage_build(build, shared, plan):
         shutil.copyfile(ROOT / 'scripts/check-po-order.py', build / 'scripts/check-po-order.py')
     if args.workflow in ('settings', 'title-settings'):
         instrument_settings(build)
+    if args.workflow == 'repositories':
+        instrument_repositories(build)
     if args.workflow in ('game-edit', 'game-information', 'real-icon', 'title-storage'):
         instrument_game_edit(build, args.workflow)
     if args.workflow == 'title-storage':
@@ -947,9 +977,19 @@ def stage_test(shared, plan):
             (shared / 'igame.iff').write_bytes(solid_ilbm(160, 320))
             setup = 'C:Copy IGAMETEST:settings.prefs ENVARC:igame.prefs\n'
         if args.workflow == 'repositories':
-            (shared / 'repos.prefs').write_text('OFFLINE:Archive\n', encoding='ascii')
-            (shared / 'repo').mkdir()
-            setup = 'C:CD IGAMETEST:\n'
+            (shared / 'repos.prefs').write_text('BENCH:Games\nBENCH:Empty\nBENCH:Games\n', encoding='ascii')
+            for name, title in (('Added', 'Added Repository Game'), ('Bench/Games', 'Existing Repository Game')):
+                drawer = shared / name
+                drawer.mkdir(parents=True)
+                (drawer / 'Run.slave').touch()
+                (drawer / 'igame.data').write_text(f'title={title}\n', encoding='ascii')
+            (shared / 'Bench/Empty').mkdir()
+            (shared / 'Typed').mkdir()
+            (shared / 'repository.prefs').write_text(
+                'use_igame.data_title=1\nhide_screenshots=1\n', encoding='ascii')
+            setup = ('C:Assign BENCH: IGAMETEST:Bench\n'
+                     'C:Assign RTEST: IGAMETEST:Typed\n'
+                     'C:Copy IGAMETEST:repository.prefs ENVARC:igame.prefs\nC:CD IGAMETEST:\n')
         if args.workflow in ('scan-repositories', 'title-storage'):
             for drawer, title in SAVED_REPO_GAMES:
                 repository = shared / drawer
@@ -1043,6 +1083,12 @@ def stage_test(shared, plan):
         if args.workflow == 'game-edit':
             command += ('IF WARN\n  C:Echo FAIL >IGAMETEST:result.txt\n  Quit 10\nENDIF\n'
                         'IGAMETEST:game-edit-fixture VERIFY >>IGAMETEST:probe.log\n')
+        if args.workflow == 'repositories':
+            command += ('IF WARN\n  C:Echo FAIL >IGAMETEST:result.txt\n  Quit 10\nENDIF\n'
+                        'C:Wait 1\n'
+                        'C:Rename IGAMETEST:app-result.txt IGAMETEST:first-app-result.txt\n'
+                        'C:Run >NIL: Execute IGAMETEST:run-native-app\n'
+                        'IGAMETEST:native-input repositories-restart >>IGAMETEST:probe.log\n')
         if args.workflow == 'title-settings':
             command += ('IF WARN\n  C:Echo FAIL >IGAMETEST:result.txt\n  Quit 10\nENDIF\n'
                         'C:Wait 1\n'

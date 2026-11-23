@@ -68,7 +68,8 @@ static BOOL repositoryAssign(const char *path, const char *separator)
 	return assigned;
 }
 
-static BOOL canonicalRepositoryPath(const char *path, char *name, BOOL *available)
+static BOOL probeRepositoryPath(const char *path, char *name,
+	struct FileInfoBlock *info, BOOL *available)
 {
 	/* An offline volume is a valid repository entry. Suppress DOS disk prompts during lookup. */
 	struct Process *process = (struct Process *)FindTask(NULL);
@@ -76,7 +77,7 @@ static BOOL canonicalRepositoryPath(const char *path, char *name, BOOL *availabl
 	process->pr_WindowPtr = (APTR)~0UL;
 	BPTR lock = Lock(path, SHARED_LOCK);
 	*available = lock != 0;
-	BOOL resolved = lock && NameFromLock(lock, name, MAX_PATH_SIZE);
+	BOOL resolved = lock && (info ? Examine(lock, info) : NameFromLock(lock, name, MAX_PATH_SIZE));
 	LONG error = IoErr();
 	if (lock)
 		UnLock(lock);
@@ -84,6 +85,17 @@ static BOOL canonicalRepositoryPath(const char *path, char *name, BOOL *availabl
 	if (!resolved)
 		SetIoErr(error);
 	return resolved;
+}
+
+BOOL repositoryDrawerAvailable(const char *path)
+{
+	struct FileInfoBlock *info = AllocDosObject(DOS_FIB, NULL);
+	if (!info)
+		return FALSE;
+	BOOL locked;
+	BOOL available = probeRepositoryPath(path, NULL, info, &locked) && info->fib_DirEntryType > 0;
+	FreeDosObject(DOS_FIB, info);
+	return available;
 }
 
 static BOOL anchorRelativeRepository(const char *base, const char *path, char *name)
@@ -98,7 +110,7 @@ static BOOL anchorRelativeRepository(const char *base, const char *path, char *n
 	}
 
 	BOOL available;
-	if (!canonicalRepositoryPath(base, name, &available))
+	if (!probeRepositoryPath(base, name, NULL, &available))
 		return FALSE;
 	if (path[0] == ':')
 	{
@@ -139,7 +151,7 @@ static repos_list *typedRepositoryEntry(const char *input)
 		lookup = anchored;
 	}
 	BOOL available;
-	if (canonicalRepositoryPath(lookup, canonical, &available))
+	if (probeRepositoryPath(lookup, canonical, NULL, &available))
 		return newRepositoryEntry(canonical);
 	if (available)
 		return NULL;
@@ -150,17 +162,17 @@ static repos_list *typedRepositoryEntry(const char *input)
 	return newRepositoryEntry(anchored);
 }
 
-BOOL addRepositoryDraftEntry(struct RepositoryDraft *draft, const char *input)
+const repos_list *addRepositoryDraftEntry(struct RepositoryDraft *draft, const char *input)
 {
 	repos_list *entry = typedRepositoryEntry(input);
 	if (!entry)
-		return FALSE;
+		return NULL;
 
 	repos_list **last = &draft->first;
 	while (*last)
 		last = &(*last)->next;
 	*last = entry;
-	return TRUE;
+	return entry;
 }
 
 BOOL removeRepositoryDraftEntry(struct RepositoryDraft *draft, const repos_list *selected)

@@ -587,3 +587,19 @@ msgstr "Δεν ήταν δυνατό το άνοιγμα του PROGDIR:iGame.gu
 msgctxt "MSG_NativeAllGenres (//)"
 msgid "All genres"
 msgstr "Όλα τα είδη"
+
+msgctxt "MSG_BT_RepoAddDrawer (//)"
+msgid "Add drawer..."
+msgstr "Προσθήκη φακέλου..."
+
+msgctxt "MSG_BT_RepoAddPath (//)"
+msgid "Add by path..."
+msgstr "Εισαγωγή διαδρομής..."
+
+msgctxt "MSG_WI_RepoDrawer (//)"
+msgid "Add Repository Drawer"
+msgstr "Προσθήκη φακέλου παιχνιδιών"
+
+msgctxt "MSG_WI_RepoPath (//)"
+msgid "Add Repository by Path"
+msgstr "Προσθήκη διαδρομής παιχνιδιών"
