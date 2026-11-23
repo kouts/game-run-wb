@@ -10,7 +10,6 @@ import re
 import shutil
 from statistics import median
 import tempfile
-import time
 
 import smoke
 
@@ -129,24 +128,27 @@ def prepare_image(source, disk, binary, shared, startup):
                     'write', str(smoke.ROOT / 'assets/genres'), 'ScanBench/genres')
 
 
-def wait_for_result(shared, timeout, expect_app=False):
+def wait_for_result(shared, guest, timeout, expect_app=False):
     marker = shared / 'result.txt'
     app_status = shared / 'app-rc.txt'
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+
+    def marker_ready():
         if marker.exists():
             status = marker.read_text(encoding='ascii').strip()
             if status == 'PASS':
                 if not expect_app:
-                    return
+                    return True
                 if app_status.is_file() and (code := app_status.read_text(encoding='ascii').strip()):
                     if code != '0':
                         raise RuntimeError(f'iGame exited with status {code}. See {shared}')
-                    return
+                    return True
             if status == 'FAIL':
                 raise RuntimeError(f'Guest benchmark failed. See {shared}')
-        time.sleep(0.25)
-    raise RuntimeError(f'Guest benchmark timed out. See {shared}')
+        return False
+
+    guest.wait(marker_ready, timeout, 0.25,
+               early_exit=f'WinUAE exited before the guest benchmark completed. See {shared}',
+               timeout_error=RuntimeError(f'Guest benchmark timed out. See {shared}'))
 
 
 def boot_guest(template, disk, shared, config, timeout, expect_app=False):
@@ -154,11 +156,9 @@ def boot_guest(template, disk, shared, config, timeout, expect_app=False):
     config_win = smoke.windows_path(config)
     if ' ' in config_win:
         raise RuntimeError('The Windows path to the benchmark workspace must be space-free')
-    process = smoke.launch_guest(config_win)
-    try:
-        wait_for_result(shared, timeout, expect_app)
-    finally:
-        smoke.stop_guest(process)
+    with smoke.GuestProcess(config.parent) as guest:
+        guest.start(config_win)
+        wait_for_result(shared, guest, timeout, expect_app)
 
 
 def scan_marker(log):

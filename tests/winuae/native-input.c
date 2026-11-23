@@ -1349,6 +1349,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 #include "repositories-input.h"
 #include "preview-input.h"
 #include "search-parity-input.h"
+#include "skipped-rows-input.h"
 
 static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen)
 {
@@ -1723,6 +1724,10 @@ int main(int argc, char **argv)
 			passed = exerciseRepositoriesRestart(io, screen);
 		else if (!strcmp(mode, "game-edit"))
 			passed = exerciseGameEdit(io, screen);
+		else if (!strcmp(mode, "hidden-genres"))
+			passed = exerciseHiddenGenres(io, screen);
+		else if (!strcmp(mode, "skipped-rows"))
+			passed = exerciseSkippedRows(io, screen, argc == 3 && !strcmp(argv[2], "save-on-exit"));
 		else if (!strcmp(mode, "game-information"))
 			passed = exerciseGameInformation(io, screen);
 		else if (!strcmp(mode, "real-icon"))

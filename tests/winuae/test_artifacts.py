@@ -102,7 +102,7 @@ class ArtifactTests(unittest.TestCase):
         self.assertTrue(protected.exists())
 
     def guest(self, *, keep=False, comparison=None, stage_error=None, launch_error=None,
-              wait_error=None, stop_error=None):
+              wait_error=None, stop_error=None, early_exit=False):
         argv = ['--compare', comparison] if comparison else []
         if keep:
             argv.append('--keep-artifacts')
@@ -110,6 +110,7 @@ class ArtifactTests(unittest.TestCase):
         events = []
         self.guest_stdout = io.StringIO()
         self.guest_stderr = io.StringIO()
+        wait_for_guest = smoke.wait_for_guest
 
         def prepare(args, work, shared):
             (work / 'test.hdf').write_text('disk')
@@ -128,9 +129,11 @@ class ArtifactTests(unittest.TestCase):
             if launch_error:
                 raise launch_error
             return 'identity'
-        def wait(args, shared, identity):
+        def wait(plan, shared, guest):
             if wait_error:
                 raise wait_error
+            if early_exit:
+                wait_for_guest(plan, shared, guest)
         def stop(identity):
             work = next(self.base.glob('run-*'))
             self.assertTrue((work / 'test.hdf').exists())
@@ -193,6 +196,14 @@ class ArtifactTests(unittest.TestCase):
                 self.assertFalse((work / 'build').exists())
                 shutil.rmtree(work)
 
+    def test_early_exit_still_confirms_shutdown_before_removing_the_disk(self):
+        with mock.patch.object(smoke, 'powershell', return_value='') as probe:
+            work, events, error = self.guest(early_exit=True)
+        self.assertEqual(str(error), 'WinUAE exited before the guest test completed')
+        probe.assert_called_once_with('identity { "RUNNING" }; exit 0')
+        self.assertEqual(events, ['stopped'])
+        self.assertFalse((work / 'test.hdf').exists())
+
     def test_real_repository_copies_are_disposable(self):
         work, events, error = self.guest(comparison='real-repositories')
         self.assertIsNone(error)
@@ -225,6 +236,7 @@ class ArtifactTests(unittest.TestCase):
         self.assertIs(error, failure)
         self.assertEqual(events, ['stopped'])
         self.assertTrue((work / 'test.hdf').exists())
+        self.assertEqual(json.loads((work / 'result.json').read_text())['cleanup_error'], 'stop')
 
     def test_disk_delete_failure_keeps_pass_result(self):
         with mock.patch.object(smoke, 'discard_run_data', side_effect=PermissionError('disk')):
@@ -245,11 +257,12 @@ class ArtifactTests(unittest.TestCase):
             (shared / f'{check}-app-result.txt').write_text('PASS\n')
         plan, = smoke.plan_scenarios(smoke.parse_options(
             ['--native', '--workflow', 'core-suite', '--fixture', str(fixture)]))
+        guest = smoke.GuestProcess(self.base)
         with mock.patch.object(smoke, 'powershell') as ps, contextlib.redirect_stdout(io.StringIO()):
-            smoke.wait_for_guest(plan, shared, 'process identity')
+            smoke.wait_for_guest(plan, shared, guest)
             (shared / 'window-app-result.txt').write_text('FAIL\n')
             with self.assertRaisesRegex(RuntimeError, 'failure status during the window check'):
-                smoke.wait_for_guest(plan, shared, 'process identity')
+                smoke.wait_for_guest(plan, shared, guest)
             ps.assert_not_called()
 
 

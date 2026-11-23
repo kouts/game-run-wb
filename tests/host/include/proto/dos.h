@@ -16,6 +16,7 @@ enum {
 	ST_FILE = -3,
 	ERROR_NO_FREE_STORE = 103,
 	ERROR_OBJECT_IN_USE = 202,
+	ERROR_OBJECT_EXISTS = 203,
 	ERROR_DIR_NOT_FOUND = 204,
 	ERROR_OBJECT_NOT_FOUND = 205,
 	ERROR_INVALID_COMPONENT_NAME = 210,
@@ -36,6 +37,7 @@ struct FileInfoBlock {
 };
 
 BPTR Lock(const char *, LONG);
+BPTR CreateDir(const char *);
 void UnLock(BPTR);
 LONG IoErr(void);
 LONG SetIoErr(LONG);

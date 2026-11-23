@@ -15,8 +15,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 UNITY = 'tests/host/fetch-unity.py'
 SCAN_BASELINE = ROOT / 'tests/host/scan-csv-sha256.json'
+SAVED_LIST_FIXTURE_SHA256 = 'f8a07a9c47edd683e63b193b312e319d14a618fe1b5eae62fdba50556a5d0c10'
 SUITES = {
     'saved-list': ('src/slavesList.c', 'tests/host/string-stubs.c', 'tests/host/saved-list.c'),
+    'saved-list-file': ('src/savedListFile.c', 'src/slavesList.c', 'src/fileReplacement.c',
+                        'src/fileReplacementDos.c', 'tests/host/string-stubs.c',
+                        'tests/host/saved-list-file.c'),
     'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/slavesList.c', 'src/textSearch.c',
                    'src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/string-stubs.c',
                    'tests/host/repository.c', 'tests/host/scan-scale.c'),
@@ -24,6 +28,8 @@ SUITES = {
                          'src/textSearch.c', 'tests/host/string-stubs.c', 'tests/host/repository-draft.c'),
     'file-replacement': ('src/fileReplacement.c', 'tests/host/file-replacement.c'),
     'game-list': ('src/gameList.c', 'src/textSearch.c', 'tests/host/game-list.c'),
+    'session-choices': ('src/sessionChoices.c', 'src/genresList.c', 'src/chipsetList.c',
+                        'src/slavesList.c', 'tests/host/string-stubs.c', 'tests/host/session-choices.c'),
     'game-launch': ('src/gameLaunch.c', 'src/textSearch.c', 'tests/host/string-stubs.c',
                     'tests/host/game-launch.c'),
     'native-settings': ('src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/native-settings.c'),
@@ -42,6 +48,13 @@ def recipe(name):
         command += ['-D_POSIX_C_SOURCE=200809L', '-include', 'tests/host/include/scan-counters.h']
     if name == 'file-replacement':
         command += ['-Dfflush=replacementTestFlush', '-Dfclose=replacementTestClose']
+    if name == 'session-choices':
+        command += ['-Dmalloc=choiceTestMalloc', '-Dcalloc=choiceTestCalloc']
+    if name == 'saved-list-file':
+        command += ['-Wno-unused-parameter', '-Dfopen=savedListTestOpen',
+                    '-Dsetvbuf=savedListTestSetvbuf', '-Dfflush=savedListTestFlush',
+                    '-Dferror=savedListTestError', '-Dmalloc=savedListTestMalloc',
+                    '-Dcalloc=savedListTestCalloc', '-Drealloc=savedListTestRealloc']
     if name == 'repository-draft':
         command += ['-Dmalloc=repositoryTestMalloc', '-Dfopen=repositoryTestOpen',
                     '-Dfprintf=repositoryTestPrint', '-Dfflush=repositoryTestFlush']
@@ -85,6 +98,11 @@ def run_suite(name, scan_scale=False):
         subprocess.run([str(binary), *arguments], cwd=work, check=True)
         if name == 'repository':
             verify_scan_snapshots(work, scan_scale)
+        if name == 'saved-list-file':
+            digest = hashlib.sha256((work / 'oracle.csv').read_bytes()).hexdigest()
+            if digest != SAVED_LIST_FIXTURE_SHA256:
+                raise SystemExit(f'Saved-list fixture changed: expected {SAVED_LIST_FIXTURE_SHA256}, got {digest}')
+            print(f'PASS: archived 3,000-row saved-list fixture SHA-256 {digest}')
 
 
 def native_index_record():

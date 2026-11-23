@@ -26,10 +26,12 @@ package:
 
 test:
 	sh tests/host/saved-list.sh
+	$(PYTHON) scripts/host-tests.py saved-list-file
 	sh tests/host/repository.sh
 	$(PYTHON) scripts/host-tests.py repository-draft
 	sh tests/host/native-settings.sh
 	$(PYTHON) scripts/host-tests.py game-list
+	$(PYTHON) scripts/host-tests.py session-choices
 	$(PYTHON) scripts/host-tests.py file-replacement
 	$(PYTHON) scripts/host-tests.py game-launch
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests/winuae -p 'test_*.py'

@@ -1,7 +1,13 @@
+from contextlib import ExitStack, redirect_stderr
+import io
+import signal
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import bench
+import smoke
 from bench import completed_samples, read_phases, render_profile, scan_marker, scan_preferences, verify_csv
 
 
@@ -13,6 +19,62 @@ PROFILE = (
     'filesystem2=rw,CTL:IGAMETEST:@CONTROL@,0\r\n'
     'uaehf1=dir,rw,CTL:IGAMETEST:@CONTROL@,0\r\n'
 )
+
+
+class BenchmarkBootTests(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.work = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.disk = self.work / 'guest.hdf'
+        self.disk.touch()
+        self.shared = self.work / 'control'
+        self.shared.mkdir()
+        stack.enter_context(mock.patch.object(smoke, 'windows_path', return_value=r'C:\scratch'))
+        stack.enter_context(mock.patch.object(smoke, 'launch_guest', return_value='identity'))
+        self.probe = stack.enter_context(mock.patch.object(smoke, 'powershell', return_value=''))
+        self.stop = stack.enter_context(mock.patch.object(smoke, 'stop_guest'))
+
+    def boot(self, expect_app=False):
+        bench.boot_guest(PROFILE, self.disk, self.shared, self.work / 'bench.uae', 5, expect_app)
+
+    def test_early_exit_uses_owned_identity_and_quarter_second_marker_polls(self):
+        (self.shared / 'result.txt').write_text('PASS\n', encoding='ascii')
+        self.probe.side_effect = ['RUNNING', '']
+        with mock.patch.object(smoke, 'time') as clock:
+            clock.monotonic.side_effect = [0, 0, 0.25, 0.50, 0.75, 1.0]
+            with self.assertRaisesRegex(RuntimeError, 'WinUAE exited before the guest benchmark completed'):
+                self.boot(expect_app=True)
+            self.assertEqual(clock.sleep.call_args_list, [mock.call(0.25)] * 4)
+        self.assertEqual(self.probe.call_args_list, [mock.call('identity { "RUNNING" }; exit 0')] * 2)
+        self.stop.assert_called_once_with('identity')
+        self.assertTrue(self.disk.exists())
+
+    def test_app_status_failure_remains_primary_if_stop_fails(self):
+        (self.shared / 'result.txt').write_text('PASS\n', encoding='ascii')
+        (self.shared / 'app-rc.txt').write_text('10\n', encoding='ascii')
+        self.stop.side_effect = RuntimeError('stop failed')
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), self.assertRaisesRegex(RuntimeError, 'iGame exited with status 10'):
+            self.boot(expect_app=True)
+        self.probe.assert_not_called()
+        self.stop.assert_called_once_with('identity')
+        self.assertIn('stop failed', stderr.getvalue())
+        self.assertTrue(self.disk.exists())
+
+    def test_sigterm_stops_the_timed_guest_and_restores_the_handler(self):
+        def unexpected_sigterm(_signum, _frame):
+            self.fail('The timed guest did not handle SIGTERM')
+
+        previous = signal.signal(signal.SIGTERM, unexpected_sigterm)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        self.probe.side_effect = lambda _command: signal.raise_signal(signal.SIGTERM)
+        with self.assertRaises(SystemExit) as interrupted:
+            self.boot()
+        self.assertEqual(interrupted.exception.code, 128 + signal.SIGTERM)
+        self.stop.assert_called_once_with('identity')
+        self.assertIs(signal.getsignal(signal.SIGTERM), unexpected_sigterm)
+        self.assertTrue(self.disk.exists())
 
 
 class BenchmarkTests(unittest.TestCase):

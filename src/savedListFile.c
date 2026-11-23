@@ -1,5 +1,6 @@
-/* Shared replacement and recovery for the default gameslist.csv. */
+/* Startup, session protection and replacement for the default gameslist.csv. */
 
+#include <errno.h>
 #include <stdio.h>
 
 #include <proto/dos.h>
@@ -48,7 +49,7 @@ static BOOL recoverUpdate(void)
 		discard(paths.staged);
 }
 
-BOOL recoverSavedList(void)
+static BOOL recoverSavedList(void)
 {
 	enum ReplacementStatus pending = dosReplacementFiles.inspect(SAVED_LIST_UPDATE_DRAWER);
 	if (pending != REPLACEMENT_OK)
@@ -62,12 +63,29 @@ BOOL recoverSavedList(void)
 }
 
 enum { SAVED_LIST_BUFFER_SIZE = 8192 };
+enum { WRITE_ALLOWED, WRITE_PROTECTED, WRITE_PROTECTION_WARNED };
 
-int readSavedList(FILE *file, BOOL *skippedRows)
+enum SavedListLoadResult loadSavedList(struct SavedListSession *session)
 {
-	/* The stream owns the optional buffer and falls back to its default. */
-	(void)setvbuf(file, NULL, _IOFBF, SAVED_LIST_BUFFER_SIZE);
-	return slavesListReadCSV(file, skippedRows);
+	if (!recoverSavedList())
+		return SAVED_LIST_RECOVERY_FAILED;
+
+	BOOL skippedRows = FALSE;
+	FILE *file = fopen(SAVED_LIST_FILE, "r");
+	if (file)
+	{
+		/* The stream owns the optional buffer and falls back to its default. */
+		(void)setvbuf(file, NULL, _IOFBF, SAVED_LIST_BUFFER_SIZE);
+		int error = slavesListReadCSV(file, &skippedRows);
+		fclose(file);
+		if (error)
+			return error == ENOMEM ? SAVED_LIST_NO_MEMORY : SAVED_LIST_READ_FAILED;
+	}
+	else if (IoErr() != ERROR_OBJECT_NOT_FOUND)
+		return SAVED_LIST_READ_FAILED;
+
+	session->writeState = skippedRows ? WRITE_PROTECTED : WRITE_ALLOWED;
+	return SAVED_LIST_READY;
 }
 
 static BOOL writeList(FILE *file, const void *unused)
@@ -76,7 +94,7 @@ static BOOL writeList(FILE *file, const void *unused)
 	return slavesListWriteCSV(file);
 }
 
-BOOL replaceSavedList(void)
+static BOOL replaceSavedList(void)
 {
 	BPTR update = acquireUpdate();
 	if (!update)
@@ -90,4 +108,16 @@ BOOL replaceSavedList(void)
 		discard(paths.staged);
 	BOOL released = releaseUpdate(update);
 	return result.replaced && released;
+}
+
+enum SavedListSaveResult saveSavedList(struct SavedListSession *session)
+{
+	if (session->writeState == WRITE_ALLOWED)
+		return replaceSavedList() ? SAVED_LIST_SAVED : SAVED_LIST_SAVE_FAILED;
+	if (session->writeState == WRITE_PROTECTED)
+	{
+		session->writeState = WRITE_PROTECTION_WARNED;
+		return SAVED_LIST_WARN_PROTECTED;
+	}
+	return SAVED_LIST_PROTECTED;
 }
