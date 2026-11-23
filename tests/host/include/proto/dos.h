@@ -9,13 +9,16 @@ enum {
 	SHARED_LOCK = -2,
 	DOS_FIB = 2,
 	MODE_OLDFILE = 1005,
+	MODE_NEWFILE = 1006,
 	RETURN_WARN = 5,
 	ST_USERDIR = 2,
 	ST_LINKDIR = 4,
 	ST_FILE = -3,
 	ERROR_NO_FREE_STORE = 103,
 	ERROR_OBJECT_IN_USE = 202,
+	ERROR_DIR_NOT_FOUND = 204,
 	ERROR_OBJECT_NOT_FOUND = 205,
+	ERROR_INVALID_COMPONENT_NAME = 210,
 	ERROR_LINE_TOO_LONG = 120,
 	ERROR_OBJECT_WRONG_TYPE = 212,
 	ERROR_NO_MORE_ENTRIES = 232,
@@ -51,6 +54,12 @@ BPTR Input(void);
 BPTR Output(void);
 BPTR Open(const char *, LONG);
 BOOL Close(BPTR);
+BOOL Rename(const char *, const char *);
+BOOL DeleteFile(const char *);
+struct DosList;
+struct DosList *LockDosList(ULONG);
+struct DosList *FindDosEntry(const struct DosList *, const char *, ULONG);
+void UnLockDosList(ULONG);
 LONG SystemTagList(const char *, const struct TagItem *);
 BOOL Execute(const char *, BPTR, BPTR);
 

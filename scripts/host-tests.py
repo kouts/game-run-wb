@@ -20,6 +20,8 @@ SUITES = {
     'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/slavesList.c', 'src/textSearch.c',
                    'src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/string-stubs.c',
                    'tests/host/repository.c', 'tests/host/scan-scale.c'),
+    'repository-draft': ('src/repositoryDraft.c', 'src/fileReplacement.c', 'src/fileReplacementDos.c',
+                         'src/textSearch.c', 'tests/host/string-stubs.c', 'tests/host/repository-draft.c'),
     'file-replacement': ('src/fileReplacement.c', 'tests/host/file-replacement.c'),
     'game-list': ('src/gameList.c', 'src/textSearch.c', 'tests/host/game-list.c'),
     'game-launch': ('src/gameLaunch.c', 'src/textSearch.c', 'tests/host/string-stubs.c',
@@ -40,6 +42,9 @@ def recipe(name):
         command += ['-D_POSIX_C_SOURCE=200809L', '-include', 'tests/host/include/scan-counters.h']
     if name == 'file-replacement':
         command += ['-Dfflush=replacementTestFlush', '-Dfclose=replacementTestClose']
+    if name == 'repository-draft':
+        command += ['-Dmalloc=repositoryTestMalloc', '-Dfopen=repositoryTestOpen',
+                    '-Dfprintf=repositoryTestPrint', '-Dfflush=repositoryTestFlush']
     if name == 'native-settings':
         unity = subprocess.check_output([sys.executable, UNITY], cwd=ROOT, text=True).strip()
         command += [f'-I{unity}/src']

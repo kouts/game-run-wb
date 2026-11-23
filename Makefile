@@ -27,6 +27,7 @@ package:
 test:
 	sh tests/host/saved-list.sh
 	sh tests/host/repository.sh
+	$(PYTHON) scripts/host-tests.py repository-draft
 	sh tests/host/native-settings.sh
 	$(PYTHON) scripts/host-tests.py game-list
 	$(PYTHON) scripts/host-tests.py file-replacement

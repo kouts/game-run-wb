@@ -1,0 +1,318 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <dos/dosextens.h>
+#include <proto/dos.h>
+#include <proto/exec.h>
+
+#include "fileReplacement.h"
+#include "repositoryDraft.h"
+#include "strfuncs.h"
+
+static const struct ReplacementPaths paths = {
+	DEFAULT_REPOS_FILE, DEFAULT_REPOS_FILE ".previous", DEFAULT_REPOS_FILE ".next",
+};
+static const char writeLock[] = DEFAULT_REPOS_FILE ".lock";
+
+void freeNativeRepositories(repos_list *list)
+{
+	while (list)
+	{
+		repos_list *next = list->next;
+		free(list);
+		list = next;
+	}
+}
+
+static repos_list *newRepositoryEntry(const char *path)
+{
+	size_t length = strlen(path);
+	if (!length || length >= MAX_PATH_SIZE || strpbrk(path, "\r\n"))
+	{
+		SetIoErr(length >= MAX_PATH_SIZE ? ERROR_LINE_TOO_LONG : ERROR_INVALID_COMPONENT_NAME);
+		return NULL;
+	}
+	repos_list *entry = malloc(sizeof(*entry));
+	if (!entry)
+	{
+		SetIoErr(ERROR_NO_FREE_STORE);
+		return NULL;
+	}
+	memcpy(entry->repo, path, length + 1);
+	entry->next = NULL;
+	return entry;
+}
+
+static const char *repositoryVolumeSeparator(const char *path)
+{
+	const char *colon = strchr(path, ':');
+	const char *slash = strchr(path, '/');
+	return colon && colon != path && (!slash || colon < slash) ? colon : NULL;
+}
+
+static BOOL repositoryAssign(const char *path, const char *separator)
+{
+	char name[MAX_PATH_SIZE];
+	size_t length = separator - path;
+	memcpy(name, path, length);
+	name[length] = '\0';
+	if (length == sizeof(PROGDIR) - 2 && strcasestr(name, "PROGDIR") == name)
+		return TRUE;
+
+	struct DosList *list = LockDosList(LDF_READ | LDF_ASSIGNS);
+	if (!list)
+		return FALSE;
+	BOOL assigned = FindDosEntry(list, name, LDF_ASSIGNS) != NULL;
+	UnLockDosList(LDF_READ | LDF_ASSIGNS);
+	return assigned;
+}
+
+static BOOL canonicalRepositoryPath(const char *path, char *name, BOOL *available)
+{
+	/* An offline volume is a valid repository entry. Suppress DOS disk prompts during lookup. */
+	struct Process *process = (struct Process *)FindTask(NULL);
+	APTR oldWindow = process->pr_WindowPtr;
+	process->pr_WindowPtr = (APTR)~0UL;
+	BPTR lock = Lock(path, SHARED_LOCK);
+	*available = lock != 0;
+	BOOL resolved = lock && NameFromLock(lock, name, MAX_PATH_SIZE);
+	LONG error = IoErr();
+	if (lock)
+		UnLock(lock);
+	process->pr_WindowPtr = oldWindow;
+	if (!resolved)
+		SetIoErr(error);
+	return resolved;
+}
+
+static BOOL anchorRelativeRepository(const char *base, const char *path, char *name)
+{
+	if (path[0] != ':' && !strcmp(base, PROGDIR))
+	{
+		memcpy(name, PROGDIR, sizeof(PROGDIR));
+		if (strlcat(name, path, MAX_PATH_SIZE) < MAX_PATH_SIZE)
+			return TRUE;
+		SetIoErr(ERROR_LINE_TOO_LONG);
+		return FALSE;
+	}
+
+	BOOL available;
+	if (!canonicalRepositoryPath(base, name, &available))
+		return FALSE;
+	if (path[0] == ':')
+	{
+		/* A leading colon starts at the root of the base drawer's volume. */
+		char *colon = strchr(name, ':');
+		if (!colon)
+		{
+			SetIoErr(ERROR_INVALID_COMPONENT_NAME);
+			return FALSE;
+		}
+		colon[1] = '\0';
+		path++;
+	}
+	return AddPart(name, path, MAX_PATH_SIZE);
+}
+
+static repos_list *typedRepositoryEntry(const char *input)
+{
+	char path[MAX_PATH_SIZE];
+	int length = strlcpy(path, input, sizeof(path));
+	if (length >= MAX_PATH_SIZE || !length || strpbrk(path, "\r\n"))
+	{
+		SetIoErr(length >= MAX_PATH_SIZE ? ERROR_LINE_TOO_LONG : ERROR_INVALID_COMPONENT_NAME);
+		return NULL;
+	}
+	if (length > 1 && path[length - 1] == '/')
+		path[length - 1] = '\0';
+	const char *separator = repositoryVolumeSeparator(path);
+	if (separator && repositoryAssign(path, separator))
+		return newRepositoryEntry(path);
+
+	char anchored[MAX_PATH_SIZE], canonical[MAX_PATH_SIZE];
+	const char *lookup = path;
+	if (path[0] == '/')
+	{
+		if (!anchorRelativeRepository(PROGDIR, path, anchored))
+			return NULL;
+		lookup = anchored;
+	}
+	BOOL available;
+	if (canonicalRepositoryPath(lookup, canonical, &available))
+		return newRepositoryEntry(canonical);
+	if (available)
+		return NULL;
+	if (separator || path[0] == '/')
+		return newRepositoryEntry(lookup);
+	if (!anchorRelativeRepository("", path, anchored))
+		return NULL;
+	return newRepositoryEntry(anchored);
+}
+
+BOOL addRepositoryDraftEntry(struct RepositoryDraft *draft, const char *input)
+{
+	repos_list *entry = typedRepositoryEntry(input);
+	if (!entry)
+		return FALSE;
+
+	repos_list **last = &draft->first;
+	while (*last)
+		last = &(*last)->next;
+	*last = entry;
+	return TRUE;
+}
+
+BOOL removeRepositoryDraftEntry(struct RepositoryDraft *draft, const repos_list *selected)
+{
+	repos_list **link = &draft->first;
+	while (*link && *link != selected)
+		link = &(*link)->next;
+	if (!*link)
+		return FALSE;
+
+	repos_list *entry = *link;
+	*link = entry->next;
+	free(entry);
+	return TRUE;
+}
+
+static BOOL readRepositories(FILE *file, repos_list **list)
+{
+	/* Allow a full-length path followed by CRLF. */
+	char path[MAX_PATH_SIZE + 1];
+	size_t length = 0;
+	for (;;)
+	{
+		int byte = fgetc(file);
+		if (byte != '\n' && byte != EOF)
+		{
+			if (!byte || length == sizeof(path) - 1)
+			{
+				SetIoErr(byte ? ERROR_LINE_TOO_LONG : ERROR_INVALID_COMPONENT_NAME);
+				return FALSE;
+			}
+			path[length++] = (char)byte;
+			continue;
+		}
+		if (length && path[length - 1] == '\r')
+			length--;
+		path[length] = '\0';
+		if (length)
+		{
+			/* Keep saved volume and assign names. Anchor old relative entries to the installation. */
+			char anchored[MAX_PATH_SIZE];
+			const char *stored = path;
+			if (!repositoryVolumeSeparator(path))
+			{
+				if (!anchorRelativeRepository(PROGDIR, path, anchored))
+					return FALSE;
+				stored = anchored;
+			}
+			repos_list *entry = newRepositoryEntry(stored);
+			if (!entry)
+				return FALSE;
+			*list = entry;
+			list = &entry->next;
+		}
+		if (byte == EOF)
+			return !ferror(file);
+		length = 0;
+	}
+}
+
+static BOOL missingFile(void)
+{
+	LONG error = IoErr();
+	return error == ERROR_OBJECT_NOT_FOUND || error == ERROR_DIR_NOT_FOUND;
+}
+
+static BOOL loadRepositoryFile(repos_list **list)
+{
+	FILE *file = fopen(DEFAULT_REPOS_FILE, "rb");
+	/* A reset between the two renames leaves the previous file as the live copy. */
+	if (!file && missingFile())
+		file = fopen(paths.previous, "rb");
+	if (!file && !missingFile())
+		return FALSE;
+
+	repos_list *loaded = NULL;
+	if (file)
+	{
+		BOOL complete = readRepositories(file, &loaded);
+		LONG error = IoErr();
+		if (fclose(file) || !complete)
+		{
+			freeNativeRepositories(loaded);
+			if (!complete)
+				SetIoErr(error);
+			return FALSE;
+		}
+	}
+	freeNativeRepositories(*list);
+	*list = loaded;
+	return TRUE;
+}
+
+static repos_list *reverseRepositories(repos_list *list)
+{
+	repos_list *first = NULL;
+	while (list)
+	{
+		repos_list *next = list->next;
+		list->next = first;
+		first = list;
+		list = next;
+	}
+	return first;
+}
+
+BOOL loadNativeRepositories(repos_list **list)
+{
+	if (!loadRepositoryFile(list))
+		return FALSE;
+	*list = reverseRepositories(*list);
+	return TRUE;
+}
+
+BOOL openRepositoryDraft(struct RepositoryDraft *draft)
+{
+	return loadRepositoryFile(&draft->first);
+}
+
+void discardRepositoryDraft(struct RepositoryDraft *draft)
+{
+	freeNativeRepositories(draft->first);
+	draft->first = NULL;
+}
+
+static BOOL writeRepositories(FILE *file, const void *data)
+{
+	for (const repos_list *entry = data; entry; entry = entry->next)
+		if (fprintf(file, "%s\n", entry->repo) < 0)
+			return FALSE;
+	return TRUE;
+}
+
+BOOL saveRepositoryDraft(struct RepositoryDraft *draft, repos_list **active)
+{
+	BPTR writer = Open(writeLock, MODE_NEWFILE);
+	if (!writer)
+		return FALSE;
+
+	struct ReplacementResult result = {0};
+	if (recoverFileReplacement(&paths, &dosReplacementFiles, FALSE, NULL))
+		result = replaceFileContents(&paths, &dosReplacementFiles, REPLACEMENT_BACKUP_IF_PRESENT,
+			"wb", writeRepositories, draft->first);
+	if (!result.opened)
+		DeleteFile(paths.staged);
+	Close(writer);
+	DeleteFile(writeLock);
+	if (!result.replaced)
+		return FALSE;
+
+	freeNativeRepositories(*active);
+	*active = reverseRepositories(draft->first);
+	draft->first = NULL;
+	return TRUE;
+}
