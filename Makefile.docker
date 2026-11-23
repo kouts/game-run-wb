@@ -8,7 +8,7 @@ VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE)
 all: iGame.native build/iGame.000
 
 native_modules = iGameNative slavesList genresList chipsetList strfuncs repository savedListFile gameLaunch \
-	nativeSettings nativeSettingsDialog nativeRepositories nativeGameEdit nativePreview \
+	nativeSettings nativeSettingsDialog nativeRepositories repositoryDraft nativeGameEdit nativePreview \
 	nativeListView gameList textSearch fileReplacement fileReplacementDos gameMetadata
 native_cpus = 68020 68000
 native_objects = $(foreach cpu,$(native_cpus),$(addprefix build/obj/$(cpu)/,$(1)))
@@ -53,7 +53,7 @@ $(eval $(call native_variant,iGame.000,68000))
 
 $(call native_objects,iGameNative.o): private VERSION_FLAGS = $(VERS_FLAGS) -DIGAME_TARGET_CPU=$(notdir $(@D))
 $(call native_objects,iGameNative.o): build/.vbcc-date build/iGame_strings.h src/iGameExtern.h src/slavesList.h src/genresList.h src/chipsetList.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
-	src/nativeSettings.h src/nativeRepositories.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h
+	src/nativeSettings.h src/nativeRepositories.h src/repositoryDraft.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h
 $(call native_objects,slavesList.o): src/iGameExtern.h src/slavesList.h src/strfuncs.h
 $(call native_objects,genresList.o): src/iGameExtern.h src/genresList.h src/strfuncs.h
 $(call native_objects,chipsetList.o): src/iGameExtern.h src/chipsetList.h src/strfuncs.h
@@ -63,7 +63,8 @@ $(call native_objects,savedListFile.o): src/fileReplacement.h src/savedListFile.
 $(call native_objects,gameLaunch.o): src/gameLaunch.c src/gameLaunch.h src/iGameExtern.h src/repository.h src/nativeSettings.h src/strfuncs.h
 $(call native_objects,nativeSettings.o): src/nativeSettings.h src/fileReplacement.h
 $(call native_objects,nativeSettingsDialog.o): src/nativeSettings.h build/iGame_strings.h src/strfuncs.h
-$(call native_objects,nativeRepositories.o): src/nativeRepositories.h src/fileReplacement.h build/iGame_strings.h src/iGameExtern.h src/strfuncs.h
+$(call native_objects,nativeRepositories.o): src/nativeRepositories.h src/repositoryDraft.h build/iGame_strings.h src/iGameExtern.h src/strfuncs.h
+$(call native_objects,repositoryDraft.o): src/repositoryDraft.h src/fileReplacement.h src/iGameExtern.h src/strfuncs.h
 $(call native_objects,nativeGameEdit.o): src/nativeGameEdit.h build/iGame_strings.h src/iGameExtern.h src/slavesList.h src/strfuncs.h \
 	src/genresList.h src/repository.h src/nativeSettings.h src/gameMetadata.h
 $(call native_objects,nativePreview.o): src/nativePreview.h src/nativeSettings.h src/iGameExtern.h src/strfuncs.h

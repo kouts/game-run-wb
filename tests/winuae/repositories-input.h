@@ -1,141 +1,524 @@
 #ifndef IGAME_REPOSITORIES_INPUT_H
 #define IGAME_REPOSITORIES_INPUT_H
 
-static const char repositoriesTitle[] = "Game Repositories";
+enum { RP_LIST, RP_DRAWER, RP_PATH, RP_REMOVE, RP_SAVE, RP_CANCEL, RP_CONTROLS };
+static const char repositoryGeometryFile[] = "IGAMETEST:repository-controls.txt";
+static const char pathCancelFile[] = "IGAMETEST:repository-path-cancel.txt";
 
-static BOOL openRepositoriesEditor(struct IOStdReq *io, struct Screen *screen,
-	struct WindowState *dialog)
+#ifdef IGAME_REPOSITORY_GEOMETRY
+
+/* Record the disposable build's actual layout and ListBrowser state. */
+static Object *repositoryButtons[REPO_PATH_CANCEL + 1];
+
+static Object *rememberRepositoryButton(Object *button, ULONG id)
+{
+	repositoryButtons[id] = button;
+	return button;
+}
+
+#undef Button
+#define Button(text, id) rememberRepositoryButton( \
+	ButtonObject, GA_Text, text, GA_ID, id, GA_RelVerify, TRUE, End, id)
+
+static void recordRepositoryGeometry(struct Window *window, Object *browser, Object *remove,
+	const struct List *rows)
+{
+	const Object *controls[RP_CONTROLS] = { browser, repositoryButtons[REPO_DRAWER],
+		repositoryButtons[REPO_BY_PATH], remove, repositoryButtons[REPO_SAVE],
+		repositoryButtons[REPO_CANCEL] };
+	FILE *file = fopen(repositoryGeometryFile, "w");
+	if (!file)
+		return;
+	for (int i = 0; i < RP_CONTROLS; i++)
+	{
+		const struct Gadget *gadget = (const struct Gadget *)controls[i];
+		fprintf(file, "%d %d %d %d %d\n", window->LeftEdge + gadget->LeftEdge,
+			window->TopEdge + gadget->TopEdge, gadget->Width, gadget->Height,
+			(gadget->Flags & GFLG_DISABLED) != 0);
+	}
+	ULONG selected = ~0UL, top = 0, visible = 0, total = 0;
+	GetAttr(LISTBROWSER_Selected, browser, &selected);
+	GetAttr(LISTBROWSER_VPropTop, browser, &top);
+	GetAttr(LISTBROWSER_VPropVisible, browser, &visible);
+	GetAttr(LISTBROWSER_VPropTotal, browser, &total);
+	fprintf(file, "%ld %lu %lu %lu\n", (long)selected, (unsigned long)top, (unsigned long)visible,
+		(unsigned long)total);
+	for (struct Node *node = rows->lh_Head; node->ln_Succ; node = node->ln_Succ)
+	{
+		ULONG label = 0;
+		GetListBrowserNodeAttrs(node, LBNA_Column, 0, LBNCA_Text, &label, TAG_DONE);
+		fprintf(file, "%s\n", label ? (const char *)label : "");
+	}
+	fclose(file);
+}
+
+static void recordPathCancel(struct Window *window)
+{
+	const struct Gadget *button = (const struct Gadget *)repositoryButtons[REPO_PATH_CANCEL];
+	FILE *file = fopen(pathCancelFile, "w");
+	if (file)
+	{
+		fprintf(file, "%d %d\n", window->LeftEdge + button->LeftEdge + button->Width / 2,
+			window->TopEdge + button->TopEdge + button->Height / 2);
+		fclose(file);
+	}
+}
+
+#else
+
+static const char repositoriesTitle[] = "Game Repositories";
+static const char drawerPickerTitle[] = "Add Repository Drawer";
+static const char repositoryPathTitle[] = "Add Repository by Path";
+static const char initialRepositories[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\n";
+static const char savedRepositories[] = "BENCH:Empty\nBENCH:Games\nIGAMETEST:Added\nRTEST:\nOFFLINE:Archive\n";
+static const char addedGameTitle[] = "Added Repository Game";
+static const char existingGameTitle[] = "Existing Repository Game";
+
+struct RepositoryControl { int x, y, width, height, disabled; };
+struct RepositoryState
+{
+	struct WindowState window;
+	struct RepositoryControl control[RP_CONTROLS];
+};
+
+static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen);
+static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen);
+
+static BOOL openRepositoriesEditor(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState main;
-	for (int retry = 0; !snapshot(screen, &main); retry++)
+	for (int retry = 0; retry < 150; retry++)
 	{
-		if (retry == 150)
+		if (snapshot(screen, &main))
 		{
-			puts("FAIL: iGame did not open for the repository editor test");
-			return FALSE;
+			remove(repositoryGeometryFile);
+			return pressWindowMenuKey(io, screen, &main, 0x12); /* Right Amiga+E */
 		}
 		Delay(5);
 	}
-	if (!click(io, screen, main.left + main.width / 2, main.top + main.borderTop / 2))
-		return FALSE;
-	Delay(5);
-	if (!pressMenuKey(io, 0x12)) /* Right Amiga+E */
-		return FALSE;
-	for (int retry = 0; retry < 75; retry++)
-	{
-		if (snapshotWindow(screen, dialog, repositoriesTitle))
-		{
-			Delay(8);
-			return TRUE;
-		}
-		Delay(4);
-	}
-	puts("FAIL: the Game Repositories menu shortcut did not open its window");
+	puts("FAIL: iGame did not open for the repository editor test");
 	return FALSE;
+}
+
+static BOOL readRepositoryContents(FILE *file, const char *expected)
+{
+	char actual[512];
+	size_t length = fread(actual, 1, sizeof(actual), file);
+	return !ferror(file) && length == strlen(expected) && !memcmp(actual, expected, length);
 }
 
 static BOOL expectRepositoriesFile(const char *expected, const char *stage)
 {
 	FILE *file = fopen("IGAMETEST:repos.prefs", "rb");
+	BOOL matches = file && readRepositoryContents(file, expected);
+	if (file)
+		fclose(file);
+	if (!matches)
+		printf("FAIL: repos.prefs did not have the expected bytes after %s\n", stage);
+	return matches;
+}
+
+static BOOL readRepositoryState(struct RepositoryState *state, const char *expected, LONG selection, BOOL appended)
+{
+	FILE *file = fopen(repositoryGeometryFile, "r");
 	if (!file)
-	{
-		printf("FAIL: could not open repos.prefs after %s\n", stage);
 		return FALSE;
-	}
-	char actual[64];
-	size_t length = fread(actual, 1, sizeof(actual), file);
-	BOOL read = !ferror(file);
-	BOOL closed = fclose(file) == 0;
-	if (!read || !closed || length != strlen(expected) || memcmp(actual, expected, length))
+	BOOL valid = TRUE;
+	for (int i = 0; i < RP_CONTROLS; i++)
 	{
-		printf("FAIL: repos.prefs after %s had %lu bytes, expected '%s'\n",
-			stage, (unsigned long)length, expected);
-		return FALSE;
+		struct RepositoryControl *control = &state->control[i];
+		if (fscanf(file, "%d %d %d %d %d", &control->x, &control->y, &control->width,
+		    &control->height, &control->disabled) != 5)
+		{
+			valid = FALSE;
+			break;
+		}
 	}
-	return TRUE;
+	long selected;
+	unsigned long top, visible, total;
+	valid = valid && fscanf(file, "%ld %lu %lu %lu", &selected, &top, &visible, &total) == 4 &&
+		fgetc(file) == '\n' && selected == selection &&
+		state->control[RP_REMOVE].disabled == (selection < 0) && readRepositoryContents(file, expected);
+	fclose(file);
+	if (valid && appended)
+	{
+		unsigned long rows = 0;
+		for (const char *at = expected; *at; at++)
+			rows += *at == '\n';
+		/* These fixture rows have uniform height. All prop values use pixels. */
+		unsigned long rowHeight = rows ? total / rows : 0;
+		valid = rowHeight && top <= total - rowHeight && total - top <= visible;
+	}
+	return valid;
 }
 
-static BOOL typeRepositoryPath(struct IOStdReq *io)
+static BOOL expectRepositoryState(struct Screen *screen, struct RepositoryState *state,
+	const char *expected, LONG selection, BOOL appended, const char *stage)
 {
-	/* repo, followed by Return. The app starts in IGAMETEST:. */
-	static const UWORD keys[] = { 0x13, 0x12, 0x19, 0x18, 0x44 };
-	for (size_t index = 0; index < sizeof(keys) / sizeof(keys[0]); index++)
-	{
-		if (!press(io, IECLASS_RAWKEY, keys[index], FALSE) ||
-		    !press(io, IECLASS_RAWKEY, keys[index], TRUE))
-			return FALSE;
-	}
-	return TRUE;
-}
-
-static BOOL editRepositoriesFixture(struct IOStdReq *io, struct Screen *screen, BOOL save)
-{
-	struct WindowState dialog;
-	if (!openRepositoriesEditor(io, screen, &dialog))
-		return FALSE;
-	/* The baseline layout has a text row above its headerless list and three
-	 * equally weighted buttons along the bottom. Reuse the measured borders. */
-	WORD buttonY = dialog.top + dialog.height - dialog.borderBottom - 8;
-	WORD firstRowY = dialog.top + dialog.borderTop + 30;
-	WORD rowX = dialog.left + dialog.width / 3;
-	WORD sampleX = dialog.left + dialog.width / 2;
-	if (!movePointer(io, screen, sampleX, dialog.top + dialog.borderTop / 2))
-		return FALSE;
-	Delay(5);
-	LONG background = ReadPixel(&screen->RastPort, sampleX, firstRowY);
-	if (!click(io, screen, rowX, firstRowY) ||
-	    !movePointer(io, screen, dialog.left + dialog.width / 6, buttonY))
-		return FALSE;
-	Delay(5);
-	LONG highlight = ReadPixel(&screen->RastPort, sampleX, firstRowY);
-	if (background < 0 || highlight < 0 || background == highlight)
-	{
-		puts("FAIL: the repository row did not stay highlighted before Remove");
-		return FALSE;
-	}
-	if (!click(io, screen, dialog.left + dialog.width / 6, buttonY))
-		return FALSE;
-	Delay(5);
-	if (!click(io, screen, dialog.left + dialog.width / 4, dialog.top + dialog.borderTop + 8) ||
-	    !typeRepositoryPath(io))
-		return FALSE;
-	Delay(8);
-	WORD finishX = dialog.left + (save ? dialog.width / 2 : dialog.width * 5 / 6);
-	if (!click(io, screen, finishX, buttonY))
-		return FALSE;
 	for (int retry = 0; retry < 75; retry++)
 	{
-		if (!snapshotWindow(screen, &dialog, repositoriesTitle))
+		if (snapshotWindow(screen, &state->window, repositoriesTitle) &&
+		    readRepositoryState(state, expected, selection, appended))
 			return TRUE;
 		Delay(4);
 	}
-	printf("FAIL: %s left the repository editor open at %d,%d (%dx%d, font height %d)\n",
-		save ? "Save" : "Cancel", dialog.left, dialog.top, dialog.width, dialog.height, dialog.fontHeight);
+	printf("FAIL: repository rows, selection, or Remove state after %s (expected selection %ld)\n",
+		stage, (long)selection);
 	return FALSE;
+}
+
+static BOOL checkRepositoryLayout(struct Screen *screen, const struct RepositoryState *state)
+{
+	const struct RepositoryControl *controls = state->control;
+	const struct RepositoryControl *list = &controls[RP_LIST];
+	for (int i = 0; i < RP_CONTROLS; i++)
+	{
+		const struct RepositoryControl *control = &controls[i];
+		if (control->width <= 0 || control->height <= 0 || control->x < state->window.left ||
+		    control->y < state->window.top + state->window.borderTop ||
+		    control->x + control->width > state->window.left + state->window.width ||
+		    control->y + control->height > state->window.top + state->window.height - state->window.borderBottom ||
+		    control->x < 0 || control->y < 0 || control->x + control->width > screen->Width ||
+		    control->y + control->height > screen->Height)
+		{
+			printf("FAIL: repository control %d lies outside the client area or screen\n", i);
+			return FALSE;
+		}
+	}
+	if (list->width < state->window.width - 24 || list->height <= state->window.height / 2 ||
+	    list->y + list->height > controls[RP_DRAWER].y ||
+	    controls[RP_DRAWER].y != controls[RP_PATH].y || controls[RP_PATH].y != controls[RP_REMOVE].y ||
+	    controls[RP_DRAWER].x + controls[RP_DRAWER].width > controls[RP_PATH].x ||
+	    controls[RP_PATH].x + controls[RP_PATH].width > controls[RP_REMOVE].x ||
+	    controls[RP_REMOVE].y + controls[RP_REMOVE].height > controls[RP_SAVE].y ||
+	    controls[RP_SAVE].y != controls[RP_CANCEL].y ||
+	    controls[RP_SAVE].x + controls[RP_SAVE].width > controls[RP_CANCEL].x)
+	{
+		puts("FAIL: repository list and action rows do not occupy their expected bands");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+static BOOL clickRepositoryControl(struct IOStdReq *io, struct Screen *screen,
+	const struct RepositoryState *state, int id)
+{
+	const struct RepositoryControl *control = &state->control[id];
+	return click(io, screen, control->x + control->width / 2, control->y + control->height / 2);
+}
+
+static BOOL waitForRepositoryWindow(struct Screen *screen, const char *title, struct WindowState *window)
+{
+	for (int retry = 0; retry < 75; retry++)
+	{
+		if (snapshotWindow(screen, window, title))
+		{
+			Delay(6);
+			return TRUE;
+		}
+		Delay(4);
+	}
+	printf("FAIL: '%s' did not open\n", title);
+	return FALSE;
+}
+
+static BOOL snapshotDrawerField(struct Screen *screen, char *drawer, size_t size, WORD *x, WORD *y)
+{
+	BOOL found = FALSE;
+	ULONG lock = LockIBase(0);
+	for (const struct Window *window = screen->FirstWindow; window; window = window->NextWindow)
+	{
+		if (!window->Title || strcmp(window->Title, drawerPickerTitle))
+			continue;
+		/* A drawers-only ASL requester has a single string gadget. */
+		for (const struct Gadget *gadget = window->FirstGadget; gadget; gadget = gadget->NextGadget)
+		{
+			if ((gadget->GadgetType & (GTYP_SYSGADGET | GTYP_GTYPEMASK)) != GTYP_STRGADGET)
+				continue;
+			const struct StringInfo *info = gadget->SpecialInfo;
+			if (!info || !info->Buffer)
+				continue;
+			snprintf(drawer, size, "%s", info->Buffer);
+			WORD left = gadget->LeftEdge, top = gadget->TopEdge, width = gadget->Width, height = gadget->Height;
+			if (gadget->Flags & GFLG_RELRIGHT)
+				left += window->Width - 1;
+			if (gadget->Flags & GFLG_RELBOTTOM)
+				top += window->Height - 1;
+			if (gadget->Flags & GFLG_RELWIDTH)
+				width += window->Width;
+			if (gadget->Flags & GFLG_RELHEIGHT)
+				height += window->Height;
+			*x = window->LeftEdge + left + width / 2;
+			*y = window->TopEdge + top + height / 2;
+			found = TRUE;
+			break;
+		}
+		break;
+	}
+	UnlockIBase(lock);
+	return found;
+}
+
+static BOOL openFirstPickerRow(struct IOStdReq *io, struct Screen *screen, const struct WindowState *picker)
+{
+	if (!doubleClick(io, screen, picker->left + picker->width / 3, picker->top + picker->borderTop + 9))
+		return FALSE;
+	Delay(8);
+	return TRUE;
+}
+
+static BOOL chooseFixtureVolume(struct IOStdReq *io, struct Screen *screen, const struct WindowState *picker)
+{
+	char drawer[256];
+	WORD x, y;
+	/* The volume list opens a volume on one click. Drawer rows need two. */
+	if (!click(io, screen, picker->left + picker->width / 3, picker->top + picker->borderTop + 9))
+		return FALSE;
+	Delay(8);
+	if (!snapshotDrawerField(screen, drawer, sizeof(drawer), &x, &y))
+		return FALSE;
+	size_t length = strlen(drawer);
+	if (!length || drawer[length - 1] != ':')
+	{
+		printf("FAIL: opening the first volume-list row reached '%s' instead of a volume root\n", drawer);
+		return FALSE;
+	}
+	if (!strcmp(drawer, "IGAMETEST:"))
+		return TRUE;
+
+	/* The volume order can vary with the guest. Navigate to the fixture volume by name. */
+	if (!click(io, screen, x, y))
+		return FALSE;
+	for (size_t i = 0; i < length; i++)
+		if (!gameEditKey(io, 0x4e, 0)) /* Cursor Right */
+			return FALSE;
+	for (size_t i = 0; i < length; i++)
+		if (!gameEditKey(io, 0x41, 0)) /* Backspace */
+			return FALSE;
+	if (!typeGameEditText(io, "IGAMETEST:") || !gameEditKey(io, KEY_RETURN, 0))
+		return FALSE;
+	Delay(8);
+	return TRUE;
+}
+
+enum RepositoryPickerAction { PICK_CANCEL, PICK_FIXTURE_DRAWER, PICK_CURRENT_DRAWER };
+
+static BOOL useRepositoryPicker(struct IOStdReq *io, struct Screen *screen,
+	const struct RepositoryState *state, enum RepositoryPickerAction action)
+{
+	struct WindowState picker;
+	if (!clickRepositoryControl(io, screen, state, RP_DRAWER) ||
+	    !waitForRepositoryWindow(screen, drawerPickerTitle, &picker))
+		return FALSE;
+	/* ASL owns this layout. Use its measured window and inner edges. */
+	if (picker.top + picker.height - picker.borderBottom > screen->Height)
+	{
+		if (!dragVertically(io, screen, picker.left + picker.width / 2,
+		    picker.top + picker.borderTop / 2, 16 - picker.top))
+			return FALSE;
+		Delay(8);
+		if (!snapshotWindow(screen, &picker, drawerPickerTitle))
+			return FALSE;
+	}
+	char drawer[256];
+	WORD x, y;
+	const char *expected = action == PICK_CURRENT_DRAWER ? "IGAMETEST:Added" : "";
+	if (!snapshotDrawerField(screen, drawer, sizeof(drawer), &x, &y) || strcmp(drawer, expected))
+	{
+		printf("FAIL: initial Drawer should contain '%s'\n", expected);
+		return FALSE;
+	}
+	if (action == PICK_FIXTURE_DRAWER)
+	{
+		if (!chooseFixtureVolume(io, screen, &picker) || !openFirstPickerRow(io, screen, &picker))
+			return FALSE;
+		if (!snapshotDrawerField(screen, drawer, sizeof(drawer), &x, &y) || strcmp(drawer, "IGAMETEST:Added"))
+		{
+			puts("FAIL: volume-first navigation did not reach the fixture drawer");
+			return FALSE;
+		}
+	}
+	int buttonX = action == PICK_CANCEL ? picker.width * 8 / 9 : picker.width / 9;
+	return click(io, screen, picker.left + buttonX, picker.top + picker.height - picker.borderBottom - 8) &&
+		waitForGameEditClose(screen, drawerPickerTitle);
+}
+
+static BOOL cancelPickerWithUnavailableDrawer(struct IOStdReq *io, struct Screen *screen,
+	const struct RepositoryState *state)
+{
+	if (!Rename("IGAMETEST:Added", "IGAMETEST:RemovedAdded"))
+	{
+		puts("FAIL: could not move the remembered fixture drawer out of the way");
+		return FALSE;
+	}
+	BOOL cancelled = useRepositoryPicker(io, screen, state, PICK_CANCEL);
+	if (!Rename("IGAMETEST:RemovedAdded", "IGAMETEST:Added"))
+	{
+		puts("FAIL: could not restore the remembered fixture drawer");
+		return FALSE;
+	}
+	return cancelled;
+}
+
+static BOOL openRepositoryPath(struct IOStdReq *io, struct Screen *screen,
+	const struct RepositoryState *state, struct WindowState *path)
+{
+	remove(pathCancelFile);
+	return clickRepositoryControl(io, screen, state, RP_PATH) &&
+		waitForRepositoryWindow(screen, repositoryPathTitle, path);
+}
+
+static BOOL typeRepositoryPath(struct IOStdReq *io, struct Screen *screen,
+	const struct RepositoryState *state, const char *text)
+{
+	struct WindowState path;
+	return openRepositoryPath(io, screen, state, &path) &&
+		typeGameEditText(io, text) && gameEditKey(io, KEY_RETURN, 0) &&
+		waitForGameEditClose(screen, repositoryPathTitle);
+}
+
+static BOOL cancelRepositoryPaths(struct IOStdReq *io, struct Screen *screen,
+	const struct RepositoryState *state)
+{
+	struct WindowState path;
+	if (!openRepositoryPath(io, screen, state, &path) ||
+	    !typeGameEditText(io, "OFFLINE:Cancel") || !gameEditKey(io, 0x42, 0))
+		return FALSE;
+	Delay(8);
+	if (!snapshotWindow(screen, &path, repositoryPathTitle))
+	{
+		puts("FAIL: Tab submitted the repository path");
+		return FALSE;
+	}
+	/* The parent editor's close gadget is left of the narrower path window. */
+	if (!click(io, screen, state->window.left + 5,
+	    state->window.top + state->window.borderTop / 2))
+		return FALSE;
+	Delay(8);
+	FILE *file = fopen(pathCancelFile, "r");
+	int x, y;
+	BOOL ready = file && fscanf(file, "%d %d", &x, &y) == 2;
+	if (file)
+		fclose(file);
+	if (!ready || !snapshotWindow(screen, &path, repositoryPathTitle) ||
+	    !click(io, screen, x, y) || !waitForGameEditClose(screen, repositoryPathTitle))
+		return FALSE;
+	if (!openRepositoryPath(io, screen, state, &path) ||
+	    !typeGameEditText(io, "OFFLINE:Escape") || !gameEditKey(io, 0x45, 0) ||
+	    !waitForGameEditClose(screen, repositoryPathTitle))
+		return FALSE;
+	return openRepositoryPath(io, screen, state, &path) && typeGameEditText(io, "OFFLINE:Close") &&
+		click(io, screen, path.left + 5, path.top + path.borderTop / 2) &&
+		waitForGameEditClose(screen, repositoryPathTitle);
+}
+
+static BOOL repositoryGamesAreUnscanned(void)
+{
+	FILE *file = fopen("IGAMETEST:gameslist.csv", "r");
+	if (!file)
+		return FALSE;
+	char line[700];
+	BOOL clean = TRUE;
+	while (fgets(line, sizeof(line), file))
+		if (strstr(line, addedGameTitle) || strstr(line, existingGameTitle))
+		{
+			clean = FALSE;
+			break;
+		}
+	clean = clean && !ferror(file);
+	fclose(file);
+	if (!clean)
+		puts("FAIL: games were scanned before using Scan Repositories");
+	return clean;
+}
+
+static BOOL exerciseRepositoryCancel(struct IOStdReq *io, struct Screen *screen, struct RepositoryState *state)
+{
+	const char afterPicker[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nIGAMETEST:Added\n";
+	const char afterRemembered[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nIGAMETEST:Added\nIGAMETEST:Added\n";
+	char longPath[256], afterLongPath[sizeof(afterRemembered) + sizeof(longPath)];
+	memset(longPath, 'x', sizeof(longPath) - 1);
+	memcpy(longPath, "OFFLINE:", sizeof("OFFLINE:") - 1);
+	longPath[sizeof(longPath) - 1] = '\0';
+	snprintf(afterLongPath, sizeof(afterLongPath), "%s%s\n", afterRemembered, longPath);
+	if (!openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, state, initialRepositories, -1, FALSE, "open") ||
+	    !checkRepositoryLayout(screen, state) ||
+	    !clickRepositoryControl(io, screen, state, RP_REMOVE) ||
+	    !useRepositoryPicker(io, screen, state, PICK_CANCEL) ||
+	    !expectRepositoryState(screen, state, initialRepositories, -1, FALSE, "picker Cancel") ||
+	    !useRepositoryPicker(io, screen, state, PICK_FIXTURE_DRAWER) ||
+	    !expectRepositoryState(screen, state, afterPicker, -1, TRUE, "picker OK") ||
+	    !useRepositoryPicker(io, screen, state, PICK_CURRENT_DRAWER) ||
+	    !expectRepositoryState(screen, state, afterRemembered, -1, TRUE, "reusing the last drawer") ||
+	    !cancelPickerWithUnavailableDrawer(io, screen, state) ||
+	    !expectRepositoryState(screen, state, afterRemembered, -1, FALSE, "unavailable remembered drawer") ||
+	    !cancelRepositoryPaths(io, screen, state) ||
+	    !expectRepositoryState(screen, state, afterRemembered, -1, FALSE, "path dialog dismissal") ||
+	    !typeRepositoryPath(io, screen, state, longPath) ||
+	    !expectRepositoryState(screen, state, afterLongPath, -1, TRUE, "255-byte path via Return") ||
+	    !clickRepositoryControl(io, screen, state, RP_CANCEL) || !waitForGameEditClose(screen, repositoriesTitle))
+		return FALSE;
+	return expectRepositoriesFile(initialRepositories, "Cancel");
+}
+
+static BOOL exerciseRepositorySave(struct IOStdReq *io, struct Screen *screen, struct RepositoryState *state)
+{
+	if (!openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, state, initialRepositories, -1, FALSE, "reopen after Cancel"))
+		return FALSE;
+	const struct RepositoryControl *list = &state->control[RP_LIST];
+	if (!click(io, screen, list->x + list->width / 3, list->y + 2 + state->window.fontHeight / 2) ||
+	    !expectRepositoryState(screen, state, initialRepositories, 0, FALSE, "select first duplicate") ||
+	    !clickRepositoryControl(io, screen, state, RP_REMOVE) ||
+	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\n", -1, FALSE, "Remove") ||
+	    !useRepositoryPicker(io, screen, state, PICK_FIXTURE_DRAWER) ||
+	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nIGAMETEST:Added\n", -1, TRUE, "new editor picker") ||
+	    !typeRepositoryPath(io, screen, state, "RTEST:") ||
+	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nIGAMETEST:Added\nRTEST:\n", -1, TRUE, "assign via Return") ||
+	    !typeRepositoryPath(io, screen, state, "OFFLINE:Archive") ||
+	    !expectRepositoryState(screen, state, savedRepositories, -1, TRUE, "offline path via Return") ||
+	    !expectRepositoriesFile(initialRepositories, "editing before Save") ||
+	    !clickRepositoryControl(io, screen, state, RP_SAVE) || !waitForGameEditClose(screen, repositoriesTitle))
+		return FALSE;
+	return expectRepositoriesFile(savedRepositories, "Save");
 }
 
 static BOOL exerciseRepositories(struct IOStdReq *io, struct Screen *screen)
 {
-	if (!expectRepositoriesFile("OFFLINE:Archive\n", "startup") ||
-	    !editRepositoriesFixture(io, screen, FALSE) ||
-	    !expectRepositoriesFile("OFFLINE:Archive\n", "Cancel") ||
-	    !editRepositoriesFixture(io, screen, TRUE) ||
-	    !expectRepositoriesFile("IGAMETEST:repo\n", "Save"))
+	struct RepositoryState state;
+	if (!expectRepositoriesFile(initialRepositories, "startup") ||
+	    !exerciseRepositoryCancel(io, screen, &state) ||
+	    !exerciseRepositorySave(io, screen, &state) || !repositoryGamesAreUnscanned())
 		return FALSE;
-	puts("PASS: repository editor cancels changes and saves the resolved path after replacing the old one");
-
-	struct WindowState main;
-	if (!snapshot(screen, &main) ||
-	    !click(io, screen, main.left + 5, main.top + main.borderTop / 2))
-		return FALSE;
-	for (int retry = 0; retry < 30; retry++)
+	/* Keep the typed volume offline until Save. Scan a missing drawer
+	 * under the assign so only iGame's scan error needs dismissal. */
+	if (SystemTags("C:Assign OFFLINE: IGAMETEST:", TAG_DONE) != 0)
 	{
-		if (!snapshot(screen, &main))
-			return TRUE;
-		Delay(4);
+		puts("FAIL: could not assign the offline fixture volume before Scan");
+		return FALSE;
 	}
-	puts("FAIL: iGame stayed open after the repository editor test");
-	return FALSE;
+	if (!dismissOfflineRepository(io, screen) || !waitForSavedList(addedGameTitle) ||
+	    !waitForSavedList(existingGameTitle))
+		return FALSE;
+	puts("PASS: picker, typed paths, selection and Remove, Cancel, Save, and Save followed by scan");
+	return exitWorkflow(io, screen);
 }
 
+static BOOL exerciseRepositoriesRestart(struct IOStdReq *io, struct Screen *screen)
+{
+	struct RepositoryState state;
+	if (!openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, &state, savedRepositories, -1, FALSE, "application restart") ||
+	    !typeRepositoryPath(io, screen, &state, "OFFLINE:AfterRestart") ||
+	    !expectRepositoryState(screen, &state, "BENCH:Empty\nBENCH:Games\nIGAMETEST:Added\nRTEST:\n"
+		"OFFLINE:Archive\nOFFLINE:AfterRestart\n", -1, TRUE, "post-restart draft edit") ||
+	    !click(io, screen, state.window.left + 5, state.window.top + state.window.borderTop / 2) ||
+	    !waitForGameEditClose(screen, repositoriesTitle) || !expectRepositoriesFile(savedRepositories, "editor Close"))
+		return FALSE;
+	puts("PASS: restart loaded the saved rows and the close gadget discarded new edits");
+	return exitWorkflow(io, screen);
+}
+
+#endif
 #endif

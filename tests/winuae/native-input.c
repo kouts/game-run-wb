@@ -1345,8 +1345,8 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 }
 
 #include "settings-input.h"
-#include "repositories-input.h"
 #include "game-edit-input.h"
+#include "repositories-input.h"
 #include "preview-input.h"
 #include "search-parity-input.h"
 
@@ -1719,6 +1719,8 @@ int main(int argc, char **argv)
 			passed = exerciseDisplayRestart(io, screen);
 		else if (!strcmp(mode, "repositories"))
 			passed = exerciseRepositories(io, screen);
+		else if (!strcmp(mode, "repositories-restart"))
+			passed = exerciseRepositoriesRestart(io, screen);
 		else if (!strcmp(mode, "game-edit"))
 			passed = exerciseGameEdit(io, screen);
 		else if (!strcmp(mode, "game-information"))

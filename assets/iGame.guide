@@ -77,7 +77,7 @@ Both editions read ENVARC:igame.prefs before the copy in their own drawer. Chang
 @NODE "FIRST" "Add and launch games"
 @{lindent 3}
 1. Open @{b}Preferences > Repositories...@{ub}.
-2. Add each drawer that holds your installed WHDLoad games or demos. Type the path or choose @{b}Select path...@{ub}, then choose @{b}Add@{ub}.
+2. Choose @{b}Add drawer...@{ub} and confirm each drawer that holds your installed WHDLoad games or demos. Use @{b}Add by path...@{ub} to enter an Amiga assign or an offline volume.
 3. Choose Save to remember these locations.
 4. Open @{b}Actions > Scan Repositories@{ub}. iGame searches those drawers and their subdirectories for .slave files. If the repository list is empty, iGame asks for a drawer to scan once.
 5. Double-click a title to start it. You can also select the row and press Return while the game list has focus.
@@ -161,9 +161,13 @@ iGame looks for ENVARC:igame.prefs first and uses PROGDIR:igame.prefs as a fallb
 
 @NODE "REPOS" "Game repositories"
 @{lindent 3}
-A repository is a drawer iGame scans for installed WHDLoad games. Open @{b}Preferences > Repositories...@{ub}. Type a path or choose @{b}Select path...@{ub}, then choose @{b}Add@{ub}. Select a listed path and choose Remove to take it off the scan list.
+A repository is a drawer iGame scans for installed WHDLoad games. Open @{b}Preferences > Repositories...@{ub}.
 
-Save writes the repository list to repos.prefs in the iGame drawer. Cancel discards your changes. Use @{b}Actions > Scan Repositories@{ub} when you add games to those drawers.
+Choose @{b}Add drawer...@{ub} and confirm a drawer to add it to the list. The picker starts in the last available drawer you added while this editor is open. If that drawer is unavailable or you have yet to add one, the picker lists volumes with a blank Drawer field.
+
+Choose @{b}Add by path...@{ub} to enter a path, an Amiga assign, or a volume that is offline. Press Return or choose Add to accept it. Select a listed path and choose Remove to take it off the list.
+
+Save writes the repository list to repos.prefs in the iGame drawer. Cancel or close the editor to discard your changes. Choose @{b}Actions > Scan Repositories@{ub} to scan the saved drawers.
 @ENDNODE
 
 @NODE "IGDATA" "igame.data files"

@@ -421,3 +421,15 @@ Could not open PROGDIR:iGame.guide.
 MSG_NativeAllGenres (//)
 All genres
 ;
+MSG_BT_RepoAddDrawer (//)
+Add drawer...
+;
+MSG_BT_RepoAddPath (//)
+Add by path...
+;
+MSG_WI_RepoDrawer (//)
+Add Repository Drawer
+;
+MSG_WI_RepoPath (//)
+Add Repository by Path
+;
