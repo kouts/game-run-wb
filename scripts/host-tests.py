@@ -2,6 +2,7 @@
 """Compile host suites or publish the same compiler arguments for clangd."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,11 +14,12 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 UNITY = 'tests/host/fetch-unity.py'
+SCAN_BASELINE = ROOT / 'tests/host/scan-csv-sha256.json'
 SUITES = {
     'saved-list': ('src/slavesList.c', 'tests/host/string-stubs.c', 'tests/host/saved-list.c'),
     'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/slavesList.c', 'src/textSearch.c',
                    'src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/string-stubs.c',
-                   'tests/host/repository.c'),
+                   'tests/host/repository.c', 'tests/host/scan-scale.c'),
     'file-replacement': ('src/fileReplacement.c', 'tests/host/file-replacement.c'),
     'game-list': ('src/gameList.c', 'src/textSearch.c', 'tests/host/game-list.c'),
     'game-launch': ('src/gameLaunch.c', 'src/textSearch.c', 'tests/host/string-stubs.c',
@@ -34,6 +36,10 @@ def env_words(name, default=''):
 def recipe(name):
     command = [*env_words('CC', 'cc'), *FLAGS, *env_words('CFLAGS')]
     sources = SUITES[name]
+    if name == 'repository':
+        command += ['-D_POSIX_C_SOURCE=200809L', '-include', 'tests/host/include/scan-counters.h']
+    if name == 'file-replacement':
+        command += ['-Dfflush=replacementTestFlush', '-Dfclose=replacementTestClose']
     if name == 'native-settings':
         unity = subprocess.check_output([sys.executable, UNITY], cwd=ROOT, text=True).strip()
         command += [f'-I{unity}/src']
@@ -41,7 +47,26 @@ def recipe(name):
     return command, sources
 
 
-def run_suite(name):
+def verify_scan_snapshots(work, extended):
+    expected = json.loads(SCAN_BASELINE.read_text(encoding='utf-8'))
+    if not extended:
+        expected = {name: digest for name, digest in expected.items()
+                    if not name.endswith(('-1000.csv', '-5000.csv'))}
+    snapshots = {path.name: path for path in work.glob('*.csv')}
+    if snapshots.keys() != expected.keys():
+        missing = sorted(expected.keys() - snapshots.keys())
+        unexpected = sorted(snapshots.keys() - expected.keys())
+        raise SystemExit(f'Scan snapshots differ from baseline set (missing {missing}, unexpected {unexpected})')
+    for name in sorted(snapshots):
+        digest = hashlib.sha256(snapshots[name].read_bytes()).hexdigest()
+        if digest != expected[name]:
+            raise SystemExit(f'{name} changed: expected SHA-256 {expected[name]}, got {digest}')
+        if extended:
+            print(f'{name} SHA-256 {digest}')
+    print(f'PASS: {len(expected)} scan CSV snapshots match the baseline')
+
+
+def run_suite(name, scan_scale=False):
     command, sources = recipe(name)
     with tempfile.TemporaryDirectory(prefix=f'igame-{name}-') as directory:
         work = Path(directory)
@@ -50,7 +75,11 @@ def run_suite(name):
                        cwd=ROOT, check=True)
         if name == 'repository':
             (work / 'Repo/Ready').mkdir(parents=True)
-        subprocess.run([str(binary)], cwd=work, check=True)
+            (work / 'Repo/Offline').mkdir()
+        arguments = ['--scan-scale'] if scan_scale else []
+        subprocess.run([str(binary), *arguments], cwd=work, check=True)
+        if name == 'repository':
+            verify_scan_snapshots(work, scan_scale)
 
 
 def native_index_record():
@@ -100,11 +129,14 @@ def compile_database(include_native):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=(*SUITES, 'compdb'))
+    parser.add_argument('operation', choices=(*SUITES, 'compdb', 'scan-scale'),
+                        help='scan-scale runs the repository fixtures up to 5,000 slaves')
     parser.add_argument('--native', action='store_true', help='include the native indexing pilot')
     args = parser.parse_args()
     if args.operation == 'compdb':
         compile_database(args.native)
+    elif args.operation == 'scan-scale':
+        run_suite('repository', scan_scale=True)
     else:
         run_suite(args.operation)
 

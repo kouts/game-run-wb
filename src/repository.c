@@ -1,6 +1,7 @@
 /* Shared repository scanning for the MUI and ReAction frontends. */
 
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,6 +11,197 @@
 #include "repository.h"
 #include "slavesList.h"
 #include "strfuncs.h"
+
+enum { SCAN_BUCKETS = 512, SCAN_ENTRIES_PER_PAGE = 64 };
+enum ScanKey { SCAN_PATH_KEY, SCAN_TITLE_KEY, SCAN_KEYS };
+
+#ifndef SCAN_INDEX_CALLOC
+#define SCAN_INDEX_CALLOC(key, count, size) calloc(count, size)
+#endif
+enum { METADATA_PREFIX_ENTRIES = 4 };
+
+struct ScanDirEntry
+{
+	char name[sizeof(((struct FileInfoBlock *)0)->fib_FileName)];
+	LONG type;
+};
+
+struct ScanPrefix
+{
+	struct ScanDirEntry entries[METADATA_PREFIX_ENTRIES];
+	BOOL inUse;
+};
+
+struct ScanEntry
+{
+	slavesList *game;
+	uint32_t hash;
+	struct ScanEntry *next;
+};
+
+struct ScanPage
+{
+	struct ScanPage *next;
+	unsigned int used;
+	struct ScanEntry entries[SCAN_ENTRIES_PER_PAGE];
+};
+
+struct ScanTable
+{
+	struct ScanEntry **buckets;
+	struct ScanPage *page;
+};
+
+struct ScanIndex
+{
+	struct ScanTable tables[SCAN_KEYS];
+};
+
+static uint32_t scanKeyHash(const char *key)
+{
+	uint32_t hash = 5381;
+	for (; *key; key++)
+		hash = ((hash << 5) + hash) ^ (unsigned char)*key;
+	return hash;
+}
+
+static void freeScanTable(struct ScanTable *table)
+{
+	while (table->page)
+	{
+		struct ScanPage *page = table->page;
+		table->page = page->next;
+		free(page);
+	}
+	free(table->buckets);
+	table->buckets = NULL;
+}
+
+static void freeScanIndex(struct ScanIndex *index)
+{
+	freeScanTable(&index->tables[SCAN_PATH_KEY]);
+	freeScanTable(&index->tables[SCAN_TITLE_KEY]);
+}
+
+static slavesList *findScanGame(const struct ScanTable *paths, char *path, uint32_t hash)
+{
+	if (!paths->buckets)
+		return slavesListSearchByPath(path, MAX_PATH_SIZE);
+	for (const struct ScanEntry *entry = paths->buckets[hash % SCAN_BUCKETS]; entry; entry = entry->next)
+		if (entry->hash == hash && !strncmp(entry->game->path, path, MAX_PATH_SIZE))
+			return entry->game;
+	return NULL;
+}
+
+static void rememberScanGame(struct ScanIndex *index, enum ScanKey key, slavesList *game, uint32_t hash)
+{
+	struct ScanTable *table = &index->tables[key];
+	if (!table->buckets)
+		return;
+	if (!table->page || table->page->used == SCAN_ENTRIES_PER_PAGE)
+	{
+		struct ScanPage *page = SCAN_INDEX_CALLOC(key, 1, sizeof(*page));
+		if (!page)
+		{
+			freeScanTable(table);
+			return;
+		}
+		page->next = table->page;
+		table->page = page;
+	}
+	struct ScanEntry **bucket = &table->buckets[hash % SCAN_BUCKETS];
+	struct ScanEntry *entry = &table->page->entries[table->page->used++];
+	*entry = (struct ScanEntry){ game, hash, *bucket };
+	*bucket = entry;
+}
+
+static void registerScanTitle(struct ScanIndex *index, slavesList *game, BOOL countInstances)
+{
+	const struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
+	if (!titles->buckets)
+	{
+		if (countInstances)
+			slavesListCountInstancesByTitle(game);
+		return;
+	}
+
+	uint32_t hash = scanKeyHash(game->title);
+	if (countInstances)
+	{
+		/* The path lookup already missed, so every matching row contributes. */
+		game->instance = 0;
+		for (const struct ScanEntry *entry = titles->buckets[hash % SCAN_BUCKETS]; entry; entry = entry->next)
+			if (entry->hash == hash && !strncmp(entry->game->title, game->title, MAX_SLAVE_TITLE_SIZE))
+				game->instance++;
+	}
+	rememberScanGame(index, SCAN_TITLE_KEY, game, hash);
+}
+
+static struct ScanEntry **findScanTitleLink(const struct ScanTable *titles, const slavesList *game)
+{
+	if (!titles->buckets)
+		return NULL;
+	uint32_t hash = scanKeyHash(game->title);
+	struct ScanEntry **link = &titles->buckets[hash % SCAN_BUCKETS];
+	while (*link && (*link)->game != game)
+		link = &(*link)->next;
+	return *link ? link : NULL;
+}
+
+static void refreshScanTitle(struct ScanTable *titles, struct ScanEntry **oldLink)
+{
+	if (!oldLink)
+		return;
+	struct ScanEntry *entry = *oldLink;
+	uint32_t hash = scanKeyHash(entry->game->title);
+	unsigned int bucket = hash % SCAN_BUCKETS;
+	if (bucket != entry->hash % SCAN_BUCKETS)
+	{
+		*oldLink = entry->next;
+		entry->next = titles->buckets[bucket];
+		titles->buckets[bucket] = entry;
+	}
+	entry->hash = hash;
+}
+
+static void initScanPaths(struct ScanIndex *index)
+{
+	struct ScanTable *paths = &index->tables[SCAN_PATH_KEY];
+	paths->buckets = SCAN_INDEX_CALLOC(SCAN_PATH_KEY, SCAN_BUCKETS, sizeof(*paths->buckets));
+	for (slavesList *game = getSlavesListHead(); paths->buckets && game; game = game->next)
+	{
+		/* A duplicate saved path resolves to the first row, including deleted rows. */
+		uint32_t hash = scanKeyHash(game->path);
+		if (!findScanGame(paths, game->path, hash))
+			rememberScanGame(index, SCAN_PATH_KEY, game, hash);
+	}
+}
+
+static void initScanTitles(struct ScanIndex *index)
+{
+	struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
+	titles->buckets = SCAN_INDEX_CALLOC(SCAN_TITLE_KEY, SCAN_BUCKETS, sizeof(*titles->buckets));
+	for (slavesList *game = getSlavesListHead(); titles->buckets && game; game = game->next)
+		rememberScanGame(index, SCAN_TITLE_KEY, game, scanKeyHash(game->title));
+}
+
+static void initScanIndex(struct ScanIndex *index)
+{
+	initScanPaths(index);
+	initScanTitles(index);
+}
+
+static slavesList *allocScanGame(struct ScanIndex *index)
+{
+	slavesList *game = calloc(1, sizeof(*game));
+	if (!game)
+	{
+		/* Required scan allocations can use the optional tables' memory. */
+		freeScanIndex(index);
+		game = calloc(1, sizeof(*game));
+	}
+	return game;
+}
 
 BOOL isSlaveFile(const char *path)
 {
@@ -68,14 +260,17 @@ static BOOL makePath(char *result, const char *drawer, const char *name)
 		AddPart(result, name, MAX_PATH_SIZE);
 }
 
-static LONG registerGame(char *path, char *drawerName, const slavesList *metadata,
+static LONG registerGame(struct ScanIndex *index, char *path, char *drawerName, const slavesList *metadata,
 	const igame_settings *settings, BOOL refreshTitles)
 {
-	slavesList *game = slavesListSearchByPath(path, MAX_PATH_SIZE);
+	uint32_t pathHash = scanKeyHash(path);
+	slavesList *game = findScanGame(&index->tables[SCAN_PATH_KEY], path, pathHash);
 	if (game)
 	{
-		if (isSlaveFile(path))
+		if (isSlaveFile(path) && (metadata || (!settings->useIgameDataTitle && refreshTitles)))
 		{
+			struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
+			struct ScanEntry **oldLink = findScanTitleLink(titles, game);
 			if (metadata)
 			{
 				strlcpy(game->title, metadata->title, sizeof(game->title));
@@ -86,13 +281,14 @@ static LONG registerGame(char *path, char *drawerName, const slavesList *metadat
 				if (metadata->chipset[0])
 					strlcpy(game->chipset, metadata->chipset, sizeof(game->chipset));
 			}
-			else if (!settings->useIgameDataTitle && refreshTitles)
+			else
 				makeTitle(game, drawerName, settings);
+			refreshScanTitle(titles, oldLink);
 		}
 		return 0;
 	}
 
-	game = calloc(1, sizeof(*game));
+	game = allocScanGame(index);
 	if (!game)
 		return ERROR_NO_FREE_STORE;
 
@@ -108,17 +304,65 @@ static LONG registerGame(char *path, char *drawerName, const slavesList *metadat
 	}
 	if (!game->genre[0])
 		strlcpy(game->genre, "Unknown", sizeof(game->genre));
-	game->exists = 1;
-	if (isSlaveFile(path))
-		slavesListCountInstancesByTitle(game);
+	registerScanTitle(index, game, isSlaveFile(path));
 	slavesListAddTail(game);
+	rememberScanGame(index, SCAN_PATH_KEY, game, pathHash);
 	return 0;
 }
 
-static LONG scanDrawer(BPTR lock, const igame_settings *settings, BOOL refreshTitles,
-	void (*progress)(const char *))
+/* Keep the FIB at the last ExNext position while the prefix is replayed. */
+static BOOL prefetchMetadataEntries(BPTR lock, struct FileInfoBlock *info, struct ScanDirEntry *prefix,
+	unsigned int *count, LONG *listingError)
+{
+	while (*count < METADATA_PREFIX_ENTRIES)
+	{
+		if (!ExNext(lock, info))
+		{
+			*listingError = IoErr();
+			return TRUE;
+		}
+		struct ScanDirEntry *entry = &prefix[(*count)++];
+		strcpy(entry->name, info->fib_FileName);
+		entry->type = info->fib_DirEntryType;
+		if (strlen(entry->name) == sizeof(DEFAULT_IGAMEDATA_FILE) - 1 &&
+		    strcasestr(entry->name, DEFAULT_IGAMEDATA_FILE) == entry->name)
+			break;
+	}
+	return FALSE;
+}
+
+static void releaseScanPrefix(struct ScanPrefix **prefix)
+{
+	(*prefix)->inUse = FALSE;
+	*prefix = NULL;
+}
+
+static BPTR lockScanChild(BPTR parent, const char *name, const char *path)
+{
+	if (!name[0] || strchr(name, ':') || strchr(name, '/'))
+		return Lock(path, SHARED_LOCK);
+
+	BPTR previous = CurrentDir(parent);
+	BPTR child = Lock(name, SHARED_LOCK);
+	LONG error = child ? 0 : IoErr();
+	CurrentDir(previous);
+	if (child)
+		return child;
+
+	/* Some handlers may require the qualified path. Its error is authoritative. */
+	SetIoErr(error);
+	return Lock(path, SHARED_LOCK);
+}
+
+static LONG scanDrawer(struct ScanIndex *index, struct ScanPrefix *scratch, BPTR lock, const char *childPath,
+	const igame_settings *settings, BOOL refreshTitles, void (*progress)(const char *))
 {
 	struct FileInfoBlock *info = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+	if (!info)
+	{
+		freeScanIndex(index);
+		info = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+	}
 	if (!info)
 		return ERROR_NO_FREE_STORE;
 
@@ -129,27 +373,54 @@ static LONG scanDrawer(BPTR lock, const igame_settings *settings, BOOL refreshTi
 	} *names = malloc(sizeof(*names));
 	if (!names)
 	{
+		freeScanIndex(index);
+		names = malloc(sizeof(*names));
+	}
+	if (!names)
+	{
 		FreeDosObject(DOS_FIB, info);
 		return ERROR_NO_FREE_STORE;
 	}
 
 	LONG error = 0;
 	slavesList *metadata = NULL;
-	if (!Examine(lock, info) || !NameFromLock(lock, names->drawer, sizeof(names->drawer)))
+	struct ScanPrefix *prefix = NULL;
+	unsigned int prefixCount = 0, prefixIndex = 0;
+	BOOL listingEnded = FALSE;
+	LONG listingError = 0;
+	if (!Examine(lock, info))
 		error = IoErr();
-	else if (info->fib_DirEntryType <= 0)
+	else if (childPath && info->fib_DirEntryType == ST_USERDIR &&
+		!strcmp(FilePart(childPath), info->fib_FileName))
+	{
+		/* The path used for Lock already joins the canonical parent and the stored name. */
+		strcpy(names->drawer, childPath);
+	}
+	else if (!NameFromLock(lock, names->drawer, sizeof(names->drawer)))
+		error = IoErr();
+	if (!error && info->fib_DirEntryType <= 0)
 		error = ERROR_OBJECT_WRONG_TYPE;
 
 	if (!error)
 	{
 		strlcpy(names->drawerName, info->fib_FileName, sizeof(names->drawerName));
-		if (settings->useIgameDataTitle && makePath(names->path, names->drawer, DEFAULT_IGAMEDATA_FILE))
+		BOOL probeMetadata = settings->useIgameDataTitle &&
+			makePath(names->path, names->drawer, DEFAULT_IGAMEDATA_FILE);
+		if (probeMetadata && scratch && !scratch->inUse)
+		{
+			prefix = scratch;
+			prefix->inUse = TRUE;
+			listingEnded = prefetchMetadataEntries(lock, info, prefix->entries, &prefixCount, &listingError);
+			/* A partial or failed listing cannot prove that the name is absent. */
+			probeMetadata = !listingEnded || listingError != ERROR_NO_MORE_ENTRIES;
+		}
+		if (probeMetadata)
 		{
 			BPTR metadataLock = Lock(names->path, SHARED_LOCK);
 			if (metadataLock)
 			{
 				UnLock(metadataLock);
-				metadata = calloc(1, sizeof(*metadata));
+				metadata = allocScanGame(index);
 				if (!metadata)
 					error = ERROR_NO_FREE_STORE;
 				else
@@ -163,34 +434,57 @@ static LONG scanDrawer(BPTR lock, const igame_settings *settings, BOOL refreshTi
 
 	if (progress)
 		progress(names->drawer);
-	while (ExNext(lock, info))
+	for (;;)
 	{
-		LONG entryError = 0;
-		if (info->fib_DirEntryType == ST_USERDIR &&
-		    strcmp(info->fib_FileName, "data") && strcmp(info->fib_FileName, "Data"))
+		const char *entryName;
+		LONG entryType;
+		if (prefixIndex < prefixCount)
 		{
-			if (!makePath(names->path, names->drawer, info->fib_FileName))
+			const struct ScanDirEntry *entry = &prefix->entries[prefixIndex++];
+			entryName = entry->name;
+			entryType = entry->type;
+		}
+		else
+		{
+			if (listingEnded)
+				break;
+			if (!ExNext(lock, info))
+			{
+				listingError = IoErr();
+				break;
+			}
+			entryName = info->fib_FileName;
+			entryType = info->fib_DirEntryType;
+		}
+
+		LONG entryError = 0;
+		if (entryType == ST_USERDIR && strcmp(entryName, "data") && strcmp(entryName, "Data"))
+		{
+			if (!makePath(names->path, names->drawer, entryName))
 				entryError = ERROR_LINE_TOO_LONG;
 			else
 			{
-				BPTR child = Lock(names->path, SHARED_LOCK);
+				/* The child can reuse the final slot once its path is copied. */
+				if (prefix && prefixIndex == prefixCount)
+					releaseScanPrefix(&prefix);
+				BPTR child = lockScanChild(lock, entryName, names->path);
 				if (child)
 				{
-					entryError = scanDrawer(child, settings, refreshTitles, progress);
+					entryError = scanDrawer(index, scratch, child, names->path, settings, refreshTitles, progress);
 					UnLock(child);
 				}
 				else
 					entryError = IoErr();
 			}
 		}
-		else if (info->fib_DirEntryType < 0 && isSlaveFile(info->fib_FileName))
+		else if (entryType < 0 && isSlaveFile(entryName))
 		{
-			if (makePath(names->path, names->drawer, info->fib_FileName))
-				entryError = registerGame(names->path, names->drawerName, metadata, settings, refreshTitles);
+			if (makePath(names->path, names->drawer, entryName))
+				entryError = registerGame(index, names->path, names->drawerName, metadata, settings, refreshTitles);
 			else
 				entryError = ERROR_LINE_TOO_LONG;
 		}
-		else if (metadata && metadata->path[0] && !strcmp(info->fib_FileName, DEFAULT_IGAMEDATA_FILE))
+		else if (metadata && metadata->path[0] && !strcmp(entryName, DEFAULT_IGAMEDATA_FILE))
 		{
 			if (makePath(names->path, names->drawer, metadata->path))
 			{
@@ -198,7 +492,7 @@ static LONG scanDrawer(BPTR lock, const igame_settings *settings, BOOL refreshTi
 				if (executable)
 				{
 					UnLock(executable);
-					entryError = registerGame(names->path, names->drawerName, metadata, settings, refreshTitles);
+					entryError = registerGame(index, names->path, names->drawerName, metadata, settings, refreshTitles);
 				}
 			}
 		}
@@ -209,32 +503,67 @@ static LONG scanDrawer(BPTR lock, const igame_settings *settings, BOOL refreshTi
 		}
 		if (!error)
 			error = entryError;
+		if (prefix && prefixIndex == prefixCount)
+			releaseScanPrefix(&prefix);
 	}
 
-	if (!error && IoErr() != ERROR_NO_MORE_ENTRIES)
-		error = IoErr();
+	if (!error && listingError != ERROR_NO_MORE_ENTRIES)
+		error = listingError;
 cleanup:
+	if (prefix)
+		releaseScanPrefix(&prefix);
 	free(metadata);
 	free(names);
 	FreeDosObject(DOS_FIB, info);
 	return error;
 }
 
-LONG scanGameRepository(const char *path, const igame_settings *settings,
+static LONG repositoryDiskType(BPTR lock)
+{
+	/* Info needs four-byte alignment even when the 68k stack is only word-aligned. */
+	union {
+		struct InfoData direct;
+		struct { unsigned short pad; struct InfoData data; } shifted;
+	} storage;
+	struct InfoData *info = &storage.direct;
+	if ((uintptr_t)info & 3)
+		info = &storage.shifted.data;
+	if ((uintptr_t)info & 3)
+		return 0;
+	return Info(lock, info) ? info->id_DiskType : 0;
+}
+
+static LONG scanRepository(struct ScanIndex *index, const char *path, const igame_settings *settings,
 	BOOL refreshTitles, void (*progress)(const char *))
 {
 	BPTR lock = Lock(path, SHARED_LOCK);
 	if (!lock)
 		return IoErr();
 
-	LONG error = scanDrawer(lock, settings, refreshTitles, progress);
+	LONG diskType = settings->useIgameDataTitle ? repositoryDiskType(lock) : 0;
+	struct ScanPrefix scratch;
+	scratch.inUse = FALSE;
+	struct ScanPrefix *prefix = (diskType == ID_INTER_FFS_DISK || diskType == ID_LONG_FFS_DISK) ? &scratch : NULL;
+	LONG error = scanDrawer(index, prefix, lock, NULL, settings, refreshTitles, progress);
 	UnLock(lock);
+	return error;
+}
+
+LONG scanGameRepository(const char *path, const igame_settings *settings,
+	BOOL refreshTitles, void (*progress)(const char *))
+{
+	struct ScanIndex index = {0};
+	initScanIndex(&index);
+	LONG error = scanRepository(&index, path, settings, refreshTitles, progress);
+	freeScanIndex(&index);
 	return error;
 }
 
 struct RepositoryScanResult scanRepositories(const repos_list *repositories, const char *drawer,
 	igame_settings *settings, BOOL canSave)
 {
+	struct ScanIndex index = {0};
+	initScanIndex(&index);
 	int setup = nativeScanSetup(settings);
 	BOOL refreshTitles = settings->lastScanSetup != setup;
 	LONG firstError = 0;
@@ -242,7 +571,7 @@ struct RepositoryScanResult scanRepositories(const repos_list *repositories, con
 	{
 		for (const repos_list *repo = repositories; repo; repo = repo->next)
 		{
-			LONG error = scanGameRepository(repo->repo, settings, refreshTitles, NULL);
+			LONG error = scanRepository(&index, repo->repo, settings, refreshTitles, NULL);
 			if (error == ERROR_NO_FREE_STORE)
 			{
 				firstError = error;
@@ -253,7 +582,8 @@ struct RepositoryScanResult scanRepositories(const repos_list *repositories, con
 		}
 	}
 	else
-		firstError = scanGameRepository(drawer, settings, refreshTitles, NULL);
+		firstError = scanRepository(&index, drawer, settings, refreshTitles, NULL);
+	freeScanIndex(&index);
 
 	if (!firstError)
 		settings->lastScanSetup = setup;

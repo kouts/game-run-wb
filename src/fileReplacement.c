@@ -42,6 +42,9 @@ struct ReplacementResult replaceFileContents(const struct ReplacementPaths *path
 		return (struct ReplacementResult) {0};
 
 	BOOL success = write(file, data);
+	/* vclib can leave a flush failure on the stream without returning it. */
+	if (success && (fflush(file) != 0 || ferror(file)))
+		success = FALSE;
 	if (fclose(file) != 0)
 		success = FALSE;
 

@@ -8,11 +8,44 @@
 
 #include "fileReplacement.h"
 
+#undef fflush
+#undef fclose
+int fflush(FILE *);
+int fclose(FILE *);
+
 static const struct ReplacementPaths paths = { "current", "previous", "staged" };
-enum Failure { NO_FAILURE, WRITE_FAILURE, CLOSE_FAILURE, PROMOTION_FAILURE, ROLLBACK_FAILURE };
+enum Failure { NO_FAILURE, WRITE_FAILURE, FLUSH_FAILURE, CLOSE_FAILURE, PROMOTION_FAILURE, ROLLBACK_FAILURE };
 static enum Failure fault;
 static const char *failInspect;
 static BOOL loseBackupOnDiscard;
+static FILE *stageStream;
+
+int replacementTestFlush(FILE *file)
+{
+	int result = fflush(file);
+	if (file == stageStream && fault == FLUSH_FAILURE)
+	{
+		assert(result == EOF && ferror(file));
+		return 0;
+	}
+	return result;
+}
+
+int replacementTestClose(FILE *file)
+{
+	BOOL staged = file == stageStream;
+	if (staged)
+		stageStream = NULL;
+	int result = fclose(file);
+	if (staged && fault == FLUSH_FAILURE)
+		return 0;
+	if (staged && fault == CLOSE_FAILURE)
+	{
+		assert(result == 0);
+		return EOF;
+	}
+	return result;
+}
 
 static enum ReplacementStatus errorStatus(void)
 {
@@ -66,9 +99,10 @@ static void checkFixture(const char *path, const char *contents)
 
 static BOOL writeStage(FILE *file, const void *data)
 {
+	stageStream = file;
 	assert(fputs(data, file) >= 0);
-	/* Simulate a failing flush at fclose after stdio accepted buffered bytes. */
-	if (fault == CLOSE_FAILURE)
+	/* Make the pending buffered write fail at the next flush. */
+	if (fault == FLUSH_FAILURE)
 		assert(close(fileno(file)) == 0);
 	return fault != WRITE_FAILURE;
 }
@@ -148,6 +182,6 @@ int main(void)
 {
 	checkInterruptedStates();
 	checkSave();
-	puts("PASS: replacement recovery, stage open and write failures, close failure and promotion rollback");
+	puts("PASS: replacement recovery, stage open, write, flush and close failures, and promotion rollback");
 	return 0;
 }

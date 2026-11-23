@@ -103,3 +103,54 @@ pinned in [`scenarios.py`](tests/winuae/scenarios.py). The maintainer's
 local `../iGame` checkout contains those revisions on `reaction-port`.
 Set `IGAME_MUI_REFERENCE` if your checkout is elsewhere and run
 `make doctor DOCTOR_SCOPE=guest` to check the pins.
+
+## Scan benchmarks
+
+Run the host scan fixtures at 200, 1,000 and 5,000 entries with
+`python3 scripts/host-tests.py scan-scale`. The command reports comparison
+counts and checks the saved CSVs against their baseline SHA-256 values.
+
+For guest timings, use a private whole-disk RDB image with a bootable Workbench
+partition first and a `BENCH:` partition containing `Games` second. Install MUI
+and its required classes on the boot partition when comparing the original
+iGame. Prepare a PAL 68020 A1200 profile with cycle-exact timing, JIT off,
+onboard IDE unit 0 and enough Fast RAM for the fixture. In both `hardfile2`
+and `uaehf0`, replace the image path with `@DISK@`. Use `@CONTROL@` in both
+`filesystem2` and `uaehf1` for the `IGAMETEST:` control directory. Set
+`use_gui=no`. Keep the ROM, profile and disk images outside the checkout.
+
+```sh
+python3 tests/winuae/bench.py --profile bench.uae --image library.hdf \
+  --expected-paths expected-slaves.txt \
+  --build baseline=/path/to/baseline/iGame \
+  --build candidate=/path/to/candidate/iGame \
+  --build upstream=/path/to/iGame-v2.6.1/iGame \
+  --same-csv baseline candidate
+```
+
+The expected-paths file lists one `BENCH:Games/...` guest path per line.
+The runner uses fresh image copies, an empty saved list, and identical scan
+preferences. Each sample measures the time from the scan shortcut to the
+first readable, complete CSV. It checks the CSV against the paths and
+records timing and memory in the printed directory's `report.json`. The
+default is five samples per build. Use the original release executable for
+the upstream arm. Its default executable targets the 68000.
+To recover an interrupted series, rerun the command with
+`--resume RUN_DIRECTORY`. The runner checks the input hashes and reuses the
+original driver and completed samples. A retry starts from a fresh copy.
+
+Measure sequential reads and writes on a separate image copy, or build
+an iGame 68K phase probe from an isolated source copy.
+
+```sh
+python3 tests/winuae/calibrate_disk.py --profile bench.uae --image library.hdf
+python3 tests/winuae/build_scan_probe.py /path/to/probe/iGame
+```
+
+Build again with `--timer-only` to estimate detailed probe overhead. Run
+the probes separately from the release binaries and add `--probe BUILD`
+to require phase records for each probe build. Detailed probes report
+directory calls individually. Add `--use-metadata` to include the default
+`igame.data` lookup and parsing. WinUAE timings describe
+the saved profile and host. Measuring a physical A1200 with the same
+workload is needed to establish hardware timing.

@@ -43,7 +43,8 @@ static BOOL addGameRow(void *context, slavesList *game, const char *title, BOOL 
 	struct Node *row = AllocListBrowserNode(COLUMN_COUNT,
 		LBNA_UserData, game,
 		LBNA_Column, COL_TITLE,
-		LBNCA_CopyText, TRUE,
+		/* Only the per-game title fields outlive this callback. */
+		LBNCA_CopyText, title != game->title && title != game->user_title,
 		LBNCA_Text, title,
 		LBNA_Column, COL_YEAR,
 		LBNCA_CopyInteger, TRUE,
@@ -130,9 +131,10 @@ static BOOL addGenreRow(struct List *rows, const char *label, const char *genre)
 	return TRUE;
 }
 
-static BOOL buildGenreRows(struct List *rows)
+static BOOL buildGenreRows(struct List *rows, const slavesList *edited)
 {
-	for (const slavesList *game = getSlavesListHead(); game; game = game->next)
+	const slavesList *end = edited ? edited->next : NULL;
+	for (const slavesList *game = edited ? edited : getSlavesListHead(); game != end; game = game->next)
 		if (!rememberGenre(game->genre))
 			return FALSE;
 	if (!readGenreFile() || !rememberGenre(GetMBString(MSG_UnknownGenre)))
@@ -147,7 +149,8 @@ static BOOL buildGenreRows(struct List *rows)
 	return TRUE;
 }
 
-static BOOL refreshGenres(struct NativeListView *view, struct Window *window, BOOL keepSelection)
+static BOOL refreshGenres(struct NativeListView *view, struct Window *window, BOOL keepSelection,
+	const slavesList *edited)
 {
 	if (!view->genres)
 		return TRUE;
@@ -155,7 +158,7 @@ static BOOL refreshGenres(struct NativeListView *view, struct Window *window, BO
 	SetGadgetAttrs((struct Gadget *)view->genres, window, NULL, LISTBROWSER_Labels, ~0UL, TAG_DONE);
 	FreeListBrowserList(&view->genreRows);
 	/* As in MUI, choices stay available until restart even when their games change genre. */
-	if (!buildGenreRows(&view->genreRows))
+	if (!buildGenreRows(&view->genreRows, edited))
 		return FALSE;
 	LONG selected = rowIndexForData(&view->genreRows, genre);
 	if (selected < 0)
@@ -174,9 +177,10 @@ static BOOL addChipsetLabel(struct List *labels, const char *name, const char *c
 	return TRUE;
 }
 
-static BOOL buildChipsetLabels(struct List *labels)
+static BOOL buildChipsetLabels(struct List *labels, const slavesList *edited)
 {
-	for (const slavesList *game = getSlavesListHead(); game; game = game->next)
+	const slavesList *end = edited ? edited->next : NULL;
+	for (const slavesList *game = edited ? edited : getSlavesListHead(); game != end; game = game->next)
 		if (!addChipsetInList(game->chipset))
 			return FALSE;
 	if (!addChipsetLabel(labels, GetMBString(MSG_NativeAllChipsets), NULL))
@@ -194,7 +198,7 @@ static void freeChipsetLabels(struct List *labels)
 		FreeChooserNode(label);
 }
 
-static BOOL refreshChipsets(struct NativeListView *view, struct Window *window)
+static BOOL refreshChipsets(struct NativeListView *view, struct Window *window, const slavesList *edited)
 {
 	if (!view->chipsets)
 		return TRUE;
@@ -203,7 +207,7 @@ static BOOL refreshChipsets(struct NativeListView *view, struct Window *window)
 	SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
 	freeChipsetLabels(&view->chipsetLabels);
 	/* MUI retains known chipset choices in first-seen order until restart. */
-	if (!buildChipsetLabels(&view->chipsetLabels))
+	if (!buildChipsetLabels(&view->chipsetLabels, edited))
 		return FALSE;
 	SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL,
 		CHOOSER_Labels, &view->chipsetLabels, CHOOSER_Selected, selected, TAG_DONE);
@@ -257,7 +261,7 @@ BOOL buildNativeList(struct NativeListView *view, ULONG group, BOOL sidePanel)
 	struct GameListRows built = visitGameList(&view->state, &initial, getSlavesListHead(),
 		NULL, addGameRow, &view->rows);
 	if (!built.complete ||
-	    (sidePanel && (!buildGenreRows(&view->genreRows) || !buildChipsetLabels(&view->chipsetLabels))))
+	    (sidePanel && (!buildGenreRows(&view->genreRows, NULL) || !buildChipsetLabels(&view->chipsetLabels, NULL))))
 		return FALSE;
 
 	view->columns = AllocLBColumnInfo(COLUMN_COUNT,
@@ -301,8 +305,10 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 	if (event == GAME_LIST_TOGGLE_HIDDEN && view->genres)
 		SetGadgetAttrs((struct Gadget *)view->genres, window, NULL,
 			GA_Disabled, view->state.hiddenOnly, TAG_DONE);
+	/* Every changed genre or chipset must be learned here from its edited row or a full scan. */
+	const slavesList *choiceGame = event == GAME_LIST_EDIT ? edited : NULL;
 	if (change.reloadChoices &&
-	    (!refreshGenres(view, window, change.keepGenre) || !refreshChipsets(view, window)))
+	    (!refreshGenres(view, window, change.keepGenre, choiceGame) || !refreshChipsets(view, window, choiceGame)))
 		return NATIVE_LIST_ERROR;
 
 	ULONG selectedGroup = GROUP_SHOWALL;
@@ -319,7 +325,7 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 		change.reselect, addGameRow, &view->rows);
 	if (!built.complete)
 		return NATIVE_LIST_ERROR;
-	SetGadgetAttrs((struct Gadget *)view->games, window, NULL,
+	SetGadgetAttrs((struct Gadget *)view->games, NULL, NULL,
 		LISTBROWSER_Labels, &view->rows, LISTBROWSER_Selected, -1, LISTBROWSER_Top, 0,
 		TAG_DONE);
 	sortNativeList(view, window);

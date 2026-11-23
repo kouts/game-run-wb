@@ -11,6 +11,7 @@ enum {
 	MODE_OLDFILE = 1005,
 	RETURN_WARN = 5,
 	ST_USERDIR = 2,
+	ST_LINKDIR = 4,
 	ST_FILE = -3,
 	ERROR_NO_FREE_STORE = 103,
 	ERROR_OBJECT_IN_USE = 202,
@@ -18,7 +19,12 @@ enum {
 	ERROR_LINE_TOO_LONG = 120,
 	ERROR_OBJECT_WRONG_TYPE = 212,
 	ERROR_NO_MORE_ENTRIES = 232,
+	ID_FFS_DISK = 0x444F5301,
+	ID_INTER_FFS_DISK = 0x444F5303,
+	ID_LONG_FFS_DISK = 0x444F5307,
 };
+
+struct InfoData { LONG id_DiskType; };
 
 struct FileInfoBlock {
 	char fib_FileName[108];
@@ -29,6 +35,8 @@ struct FileInfoBlock {
 BPTR Lock(const char *, LONG);
 void UnLock(BPTR);
 LONG IoErr(void);
+LONG SetIoErr(LONG);
+BOOL Info(BPTR, struct InfoData *);
 void *AllocDosObject(ULONG, void *);
 void FreeDosObject(ULONG, void *);
 BOOL Examine(BPTR, struct FileInfoBlock *);

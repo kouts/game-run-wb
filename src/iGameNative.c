@@ -583,7 +583,7 @@ int main(void)
 	}
 	if (file)
 	{
-		int error = slavesListReadCSV(file, &skippedRows);
+		int error = readSavedList(file, &skippedRows);
 		fclose(file);
 		if (error)
 		{

@@ -15,6 +15,7 @@ struct NativePreview
 	struct Hook renderHook;
 	ULONG width, height;
 	ULONG pictureWidth, pictureHeight;
+	struct Screen *defaultScreen;
 };
 
 void configureNativePreview(struct NativePreview *preview, Object *windowObject,
