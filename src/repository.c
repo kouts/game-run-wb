@@ -83,8 +83,9 @@ static void freeScanIndex(struct ScanIndex *index)
 	freeScanTable(&index->tables[SCAN_TITLE_KEY]);
 }
 
-static slavesList *findScanGame(const struct ScanTable *paths, char *path, uint32_t hash)
+static slavesList *findScanGame(const struct ScanIndex *index, char *path, uint32_t hash)
 {
+	const struct ScanTable *paths = &index->tables[SCAN_PATH_KEY];
 	if (!paths->buckets)
 		return slavesListSearchByPath(path, MAX_PATH_SIZE);
 	for (const struct ScanEntry *entry = paths->buckets[hash % SCAN_BUCKETS]; entry; entry = entry->next)
@@ -172,7 +173,7 @@ static void initScanPaths(struct ScanIndex *index)
 	{
 		/* A duplicate saved path resolves to the first row, including deleted rows. */
 		uint32_t hash = scanKeyHash(game->path);
-		if (!findScanGame(paths, game->path, hash))
+		if (!findScanGame(index, game->path, hash))
 			rememberScanGame(index, SCAN_PATH_KEY, game, hash);
 	}
 }
@@ -260,31 +261,42 @@ static BOOL makePath(char *result, const char *drawer, const char *name)
 		AddPart(result, name, MAX_PATH_SIZE);
 }
 
+static void retitleRegisteredGame(struct ScanIndex *index, slavesList *game, const slavesList *metadata,
+	char *drawerName, const igame_settings *settings)
+{
+	struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
+	struct ScanEntry **oldLink = findScanTitleLink(titles, game);
+	if (metadata)
+	{
+		strlcpy(game->title, metadata->title, sizeof(game->title));
+		if (!game->title[0])
+			makeTitle(game, drawerName, settings);
+		if (metadata->genre[0])
+			strlcpy(game->genre, metadata->genre, sizeof(game->genre));
+		if (metadata->chipset[0])
+			strlcpy(game->chipset, metadata->chipset, sizeof(game->chipset));
+	}
+	else
+		makeTitle(game, drawerName, settings);
+	refreshScanTitle(titles, oldLink);
+}
+
+static void appendRegisteredGame(struct ScanIndex *index, slavesList *game, uint32_t pathHash, BOOL countInstances)
+{
+	registerScanTitle(index, game, countInstances);
+	slavesListAddTail(game);
+	rememberScanGame(index, SCAN_PATH_KEY, game, pathHash);
+}
+
 static LONG registerGame(struct ScanIndex *index, char *path, char *drawerName, const slavesList *metadata,
 	const igame_settings *settings, BOOL refreshTitles)
 {
 	uint32_t pathHash = scanKeyHash(path);
-	slavesList *game = findScanGame(&index->tables[SCAN_PATH_KEY], path, pathHash);
+	slavesList *game = findScanGame(index, path, pathHash);
 	if (game)
 	{
 		if (isSlaveFile(path) && (metadata || (!settings->useIgameDataTitle && refreshTitles)))
-		{
-			struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
-			struct ScanEntry **oldLink = findScanTitleLink(titles, game);
-			if (metadata)
-			{
-				strlcpy(game->title, metadata->title, sizeof(game->title));
-				if (!game->title[0])
-					makeTitle(game, drawerName, settings);
-				if (metadata->genre[0])
-					strlcpy(game->genre, metadata->genre, sizeof(game->genre));
-				if (metadata->chipset[0])
-					strlcpy(game->chipset, metadata->chipset, sizeof(game->chipset));
-			}
-			else
-				makeTitle(game, drawerName, settings);
-			refreshScanTitle(titles, oldLink);
-		}
+			retitleRegisteredGame(index, game, metadata, drawerName, settings);
 		return 0;
 	}
 
@@ -304,9 +316,7 @@ static LONG registerGame(struct ScanIndex *index, char *path, char *drawerName, 
 	}
 	if (!game->genre[0])
 		strlcpy(game->genre, "Unknown", sizeof(game->genre));
-	registerScanTitle(index, game, isSlaveFile(path));
-	slavesListAddTail(game);
-	rememberScanGame(index, SCAN_PATH_KEY, game, pathHash);
+	appendRegisteredGame(index, game, pathHash, isSlaveFile(path));
 	return 0;
 }
 
@@ -560,7 +570,7 @@ LONG scanGameRepository(const char *path, const igame_settings *settings,
 }
 
 struct RepositoryScanResult scanRepositories(const repos_list *repositories, const char *drawer,
-	igame_settings *settings, BOOL canSave)
+	igame_settings *settings)
 {
 	struct ScanIndex index = {0};
 	initScanIndex(&index);
@@ -589,7 +599,6 @@ struct RepositoryScanResult scanRepositories(const repos_list *repositories, con
 		settings->lastScanSetup = setup;
 	return (struct RepositoryScanResult) {
 		.error = firstError,
-		.save = firstError == ERROR_NO_FREE_STORE ? REPOSITORY_SAVE_SKIP :
-			(canSave ? REPOSITORY_SAVE_WRITE : REPOSITORY_SAVE_PROTECTED),
+		.save = firstError == ERROR_NO_FREE_STORE ? REPOSITORY_SAVE_SKIP : REPOSITORY_SAVE_REQUEST,
 	};
 }

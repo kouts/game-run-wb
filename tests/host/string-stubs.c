@@ -4,6 +4,11 @@
 #include "strfuncs.h"
 
 /* The Amiga string module also depends on locale.library and generated catalogs. */
+BOOL isStringEmpty(const char *text)
+{
+	return !text || !text[0];
+}
+
 int strlcpy(char *dst, const char *src, int size)
 {
 	size_t length = strlen(src);

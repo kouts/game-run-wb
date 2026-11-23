@@ -1,7 +1,6 @@
 /* Game rows, filters, sorting and selection for the native ReAction window. */
 
 #include <ctype.h>
-#include <stdio.h>
 #include <string.h>
 
 #include <clib/alib_protos.h>
@@ -19,6 +18,7 @@
 #include "chipsetList.h"
 #include "genresList.h"
 #include "nativeListView.h"
+#include "sessionChoices.h"
 #include "slavesList.h"
 #include "strfuncs.h"
 
@@ -85,42 +85,6 @@ static LONG rowIndexForData(const struct List *rows, const void *data)
 	return -1;
 }
 
-static BOOL rememberGenre(const char *name)
-{
-	return !name[0] || genresListSearchByTitle(name, MAX_GENRE_NAME_SIZE) ||
-		addGenreInList(name) != NULL;
-}
-
-static BOOL readGenreFile(void)
-{
-	FILE *file = fopen(DEFAULT_GENRES_FILE, "r");
-	if (!file)
-		return TRUE;
-
-	char line[MAX_GENRE_NAME_SIZE + 2];
-	BOOL success = TRUE;
-	while (fgets(line, sizeof(line), file))
-	{
-		size_t end = strcspn(line, "\r\n");
-		if (!line[end] && end == sizeof(line) - 1)
-		{
-			int ch;
-			do {
-				ch = fgetc(file);
-			} while (ch != '\n' && ch != EOF);
-			continue;
-		}
-		line[end] = '\0';
-		if (end < MAX_GENRE_NAME_SIZE && !rememberGenre(line))
-		{
-			success = FALSE;
-			break;
-		}
-	}
-	fclose(file);
-	return success;
-}
-
 static BOOL addGenreRow(struct List *rows, const char *label, const char *genre)
 {
 	struct Node *row = AllocListBrowserNode(1, LBNA_UserData, genre,
@@ -133,14 +97,8 @@ static BOOL addGenreRow(struct List *rows, const char *label, const char *genre)
 
 static BOOL buildGenreRows(struct List *rows, const slavesList *edited)
 {
-	const slavesList *end = edited ? edited->next : NULL;
-	for (const slavesList *game = edited ? edited : getSlavesListHead(); game != end; game = game->next)
-		if (!rememberGenre(game->genre))
-			return FALSE;
-	if (!readGenreFile() || !rememberGenre(GetMBString(MSG_UnknownGenre)))
+	if (!learnSessionGenres(edited, GetMBString(MSG_UnknownGenre)))
 		return FALSE;
-	sortGenresList();
-
 	if (!addGenreRow(rows, GetMBString(MSG_NativeAllGenres), NULL))
 		return FALSE;
 	for (const genresList *genre = getGenresListHead(); genre; genre = genre->next)
@@ -153,7 +111,7 @@ static BOOL refreshGenres(struct NativeListView *view, struct Window *window, BO
 	const slavesList *edited)
 {
 	if (!view->genres)
-		return TRUE;
+		return refreshHiddenSessionGenres(edited, GetMBString(MSG_UnknownGenre));
 	const char *genre = keepSelection ? selectedRowData(view->genres) : NULL;
 	SetGadgetAttrs((struct Gadget *)view->genres, window, NULL, LISTBROWSER_Labels, ~0UL, TAG_DONE);
 	FreeListBrowserList(&view->genreRows);
@@ -179,10 +137,8 @@ static BOOL addChipsetLabel(struct List *labels, const char *name, const char *c
 
 static BOOL buildChipsetLabels(struct List *labels, const slavesList *edited)
 {
-	const slavesList *end = edited ? edited->next : NULL;
-	for (const slavesList *game = edited ? edited : getSlavesListHead(); game != end; game = game->next)
-		if (!addChipsetInList(game->chipset))
-			return FALSE;
+	if (!learnSessionChipsets(edited))
+		return FALSE;
 	if (!addChipsetLabel(labels, GetMBString(MSG_NativeAllChipsets), NULL))
 		return FALSE;
 	for (const chipsetList *chipset = getChipsetListHead(); chipset; chipset = chipset->next)

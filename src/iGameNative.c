@@ -1,6 +1,5 @@
 /* Experimental AmigaOS 3.2 ReAction frontend for iGame. */
 
-#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,7 +94,7 @@ struct NativeSession
 {
 	igame_settings settings;
 	repos_list *repositories;
-	BOOL canSave;
+	struct SavedListSession savedList;
 };
 
 static void showError(struct Window *window, const char *message)
@@ -197,18 +196,12 @@ static void showScanError(struct Window *window, LONG error)
 	showError(window, message);
 }
 
-static void saveGameList(struct Window *window, BOOL canSave)
+static void saveGameList(struct Window *window, struct SavedListSession *savedList)
 {
-	static BOOL warnedAboutSavedList = FALSE;
-	if (!canSave)
-	{
-		if (!warnedAboutSavedList)
-		{
-			warnedAboutSavedList = TRUE;
-			showError(window, GetMBString(MSG_OriginalListKept));
-		}
-	}
-	else if (!replaceSavedList())
+	enum SavedListSaveResult saveResult = saveSavedList(savedList);
+	if (saveResult == SAVED_LIST_WARN_PROTECTED)
+		showError(window, GetMBString(MSG_OriginalListKept));
+	else if (saveResult == SAVED_LIST_SAVE_FAILED)
 		showError(window, GetMBString(MSG_ListSaveFailed));
 }
 
@@ -243,27 +236,27 @@ static BOOL scanSelectedRepository(struct Window *window, struct NativeSession *
 
 	SetWindowPointer(window, WA_BusyPointer, TRUE, TAG_DONE);
 	struct RepositoryScanResult result = scanRepositories(session->repositories, drawer,
-		&session->settings, session->canSave);
+		&session->settings);
 	SetWindowPointer(window, WA_BusyPointer, FALSE, TAG_DONE);
 	if (requester)
 		FreeAslRequest(requester);
 	if (result.error)
 		showScanError(window, result.error);
-	if (result.save != REPOSITORY_SAVE_SKIP)
-		saveGameList(window, result.save == REPOSITORY_SAVE_WRITE);
+	if (result.save == REPOSITORY_SAVE_REQUEST)
+		saveGameList(window, &session->savedList);
 	return TRUE;
 }
 
 struct LaunchFeedback
 {
 	struct Window *window;
-	BOOL canSave;
+	struct SavedListSession *savedList;
 };
 
 static void saveLaunchStats(void *context)
 {
 	const struct LaunchFeedback *feedback = context;
-	saveGameList(feedback->window, feedback->canSave);
+	saveGameList(feedback->window, feedback->savedList);
 }
 
 static void showLaunchBusy(void *context, BOOL busy)
@@ -272,9 +265,9 @@ static void showLaunchBusy(void *context, BOOL busy)
 	SetWindowPointer(feedback->window, WA_BusyPointer, busy, TAG_DONE);
 }
 
-static BOOL launchGame(struct Window *window, slavesList *game, const struct NativeSession *session)
+static BOOL launchGame(struct Window *window, slavesList *game, struct NativeSession *session)
 {
-	struct LaunchFeedback feedback = { .window = window, .canSave = session->canSave };
+	struct LaunchFeedback feedback = { .window = window, .savedList = &session->savedList };
 	const struct GameLaunchHooks hooks = { saveLaunchStats, showLaunchBusy, &feedback };
 	struct GameLaunchResult result = launchNativeGame(game, session->settings.save_stats_on_exit, &hooks);
 	if (result.status != GAME_LAUNCH_SUCCEEDED)
@@ -341,7 +334,7 @@ static UWORD joystickKey(ULONG *previous)
 }
 
 /* Keyboard and joystick share these keys. Return TRUE after a launch whose count awaits saving. */
-static BOOL handleListKey(struct NativeWindow *ui, const struct NativeSession *session, UWORD key)
+static BOOL handleListKey(struct NativeWindow *ui, struct NativeSession *session, UWORD key)
 {
 	enum NativeListMove move;
 	switch (key)
@@ -466,16 +459,16 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					BOOL changed;
 					if (action == MENU_COMMAND + MENU_ADDGAME)
 					{
-						game = addNativeGame(window);
+						game = addNativeGame(window, !list->genres);
 						changed = game != NULL;
 					}
 					else if (action == MENU_COMMAND + MENU_ITEMINFO)
-						changed = editNativeGameInfo(window, game);
+						changed = editNativeGameInfo(window, game, !list->genres);
 					else
 						changed = editNativeGameProperties(window, game);
 					if (changed)
 					{
-						saveGameList(window, session->canSave);
+						saveGameList(window, &session->savedList);
 						if (!refreshList(ui, GAME_LIST_EDIT, game))
 							return FALSE;
 					}
@@ -521,7 +514,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 
 done:
 	if (statsChanged)
-		saveGameList(window, session->canSave);
+		saveGameList(window, &session->savedList);
 	return TRUE;
 }
 
@@ -569,28 +562,16 @@ int main(void)
 	ui.list.state.searchOnEnter = session.settings.filter_use_enter != 0;
 	ULONG initialGroup = session.settings.start_with_favorites ? GROUP_FAVOURITES : GROUP_SHOWALL;
 
-	BOOL skippedRows = FALSE;
-	if (!recoverSavedList())
+	enum SavedListLoadResult loadResult = loadSavedList(&session.savedList);
+	if (loadResult != SAVED_LIST_READY)
 	{
-		fprintf(stderr, "iGame: %s\n", GetMBString(MSG_ListRecoveryFailed));
+		ULONG message = MSG_FailedOpeningGameslist;
+		if (loadResult == SAVED_LIST_RECOVERY_FAILED)
+			message = MSG_ListRecoveryFailed;
+		else if (loadResult == SAVED_LIST_NO_MEMORY)
+			message = MSG_NotEnoughMemory;
+		fprintf(stderr, "iGame: %s\n", GetMBString(message));
 		goto cleanup;
-	}
-	FILE *file = fopen(SAVED_LIST_FILE, "r");
-	if (!file && IoErr() != ERROR_OBJECT_NOT_FOUND)
-	{
-		fprintf(stderr, "iGame: %s\n", GetMBString(MSG_FailedOpeningGameslist));
-		goto cleanup;
-	}
-	if (file)
-	{
-		int error = readSavedList(file, &skippedRows);
-		fclose(file);
-		if (error)
-		{
-			fprintf(stderr, "iGame: %s\n", GetMBString(error == ENOMEM ?
-				MSG_NotEnoughMemory : MSG_FailedOpeningGameslist));
-			goto cleanup;
-		}
 	}
 
 	if (!buildNativeList(&ui.list, initialGroup, !session.settings.hide_side_panel))
@@ -725,7 +706,6 @@ int main(void)
 
 	if (!loadNativeRepositories(&session.repositories))
 		showError(ui.window, GetMBString(MSG_RepositoryLoadFailed));
-	session.canSave = !skippedRows;
 	configureNativePreview(&ui.preview, ui.object, ui.window, ui.previewPlacement,
 		&session.settings);
 	showGameCount(&ui);

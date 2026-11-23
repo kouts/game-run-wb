@@ -455,14 +455,14 @@ static void checkMetadataLookahead(void)
 			scanTestSetAllocFailure(SCAN_TEST_GAME, 0, 2);
 		igame_settings settings = { .useIgameDataTitle = TRUE, .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
 		unsigned int mallocBefore = scanTestMallocCalls();
-		struct RepositoryScanResult result = scanRepositories(NULL, cases[i].root, &settings, TRUE);
+		struct RepositoryScanResult result = scanRepositories(NULL, cases[i].root, &settings);
 		unsigned int allocations = scanTestMallocCalls() - mallocBefore;
 		printf("%s: root ExNext=%u, metadata locks=%u, first lock after ExNext=%u, child locks=%u, Info=%u, malloc=%u, error=%ld\n",
 			cases[i].label, lookaheadTest.nextCalls, lookaheadTest.metadataLocks,
 			lookaheadTest.probeAt, lookaheadTest.childMetadataLocks, lookaheadTest.infoCalls,
 			allocations, (long)result.error);
 		assert(result.error == cases[i].error);
-		assert(result.save == (result.error == ERROR_NO_FREE_STORE ? REPOSITORY_SAVE_SKIP : REPOSITORY_SAVE_WRITE));
+		assert(result.save == (result.error == ERROR_NO_FREE_STORE ? REPOSITORY_SAVE_SKIP : REPOSITORY_SAVE_REQUEST));
 		assert(lookaheadTest.infoCalls == 1 && lookaheadTest.metadataLocks == cases[i].locks &&
 			lookaheadTest.probeAt == cases[i].probeAt && lookaheadTest.nextCalls == cases[i].nextCalls);
 		if (cases[i].flags & (LOOK_CHILD_BUSY | LOOK_CHILD_REUSE))
@@ -485,7 +485,7 @@ static void checkMetadataLookahead(void)
 	memset(&lookaheadTest, 0, sizeof(lookaheadTest));
 	lookaheadTest.root = "LookVoid";
 	igame_settings metadataDisabled = {0};
-	assert(scanRepositories(NULL, lookaheadTest.root, &metadataDisabled, TRUE).error == 0);
+	assert(scanRepositories(NULL, lookaheadTest.root, &metadataDisabled).error == 0);
 	assert(lookaheadTest.infoCalls == 0 && lookaheadTest.metadataLocks == 0 && lookaheadTest.nextCalls == 1);
 	memset(&lookaheadTest, 0, sizeof(lookaheadTest));
 }
@@ -628,35 +628,35 @@ static void checkScanOutcomes(void)
 	repos_list unavailable = { .repo = "Repo/Offline", .next = &ready };
 	igame_settings settings = { .titles_from_dirs = TRUE, .lastScanSetup = 7 };
 
-	struct RepositoryScanResult result = scanRepositories(&unavailable, NULL, &settings, TRUE);
-	assert(result.error == ERROR_OBJECT_IN_USE && result.save == REPOSITORY_SAVE_WRITE);
+	struct RepositoryScanResult result = scanRepositories(&unavailable, NULL, &settings);
+	assert(result.error == ERROR_OBJECT_IN_USE && result.save == REPOSITORY_SAVE_REQUEST);
 	assert(settings.lastScanSetup == 7 && getSlavesListHead());
 	emptySlavesList();
 
-	readyLocks = 0;
-	scanTestSetAllocFailure(SCAN_TEST_FIB, 0, 2);
 	repos_list following = { .repo = "Repo/Ready" };
 	ready.next = &following;
-	result = scanRepositories(&ready, NULL, &settings, TRUE);
+	readyLocks = 0;
+	scanTestSetAllocFailure(SCAN_TEST_FIB, 0, 2);
+	result = scanRepositories(&ready, NULL, &settings);
 	assert(result.error == ERROR_NO_FREE_STORE && result.save == REPOSITORY_SAVE_SKIP);
 	assert(settings.lastScanSetup == 7 && !getSlavesListHead() && readyLocks == 1);
 
-	result = scanRepositories(NULL, "Repo/Ready", &settings, FALSE);
-	assert(result.error == 0 && result.save == REPOSITORY_SAVE_PROTECTED);
+	result = scanRepositories(NULL, "Repo/Ready", &settings);
+	assert(result.error == 0 && result.save == REPOSITORY_SAVE_REQUEST);
 	assert(settings.lastScanSetup == nativeScanSetup(&settings) && getSlavesListHead());
 	assert(!strcmp(getSlavesListHead()->title, "Ready"));
 	settings.useIgameDataTitle = TRUE;
-	result = scanRepositories(NULL, "Repo/Ready", &settings, TRUE);
-	assert(result.error == 0 && result.save == REPOSITORY_SAVE_WRITE);
+	result = scanRepositories(NULL, "Repo/Ready", &settings);
+	assert(result.error == 0 && result.save == REPOSITORY_SAVE_REQUEST);
 	assert(!strcmp(getSlavesListHead()->title, "Metadata Title"));
 	emptySlavesList();
 	settings.useIgameDataTitle = FALSE;
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, TRUE).error == 0);
+	assert(scanRepositories(NULL, "Repo/Ready", &settings).error == 0);
 	strcpy(getSlavesListHead()->title, "Edited");
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, TRUE).error == 0);
+	assert(scanRepositories(NULL, "Repo/Ready", &settings).error == 0);
 	assert(!strcmp(getSlavesListHead()->title, "Edited"));
 	settings.no_smart_spaces = TRUE;
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, TRUE).error == 0);
+	assert(scanRepositories(NULL, "Repo/Ready", &settings).error == 0);
 	assert(!strcmp(getSlavesListHead()->title, "Ready"));
 	emptySlavesList();
 }

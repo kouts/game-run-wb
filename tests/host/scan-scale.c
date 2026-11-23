@@ -114,7 +114,7 @@ static LONG scan(const char *root, igame_settings *settings, const char *label,
 	unsigned int entries, enum RepositoryScanSave expectedSave)
 {
 	memset(&comparisons, 0, sizeof(comparisons));
-	struct RepositoryScanResult result = scanRepositories(NULL, root, settings, TRUE);
+	struct RepositoryScanResult result = scanRepositories(NULL, root, settings);
 	printf("%s entries=%u path=%" PRIu64 " title=%" PRIu64 " path-after-title=%" PRIu64 "\n",
 		label, entries, comparisons.paths, comparisons.titles, comparisons.pathsAfterTitleMatch);
 	assert(result.save == expectedSave);
@@ -155,7 +155,7 @@ static void checkIndexFallback(const char *root, igame_settings *settings, const
 	assert(expected);
 	failIndexAllocation[index] = allocation;
 	const char *label = index == SCAN_TEST_PATH ? "path-fallback" : "title-fallback";
-	assert(scan(root, settings, label, entries, REPOSITORY_SAVE_WRITE) == 0);
+	assert(scan(root, settings, label, entries, REPOSITORY_SAVE_REQUEST) == 0);
 	assert(!failIndexAllocation[index]);
 	checkScanCSV(expected);
 	assert(fclose(expected) == 0);
@@ -175,7 +175,7 @@ static void checkWorstCase(unsigned int entries)
 		writeEntry(drawer, "Game.slave", "");
 	}
 	igame_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
-	assert(scan(root, &settings, "worst-first", entries, REPOSITORY_SAVE_WRITE) == 0);
+	assert(scan(root, &settings, "worst-first", entries, REPOSITORY_SAVE_REQUEST) == 0);
 	assert(comparisons.paths == 0 && comparisons.titles <= entries);
 	assert(settings.lastScanSetup == nativeScanSetup(&settings));
 	assert(gameCount() == entries);
@@ -305,22 +305,35 @@ static void checkRefreshOrder(void)
 	assert(mkdir("Refresh/03/New", 0700) == 0);
 	writeEntry("Refresh/03/New", "After.slave", "");
 
-	loadSavedRow("17;\"Old\";\"Unknown\";\"Refresh/01/New/Existing.slave\";0;0;0;0;0;\"\";0;0;\"\";\n");
-
-	igame_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
-	assert(settings.lastScanSetup != nativeScanSetup(&settings));
-	assert(scan("Refresh", &settings, "refresh-order", 4, REPOSITORY_SAVE_WRITE) == 0);
-	assert(settings.lastScanSetup == nativeScanSetup(&settings) && gameCount() == 4);
-	const slavesList *game = findGame("Refresh", "01/New/Existing.slave");
-	assert(game && game->instance == 17 && !strcmp(game->title, "New"));
-	game = findGame("Refresh", "00/Old/Before.slave");
-	assert(game && game->instance == 1);
-	game = findGame("Refresh", "02/Old/After.slave");
-	assert(game && game->instance == 1);
-	game = findGame("Refresh", "03/New/After.slave");
-	assert(game && game->instance == 1);
-	snapshot("refresh-order", 4);
-	emptySlavesList();
+	for (int fallback = 0; fallback < 2; fallback++)
+	{
+		loadSavedRow("17;\"Old\";\"Unknown\";\"Refresh/01/New/Existing.slave\";0;0;0;0;0;\"\";0;0;\"\";\n");
+		failIndexAllocation[SCAN_TEST_TITLE] = fallback;
+		const char *label = fallback ? "refresh-order-title-fallback" : "refresh-order";
+		igame_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
+		assert(settings.lastScanSetup != nativeScanSetup(&settings));
+		assert(scan("Refresh", &settings, label, 4, REPOSITORY_SAVE_REQUEST) == 0);
+		assert(!failIndexAllocation[SCAN_TEST_TITLE]);
+		assert(settings.lastScanSetup == nativeScanSetup(&settings) && gameCount() == 4);
+		const slavesList *game = findGame("Refresh", "01/New/Existing.slave");
+		assert(game && game->instance == 17 && !strcmp(game->title, "New"));
+		game = findGame("Refresh", "00/Old/Before.slave");
+		assert(game && game->instance == 1);
+		game = findGame("Refresh", "02/Old/After.slave");
+		assert(game && game->instance == 1);
+		game = findGame("Refresh", "03/New/After.slave");
+		assert(game && game->instance == 1);
+		if (fallback)
+		{
+			FILE *expected = fopen("refresh-order-4.csv", "rb");
+			assert(expected);
+			checkScanCSV(expected);
+			assert(fclose(expected) == 0);
+		}
+		else
+			snapshot("refresh-order", 4);
+		emptySlavesList();
+	}
 }
 
 static void checkRetitleWithinBucket(void)
@@ -333,7 +346,7 @@ static void checkRetitleWithinBucket(void)
 	loadSavedRow("17;\"AQ\";\"Unknown\";\"SameBucket/A.slave\";0;0;0;0;0;\"\";0;0;\"\";\n");
 
 	igame_settings settings = { .useIgameDataTitle = TRUE };
-	assert(scan("SameBucket", &settings, "same-bucket-retitle", 2, REPOSITORY_SAVE_WRITE) == 0);
+	assert(scan("SameBucket", &settings, "same-bucket-retitle", 2, REPOSITORY_SAVE_REQUEST) == 0);
 	const slavesList *first = getSlavesListHead();
 	assert(first && !strcmp(first->title, "QA") && first->instance == 17);
 	assert(first->next && first->next->instance == 1 && !first->next->next);
@@ -346,7 +359,7 @@ static void checkMixedScans(unsigned int entries)
 	snprintf(root, sizeof(root), "Mixed-%u", entries);
 	buildMixedTree(root, entries);
 	igame_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE, .useIgameDataTitle = TRUE };
-	assert(scan(root, &settings, "mixed-first", entries, REPOSITORY_SAVE_WRITE) == 0);
+	assert(scan(root, &settings, "mixed-first", entries, REPOSITORY_SAVE_REQUEST) == 0);
 	assert(comparisons.titles <= entries);
 	assert(gameCount() == entries + 1); /* One non-slave executable. */
 	const slavesList *game = findGame(root, "00-Alpha/Tool");
@@ -361,7 +374,7 @@ static void checkMixedScans(unsigned int entries)
 
 	loadRescanInput(root, entries);
 	const slavesList *first = getSlavesListHead();
-	assert(scan(root, &settings, "mixed-rescan", entries, REPOSITORY_SAVE_WRITE) == 0);
+	assert(scan(root, &settings, "mixed-rescan", entries, REPOSITORY_SAVE_REQUEST) == 0);
 	assert(comparisons.paths + comparisons.pathsAfterTitleMatch <= entries && comparisons.titles <= entries);
 	assert(gameCount() == entries + 4);
 	assert(getSlavesListHead() == first && first == findGame(root, "00-Alpha/A.slave"));
@@ -410,7 +423,7 @@ static void checkScanFailures(void)
 	}
 	writeEntry(drawer, "LongNameForAmigaDOS.slave", "");
 	igame_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE, .lastScanSetup = 17 };
-	assert(scan("Errors", &settings, "first-error", 3, REPOSITORY_SAVE_WRITE) == ERROR_LINE_TOO_LONG);
+	assert(scan("Errors", &settings, "first-error", 3, REPOSITORY_SAVE_REQUEST) == ERROR_LINE_TOO_LONG);
 	assert(settings.lastScanSetup == 17 && gameCount() == 3);
 	snapshot("first-error", 3);
 	emptySlavesList();
@@ -434,7 +447,7 @@ static void checkRequiredAllocationRecovery(void)
 	writeEntry("Recovery", "igame.data", "title=Recovery\n");
 	loadSavedRow(row);
 	igame_settings settings = initial;
-	assert(scan("Recovery", &settings, "allocation-reference", 3, REPOSITORY_SAVE_WRITE) == 0);
+	assert(scan("Recovery", &settings, "allocation-reference", 3, REPOSITORY_SAVE_REQUEST) == 0);
 	FILE *expected = tmpfile();
 	assert(expected && slavesListWriteCSV(expected));
 	emptySlavesList();
@@ -460,7 +473,7 @@ static void checkRequiredAllocationRecovery(void)
 			settings = initial;
 			scanTestSetAllocFailure(cases[i].kind, cases[i].skip, failures);
 			assert(scan("Recovery", &settings, label, 3,
-				recovered ? REPOSITORY_SAVE_WRITE : REPOSITORY_SAVE_SKIP) ==
+				recovered ? REPOSITORY_SAVE_REQUEST : REPOSITORY_SAVE_SKIP) ==
 				(recovered ? 0 : ERROR_NO_FREE_STORE));
 			assert(requiredFailure.remaining == 0);
 			if (recovered)

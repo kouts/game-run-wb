@@ -10,7 +10,7 @@ BOOL isSlaveFile(const char *path);
 LONG scanGameRepository(const char *path, const igame_settings *settings,
 	BOOL refreshTitles, void (*progress)(const char *));
 
-enum RepositoryScanSave { REPOSITORY_SAVE_SKIP, REPOSITORY_SAVE_PROTECTED, REPOSITORY_SAVE_WRITE };
+enum RepositoryScanSave { REPOSITORY_SAVE_SKIP, REPOSITORY_SAVE_REQUEST };
 
 struct RepositoryScanResult
 {
@@ -20,6 +20,6 @@ struct RepositoryScanResult
 
 /* Supply the saved repositories or a selected drawer. Update the title checkpoint on success. */
 struct RepositoryScanResult scanRepositories(const repos_list *repositories, const char *drawer,
-	igame_settings *settings, BOOL canSave);
+	igame_settings *settings);
 
 #endif

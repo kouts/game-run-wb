@@ -17,34 +17,35 @@ def replace_once(source, before, after):
 
 def instrument_app(path):
     source = path.read_text()
+    scan = ('\tstruct RepositoryScanResult result = scanRepositories(session->repositories, drawer,\n'
+            '\t\t&session->settings);')
+    guard = '\tif (result.save == REPOSITORY_SAVE_REQUEST)'
+    save = '\t\tsaveGameList(window, &session->savedList);'
     for before, after in (
         ('static BOOL scanSelectedRepository(',
          '#include "scan-phases-capture.h"\n\nstatic BOOL scanSelectedRepository('),
-        ('\tstruct RepositoryScanResult result = scanRepositories(',
-         '\tscanPhaseOpen();\n\tULONG scanStarted = scanPhaseStamp();\n'
-         '\tstruct RepositoryScanResult result = scanRepositories('),
-        ('&session->settings, session->canSave);',
-         '&session->settings, session->canSave);\n\tscanPhaseRecord(SCAN_TOTAL, scanStarted);'),
-        ('\tif (result.save != REPOSITORY_SAVE_SKIP)\n'
-         '\t\tsaveGameList(window, result.save == REPOSITORY_SAVE_WRITE);',
-         '\tif (result.save != REPOSITORY_SAVE_SKIP)\n\t{\n'
-         '\t\tULONG saveStarted = scanPhaseStamp();\n'
-         '\t\tsaveGameList(window, result.save == REPOSITORY_SAVE_WRITE);\n'
+        (scan, '\tscanPhaseOpen();\n\tULONG scanStarted = scanPhaseStamp();\n'
+         f'{scan}\n\tscanPhaseRecord(SCAN_TOTAL, scanStarted);'),
+        (f'{guard}\n{save}', f'{guard}\n\t{{\n\t\tULONG saveStarted = scanPhaseStamp();\n{save}\n'
          '\t\tscanPhaseRecord(SCAN_SAVE, saveStarted);\n\t}\n\tscanPhaseReport();'),
     ):
         source = replace_once(source, before, after)
     path.write_text(source)
 
 
-def instrument_title_index(source):
+def instrument_title_index(source, extracted):
     # Keep new-row work in the title phase. Report setup, cleanup and retitling separately.
+    retitle_indent = '\t' if extracted else '\t\t\t'
+    count_instances = 'countInstances' if extracted else 'isSlaveFile(path)'
+    title_timer = 'ULONG started' if extracted else 'started'
     for statement, indent, timer, phase in (
         ('\tinitScanTitles(index);', '\t', 'ULONG started', 'SCAN_TITLE_INDEX'),
         ('\tfreeScanTable(&index->tables[SCAN_TITLE_KEY]);', '\t', 'ULONG started', 'SCAN_TITLE_INDEX'),
-        ('\t\t\tstruct ScanEntry **oldLink = findScanTitleLink(titles, game);',
-         '\t\t\t', 'ULONG titleStarted', 'SCAN_TITLE_INDEX'),
-        ('\t\t\trefreshScanTitle(titles, oldLink);', '\t\t\t', 'titleStarted', 'SCAN_TITLE_INDEX'),
-        ('\tregisterScanTitle(index, game, isSlaveFile(path));', '\t', 'started', 'SCAN_TITLE'),
+        (f'{retitle_indent}struct ScanEntry **oldLink = findScanTitleLink(titles, game);',
+         retitle_indent, 'ULONG titleStarted', 'SCAN_TITLE_INDEX'),
+        (f'{retitle_indent}refreshScanTitle(titles, oldLink);',
+         retitle_indent, 'titleStarted', 'SCAN_TITLE_INDEX'),
+        (f'\tregisterScanTitle(index, game, {count_instances});', '\t', title_timer, 'SCAN_TITLE'),
     ):
         source = replace_once(source, statement, f'{indent}{timer} = scanPhaseStamp();\n'
                               f'{statement}\n{indent}scanPhaseRecord({phase}, {timer.split()[-1]});')
@@ -59,9 +60,11 @@ def instrument_repository(path):
     if indexed_lookup in source:
         lookup = indexed_lookup
     if 'static void initScanTitles(' in source:
+        extracted = 'static void retitleRegisteredGame(' in source
+        path_index = 'index' if extracted else '&index->tables[SCAN_PATH_KEY]'
         lookup = ('\tuint32_t pathHash = scanKeyHash(path);\n'
-                  '\tslavesList *game = findScanGame(&index->tables[SCAN_PATH_KEY], path, pathHash);')
-        source = instrument_title_index(source)
+                  f'\tslavesList *game = findScanGame({path_index}, path, pathHash);')
+        source = instrument_title_index(source, extracted)
     else:
         source = replace_once(source, '\t\tslavesListCountInstancesByTitle(game);',
                               '\t{\n\t\tstarted = scanPhaseStamp();\n\t\tslavesListCountInstancesByTitle(game);\n'

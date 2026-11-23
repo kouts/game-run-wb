@@ -17,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from threading import current_thread, main_thread
 import time
 
 from scenarios import (
@@ -208,6 +209,35 @@ def verify_saved_list(shared, args):
                          '0', '0', '0', '0', '0', '', '0', '0', ''])
         if saved_rows(saved) != expected:
             raise RuntimeError('Saved game edits did not match the expected records')
+        return
+    if args.workflow == 'hidden-genres':
+        expected = saved_rows(original)
+        expected[0][2] = 'Edited Genre'
+        expected.append(['0', 'scanned fixture', 'Scanned Genre', 'IGAMETEST:Hidden Scan/Game.slave',
+                         '0', '0', '0', '0', '0', '', '0', '0', ''])
+        if saved_rows(saved) != expected:
+            raise RuntimeError('The hidden-panel genre edit or scan saved unexpected records')
+        initial = ['Unknown', 'Arcade', 'Other', 'Strategy', 'Unused']
+        edited = ['Unknown', 'Arcade', 'Edited Genre', 'Fresh File', 'Other', 'Strategy', 'Unused']
+        scanned = [*edited[:5], 'Scanned Genre', *edited[5:]]
+        expected = [['Add a Game', '0', *initial], ['Item information', '1', *initial],
+                    ['Add a Game', '0', *edited], ['Item information', '2', *scanned]]
+        choices = (shared / 'editor-genres.tsv').read_text(encoding='ascii').splitlines()
+        observed = [line.split('\t') for line in choices]
+        if observed != expected:
+            raise RuntimeError(f'Hidden-panel editor choices: expected {expected!r}, got {observed!r}')
+        print('PASS: both hidden-panel editors offered record, file, edited, retained and scanned genres')
+        return
+    if args.workflow == 'skipped-rows':
+        if saved.read_bytes() != original.read_bytes() or (shared / '.igame-save').exists():
+            raise RuntimeError('Protected operations changed the original CSV or left staging')
+        if (shared / 'saved-list-update.log').exists():
+            raise RuntimeError('A protected operation attempted to acquire the staging drawer')
+        warning = 'The original game list was kept. Repair or move gameslist.csv, then restart iGame.'
+        if (shared / 'saved-list-warning.log').read_text(encoding='ascii').splitlines() != [warning]:
+            raise RuntimeError('Expected exactly one saved-list protection warning')
+        if (shared / 'app-result.txt').read_text(encoding='ascii').strip() != 'PASS':
+            raise RuntimeError('iGame did not exit cleanly after the protected operations')
         return
     if args.workflow in ('joystick', 'joystick-autosense'):
         expected = saved_rows(original)
@@ -614,6 +644,25 @@ def instrument_repositories(build):
     source.write_text(text, encoding='utf-8')
 
 
+def instrument_skipped_rows(build):
+    for name, anchor, log, value in (
+        ('iGameNative', 'enum SavedListSaveResult saveResult = saveSavedList(savedList);',
+         'attempts', 'saveResult == SAVED_LIST_WARN_PROTECTED || saveResult == SAVED_LIST_PROTECTED ? "P" : "W"'),
+        ('iGameNative', 'static void showError(struct Window *window, const char *message)\n{',
+         'warning', 'message'),
+        ('savedListFile', 'static BPTR acquireUpdate(void)\n{',
+         'update', '"acquire"'),
+    ):
+        source = build / f'src/{name}.c'
+        text = source.read_text(encoding='utf-8')
+        if text.count(anchor) != 1:
+            raise RuntimeError(f'Cannot attach the saved-list {log} observer')
+        note = (f'\n\tFILE *observation = fopen("IGAMETEST:saved-list-{log}.log", "a");'
+                f'\n\tif (observation)\n\t{{\n\t\tfputs({value}, observation);'
+                '\n\t\tfputc(\'\\n\', observation);\n\t\tfclose(observation);\n\t}')
+        source.write_text(text.replace(anchor, anchor + note), encoding='utf-8')
+
+
 def instrument_game_edit(build, workflow):
     source = build / 'src/nativeGameEdit.c'
     shutil.copyfile(TESTS / 'game-edit-input.h', source.with_name('game-edit-input.h'))
@@ -633,6 +682,8 @@ def instrument_game_edit(build, workflow):
                 'gameEditButtons[EDIT_SAVE], gameEditButtons[EDIT_CANCEL]}, 6);')
         if workflow == 'real-icon' and controls.startswith('path, tooltypes'):
             call += '\n\t\trecordIconTooltypes(editor.window, tooltypes.gadget);'
+        if workflow == 'hidden-genres' and 'tooltypes.gadget' not in controls:
+            call += '\n\t\trecordEditorGenres(editor.window, genreChoice, &choices);'
         if workflow == 'game-information' and controls == 'title, genre, favourite, hidden':
             declaration = 'Object *title, *genre, *genreChoice, *favourite, *hidden;'
             if text.count(declaration) != 1:
@@ -877,8 +928,10 @@ def stage_build(build, shared, plan):
         instrument_settings(build)
     if args.workflow == 'repositories':
         instrument_repositories(build)
-    if args.workflow in ('game-edit', 'game-information', 'real-icon', 'title-storage'):
+    if args.workflow in ('game-edit', 'game-information', 'real-icon', 'title-storage', 'skipped-rows', 'hidden-genres'):
         instrument_game_edit(build, args.workflow)
+    if args.workflow == 'skipped-rows':
+        instrument_skipped_rows(build)
     if args.workflow == 'title-storage':
         instrument_title_storage(build)
     if args.workflow in ('preview', 'title-settings'):
@@ -1003,7 +1056,7 @@ def stage_test(shared, plan):
                 (shared / 'title-storage.prefs').write_text(
                     'use_igame.data_title=1\nhide_screenshots=1\nsave_stats_on_exit=0\n', encoding='ascii')
                 setup = 'C:Copy IGAMETEST:title-storage.prefs ENVARC:igame.prefs\n'
-        if args.workflow == 'game-edit':
+        if args.workflow in ('game-edit', 'skipped-rows'):
             edits = shared / 'edits'
             edits.mkdir()
             for slave in ('focus.slave', 'old.slave', 'new.slave'):
@@ -1013,6 +1066,19 @@ def stage_test(shared, plan):
             shutil.copyfile(shared / 'game-edit-fixture', edits / 'extra')
             setup = ('IGAMETEST:game-edit-fixture SETUP >IGAMETEST:game-edit-setup.log\n'
                      'IF WARN\n  C:Echo FAIL >IGAMETEST:result.txt\n  Quit 10\nENDIF\n')
+        if args.workflow == 'skipped-rows':
+            repository = shared / 'Protected Scan'
+            repository.mkdir()
+            (repository / 'Game.slave').touch()
+            (repository / 'igame.data').write_text('title=scanned fixture\n', encoding='ascii')
+            (shared / 'repos.prefs').write_text('IGAMETEST:Protected Scan\n', encoding='ascii')
+            (shared / 'skipped-rows.prefs').write_text(
+                'use_igame.data_title=1\nhide_screenshots=1\n'
+                f'save_stats_on_exit={int(args.save_stats_on_exit)}\n', encoding='ascii')
+            build_probe(shared, 'joystick-fixture')
+            shutil.copyfile(shared / 'joystick-fixture', edits / 'extra')
+            shutil.copyfile(ROOT / 'assets/iGame.info', edits / 'extra.info')
+            setup += 'C:Copy IGAMETEST:skipped-rows.prefs ENVARC:igame.prefs\n'
         if args.workflow == 'game-information':
             edits = shared / 'edits'
             edits.mkdir()
@@ -1022,6 +1088,20 @@ def stage_test(shared, plan):
             build_probe(shared, 'openurl-fixture')
             setup = ('IGAMETEST:openurl-fixture SETUP\n'
                      'IF WARN\n  C:Echo FAIL >IGAMETEST:result.txt\n  Quit 10\nENDIF\n')
+        if args.workflow == 'hidden-genres':
+            shutil.copyfile(TESTS / 'fixtures/genre-names.txt', shared / 'genres')
+            edits = shared / 'edits'
+            edits.mkdir()
+            (edits / 'focus.slave').touch()
+            (edits / 'old.slave').touch()
+            repository = shared / 'Hidden Scan'
+            repository.mkdir()
+            (repository / 'Game.slave').touch()
+            (repository / 'igame.data').write_text('title=scanned fixture\ngenre=Scanned Genre\n', encoding='ascii')
+            (shared / 'repos.prefs').write_text('IGAMETEST:Hidden Scan\n', encoding='ascii')
+            (shared / 'hidden-genres.prefs').write_text(
+                'hide_side_panel=1\nhide_screenshots=1\nuse_igame.data_title=1\n', encoding='ascii')
+            setup = 'C:Copy IGAMETEST:hidden-genres.prefs ENVARC:igame.prefs\n'
         if args.workflow == 'desktop':
             (shared / 'edits').mkdir()
         if args.workflow == 'real-icon':
@@ -1080,7 +1160,7 @@ def stage_test(shared, plan):
         else:
             command = (setup + 'C:Run >NIL: Execute IGAMETEST:run-native-app\n' + capture +
                        f'IGAMETEST:{input_mode} >IGAMETEST:probe.log\n')
-        if args.workflow == 'game-edit':
+        if args.workflow in ('game-edit', 'skipped-rows'):
             command += ('IF WARN\n  C:Echo FAIL >IGAMETEST:result.txt\n  Quit 10\nENDIF\n'
                         'IGAMETEST:game-edit-fixture VERIFY >>IGAMETEST:probe.log\n')
         if args.workflow == 'repositories':
@@ -1217,7 +1297,7 @@ def parse_options(argv):
     scenario.add_argument('--play-history', action='store_true', help='verify Last, Most and Never Played')
     scenario.add_argument('--hidden', action='store_true', help='verify the native hidden-only menu')
     scenario.add_argument('--workflow', choices=('core-suite', 'settings', 'title-settings', 'repositories', 'keyboard',
-                                                 'game-edit', 'preview',
+                                                 'game-edit', 'skipped-rows', 'hidden-genres', 'preview',
                                                  'joystick', 'joystick-autosense', 'locale', 'locale-de',
                                                  'scan-repositories', 'title-storage', 'desktop',
                                                  'game-information',
@@ -1263,7 +1343,7 @@ def parse_options(argv):
     args.launch = args.launch or args.mui_launch
     if args.reference_launch and not args.mui_launch:
         parser.error('--reference-launch requires --mui-launch')
-    if args.save_stats_on_exit and not args.launch:
+    if args.save_stats_on_exit and not (args.launch or args.workflow == 'skipped-rows'):
         parser.error('--save-stats-on-exit requires a launch scenario')
     if args.workbench_start and not (args.launch or package_startup):
         parser.error('--workbench-start requires a launch scenario or --native --packaged startup')
@@ -1374,33 +1454,29 @@ def run_guest(plan, members=None):
     shared.mkdir()
     print(f'Test artifacts: {work}', flush=True)
 
-    find_process = None
-    could_be_running = False
+    guest = GuestProcess(work)
     failure = None
-    cleanup_error = None
     try:
         config_win = prepare_guest(plan, work, shared)
-        could_be_running = True
-        find_process = launch_guest(config_win)
-        wait_for_guest(plan, shared, find_process)
+        with guest:
+            guest.start(config_win)
+            wait_for_guest(plan, shared, guest)
     except BaseException as exc:
         failure = exc
         raise
     finally:
+        cleanup_error = guest.cleanup_error
         try:
-            if find_process:
-                stop_guest(find_process)
-                could_be_running = False
-            if not could_be_running and not args.keep_artifacts:
+            if not guest.could_be_running and not args.keep_artifacts:
                 discard_run_data(work, args)
         except BaseException as exc:
             cleanup_error = exc
             print(f'WARNING: could not finish cleanup for {work}: {exc}', file=sys.stderr)
-            if failure is None and (could_be_running or not isinstance(exc, OSError)):
+            if failure is None and not isinstance(exc, OSError):
                 failure = exc
                 raise
         finally:
-            if could_be_running:
+            if guest.could_be_running:
                 print(f'Kept {work} because WinUAE shutdown could not be confirmed', file=sys.stderr)
             for name in ('version.txt', 'probe.log', 'igame.log', 'launch-setup.log',
                          'preview-resolution.txt', 'package.log', 'capture.log', 'unpack.log'):
@@ -1562,12 +1638,61 @@ def stop_guest(find_process):
                "if (!$p.WaitForExit(10000)) { throw 'WinUAE did not stop within 10 seconds' } }; exit 0")
 
 
-def wait_for_guest(plan, shared, find_process):
+class GuestProcess:
+    """Own the launched PID and start time until shutdown is confirmed."""
+
+    def __init__(self, work):
+        self.work = work
+        self.identity = None
+        self.could_be_running = False
+        self.cleanup_error = None
+        self._previous_sigterm = None
+
+    def __enter__(self):
+        if current_thread() is main_thread():
+            self._previous_sigterm = signal.signal(signal.SIGTERM, terminate)
+        return self
+
+    def start(self, config_win):
+        # Launch can succeed on Windows before Python receives its identity.
+        self.could_be_running = True
+        self.identity = launch_guest(config_win)
+
+    def wait(self, marker_ready, timeout, interval, *, early_exit, timeout_error):
+        next_probe = time.monotonic()
+        deadline = next_probe + timeout
+        while (now := time.monotonic()) < deadline:
+            if marker_ready():
+                return
+            if now >= next_probe:
+                if powershell(self.identity + ' { "RUNNING" }; exit 0') != 'RUNNING':
+                    raise RuntimeError(early_exit)
+                # Marker polling can be faster than the Windows process check.
+                next_probe = now + 1
+            time.sleep(interval)
+        raise timeout_error
+
+    def __exit__(self, _type, failure, _traceback):
+        try:
+            if self.identity is not None:
+                stop_guest(self.identity)
+                self.could_be_running = False
+        except BaseException as exc:
+            self.cleanup_error = exc
+            print(f'WARNING: could not finish cleanup for {self.work}: {exc}', file=sys.stderr)
+            if failure is None:
+                raise
+        finally:
+            if self._previous_sigterm is not None:
+                signal.signal(signal.SIGTERM, self._previous_sigterm)
+
+
+def wait_for_guest(plan, shared, guest):
     args = plan.options
     result = shared / 'result.txt'
     app_result = shared / 'app-result.txt'
-    deadline = time.monotonic() + 120
-    while time.monotonic() < deadline:
+
+    def marker_ready():
         value = result.read_text(errors='replace').strip() if result.is_file() else ''
         if value == 'FAIL':
             raise RuntimeError('Amiga guest test failed')
@@ -1583,11 +1708,12 @@ def wait_for_guest(plan, shared, find_process):
             if plan.verification != 'probe':
                 verify_saved_list(shared, args)
             print('Result: PASS')
-            return
-        if powershell(find_process + ' { "RUNNING" }; exit 0') != 'RUNNING':
-            raise RuntimeError('WinUAE exited before the guest test completed')
-        time.sleep(1)
-    raise TimeoutError('WinUAE did not produce a result within 120 seconds')
+            return True
+        return False
+
+    guest.wait(marker_ready, 120, 1,
+               early_exit='WinUAE exited before the guest test completed',
+               timeout_error=TimeoutError('WinUAE did not produce a result within 120 seconds'))
 
 
 def terminate(signum, _frame):

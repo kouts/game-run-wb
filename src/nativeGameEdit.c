@@ -29,8 +29,8 @@
 
 #include "nativeGameEdit.h"
 #include "gameMetadata.h"
-#include "genresList.h"
 #include "repository.h"
+#include "sessionChoices.h"
 #include "slavesList.h"
 #include "strfuncs.h"
 
@@ -47,13 +47,6 @@ struct GameEditor
 	struct Requester parentLock;
 	ULONG signals;
 	BOOL parentLocked;
-};
-
-struct GenreChoices
-{
-	const char **labels;
-	ULONG selected;
-	size_t count;
 };
 
 struct PathBuffers
@@ -174,27 +167,10 @@ static const char *splitGamePath(const char *path, char *drawer)
 	return filename;
 }
 
-static BOOL loadGenreChoices(struct GenreChoices *choices, const char *current)
+static BOOL loadEditorGenres(struct GenreChoices *choices, const char *current, BOOL sidePanelHidden)
 {
-	size_t count = 2;
-	for (const genresList *genre = getGenresListHead(); genre; genre = genre->next)
-		count++;
-	choices->labels = calloc(count, sizeof(*choices->labels));
-	if (!choices->labels)
-		return FALSE;
-
-	size_t index = 1;
-	choices->labels[0] = unknownGenre;
-	for (const genresList *genre = getGenresListHead(); genre; genre = genre->next)
-	{
-		if (!strcmp(genre->title, unknownGenre))
-			continue;
-		if (!strcmp(genre->title, current))
-			choices->selected = index;
-		choices->labels[index++] = genre->title;
-	}
-	choices->count = index;
-	return TRUE;
+	return (!sidePanelHidden || ensureHiddenSessionGenres(GetMBString(MSG_UnknownGenre))) &&
+		loadSessionGenreChoices(choices, current, unknownGenre);
 }
 
 static void pickGenre(struct Window *window, Object *chooser, Object *field, const struct GenreChoices *choices)
@@ -222,7 +198,7 @@ static void followGameLink(struct Window *window, struct Library *browser, const
 		editMessage(window, url);
 }
 
-BOOL editNativeGameInfo(struct Window *parent, slavesList *game)
+BOOL editNativeGameInfo(struct Window *parent, slavesList *game, BOOL sidePanelHidden)
 {
 	if (!game)
 	{
@@ -231,7 +207,7 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game)
 	}
 	struct Library *checkbox = OpenLibrary("gadgets/checkbox.gadget", 47);
 	struct GenreChoices choices = { 0 };
-	if (!checkbox || !loadGenreChoices(&choices, game->genre))
+	if (!checkbox || !loadEditorGenres(&choices, game->genre, sidePanelHidden))
 	{
 		editMessage(parent, GetMBString(MSG_NotEnoughMemory));
 		if (checkbox)
@@ -606,10 +582,10 @@ BOOL editNativeGameProperties(struct Window *parent, slavesList *game)
 	return saved;
 }
 
-slavesList *addNativeGame(struct Window *parent)
+slavesList *addNativeGame(struct Window *parent, BOOL sidePanelHidden)
 {
 	struct GenreChoices choices = { 0 };
-	if (!loadGenreChoices(&choices, unknownGenre))
+	if (!loadEditorGenres(&choices, unknownGenre, sidePanelHidden))
 	{
 		editMessage(parent, GetMBString(MSG_NotEnoughMemory));
 		return NULL;

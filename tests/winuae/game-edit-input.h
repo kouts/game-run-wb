@@ -55,6 +55,20 @@ static void recordGameInformation(struct Window *window, Object *const *fields)
 	fclose(file);
 }
 
+static void recordEditorGenres(struct Window *window, Object *chooser, const struct GenreChoices *choices)
+{
+	FILE *file = fopen("IGAMETEST:editor-genres.tsv", "a");
+	if (!file)
+		return;
+	ULONG selected = ~0UL;
+	GetAttr(CHOOSER_Selected, chooser, &selected);
+	fprintf(file, "%s\t%lu", window->Title, selected);
+	for (size_t i = 0; i < choices->count; i++)
+		fprintf(file, "\t%s", choices->labels[i]);
+	fputc('\n', file);
+	fclose(file);
+}
+
 static void recordIconTooltypes(struct Window *window, Object *editor)
 {
 	if (!editor)
@@ -294,6 +308,70 @@ static BOOL addGameEditFixture(struct IOStdReq *io, struct Screen *screen, BOOL 
 	    !clickGameEditControl(io, screen, positions, save ? GE_SAVE : GE_CANCEL))
 		return FALSE;
 	return waitForGameEditClose(screen, editAddTitle);
+}
+
+static BOOL selectHiddenGenreAlpha(struct IOStdReq *io, struct Screen *screen)
+{
+	/* The parent can still have a requester after the editor window disappears. */
+	for (int attempt = 0; attempt < 75; attempt++)
+	{
+		ULONG lock = LockIBase(0);
+		const struct Window *active = IntuitionBase->ActiveWindow;
+		BOOL ready = active && active->WScreen == screen && active->ReqCount == 0 && active->Title &&
+			(!strcmp(active->Title, "iGame") || !strcmp(active->Title, "iGame 68K"));
+		UnlockIBase(lock);
+		if (ready)
+			return gameEditKey(io, 0x4d, 0) && expectTitle(screen, "iGame - alpha");
+		Delay(4);
+	}
+	puts("FAIL: the iGame parent did not become active with its requester released");
+	return FALSE;
+}
+
+static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
+{
+	int positions[GE_COUNT][2];
+	if (!expectTitle(screen, "iGame") ||
+	    !openGameEditProbe(io, screen, 0x20, editAddTitle, positions) ||
+	    !clickGameEditControl(io, screen, positions, GE_CANCEL) ||
+	    !waitForGameEditClose(screen, editAddTitle))
+		return FALSE;
+	if (!selectHiddenGenreAlpha(io, screen))
+	{
+		puts("FAIL: could not select alpha after cancelling Add a Game");
+		return FALSE;
+	}
+	if (!openGameEditProbe(io, screen, 0x17, editInfoTitle, positions) ||
+	    !replaceGameEditField(io, screen, positions, GE_SECOND, "Arcade", "Edited Genre"))
+		return FALSE;
+	FILE *genres = fopen("IGAMETEST:genres", "a");
+	if (!genres)
+		return FALSE;
+	BOOL written = fputs("Fresh File\n", genres) >= 0;
+	if (fclose(genres) || !written ||
+	    !clickGameEditControl(io, screen, positions, GE_SAVE) || !waitForGameEditClose(screen, editInfoTitle) ||
+	    !waitForSavedList("\"Edited Genre\"") || !expectTitle(screen, "iGame - alpha") ||
+	    !openGameEditProbe(io, screen, 0x20, editAddTitle, positions) ||
+	    !clickGameEditControl(io, screen, positions, GE_CANCEL) ||
+	    !waitForGameEditClose(screen, editAddTitle))
+		return FALSE;
+
+	struct WindowState main;
+	if (!snapshot(screen, &main) || !scanRepositories(io, screen, &main) ||
+	    !waitForSavedList("\"scanned fixture\"") || !expectTitle(screen, "iGame"))
+		return FALSE;
+	if (!selectHiddenGenreAlpha(io, screen))
+	{
+		puts("FAIL: could not select alpha after scanning");
+		return FALSE;
+	}
+	if (!openGameEditProbe(io, screen, 0x17, editInfoTitle, positions) ||
+	    !clickGameEditControl(io, screen, positions, GE_CANCEL) ||
+	    !waitForGameEditClose(screen, editInfoTitle))
+		return FALSE;
+	puts("PASS: recorded both hidden-panel choosers before and after the saved edit and scan");
+	return snapshot(screen, &main) && pressWindowMenuKey(io, screen, &main, KEY_QUIT) &&
+		waitForGameEditClose(screen, "iGame - alpha");
 }
 
 static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)

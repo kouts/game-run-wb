@@ -15,6 +15,8 @@ PREVIOUS_RELEASE = '08454715cfca2df480677f739639b2158c2ea8a5'
 FIXTURES = {
     'sort': 'sort', 'favourites': 'favourites', 'play-history': 'play-history',
     'game-edit': 'game-edit', 'desktop': 'game-edit', 'game-information': 'game-edit',
+    'hidden-genres': 'game-edit',
+    'skipped-rows': 'skipped-rows',
     'real-icon': 'real-icon', 'real-whdload': 'real-icon', 'preview': 'preview',
     'joystick': 'joystick', 'joystick-autosense': 'joystick',
     'live-search': 'search', 'enter-search': 'search', 'hidden-view': 'native',
@@ -62,6 +64,8 @@ def plan_guest(options, **overrides):
         mode = ('package-empty-workbench' if args.workbench_start else 'package-empty',)
     elif args.workflow:
         mode = ('mui-edit-reopen' if args.workflow == 'edit-reopen' and args.mui else args.workflow,)
+        if args.workflow == 'skipped-rows' and args.save_stats_on_exit:
+            mode += ('save-on-exit',)
     else:
         mode = next(((name,) for name, enabled in (
             ('mui-scan', args.mui_scan), ('scan', args.scan), ('close', args.close_gadget),
