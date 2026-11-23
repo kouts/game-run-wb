@@ -61,8 +61,18 @@ BOOL recoverSavedList(void)
 	return recovered && released;
 }
 
+enum { SAVED_LIST_BUFFER_SIZE = 8192 };
+
+int readSavedList(FILE *file, BOOL *skippedRows)
+{
+	/* The stream owns the optional buffer and falls back to its default. */
+	(void)setvbuf(file, NULL, _IOFBF, SAVED_LIST_BUFFER_SIZE);
+	return slavesListReadCSV(file, skippedRows);
+}
+
 static BOOL writeList(FILE *file, const void *unused)
 {
+	(void)setvbuf(file, NULL, _IOFBF, SAVED_LIST_BUFFER_SIZE);
 	return slavesListWriteCSV(file);
 }
 

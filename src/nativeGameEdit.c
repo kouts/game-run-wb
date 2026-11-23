@@ -671,7 +671,6 @@ slavesList *addNativeGame(struct Window *parent)
 				strlcpy(game->title, name, sizeof(game->title));
 				strlcpy(game->genre, category[0] ? category : unknownGenre, sizeof(game->genre));
 				strcpy(game->path, resolved);
-				game->exists = 1;
 				slavesListAddTail(game);
 				added = game;
 				break;

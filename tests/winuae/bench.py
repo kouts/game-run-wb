@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""Time first repository imports on disposable WinUAE IDE images."""
+
+import argparse
+import csv
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+from statistics import median
+import tempfile
+import time
+
+import smoke
+
+
+PREFERENCES = (
+    'no_guigfx=1\nhide_side_panel=0\nhide_screenshots=1\n'
+    'save_stats_on_exit=0\ntitles_from_dirs=1\nno_smart_spaces=1\n'
+    'use_igame.data_title=0\nlast_scan_setup=0\n'
+)
+REPOSITORIES = 'BENCH:Games\n'
+STARTUP = b'''
+IF EXISTS IGAMETEST:run
+  Execute IGAMETEST:run
+EndIF
+'''
+RUN_SCRIPT = '''FailAt 21
+Version FULL >IGAMETEST:versions.txt
+Version scsi.device FULL >>IGAMETEST:versions.txt
+Info >IGAMETEST:volumes.txt
+Copy SYS:ScanBench/igame.prefs ENVARC:igame.prefs
+C:Run >NIL: Execute IGAMETEST:launch-app
+IGAMETEST:native-input scan-bench >IGAMETEST:scan.log
+IF WARN
+  Echo FAIL >IGAMETEST:result.txt
+ELSE
+  Copy SYS:ScanBench/gameslist.csv IGAMETEST:saved.csv
+  IF WARN
+    Echo FAIL >IGAMETEST:result.txt
+  ELSE
+    Echo PASS >IGAMETEST:result.txt
+  ENDIF
+EndIF
+'''
+LAUNCH_APP = '''FailAt 21
+Stack 65536
+CD SYS:ScanBench
+SYS:ScanBench/iGame >IGAMETEST:app.log
+Echo "$RC" >IGAMETEST:app-rc.txt
+'''
+GUEST_SCRIPTS = {'run': RUN_SCRIPT, 'launch-app': LAUNCH_APP, 'repos.prefs': REPOSITORIES}
+
+
+def scan_preferences(use_metadata, smart_spaces=False):
+    return (PREFERENCES.replace('use_igame.data_title=0', f'use_igame.data_title={int(use_metadata)}')
+            .replace('no_smart_spaces=1', f'no_smart_spaces={int(not smart_spaces)}'))
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def render_profile(template, disk, shared):
+    replacements = {
+        'hardfile2': ('@DISK@', disk),
+        'uaehf0': ('@DISK@', disk.replace('\\', '\\\\')),
+        'filesystem2': ('@CONTROL@', shared),
+        'uaehf1': ('@CONTROL@', shared),
+    }
+    timing = {
+        'use_gui': 'no', 'ntsc': 'false', 'cpu_model': '68020', 'cpu_speed': 'real',
+        'cpu_multiplier': '4', 'cachesize': '0', 'cycle_exact': 'true', 'cpu_cycle_exact': 'true',
+        'cpu_memory_cycle_exact': 'true',
+    }
+    for key, value in timing.items():
+        if re.findall(f'^{key}=([^\r\n]*)', template, re.MULTILINE) != [value]:
+            raise ValueError(f'The benchmark profile must set {key}={value}')
+    if any(char in path for path in (disk, shared) for char in ',"\r\n'):
+        raise ValueError('The Windows disk and control paths must fit unquoted WinUAE mount entries')
+    seen = set()
+    rendered = []
+    for line in template.splitlines(keepends=True):
+        key = line.partition('=')[0]
+        if key in replacements:
+            token, path = replacements[key]
+            if key in seen or line.count(token) != 1:
+                raise ValueError(f'Expected one {key} entry with {token}')
+            if token == '@DISK@' and not re.search(r',0,0,0,512,0,,ide0_mainboard(?:,|\s*$)', line):
+                raise ValueError(f'{key} must describe a full RDB disk on onboard IDE unit 0')
+            if token == '@CONTROL@' and 'IGAMETEST:' not in line:
+                raise ValueError(f'{key} must describe the IGAMETEST control directory')
+            line = line.replace(token, path)
+            seen.add(key)
+        elif re.fullmatch(r'(?:hardfile|filesystem|uaehf)\d*', key):
+            raise ValueError(f'Unexpected storage entry {key}')
+        rendered.append(line)
+    if seen != replacements.keys():
+        raise ValueError(f'Missing profile entries {sorted(replacements.keys() - seen)}')
+    return ''.join(rendered)
+
+
+def startup_with_hook(data):
+    marker = b'\nLoadWB\n'
+    if data.count(marker) != 1 or STARTUP in data:
+        raise RuntimeError('Expected an unmodified Startup-Sequence with one LoadWB line')
+    return data.replace(marker, marker + STARTUP)
+
+
+def install_startup(disk, startup):
+    smoke.disk_tool(disk, 'open', 'part=0', '+', 'read', 'S/Startup-Sequence', str(startup))
+    startup.write_bytes(startup_with_hook(startup.read_bytes()))
+    smoke.disk_tool(disk, 'open', 'part=0', '+', 'rename', 'S/Startup-Sequence', 'S/ScanBench-Startup',
+                    '+', 'write', str(startup), 'S/Startup-Sequence')
+
+
+def prepare_image(source, disk, binary, shared, startup):
+    shutil.copyfile(source, disk)
+    install_startup(disk, startup)
+    smoke.disk_tool(disk, 'open', 'part=0', '+', 'makedir', 'ScanBench', '+',
+                    'write', str(binary), 'ScanBench/iGame', '+',
+                    'write', str(shared / 'repos.prefs'), 'ScanBench/repos.prefs', '+',
+                    'write', str(shared / 'igame.prefs'), 'ScanBench/igame.prefs', '+',
+                    'write', str(smoke.ROOT / 'assets/genres'), 'ScanBench/genres')
+
+
+def wait_for_result(shared, timeout, expect_app=False):
+    marker = shared / 'result.txt'
+    app_status = shared / 'app-rc.txt'
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if marker.exists():
+            status = marker.read_text(encoding='ascii').strip()
+            if status == 'PASS':
+                if not expect_app:
+                    return
+                if app_status.is_file() and (code := app_status.read_text(encoding='ascii').strip()):
+                    if code != '0':
+                        raise RuntimeError(f'iGame exited with status {code}. See {shared}')
+                    return
+            if status == 'FAIL':
+                raise RuntimeError(f'Guest benchmark failed. See {shared}')
+        time.sleep(0.25)
+    raise RuntimeError(f'Guest benchmark timed out. See {shared}')
+
+
+def boot_guest(template, disk, shared, config, timeout, expect_app=False):
+    config.write_bytes(render_profile(template, smoke.windows_path(disk), smoke.windows_path(shared)).encode('cp1252'))
+    config_win = smoke.windows_path(config)
+    if ' ' in config_win:
+        raise RuntimeError('The Windows path to the benchmark workspace must be space-free')
+    process = smoke.launch_guest(config_win)
+    try:
+        wait_for_result(shared, timeout, expect_app)
+    finally:
+        smoke.stop_guest(process)
+
+
+def scan_marker(log):
+    records = [line.split()[1:] for line in log.splitlines() if line.startswith('SCAN_MARKER ')]
+    if len(records) != 1:
+        raise ValueError('Expected one scan timing record')
+    frequency, start_hi, start_lo, end_hi, end_lo, poll, chip0, fast0, chip1, fast1 = map(int, records[0])
+    start, end = (start_hi << 32) | start_lo, (end_hi << 32) | end_lo
+    if frequency <= 0 or end <= start or poll <= 0:
+        raise ValueError('Invalid E-clock timing record')
+    return dict(seconds=(end - start) / frequency, ticks=end - start, frequency=frequency,
+                poll_vblanks=poll, chip_before=chip0, fast_before=fast0, chip_after=chip1, fast_after=fast1)
+
+
+def verify_csv(shared, expected_paths):
+    saved = shared / 'saved.csv'
+    digest = sha256(saved)
+    if sha256(shared / 'at-marker.csv') != digest:
+        raise ValueError('First shared access did not see the final CSV')
+    with saved.open('rb') as stream:
+        stream.seek(-1, 2)
+        if stream.read(1) != b'\n':
+            raise ValueError('Saved CSV ended in an incomplete row')
+    with saved.open(newline='', encoding='latin-1') as stream:
+        rows = list(csv.reader(stream, delimiter=';', strict=True))
+    actual = {row[3] for row in rows if len(row) >= 9}
+    if actual != expected_paths or len(rows) != len(expected_paths):
+        missing, extra = sorted(expected_paths - actual), sorted(actual - expected_paths)
+        raise ValueError(f'Expected {len(expected_paths)} rows, got {len(rows)}; '
+                         f'first missing {missing[:3]}, first unexpected {extra[:3]}')
+    return digest
+
+
+def read_phases(path):
+    if not path.is_file():
+        return None
+    frequency, *rows = (line.split() for line in path.read_text(encoding='ascii').splitlines())
+    if frequency[0] != 'frequency' or int(frequency[1]) <= 0:
+        raise ValueError('Invalid scan probe frequency')
+    timings = {name: {'ticks': int(ticks), 'calls': int(calls)} for name, ticks, calls in rows}
+    if timings['scan']['calls'] != 1 or timings['save']['calls'] != 1:
+        raise ValueError('Expected exactly one scan and save in the phase probe')
+    dos = ('lock', 'unlock', 'examine', 'exnext', 'name-from-lock', 'metadata-lock')
+    if set(dos) <= timings.keys():
+        dos += tuple(name for name in ('info', 'current-dir') if name in timings)
+        timings['dos'] = {field: sum(timings[name][field] for name in dos)
+                          for field in ('ticks', 'calls')}
+    return dict(frequency=int(frequency[1]), timings=timings)
+
+
+def verify_volumes(shared):
+    volumes = (shared / 'volumes.txt').read_text(encoding='latin-1')
+    if not any(line.rstrip().endswith(' BENCH') for line in volumes.splitlines()):
+        raise RuntimeError(f'BENCH: was absent from the mounted disks. See {shared}')
+    if 'validating' in volumes.lower():
+        raise RuntimeError(f'Filesystem validation can affect guest timing. See {shared}')
+
+
+def run_guest(args, template, driver, binary, expected_paths, destination, preferences):
+    shared = destination / 'control'
+    shared.mkdir(parents=True)
+    disk = destination / 'guest.hdf'
+    for name, script in GUEST_SCRIPTS.items():
+        (shared / name).write_text(script, encoding='ascii')
+    (shared / 'igame.prefs').write_text(preferences, encoding='ascii')
+    shutil.copyfile(driver, shared / 'native-input')
+    prepare_image(args.image, disk, binary, shared, destination / 'startup-sequence')
+    boot_guest(template, disk, shared, destination / 'bench.uae', args.timeout, expect_app=True)
+    verify_volumes(shared)
+    sample = scan_marker((shared / 'scan.log').read_text(encoding='latin-1'))
+    sample['csv_sha256'] = verify_csv(shared, expected_paths)
+    sample['binary_sha256'] = sha256(binary)
+    sample['versions'] = (shared / 'versions.txt').read_text(encoding='latin-1').strip()
+    phases = read_phases(shared / 'scan-phases.txt')
+    if phases:
+        sample['phases'] = phases
+    # Keep the image for diagnosis only if the boot, marker, or CSV check fails.
+    disk.unlink()
+    return sample
+
+
+def emulator_hash():
+    path = smoke.run('wslpath', '-u', smoke.EXE, capture_output=True, text=True).stdout.strip()
+    return sha256(Path(path))
+
+
+def parse_binary(value):
+    name, separator, filename = value.partition('=')
+    if not separator or not name or any(char not in 'abcdefghijklmnopqrstuvwxyz0123456789-_' for char in name):
+        raise argparse.ArgumentTypeError('Expected a build argument in the form name=/path/to/iGame')
+    return name, Path(filename).resolve()
+
+
+def guest_scripts_hash():
+    scripts = {name: script.encode('ascii') for name, script in GUEST_SCRIPTS.items()}
+    scripts['startup-hook'] = STARTUP
+    digest = hashlib.sha256()
+    for name, contents in sorted(scripts.items()):
+        digest.update(name.encode('ascii') + b'\0' + contents + b'\0')
+    return digest.hexdigest()
+
+
+def verify_legacy_guest_scripts(output, report, image):
+    if not report['samples']:
+        raise ValueError('No saved sample with which to verify the earlier guest scripts')
+    first = report['samples'][0]
+    sample = output / first.get('artifact_directory', f'{first["repetition"]}-{first["build"]}')
+    for name, script in GUEST_SCRIPTS.items():
+        if (sample / 'control' / name).read_bytes() != script.encode('ascii'):
+            raise ValueError(f'Cannot resume with a different guest script {name}')
+    with tempfile.TemporaryDirectory(prefix='igame-bench-startup-') as directory:
+        startup = Path(directory) / 'startup-sequence'
+        smoke.disk_tool(image, 'open', 'part=0', '+', 'read', 'S/Startup-Sequence',
+                        str(startup), read_only=True)
+        if (sample / 'startup-sequence').read_bytes() != startup_with_hook(startup.read_bytes()):
+            raise ValueError('Cannot resume with a different guest startup hook')
+
+
+def completed_samples(report, inputs, builds, repetitions):
+    for key, value in inputs.items():
+        if report.get(key) != value:
+            raise ValueError(f'Cannot resume with a different {key}')
+    if report.get('build_sha256', builds) != builds:
+        raise ValueError('Cannot resume with different app binaries')
+    first_round = [sample['build'] for sample in report['samples'] if sample['repetition'] == 1]
+    if report.get('build_order', first_round) != list(builds):
+        raise ValueError('Cannot resume with a different build order')
+    completed = set()
+    for sample in report['samples']:
+        build, repetition = sample['build'], sample['repetition']
+        key = (repetition, build)
+        if build not in builds or sample['binary_sha256'] != builds[build]:
+            raise ValueError(f'Cannot resume with a different {build} binary')
+        if key in completed or not 1 <= repetition <= repetitions:
+            raise ValueError(f'Unexpected completed sample {key}')
+        completed.add(key)
+    return completed
+
+
+def write_report(output, report):
+    temporary = output / 'report.json.tmp'
+    temporary.write_text(json.dumps(report, indent=2) + '\n', encoding='ascii')
+    temporary.replace(output / 'report.json')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile', type=Path, required=True, help='IDE profile with @DISK@ and @CONTROL@ mount paths')
+    parser.add_argument('--image', type=Path, required=True, help='RDB image with boot partition 0 and BENCH:Games')
+    parser.add_argument('--expected-paths', type=Path, required=True, help='expected guest paths, one per line')
+    parser.add_argument('--build', action='append', type=parse_binary, required=True)
+    parser.add_argument('--probe', action='append', default=[], metavar='BUILD',
+                        help='require phase timing records from this build')
+    parser.add_argument('--use-metadata', action='store_true',
+                        help='apply igame.data titles and metadata during scans')
+    parser.add_argument('--smart-spaces', action='store_true',
+                        help='apply smart spaces to directory titles during scans')
+    parser.add_argument('--same-csv', nargs=2, metavar=('BASELINE', 'CANDIDATE'),
+                        help='require byte-identical CSVs between two named builds')
+    parser.add_argument('--resume', type=Path, metavar='RUN_DIRECTORY',
+                        help='reuse completed samples and the original driver in this directory')
+    parser.add_argument('--repeat', type=int, default=5)
+    parser.add_argument('--timeout', type=int, default=1920)
+    args = parser.parse_args()
+    builds = dict(args.build)
+    if len(builds) != len(args.build) or args.repeat < 1 or args.timeout < 1:
+        parser.error('Use distinct build names, a positive repeat count, and a positive timeout')
+    if args.same_csv and (len(set(args.same_csv)) != 2 or not set(args.same_csv) <= builds.keys()):
+        parser.error('--same-csv needs two distinct build names from --build')
+    if not set(args.probe) <= builds.keys():
+        parser.error('--probe needs a build name from --build')
+    template = args.profile.read_bytes().decode('cp1252')
+    render_profile(template, 'DUMMY', 'DUMMY')
+    expected_lines = args.expected_paths.read_text(encoding='latin-1').splitlines()
+    expected = set(expected_lines)
+    if not expected or len(expected) != len(expected_lines) or any(not path.startswith('BENCH:Games/') for path in expected):
+        parser.error('The path manifest must describe a nonempty BENCH:Games tree')
+    image_digest = sha256(args.image)
+    preferences = scan_preferences(args.use_metadata, args.smart_spaces)
+    inputs = {
+        'profile_sha256': sha256(args.profile), 'image_sha256': image_digest,
+        'expected_paths_sha256': sha256(args.expected_paths), 'emulator_sha256': emulator_hash(),
+        'preferences': preferences.splitlines(), 'rows': len(expected),
+        'guest_scripts_sha256': guest_scripts_hash(),
+    }
+    binaries = {name: sha256(path) for name, path in builds.items()}
+    output = args.resume.resolve() if args.resume else Path(tempfile.mkdtemp(prefix='scan-bench-', dir=smoke.BASE))
+    print(f'Benchmark artifacts: {output}', flush=True)
+    with smoke.runner_lock():
+        if smoke.winuae_is_running():
+            raise RuntimeError('Another process owns WinUAE')
+        driver = output / 'driver'
+        if args.resume:
+            report = json.loads((output / 'report.json').read_text(encoding='ascii'))
+            if 'guest_scripts_sha256' not in report:
+                verify_legacy_guest_scripts(output, report, args.image)
+                report['guest_scripts_sha256'] = inputs['guest_scripts_sha256']
+            completed = completed_samples(report, inputs, binaries, args.repeat)
+            if report['driver_sha256'] != sha256(driver / 'native-input'):
+                raise ValueError('Cannot resume with a different guest driver')
+            if any(sample['build'] in args.probe and 'phases' not in sample for sample in report['samples']):
+                raise ValueError('A completed probe sample lacks phase timings')
+            print(f'Reusing {len(completed)} completed samples', flush=True)
+        else:
+            driver.mkdir()
+            smoke.build_probe(driver, 'native-input')
+            report = dict(inputs, samples=[], driver_sha256=sha256(driver / 'native-input'))
+            completed = set()
+        report['build_sha256'] = binaries
+        report['build_order'] = list(builds)
+        report.pop('summary', None)
+        write_report(output, report)
+        for repetition in range(args.repeat):
+            order = list(builds)
+            shift = repetition % len(order)
+            for name in order[shift:] + order[:shift]:
+                if (repetition + 1, name) in completed:
+                    continue
+                label = f'{repetition + 1}-{name}'
+                destination = output / label
+                retry = 2
+                while destination.exists():
+                    destination = output / f'{label}-retry{retry}'
+                    retry += 1
+                sample = run_guest(args, template, driver / 'native-input', builds[name], expected,
+                                   destination, preferences)
+                if name in args.probe and 'phases' not in sample:
+                    raise RuntimeError(f'{name} did not produce the required phase timings')
+                if sample['binary_sha256'] != binaries[name]:
+                    raise RuntimeError(f'{name} changed during the benchmark')
+                sample.update(build=name, repetition=repetition + 1, artifact_directory=destination.name,
+                              resumed=args.resume is not None)
+                report['samples'].append(sample)
+                write_report(output, report)
+                print(f'{name} sample {repetition + 1} {sample["seconds"]:.3f}s', flush=True)
+    if sha256(args.image) != image_digest:
+        raise RuntimeError('The source IDE image changed during the benchmark')
+    if args.same_csv:
+        hashes = {sample['csv_sha256'] for sample in report['samples'] if sample['build'] in args.same_csv}
+        if len(hashes) != 1:
+            raise RuntimeError(f'{args.same_csv[0]} and {args.same_csv[1]} saved different CSVs')
+    report['summary'] = {}
+    for name in builds:
+        samples = [sample for sample in report['samples'] if sample['build'] == name]
+        if len({sample['csv_sha256'] for sample in samples}) != 1:
+            raise RuntimeError(f'{name} produced different CSVs on the same input')
+        values = [sample['seconds'] for sample in samples]
+        summary = dict(median_seconds=median(values), min_seconds=min(values), max_seconds=max(values))
+        report['summary'][name] = summary
+        print(f'{name} median {summary["median_seconds"]:.3f}s, range {min(values):.3f}–{max(values):.3f}s')
+    write_report(output, report)
+
+
+if __name__ == '__main__':
+    main()

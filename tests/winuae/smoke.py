@@ -216,9 +216,11 @@ def verify_saved_list(shared, args):
                 saved_rows(saved) != expected):
             raise RuntimeError('Joystick launch or its saved play count did not match')
         return
-    if args.workflow == 'scan-repositories':
-        expected = saved_rows(original)
+    if args.workflow in ('scan-repositories', 'title-storage'):
+        expected = saved_rows(original) if args.workflow == 'scan-repositories' else []
         for drawer, title in SAVED_REPO_GAMES:
+            if args.workflow == 'title-storage' and title == 'Repository Alpha':
+                title = 'Repository Altered'
             expected.append(['0', title, 'Unknown', f'IGAMETEST:{drawer}/Game.slave',
                              '0', '0', '0', '0', '0', '', '0', '0', ''])
         if saved_rows(saved) != expected:
@@ -560,6 +562,30 @@ def instrument_settings(build):
     source.write_text(text, encoding='utf-8')
 
 
+def instrument_title_storage(build):
+    source = build / 'src/nativeListView.c'
+    text = source.read_text(encoding='utf-8')
+    anchor = '\treturn NATIVE_LIST_REFRESHED;'
+    observer = '''	if (event == GAME_LIST_EDIT || event == GAME_LIST_SCAN)
+	{
+		struct Node *row = view->rows.lh_Head;
+		ULONG game = 0, title = 0;
+		if (row->ln_Succ)
+			GetListBrowserNodeAttrs(row, LBNA_UserData, &game, LBNA_Column, COL_TITLE,
+				LBNCA_Text, &title, TAG_DONE);
+		FILE *snapshot = fopen("IGAMETEST:title-storage.txt", "w");
+		if (snapshot)
+		{
+			fprintf(snapshot, "%lx\\n%s\\n", game, title ? (const char *)title : "");
+			fclose(snapshot);
+		}
+	}
+'''
+    if text.count(anchor) != 1:
+        raise RuntimeError('Cannot observe the rebuilt ListBrowser node text')
+    source.write_text(text.replace(anchor, observer + anchor), encoding='utf-8')
+
+
 def instrument_game_edit(build, workflow):
     source = build / 'src/nativeGameEdit.c'
     shutil.copyfile(TESTS / 'game-edit-input.h', source.with_name('game-edit-input.h'))
@@ -821,8 +847,10 @@ def stage_build(build, shared, plan):
         shutil.copyfile(ROOT / 'scripts/check-po-order.py', build / 'scripts/check-po-order.py')
     if args.workflow in ('settings', 'title-settings'):
         instrument_settings(build)
-    if args.workflow in ('game-edit', 'game-information', 'real-icon'):
+    if args.workflow in ('game-edit', 'game-information', 'real-icon', 'title-storage'):
         instrument_game_edit(build, args.workflow)
+    if args.workflow == 'title-storage':
+        instrument_title_storage(build)
     if args.workflow in ('preview', 'title-settings'):
         if args.mui:
             instrument_mui_preview(build)
@@ -864,7 +892,7 @@ def stage_test(shared, plan):
         elif args.compare == 'real-repositories':
             (shared / 'gameslist.csv').touch()
             stage_real_repositories(shared)
-        elif args.workflow == 'title-settings':
+        elif args.workflow in ('title-settings', 'title-storage'):
             (shared / 'gameslist.csv').touch()
         elif args.previous_release and args.mui:
             stage_previous_release_input(shared / 'gameslist.csv', args.fixture or FIXTURE)
@@ -922,7 +950,7 @@ def stage_test(shared, plan):
             (shared / 'repos.prefs').write_text('OFFLINE:Archive\n', encoding='ascii')
             (shared / 'repo').mkdir()
             setup = 'C:CD IGAMETEST:\n'
-        if args.workflow == 'scan-repositories':
+        if args.workflow in ('scan-repositories', 'title-storage'):
             for drawer, title in SAVED_REPO_GAMES:
                 repository = shared / drawer
                 repository.mkdir()
@@ -931,6 +959,10 @@ def stage_test(shared, plan):
             (shared / 'repos.prefs').write_text(
                 'IGAMETEST:First Repository\nIGAMETEST:Missing Repository\nIGAMETEST:Second Repository\n',
                 encoding='ascii')
+            if args.workflow == 'title-storage':
+                (shared / 'title-storage.prefs').write_text(
+                    'use_igame.data_title=1\nhide_screenshots=1\nsave_stats_on_exit=0\n', encoding='ascii')
+                setup = 'C:Copy IGAMETEST:title-storage.prefs ENVARC:igame.prefs\n'
         if args.workflow == 'game-edit':
             edits = shared / 'edits'
             edits.mkdir()
@@ -967,6 +999,7 @@ def stage_test(shared, plan):
             files = ROOT / 'assets'
             (shared / 'igame.iff').write_bytes(solid_ilbm(160, 128))
             (shared / 'Preview Image/igame.iff').write_bytes(solid_ilbm(160, 96))
+            (shared / 'preview-replacement.iff').write_bytes(solid_ilbm(80, 64))
             (shared / 'Preview Small/igame.iff').write_bytes(solid_ilbm(16, 24))
             shutil.copyfile(files / 'iGame.info', shared / 'Preview Icon/icon.info')
             (shared / 'preview.prefs').write_text(
@@ -1140,7 +1173,8 @@ def parse_options(argv):
     scenario.add_argument('--workflow', choices=('core-suite', 'settings', 'title-settings', 'repositories', 'keyboard',
                                                  'game-edit', 'preview',
                                                  'joystick', 'joystick-autosense', 'locale', 'locale-de',
-                                                 'scan-repositories', 'desktop', 'game-information',
+                                                 'scan-repositories', 'title-storage', 'desktop',
+                                                 'game-information',
                                                  'real-icon', 'real-whdload'),
                           help='verify a native editing or input workflow')
     parser.add_argument('--fault', choices=('app-exit', 'changed-fixture', 'whdload-no-filelog'),

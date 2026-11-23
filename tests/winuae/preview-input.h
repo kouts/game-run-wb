@@ -54,6 +54,76 @@ static BOOL expectPreviewGeometry(const char *kind, struct IBox *box,
 	return FALSE;
 }
 
+static BOOL recordPreviewPixels(struct Screen *screen, const char *label, const char *kind, ULONG *hash)
+{
+	if (!expectPreview(kind))
+		return FALSE;
+	FILE *file = fopen("IGAMETEST:preview-state.txt", "r");
+	if (!file)
+		return FALSE;
+	char source[16];
+	int drawn, left, top, width, height;
+	int fields = fscanf(file, "%15s %d\nbox %d %d %d %d", source, &drawn, &left, &top, &width, &height);
+	fclose(file);
+	if (fields != 6 || strcmp(source, kind) || left < 0 || top < 0 || width <= 0 || height <= 0 ||
+	    left + width > screen->Width || top + height > screen->Height)
+		return FALSE;
+
+	struct ColorMap *colors = screen->ViewPort.ColorMap;
+	static ULONG rgb[256 * 3];
+	if (!colors || !colors->Count || colors->Count > 256)
+		return FALSE;
+	WaitBlit();
+	GetRGB32(colors, 0, colors->Count, rgb);
+	ULONG result = 2166136261UL;
+	for (int y = top; y < top + height; y++)
+		for (int x = left; x < left + width; x++)
+		{
+			LONG pen = ReadPixel(&screen->RastPort, x, y);
+			if (pen < 0 || pen >= colors->Count)
+				return FALSE;
+			for (int component = 0; component < 3; component++)
+				result = (result ^ rgb[pen * 3 + component]) * 16777619UL;
+		}
+	printf("PREVIEW_PIXELS %s %s %d %d %d %08lx\n", label, source, drawn, width, height, result);
+	if (hash)
+		*hash = result;
+	return TRUE;
+}
+
+static BOOL filterPreviewRows(struct IOStdReq *io, struct Screen *screen, BOOL clear)
+{
+	if (remove("IGAMETEST:preview-state.txt") != 0)
+		return FALSE;
+	struct WindowState state;
+	/* The preview fixture uses Enter to apply search. Refocus before each submission. */
+	const UWORD query[] = { 0x36, 0x18, 0x36, 0x44 }; /* non matches no fixture title */
+	const UWORD erase[] = { 0x41, 0x41, 0x41, 0x44 };
+	return snapshot(screen, &state) && enterSearch(io, screen, state.left + state.width / 3,
+		state.top + state.borderTop + 8, clear ? erase : query, sizeof(query) / sizeof(query[0]));
+}
+
+static BOOL checkDefaultRedraws(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state)
+{
+	ULONG expected, filtered, cleared;
+	if (!recordPreviewPixels(screen, "default-start", "default", &expected))
+		return FALSE;
+	for (int i = 0; i < 2; i++)
+	{
+		if (!filterPreviewRows(io, screen, FALSE) ||
+		    !recordPreviewPixels(screen, "default-filtered", "default", &filtered) ||
+		    !filterPreviewRows(io, screen, TRUE) ||
+		    !recordPreviewPixels(screen, "default-cleared", "default", &cleared))
+			return FALSE;
+		if (filtered != expected || cleared != expected)
+		{
+			puts("FAIL: refreshing the empty selection changed the default preview pixels");
+			return FALSE;
+		}
+	}
+	return click(io, screen, state->left + state->width / 2, state->top + state->borderTop / 2);
+}
+
 static BOOL measureSolidPreview(struct RastPort *raster, const struct IBox *box, struct IBox *image)
 {
 	int cx = box->Left + box->Width / 2;
@@ -143,12 +213,13 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 		return FALSE;
 	puts("PASS: the custom preview scaled wide and tall screenshots to fit");
 	puts("PASS: the smaller screenshot replaced the larger one and cleared the exposed area");
-	if (remove("IGAMETEST:igame.iff") != 0)
+	if (!Rename("IGAMETEST:igame.iff", "IGAMETEST:default-off.iff"))
 	{
 		puts("FAIL: could not remove the staged fallback screenshot");
 		return FALSE;
 	}
-	if (!click(io, screen, listX, firstRow + 2 * rowHeight) || !expectPreview("missing"))
+	if (!click(io, screen, listX, firstRow + 2 * rowHeight) ||
+	    !recordPreviewPixels(screen, "no-fallback", "missing", NULL))
 		return FALSE;
 	WaitBlit();
 	if (ReadPixel(raster, x, y) != background)
@@ -157,7 +228,46 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 		return FALSE;
 	}
 	puts("PASS: the preview went blank when no screenshot, icon, or fallback was available");
-	return TRUE;
+	if (!filterPreviewRows(io, screen, FALSE) ||
+	    !recordPreviewPixels(screen, "no-fallback-unselected", "missing", NULL) ||
+	    !Rename("IGAMETEST:default-off.iff", "IGAMETEST:igame.iff") ||
+	    !filterPreviewRows(io, screen, TRUE) ||
+	    !recordPreviewPixels(screen, "restored-default", "default", NULL))
+		return FALSE;
+	struct WindowState state;
+	return snapshot(screen, &state) &&
+		click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2);
+}
+
+static BOOL checkReselectedPreviewAssets(struct IOStdReq *io, struct Screen *screen,
+	WORD listX, WORD firstRow, WORD rowHeight)
+{
+	const char *image = "IGAMETEST:Preview Image/igame.iff";
+	const char *original = "IGAMETEST:preview-original.iff";
+	const char *replacement = "IGAMETEST:preview-replacement.iff";
+	if (!click(io, screen, listX, firstRow) ||
+	    !expectPreviewGeometry("image", NULL, 80, 48, 64) ||
+	    !Rename(image, original) || !Rename(replacement, image))
+		return FALSE;
+	Delay(50);
+	if (!click(io, screen, listX, firstRow) ||
+	    !expectPreviewGeometry("image", NULL, 80, 64, 64) ||
+	    !recordPreviewPixels(screen, "reselected-image", "image", NULL) ||
+	    !Rename(image, replacement) || !Rename(original, image))
+		return FALSE;
+	const char *icon = "IGAMETEST:Preview Icon/icon.info";
+	const char *hidden = "IGAMETEST:preview-icon.off";
+	WORD iconRow = firstRow + rowHeight;
+	if (!click(io, screen, listX, iconRow) || !expectPreview("icon") || !Rename(icon, hidden))
+		return FALSE;
+	Delay(50);
+	if (!click(io, screen, listX, iconRow) ||
+	    !recordPreviewPixels(screen, "reselected-icon-missing", "default", NULL) ||
+	    !Rename(hidden, icon))
+		return FALSE;
+	Delay(50);
+	return click(io, screen, listX, iconRow) &&
+		recordPreviewPixels(screen, "reselected-icon-restored", "icon", NULL);
 }
 
 static BOOL checkMuiSmallPreview(struct IOStdReq *io, struct Screen *screen)
@@ -297,7 +407,7 @@ static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen, BOOL mui
 		return FALSE;
 	struct IBox box;
 	if (!mui && (!expectPreviewGeometry("default", &box, 80, 64, 64) ||
-		    !checkCenteredPreview(screen, &box, 80, 64)))
+		    !checkCenteredPreview(screen, &box, 80, 64) || !checkDefaultRedraws(io, screen, &state)))
 		return FALSE;
 	if (mui && !click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 		return FALSE;
@@ -312,10 +422,13 @@ static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen, BOOL mui
 			click(io, screen, x, y + i * (state.fontHeight + 3));
 		if (!selected || !expectPreview(sources[i]))
 			return FALSE;
+		if (!mui && !recordPreviewPixels(screen, sources[i], sources[i], NULL))
+			return FALSE;
 	}
 	puts(mui ? "PASS: MUI attached the screenshot, icon and installed fallback images" :
 		"PASS: preview drew the scaled file, icon, and installed fallback");
 	if (!(mui ? checkMuiSmallPreview(io, screen) :
+	    checkReselectedPreviewAssets(io, screen, x, y, state.fontHeight + 3) &&
 	    checkPreviewReplacement(io, screen, x, y, state.fontHeight + 3) &&
 	    checkNarrowPanes(io, screen, &state)))
 		return FALSE;
