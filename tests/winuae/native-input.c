@@ -10,6 +10,7 @@
 #include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 struct IntuitionBase *IntuitionBase;
@@ -1421,9 +1422,9 @@ static BOOL exerciseHiddenParity(struct IOStdReq *io, struct Screen *screen, BOO
 	return exitWorkflow(io, screen);
 }
 
-static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen)
+static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
 {
-	if (!expectTitle(screen, "iGame") || !pressMenuKey(io, 0x13))
+	if (!pressMenuKey(io, 0x13))
 		return FALSE;
 	struct WindowState error;
 	for (int attempt = 0; !snapshotWindow(screen, &error, "iGame error"); attempt++)
@@ -1435,10 +1436,81 @@ static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen
 		}
 		Delay(5);
 	}
-	if (!click(io, screen, error.left + error.width / 2, error.top + error.height - error.borderBottom - 8) ||
+	return click(io, screen, error.left + error.width / 2, error.top + error.height - error.borderBottom - 8) &&
+		waitForGameEditClose(screen, "iGame error");
+}
+
+static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen)
+{
+	if (!expectTitle(screen, "iGame") || !dismissOfflineRepository(io, screen) ||
 	    !waitForSavedList("Repository Alpha") || !waitForSavedList("Repository Beta"))
 		return FALSE;
 	puts("PASS: scan reported the missing saved path and saved games from both accessible repositories");
+	return exitWorkflow(io, screen);
+}
+
+static const char titleStorageSnapshot[] = "IGAMETEST:title-storage.txt";
+
+static BOOL expectRebuiltTitle(const char *expected, ULONG *identity)
+{
+	for (int attempt = 0; attempt < 75; attempt++)
+	{
+		FILE *file = fopen(titleStorageSnapshot, "r");
+		if (file)
+		{
+			ULONG game = 0;
+			char title[128];
+			BOOL read = fscanf(file, "%lx\n", &game) == 1 && fgets(title, sizeof(title), file);
+			fclose(file);
+			if (read)
+			{
+				title[strcspn(title, "\r\n")] = '\0';
+				if (!game || (*identity && game != *identity) || strcmp(title, expected))
+				{
+					printf("FAIL: rebuilt node text '%s', expected '%s', same game %d\n",
+					       title, expected, !*identity || game == *identity);
+					return FALSE;
+				}
+				*identity = game;
+				printf("TITLE_STORAGE %s\n", title);
+				return TRUE;
+			}
+		}
+		Delay(4);
+	}
+	printf("FAIL: no rebuilt node text for '%s'\n", expected);
+	return FALSE;
+}
+
+static BOOL saveRebuiltTitle(struct IOStdReq *io, struct Screen *screen, const char *before, const char *after)
+{
+	int controls[GE_COUNT][2];
+	return openGameEditProbe(io, screen, 0x17, editInfoTitle, controls) &&
+		replaceGameEditField(io, screen, controls, GE_FIRST, before, after) &&
+		remove(titleStorageSnapshot) == 0 &&
+		clickGameEditControl(io, screen, controls, GE_SAVE) &&
+		waitForGameEditClose(screen, editInfoTitle);
+}
+
+static BOOL exerciseTitleStorage(struct IOStdReq *io, struct Screen *screen)
+{
+	ULONG identity = 0;
+	const char *ordinary = "Repository Alpha";
+	const char *custom = "Repository Alias";
+	if (!expectTitle(screen, "iGame") || !dismissOfflineRepository(io, screen) ||
+	    !expectRebuiltTitle(ordinary, &identity) ||
+	    !selectGameEditFirstRow(io, screen, "iGame - Repository Alpha") ||
+	    !saveRebuiltTitle(io, screen, ordinary, custom) || !expectRebuiltTitle(custom, &identity) ||
+	    !saveRebuiltTitle(io, screen, custom, ordinary) || !expectRebuiltTitle(ordinary, &identity))
+		return FALSE;
+	FILE *metadata = fopen("IGAMETEST:First Repository/igame.data", "w");
+	if (!metadata)
+		return FALSE;
+	BOOL wrote = fputs("title=Repository Altered\n", metadata) >= 0;
+	if (fclose(metadata) || !wrote || remove(titleStorageSnapshot) != 0 ||
+	    !dismissOfflineRepository(io, screen) || !expectRebuiltTitle("Repository Altered", &identity))
+		return FALSE;
+	puts("PASS: title edit and rescan rebuilt the same game's node after dismissing the offline repository");
 	return exitWorkflow(io, screen);
 }
 
@@ -1608,6 +1680,9 @@ static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen, const cha
 	return pressMenuKey(io, 0x10);
 }
 
+#include "scan-bench-input.h"
+#include "ui-perf-input.h"
+
 int main(int argc, char **argv)
 {
 	const char *mode = argc >= 2 ? argv[1] : "";
@@ -1656,8 +1731,14 @@ int main(int argc, char **argv)
 			passed = exerciseEditedList(io, screen, !strcmp(mode, "mui-edit-reopen"));
 		else if (!strcmp(mode, "scan-repositories"))
 			passed = exerciseSavedRepositories(io, screen);
+		else if (!strcmp(mode, "title-storage"))
+			passed = exerciseTitleStorage(io, screen);
 		else if (!strcmp(mode, "mui-real-repositories") || !strcmp(mode, "native-real-repositories"))
 			passed = exerciseRealRepositories(io, screen);
+		else if (!strcmp(mode, "scan-bench"))
+			passed = exerciseScanBench(port, io, screen);
+		else if (argc == 3 && (!strcmp(mode, "ui-perf") || !strcmp(mode, "ui-perf-raster")))
+			passed = exerciseUiPerf(io, screen, strtoul(argv[2], NULL, 10), !strcmp(mode, "ui-perf-raster"));
 		else if (!strcmp(mode, "desktop"))
 			passed = exerciseDesktopActions(io, screen);
 		else if (!strcmp(mode, "preview") || !strcmp(mode, "native-preview") || !strcmp(mode, "mui-preview"))

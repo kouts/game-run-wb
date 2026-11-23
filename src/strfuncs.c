@@ -179,62 +179,6 @@ int get_delimiter_position(const char* str)
 	return delimiter - str;
 }
 
-// Add spaces to a string, based on letter capitalization and numbers
-// E.g. input "A10TankKiller2Disk" -> "A10 Tank Killer 2 Disk"
-void add_spaces_to_string(const char* input, char *result, int resultSize)
-{
-	char input_string[MAX_SLAVE_TITLE_SIZE];
-	strcpy(input_string, input);
-	char* output = (char*)malloc(sizeof(input_string) * 2);
-
-	// Special case for the first character, we don't touch it
-	output[0] = input_string[0];
-
-	unsigned int output_index = 1;
-	unsigned int input_index = 1;
-	unsigned int capital_found = 0;
-	unsigned int number_found = 0;
-	while (input_string[input_index])
-	{
-		if (isspace(input_string[input_index]))
-		{
-			strncpy(result, input, resultSize);
-			free(output);
-			return;
-		}
-
-		if (isdigit(input_string[input_index]))
-		{
-			if (number_found < input_index - 1)
-			{
-				output[output_index] = ' ';
-				output_index++;
-				output[output_index] = input_string[input_index];
-			}
-			number_found = input_index;
-		}
-
-		else if (isupper(input_string[input_index]))
-		{
-			if (capital_found < input_index - 1)
-			{
-				output[output_index] = ' ';
-				output_index++;
-				output[output_index] = input_string[input_index];
-			}
-			capital_found = input_index;
-		}
-
-		output[output_index] = input_string[input_index];
-		output_index++;
-		input_index++;
-	}
-	output[output_index] = '\0';
-
-	strncpy(result, output, resultSize);
-	free(output);
-}
-
 STRPTR substring(STRPTR string, int position, int length)
 {
 	STRPTR p;

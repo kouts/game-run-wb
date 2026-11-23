@@ -73,7 +73,6 @@
 #define MAX_PATH_SIZE 256
 #define MAX_EXEC_SIZE 256
 #define MAX_TOOLTYPE_SIZE 64
-#define MAX_ARGUMENTS_SIZE 64
 #define MAX_CHIPSET_SIZE 16
 
 #ifndef MAKE_ID
@@ -104,7 +103,6 @@ typedef struct slavesList
 	char user_title[MAX_SLAVE_TITLE_SIZE];
 	char path[MAX_PATH_SIZE];
 	char genre[MAX_GENRE_NAME_SIZE];
-	char arguments[MAX_ARGUMENTS_SIZE];
 	char chipset[MAX_CHIPSET_SIZE];
 
 	int instance;
@@ -113,9 +111,6 @@ typedef struct slavesList
 	int favourite;// TODO: IDEA - This could be a tag
 
 	int last_played; //indicates whether this one was the last game played
-
-	int exists; // indicates whether this game still exists after a scan
-				// TODO: IDEA - Maybe needs to be removed when game deletion removes files as well
 
 	int hidden; // game is hidden from normal operation
 				// TODO: This could be a tag

@@ -345,6 +345,7 @@ static BOOL exerciseTitleSettings(struct IOStdReq *io, struct Screen *screen)
 static BOOL expectPreview(const char *kind);
 static BOOL expectPreviewGeometry(const char *kind, struct IBox *box,
 	ULONG width, ULONG height, WORD areaHeight);
+static BOOL recordPreviewPixels(struct Screen *screen, const char *label, const char *kind, ULONG *hash);
 
 static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 {
@@ -360,7 +361,8 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 		dialog.fontHeight + 3, 0, 1) ||
 	    !clickSettingsControl(io, screen, positions, PREF_SAVE) ||
 	    !waitForSettingsClose(screen) ||
-	    !expectPreviewGeometry("default", NULL, largeHeight / 2, largeHeight, largeHeight))
+	    !expectPreviewGeometry("default", NULL, largeHeight / 2, largeHeight, largeHeight) ||
+	    !recordPreviewPixels(screen, "settings-large", "default", NULL))
 		return FALSE;
 	if (!snapshot(screen, &layout) || layout.minWidth <= initial.minWidth)
 	{
@@ -381,7 +383,8 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	    !choosePopup(io, screen, positions[PREF_SCREENSHOT_SIZE][0], positions[PREF_SCREENSHOT_SIZE][1],
 		dialog.fontHeight + 3, 1, 0) ||
 	    !clickSettingsControl(io, screen, positions, PREF_USE) || !waitForSettingsClose(screen) ||
-	    !expectPreviewGeometry("default", NULL, 64, 128, 128))
+	    !expectPreviewGeometry("default", NULL, 64, 128, 128) ||
+	    !recordPreviewPixels(screen, "settings-small", "default", NULL))
 		return FALSE;
 	/* The Small preview fits inside the existing 180-pixel genres minimum. */
 	if (!snapshot(screen, &layout) || layout.minWidth != initial.minWidth)
@@ -398,6 +401,7 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	    !expectPreview("hidden"))
 		return FALSE;
 	puts("PASS: hiding screenshots removed the preview immediately");
+	puts("PREVIEW_PIXELS settings-hidden hidden");
 	return openSettingsProbe(io, screen, positions) &&
 		clickSettingsControl(io, screen, positions, PREF_SCREENSHOTS) &&
 		clickSettingsControl(io, screen, positions, PREF_HIDE_PANEL) &&

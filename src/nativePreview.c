@@ -28,6 +28,7 @@ static struct GfxBase *GfxBase;
 
 static void clearPreview(struct NativePreview *preview)
 {
+	preview->defaultScreen = NULL;
 	if (preview->picture)
 	{
 		WaitBlit();
@@ -132,6 +133,8 @@ static BOOL loadPicture(struct NativePreview *preview, struct Window *window, co
 	preview->bitmap = bitmap;
 	preview->pictureWidth = width;
 	preview->pictureHeight = height;
+	if (!strcmp(path, DEFAULT_SCREENSHOT_FILE))
+		preview->defaultScreen = window->WScreen;
 	return TRUE;
 }
 
@@ -163,8 +166,12 @@ void updateNativePreview(struct NativePreview *preview, struct Window *window, c
 {
 	if (!preview->area)
 		return;
-	clearPreview(preview);
-	loadGamePreview(preview, window, game);
+	/* An empty selection can redraw the default already remapped to this screen. */
+	if (game || !preview->picture || preview->defaultScreen != window->WScreen)
+	{
+		clearPreview(preview);
+		loadGamePreview(preview, window, game);
+	}
 	struct gpRender render = { GM_RENDER, NULL, window->RPort, GREDRAW_REDRAW };
 	DoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);
 }

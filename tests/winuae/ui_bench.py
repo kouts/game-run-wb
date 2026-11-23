@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Measure warm ReAction list and preview work on the calibrated IDE guest."""
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import tempfile
+
+import bench
+import smoke
+
+
+STAGES = ('startup', 'search-1', 'search-2', 'groups', 'navigation')
+PHASES = ('list', 'detach-free', 'visit-alloc', 'attach-sort', 'selection', 'choices',
+          'row-alloc', 'move', 'preview', 'default-load', 'game-load', 'default-decode',
+          'game-decode', 'icon-attempt', 'render')
+ROOT_PATH = 'SYS:ScanBench/UiGames'
+PREFERENCES = ('no_guigfx=0\nhide_side_panel=0\nhide_screenshots=0\n'
+               'screenshot_width=160\nscreenshot_height=128\n'
+               'filter_use_enter=0\nstart_with_favorites=0\nsave_stats_on_exit=0\n')
+RUN_SCRIPT = '''FailAt 21
+Version FULL >IGAMETEST:versions.txt
+Version scsi.device FULL >>IGAMETEST:versions.txt
+Info >IGAMETEST:volumes.txt
+Copy SYS:ScanBench/igame.prefs ENVARC:igame.prefs
+C:Run >NIL: Execute IGAMETEST:launch-app
+IGAMETEST:native-input {mode} {rows} >IGAMETEST:ui-driver.log
+IF WARN
+  Echo FAIL >IGAMETEST:result.txt
+ELSE
+  Copy SYS:ScanBench/gameslist.csv IGAMETEST:saved.csv
+  IF WARN
+    Echo FAIL >IGAMETEST:result.txt
+  ELSE
+    Echo PASS >IGAMETEST:result.txt
+  ENDIF
+ENDIF
+'''
+
+
+def write_fixture(folder, rows):
+    if rows not in (1000, 3000):
+        raise ValueError('Expected a fixed 1,000- or 3,000-row fixture')
+    with (folder / 'gameslist.csv').open('w', encoding='ascii', newline='\n') as output:
+        for i in range(1, rows + 1):
+            group = 'Alpha' if i <= rows // 4 else 'Alpine' if i <= rows // 2 else 'Zulu'
+            title = f'{group} {i:04d}'
+            path = f'{ROOT_PATH}/{i:04d}/Run.slave'
+            output.write(f'0;"{title}";"Arcade";"{path}";{int(i % 4 == 0)};0;0;0;0;"";0;1;"OCS";\n')
+    (folder / 'igame.prefs').write_text(PREFERENCES, encoding='ascii')
+    (folder / 'repos.prefs').write_text(f'{ROOT_PATH}\n', encoding='ascii')
+    shutil.copyfile(smoke.ROOT / 'assets/igame.iff', folder / 'igame.iff')
+    (folder / 'UiGames').mkdir()
+    for i in (1, 2, 3):
+        drawer = folder / 'UiGames' / f'{i:04d}'
+        drawer.mkdir()
+        (drawer / 'Run.slave').touch()
+    (folder / 'UiGames/0002/igame.iff').write_bytes(smoke.solid_ilbm(160, 96))
+    shutil.copyfile(smoke.ROOT / 'assets/iGame.info', folder / 'UiGames/0003/Run.info')
+
+
+def install_fixture(disk, folder):
+    guest = 'ScanBench'
+    commands = [
+        'write', str(folder / 'gameslist.csv'), f'{guest}/gameslist.csv', '+',
+        'write', str(folder / 'igame.iff'), f'{guest}/igame.iff', '+',
+        'makedir', f'{guest}/UiGames',
+    ]
+    for drawer in sorted((folder / 'UiGames').iterdir()):
+        guest_drawer = f'{guest}/UiGames/{drawer.name}'
+        commands.extend(('+', 'makedir', guest_drawer))
+        for file in sorted(drawer.iterdir()):
+            commands.extend(('+', 'write', str(file), f'{guest_drawer}/{file.name}'))
+    smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
+
+
+def read_measurements(path):
+    records = path.read_text(encoding='ascii').splitlines()
+    if not records or not records[0].startswith('frequency '):
+        raise ValueError('Missing UI timer frequency')
+    frequency = int(records[0].split()[1])
+    if frequency <= 0:
+        raise ValueError('Invalid UI timer frequency')
+    stages = {}
+    for line in records[1:]:
+        kind, stage, *values = line.split()
+        sample = stages.setdefault(stage, {'phases': {}})
+        if kind == 'memory' and len(values) == 4 and 'memory' not in sample:
+            chip_before, chip_after, fast_before, fast_after = map(int, values)
+            sample['memory'] = dict(chip_before=chip_before, chip_after=chip_after,
+                                    chip_delta=chip_after - chip_before, fast_before=fast_before,
+                                    fast_after=fast_after, fast_delta=fast_after - fast_before)
+        elif kind == 'phase' and len(values) == 3 and values[0] not in sample['phases']:
+            phase, ticks, calls = values
+            ticks, calls = int(ticks), int(calls)
+            sample['phases'][phase] = dict(ticks=ticks, calls=calls, seconds=ticks / frequency)
+        else:
+            raise ValueError(f'Malformed or duplicate UI measurement {line!r}')
+    if set(stages) != set(STAGES):
+        raise ValueError(f'Expected UI stages {STAGES}, got {tuple(stages)}')
+    for name, sample in stages.items():
+        if 'memory' not in sample or set(sample['phases']) != set(PHASES):
+            raise ValueError(f'Incomplete phase report for {name}')
+    for stage, minimum in (('search-1', 6), ('search-2', 6), ('groups', 4)):
+        if stages[stage]['phases']['list']['calls'] < minimum:
+            raise ValueError(f'{stage} did not measure {minimum} list rebuilds')
+    if stages['navigation']['phases']['move']['calls'] != 12:
+        raise ValueError('Expected exactly 12 measured keyboard moves')
+    return dict(frequency=frequency, stages=stages)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile', required=True, type=Path, help='calibrated IDE template')
+    parser.add_argument('--image', required=True, type=Path, help='disposable-copy RDB input')
+    parser.add_argument('--probe', required=True, type=Path, help='instrumented iGame binary')
+    parser.add_argument('--driver', type=Path, help='prebuilt native-input')
+    parser.add_argument('--rows', required=True, type=int, choices=(1000, 3000))
+    parser.add_argument('--check-raster', action='store_true', help='check rendered list states after timing')
+    parser.add_argument('--timeout', type=int, default=300)
+    args = parser.parse_args()
+    template = args.profile.read_bytes().decode('cp1252')
+    bench.render_profile(template, 'DUMMY', 'DUMMY')
+    image_digest = bench.sha256(args.image)
+    output = Path(tempfile.mkdtemp(prefix='ui-bench-', dir=smoke.BASE))
+    print(f'UI benchmark artifacts: {output}', flush=True)
+    shared = output / 'control'
+    shared.mkdir()
+    write_fixture(shared, args.rows)
+    mode = 'ui-perf-raster' if args.check_raster else 'ui-perf'
+    (shared / 'run').write_text(RUN_SCRIPT.format(rows=args.rows, mode=mode), encoding='ascii')
+    (shared / 'launch-app').write_text(bench.LAUNCH_APP, encoding='ascii')
+    if args.driver:
+        shutil.copyfile(args.driver, shared / 'native-input')
+    else:
+        smoke.build_probe(shared, 'native-input')
+    disk = output / 'guest.hdf'
+    bench.prepare_image(args.image, disk, args.probe, shared, output / 'startup-sequence')
+    install_fixture(disk, shared)
+    with smoke.runner_lock():
+        if smoke.winuae_is_running():
+            raise RuntimeError('Another process owns WinUAE')
+        bench.boot_guest(template, disk, shared, output / 'bench.uae', args.timeout, expect_app=True)
+    bench.verify_volumes(shared)
+    expected = f'UI_VERIFIED {args.rows} exact row IDs, empty selection after rebuilds, 12 timed moves'
+    driver_log = (shared / 'ui-driver.log').read_text(encoding='ascii').splitlines()
+    if expected not in driver_log:
+        raise RuntimeError('Guest did not verify the row and selection invariants')
+    if args.check_raster and 'UI_RASTER_VERIFIED zero, one and scrolled-to-filter reset' not in driver_log:
+        raise RuntimeError('Guest did not verify the raster changes')
+    if (shared / 'gameslist.csv').read_bytes() != (shared / 'saved.csv').read_bytes():
+        raise RuntimeError('Warm measurement changed the saved game list')
+    if bench.sha256(args.image) != image_digest:
+        raise RuntimeError('Source IDE image bytes changed during the run')
+    report = read_measurements(shared / 'ui-perf.txt')
+    assets = ('gameslist.csv', 'igame.prefs', 'repos.prefs', 'igame.iff', 'UiGames/0002/igame.iff',
+              'UiGames/0003/Run.info', 'run', 'launch-app', 'native-input')
+    report.update(rows=args.rows, binary_sha256=bench.sha256(args.probe), image_sha256=image_digest,
+                  profile_sha256=bench.sha256(args.profile), emulator_sha256=bench.emulator_hash(),
+                  fixture_sha256={name: bench.sha256(shared / name) for name in assets},
+                  versions=(shared / 'versions.txt').read_text(encoding='latin-1').strip())
+    (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='ascii')
+    disk.unlink()
+    print('PASS: exact UI rows, selection, previews and saved CSV; see report.json')
+
+
+if __name__ == '__main__':
+    main()

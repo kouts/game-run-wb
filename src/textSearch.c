@@ -20,10 +20,11 @@
   along with iGame. If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* Case-insensitive substring matching for AmigaOS. */
+/* Portable text helpers for search and directory titles. */
 
 #include <ctype.h>
 #include <stddef.h>
+#include <string.h>
 #include <exec/types.h>
 
 #include "strfuncs.h"
@@ -56,4 +57,44 @@ char *strcasestr(const char *haystack, const char *needle)
 	}
 
 	return NULL;
+}
+
+/* Format directory titles such as "A10TankKiller2Disk". */
+void add_spaces_to_string(const char *input, char *result, int resultSize)
+{
+	if (resultSize <= 0)
+		return;
+	if (!*input || resultSize == 1)
+	{
+		*result = '\0';
+		return;
+	}
+
+	/* Whitespace after the first character preserves the entire original title. */
+	const unsigned char *name = (const unsigned char *)input;
+	char *end = result + resultSize - 1;
+	for (const unsigned char *byte = name + 1; *byte; byte++)
+		if (isspace(*byte))
+		{
+			strncpy(result, input, resultSize - 1);
+			*end = '\0';
+			return;
+		}
+
+	enum CharacterGroup { OTHER, DIGIT, CAPITAL } previous = OTHER;
+	*result++ = *input;
+	for (size_t i = 1; name[i] && result < end; i++)
+	{
+		unsigned char byte = name[i];
+		enum CharacterGroup group = isdigit(byte) ? DIGIT : isupper(byte) ? CAPITAL : OTHER;
+		if (i > 1 && group != OTHER && group != previous)
+		{
+			*result++ = ' ';
+			if (result == end)
+				break;
+		}
+		*result++ = input[i];
+		previous = group;
+	}
+	*result = '\0';
 }

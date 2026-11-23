@@ -1,0 +1,107 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from bench import completed_samples, read_phases, render_profile, scan_marker, scan_preferences, verify_csv
+
+
+PROFILE = (
+    'use_gui=no\r\nntsc=false\r\ncpu_speed=real\r\ncpu_model=68020\r\ncpu_multiplier=4\r\n'
+    'cachesize=0\r\ncycle_exact=true\r\ncpu_cycle_exact=true\r\ncpu_memory_cycle_exact=true\r\n'
+    'hardfile2=rw,@DISK@,0,0,0,512,0,,ide0_mainboard\r\n'
+    'uaehf0=hdf,rw,"@DISK@",0,0,0,512,0,,ide0_mainboard\r\n'
+    'filesystem2=rw,CTL:IGAMETEST:@CONTROL@,0\r\n'
+    'uaehf1=dir,rw,CTL:IGAMETEST:@CONTROL@,0\r\n'
+)
+
+
+class BenchmarkTests(unittest.TestCase):
+    def test_metadata_flag_changes_only_the_metadata_preference(self):
+        preferences = scan_preferences(False)
+        self.assertIn('use_igame.data_title=0\n', preferences)
+        self.assertEqual(scan_preferences(True), preferences.replace('igame.data_title=0', 'igame.data_title=1'))
+
+    def test_smart_spaces_flag_changes_only_the_spacing_preference(self):
+        for use_metadata in (False, True):
+            with self.subTest(use_metadata=use_metadata):
+                defaults = scan_preferences(use_metadata)
+                self.assertIn('no_smart_spaces=1\n', defaults)
+                self.assertEqual(scan_preferences(use_metadata, smart_spaces=True),
+                                 defaults.replace('no_smart_spaces=1\n', 'no_smart_spaces=0\n'))
+
+    def test_resume_rejects_a_change_to_smart_spaces(self):
+        inputs = {'preferences': scan_preferences(False).splitlines()}
+        builds = {'baseline': 'original-binary'}
+        report = dict(inputs, samples=[], build_sha256=builds, build_order=list(builds))
+        self.assertEqual(completed_samples(report, inputs, builds, 1), set())
+        updated = {'preferences': scan_preferences(False, smart_spaces=True).splitlines()}
+        with self.assertRaisesRegex(ValueError, 'different preferences'):
+            completed_samples(report, updated, builds, 1)
+
+    def test_individual_dos_phases_retain_the_aggregate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'phases.txt'
+            path.write_text('frequency 709379\nscan 100 1\nsave 20 1\nlock 10 2\n'
+                            'unlock 2 2\nexamine 8 2\nexnext 20 5\nname-from-lock 15 2\n'
+                            'metadata-lock 5 2\n', encoding='ascii')
+            self.assertEqual(read_phases(path)['timings']['dos'], {'ticks': 60, 'calls': 15})
+            with path.open('a', encoding='ascii') as phases:
+                phases.write('info 7 1\ninfo-id-444f5303 0 1\n')
+            self.assertEqual(read_phases(path)['timings']['dos'], {'ticks': 67, 'calls': 16})
+            with path.open('a', encoding='ascii') as phases:
+                phases.write('current-dir 4 2\nchild-lock 20 1\n')
+            self.assertEqual(read_phases(path)['timings']['dos'], {'ticks': 71, 'calls': 18})
+
+    def test_profile_substitution_preserves_controller_and_other_settings(self):
+        rendered = render_profile(PROFILE, r'C:\bench.hdf', r'C:\control')
+        restored = rendered.replace(r'C:\\bench.hdf', '@DISK@').replace(r'C:\bench.hdf', '@DISK@')
+        self.assertEqual(PROFILE, restored.replace(r'C:\control', '@CONTROL@'))
+
+    def test_profile_rejects_uae_controller_and_additional_mount(self):
+        with self.assertRaisesRegex(ValueError, 'onboard IDE'):
+            render_profile(PROFILE.replace('ide0_mainboard', 'uae2'), 'disk', 'control')
+        with self.assertRaisesRegex(ValueError, 'Unexpected storage entry'):
+            render_profile(PROFILE + 'uaehf2=dir,rw,DH1:Games:host,0\n', 'disk', 'control')
+
+    def test_profile_rejects_jit_or_unlimited_speed(self):
+        with self.assertRaisesRegex(ValueError, 'cachesize=0'):
+            render_profile(PROFILE.replace('cachesize=0', 'cachesize=8192'), 'disk', 'control')
+        with self.assertRaisesRegex(ValueError, 'cpu_speed=real'):
+            render_profile(PROFILE.replace('cpu_speed=real', 'cpu_speed=max'), 'disk', 'control')
+
+    def test_marker_decodes_eclock_low_word_wrap(self):
+        sample = scan_marker('SCAN_MARKER 709379 8 4294967293 9 12 3 100 200 80 150')
+        self.assertEqual(sample['ticks'], 15)
+        self.assertEqual(sample['fast_after'], 150)
+
+    def test_resume_reuses_only_samples_from_matching_images_and_binaries(self):
+        inputs = {'image_sha256': 'original-image', 'guest_scripts_sha256': 'original-scripts'}
+        builds = {'baseline': 'original-binary', 'candidate': 'new-binary'}
+        sample = {'repetition': 1, 'build': 'baseline', 'binary_sha256': 'original-binary'}
+        report = dict(inputs, samples=[sample], build_order=list(builds))
+        self.assertEqual(completed_samples(report, inputs, builds, 5), {(1, 'baseline')})
+        with self.assertRaisesRegex(ValueError, 'different image_sha256'):
+            completed_samples(report, dict(inputs, image_sha256='other-image'), builds, 5)
+        with self.assertRaisesRegex(ValueError, 'different guest_scripts_sha256'):
+            completed_samples(report, dict(inputs, guest_scripts_sha256='other-scripts'), builds, 5)
+        with self.assertRaisesRegex(ValueError, 'different build order'):
+            completed_samples(report, inputs, dict(reversed(list(builds.items()))), 5)
+        with self.assertRaisesRegex(ValueError, 'different baseline binary'):
+            completed_samples(report, inputs, dict(builds, baseline='other-binary'), 5)
+        report['samples'].append(sample)
+        with self.assertRaisesRegex(ValueError, 'Unexpected completed sample'):
+            completed_samples(report, inputs, builds, 5)
+
+    def test_csv_requires_complete_matching_snapshots_and_paths(self):
+        path = 'BENCH:Games/Demo/Demo.slave'
+        row = f'0;"Demo";"Unknown";"{path}";0;0;0;0;0;\n'.encode('ascii')
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory)
+            (shared / 'saved.csv').write_bytes(row)
+            (shared / 'at-marker.csv').write_bytes(row[:-1])
+            with self.assertRaisesRegex(ValueError, 'First shared access'):
+                verify_csv(shared, {path})
+            (shared / 'at-marker.csv').write_bytes(row)
+            verify_csv(shared, {path})
+            with self.assertRaisesRegex(ValueError, 'first missing'):
+                verify_csv(shared, {'BENCH:Games/Missing.slave'})
