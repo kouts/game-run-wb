@@ -163,7 +163,7 @@ iGame looks for ENVARC:igame.prefs first and uses PROGDIR:igame.prefs as a fallb
 @{lindent 3}
 A repository is a drawer iGame scans for installed WHDLoad games. Open @{b}Preferences > Repositories...@{ub}.
 
-Choose @{b}Add drawer...@{ub} and confirm a drawer to add it to the list. The picker starts in the last available drawer you added while this editor is open, or in the iGame drawer.
+Choose @{b}Add drawer...@{ub} and confirm a drawer to add it to the list. The picker starts in the last available drawer you added while this editor is open. If that drawer is unavailable or you have yet to add one, the picker lists volumes with a blank Drawer field.
 
 Choose @{b}Add by path...@{ub} to enter a path, an Amiga assign, or a volume that is offline. Press Return or choose Add to accept it. Select a listed path and choose Remove to take it off the list.
 

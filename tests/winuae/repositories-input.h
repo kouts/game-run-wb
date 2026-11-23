@@ -70,7 +70,7 @@ static const char repositoriesTitle[] = "Game Repositories";
 static const char drawerPickerTitle[] = "Add Repository Drawer";
 static const char repositoryPathTitle[] = "Add Repository by Path";
 static const char initialRepositories[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\n";
-static const char savedRepositories[] = "BENCH:Empty\nBENCH:Games\nPROGDIR:Added\nRTEST:\nOFFLINE:Archive\n";
+static const char savedRepositories[] = "BENCH:Empty\nBENCH:Games\nIGAMETEST:Added\nRTEST:\nOFFLINE:Archive\n";
 static const char addedGameTitle[] = "Added Repository Game";
 static const char existingGameTitle[] = "Existing Repository Game";
 
@@ -222,7 +222,86 @@ static BOOL waitForRepositoryWindow(struct Screen *screen, const char *title, st
 	return FALSE;
 }
 
-enum RepositoryPickerAction { PICK_CANCEL, PICK_FIRST_DRAWER, PICK_CURRENT_DRAWER };
+static BOOL snapshotDrawerField(struct Screen *screen, char *drawer, size_t size, WORD *x, WORD *y)
+{
+	BOOL found = FALSE;
+	ULONG lock = LockIBase(0);
+	for (const struct Window *window = screen->FirstWindow; window; window = window->NextWindow)
+	{
+		if (!window->Title || strcmp(window->Title, drawerPickerTitle))
+			continue;
+		/* A drawers-only ASL requester has a single string gadget. */
+		for (const struct Gadget *gadget = window->FirstGadget; gadget; gadget = gadget->NextGadget)
+		{
+			if ((gadget->GadgetType & (GTYP_SYSGADGET | GTYP_GTYPEMASK)) != GTYP_STRGADGET)
+				continue;
+			const struct StringInfo *info = gadget->SpecialInfo;
+			if (!info || !info->Buffer)
+				continue;
+			snprintf(drawer, size, "%s", info->Buffer);
+			WORD left = gadget->LeftEdge, top = gadget->TopEdge, width = gadget->Width, height = gadget->Height;
+			if (gadget->Flags & GFLG_RELRIGHT)
+				left += window->Width - 1;
+			if (gadget->Flags & GFLG_RELBOTTOM)
+				top += window->Height - 1;
+			if (gadget->Flags & GFLG_RELWIDTH)
+				width += window->Width;
+			if (gadget->Flags & GFLG_RELHEIGHT)
+				height += window->Height;
+			*x = window->LeftEdge + left + width / 2;
+			*y = window->TopEdge + top + height / 2;
+			found = TRUE;
+			break;
+		}
+		break;
+	}
+	UnlockIBase(lock);
+	return found;
+}
+
+static BOOL openFirstPickerRow(struct IOStdReq *io, struct Screen *screen, const struct WindowState *picker)
+{
+	if (!doubleClick(io, screen, picker->left + picker->width / 3, picker->top + picker->borderTop + 9))
+		return FALSE;
+	Delay(8);
+	return TRUE;
+}
+
+static BOOL chooseFixtureVolume(struct IOStdReq *io, struct Screen *screen, const struct WindowState *picker)
+{
+	char drawer[256];
+	WORD x, y;
+	/* The volume list opens a volume on one click. Drawer rows need two. */
+	if (!click(io, screen, picker->left + picker->width / 3, picker->top + picker->borderTop + 9))
+		return FALSE;
+	Delay(8);
+	if (!snapshotDrawerField(screen, drawer, sizeof(drawer), &x, &y))
+		return FALSE;
+	size_t length = strlen(drawer);
+	if (!length || drawer[length - 1] != ':')
+	{
+		printf("FAIL: opening the first volume-list row reached '%s' instead of a volume root\n", drawer);
+		return FALSE;
+	}
+	if (!strcmp(drawer, "IGAMETEST:"))
+		return TRUE;
+
+	/* The volume order can vary with the guest. Navigate to the fixture volume by name. */
+	if (!click(io, screen, x, y))
+		return FALSE;
+	for (size_t i = 0; i < length; i++)
+		if (!gameEditKey(io, 0x4e, 0)) /* Cursor Right */
+			return FALSE;
+	for (size_t i = 0; i < length; i++)
+		if (!gameEditKey(io, 0x41, 0)) /* Backspace */
+			return FALSE;
+	if (!typeGameEditText(io, "IGAMETEST:") || !gameEditKey(io, KEY_RETURN, 0))
+		return FALSE;
+	Delay(8);
+	return TRUE;
+}
+
+enum RepositoryPickerAction { PICK_CANCEL, PICK_FIXTURE_DRAWER, PICK_CURRENT_DRAWER };
 
 static BOOL useRepositoryPicker(struct IOStdReq *io, struct Screen *screen,
 	const struct RepositoryState *state, enum RepositoryPickerAction action)
@@ -241,16 +320,44 @@ static BOOL useRepositoryPicker(struct IOStdReq *io, struct Screen *screen,
 		if (!snapshotWindow(screen, &picker, drawerPickerTitle))
 			return FALSE;
 	}
-	if (action == PICK_FIRST_DRAWER)
+	char drawer[256];
+	WORD x, y;
+	const char *expected = action == PICK_CURRENT_DRAWER ? "IGAMETEST:Added" : "";
+	if (!snapshotDrawerField(screen, drawer, sizeof(drawer), &x, &y) || strcmp(drawer, expected))
 	{
-		if (!doubleClick(io, screen, picker.left + picker.width / 3,
-		    picker.top + picker.borderTop + 9))
-			return FALSE;
-		Delay(8);
+		printf("FAIL: initial Drawer should contain '%s'\n", expected);
+		return FALSE;
 	}
-	int x = action == PICK_CANCEL ? picker.width * 8 / 9 : picker.width / 9;
-	return click(io, screen, picker.left + x, picker.top + picker.height - picker.borderBottom - 8) &&
+	if (action == PICK_FIXTURE_DRAWER)
+	{
+		if (!chooseFixtureVolume(io, screen, &picker) || !openFirstPickerRow(io, screen, &picker))
+			return FALSE;
+		if (!snapshotDrawerField(screen, drawer, sizeof(drawer), &x, &y) || strcmp(drawer, "IGAMETEST:Added"))
+		{
+			puts("FAIL: volume-first navigation did not reach the fixture drawer");
+			return FALSE;
+		}
+	}
+	int buttonX = action == PICK_CANCEL ? picker.width * 8 / 9 : picker.width / 9;
+	return click(io, screen, picker.left + buttonX, picker.top + picker.height - picker.borderBottom - 8) &&
 		waitForGameEditClose(screen, drawerPickerTitle);
+}
+
+static BOOL cancelPickerWithUnavailableDrawer(struct IOStdReq *io, struct Screen *screen,
+	const struct RepositoryState *state)
+{
+	if (!Rename("IGAMETEST:Added", "IGAMETEST:RemovedAdded"))
+	{
+		puts("FAIL: could not move the remembered fixture drawer out of the way");
+		return FALSE;
+	}
+	BOOL cancelled = useRepositoryPicker(io, screen, state, PICK_CANCEL);
+	if (!Rename("IGAMETEST:RemovedAdded", "IGAMETEST:Added"))
+	{
+		puts("FAIL: could not restore the remembered fixture drawer");
+		return FALSE;
+	}
+	return cancelled;
 }
 
 static BOOL openRepositoryPath(struct IOStdReq *io, struct Screen *screen,
@@ -327,8 +434,8 @@ static BOOL repositoryGamesAreUnscanned(void)
 
 static BOOL exerciseRepositoryCancel(struct IOStdReq *io, struct Screen *screen, struct RepositoryState *state)
 {
-	const char afterPicker[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nPROGDIR:Added\n";
-	const char afterRemembered[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nPROGDIR:Added\nPROGDIR:Added\n";
+	const char afterPicker[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nIGAMETEST:Added\n";
+	const char afterRemembered[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nIGAMETEST:Added\nIGAMETEST:Added\n";
 	char longPath[256], afterLongPath[sizeof(afterRemembered) + sizeof(longPath)];
 	memset(longPath, 'x', sizeof(longPath) - 1);
 	memcpy(longPath, "OFFLINE:", sizeof("OFFLINE:") - 1);
@@ -340,10 +447,12 @@ static BOOL exerciseRepositoryCancel(struct IOStdReq *io, struct Screen *screen,
 	    !clickRepositoryControl(io, screen, state, RP_REMOVE) ||
 	    !useRepositoryPicker(io, screen, state, PICK_CANCEL) ||
 	    !expectRepositoryState(screen, state, initialRepositories, -1, FALSE, "picker Cancel") ||
-	    !useRepositoryPicker(io, screen, state, PICK_FIRST_DRAWER) ||
+	    !useRepositoryPicker(io, screen, state, PICK_FIXTURE_DRAWER) ||
 	    !expectRepositoryState(screen, state, afterPicker, -1, TRUE, "picker OK") ||
 	    !useRepositoryPicker(io, screen, state, PICK_CURRENT_DRAWER) ||
 	    !expectRepositoryState(screen, state, afterRemembered, -1, TRUE, "reusing the last drawer") ||
+	    !cancelPickerWithUnavailableDrawer(io, screen, state) ||
+	    !expectRepositoryState(screen, state, afterRemembered, -1, FALSE, "unavailable remembered drawer") ||
 	    !cancelRepositoryPaths(io, screen, state) ||
 	    !expectRepositoryState(screen, state, afterRemembered, -1, FALSE, "path dialog dismissal") ||
 	    !typeRepositoryPath(io, screen, state, longPath) ||
@@ -363,10 +472,10 @@ static BOOL exerciseRepositorySave(struct IOStdReq *io, struct Screen *screen, s
 	    !expectRepositoryState(screen, state, initialRepositories, 0, FALSE, "select first duplicate") ||
 	    !clickRepositoryControl(io, screen, state, RP_REMOVE) ||
 	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\n", -1, FALSE, "Remove") ||
-	    !useRepositoryPicker(io, screen, state, PICK_FIRST_DRAWER) ||
-	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nPROGDIR:Added\n", -1, TRUE, "new editor picker") ||
+	    !useRepositoryPicker(io, screen, state, PICK_FIXTURE_DRAWER) ||
+	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nIGAMETEST:Added\n", -1, TRUE, "new editor picker") ||
 	    !typeRepositoryPath(io, screen, state, "RTEST:") ||
-	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nPROGDIR:Added\nRTEST:\n", -1, TRUE, "assign via Return") ||
+	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nIGAMETEST:Added\nRTEST:\n", -1, TRUE, "assign via Return") ||
 	    !typeRepositoryPath(io, screen, state, "OFFLINE:Archive") ||
 	    !expectRepositoryState(screen, state, savedRepositories, -1, TRUE, "offline path via Return") ||
 	    !expectRepositoriesFile(initialRepositories, "editing before Save") ||
@@ -402,7 +511,7 @@ static BOOL exerciseRepositoriesRestart(struct IOStdReq *io, struct Screen *scre
 	if (!openRepositoriesEditor(io, screen) ||
 	    !expectRepositoryState(screen, &state, savedRepositories, -1, FALSE, "application restart") ||
 	    !typeRepositoryPath(io, screen, &state, "OFFLINE:AfterRestart") ||
-	    !expectRepositoryState(screen, &state, "BENCH:Empty\nBENCH:Games\nPROGDIR:Added\nRTEST:\n"
+	    !expectRepositoryState(screen, &state, "BENCH:Empty\nBENCH:Games\nIGAMETEST:Added\nRTEST:\n"
 		"OFFLINE:Archive\nOFFLINE:AfterRestart\n", -1, TRUE, "post-restart draft edit") ||
 	    !click(io, screen, state.window.left + 5, state.window.top + state.window.borderTop / 2) ||
 	    !waitForGameEditClose(screen, repositoriesTitle) || !expectRepositoriesFile(savedRepositories, "editor Close"))

@@ -115,12 +115,13 @@ static const repos_list *chooseRepository(struct Window *window, struct Reposito
 		repositoryMessage(window, GetMBString(MSG_NotEnoughMemory));
 		return NULL;
 	}
-	const char *initial = *lastDrawer && repositoryDrawerAvailable(lastDrawer) ? lastDrawer : PROGDIR;
+	const char *initial = *lastDrawer && repositoryDrawerAvailable(lastDrawer) ? lastDrawer : "";
 	const repos_list *added = NULL;
 	if (AslRequestTags(requester,
 		ASLFR_Window, window, ASLFR_SleepWindow, TRUE,
 		ASLFR_TitleText, GetMBString(MSG_WI_RepoDrawer),
-		ASLFR_InitialDrawer, initial, ASLFR_DrawersOnly, TRUE, TAG_DONE))
+		ASLFR_InitialDrawer, initial, ASLFR_InitialShowVolumes, !*initial,
+		ASLFR_DrawersOnly, TRUE, TAG_DONE))
 		added = addRepositoryPath(window, draft, requester->fr_Drawer);
 	FreeAslRequest(requester);
 	return added;
