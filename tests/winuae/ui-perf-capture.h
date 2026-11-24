@@ -92,6 +92,9 @@ static BOOL uiPerfSnapshot(const struct NativeWindow *ui, struct UiPerfMessage *
 	const struct Gadget *search = (const struct Gadget *)ui->list.search;
 	request->searchX = ui->window->LeftEdge + search->LeftEdge + search->Width / 2;
 	request->searchY = ui->window->TopEdge + search->TopEdge + search->Height / 2;
+	const struct Gadget *group = (const struct Gadget *)ui->list.group;
+	request->groupX = ui->window->LeftEdge + group->LeftEdge + group->Width / 2;
+	request->groupY = ui->window->TopEdge + group->TopEdge + group->Height / 2;
 	if (request->command == UI_PERF_LIST_BOX)
 	{
 		const struct Gadget *games = (const struct Gadget *)ui->list.games;

@@ -155,7 +155,7 @@ static BOOL expectSettingsQuery(struct IOStdReq *io, struct Screen *screen, BOOL
 		if (!press(io, IECLASS_RAWKEY, keys[i], FALSE) || !press(io, IECLASS_RAWKEY, keys[i], TRUE))
 			return FALSE;
 	Delay(20);
-	if (!click(io, screen, x, main.top + main.borderTop + NATIVE_FIRST_ROW) ||
+	if (!click(io, screen, x, nativeFirstRowY(&main)) ||
 	    !expectTitle(screen, live ? "iGame - Dune II" : "iGame - Alpha Mission"))
 	{
 		printf("FAIL: expected %s search after closing settings\n", live ? "live" : "Enter-triggered");
@@ -306,7 +306,7 @@ static BOOL expectScanTitle(struct IOStdReq *io, struct Screen *screen, const ch
 	struct WindowState state;
 	if (!snapshot(screen, &state))
 		return FALSE;
-	return click(io, screen, state.left + state.width / 3, state.top + state.borderTop + NATIVE_FIRST_ROW) &&
+	return click(io, screen, state.left + state.width / 3, nativeFirstRowY(&state)) &&
 		expectTitle(screen, title);
 }
 

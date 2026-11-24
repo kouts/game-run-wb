@@ -20,6 +20,7 @@ struct UiPerfMessage
 	LONG selectedIndex;
 	UWORD selectedId, picture;
 	WORD searchX, searchY;
+	WORD groupX, groupY;
 	WORD listX, listY, listW, listH;
 	ULONG listTop;
 	char query[128];
