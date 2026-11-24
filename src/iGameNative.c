@@ -81,7 +81,7 @@ enum { WINDOW_TITLE_SIZE = sizeof(appTitle) + 3 + MAX_SLAVE_TITLE_SIZE };
 
 struct NativeWindow
 {
-	Object *object;
+	Object *object, *layout;
 	struct Window *window;
 	struct NativeListView list;
 	struct NativePreview preview;
@@ -552,6 +552,9 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				case GID_SEARCH:
 					if (!refreshList(ui, code == '\t' ? GAME_LIST_SEARCH_TAB : GAME_LIST_SEARCH, NULL))
 						return FALSE;
+					/* string.gadget reports code zero when Return submits the search. */
+					if (code == 0)
+						ActivateLayoutGadget((struct Gadget *)ui->layout, window, NULL, (ULONG)list->search);
 					break;
 				case GID_GROUP:
 				case GID_GENRE:
@@ -686,7 +689,7 @@ int main(void)
 		WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_NEWSIZE | IDCMP_MENUPICK |
 			IDCMP_RAWKEY | IDCMP_INTUITICKS,
 		WINDOW_NewMenu, menus,
-		WINDOW_Layout, VLayoutObject,
+		WINDOW_Layout, ui.layout = VLayoutObject,
 			LAYOUT_SpaceOuter, TRUE,
 			LAYOUT_SpaceInner, TRUE,
 			LAYOUT_AddChild, HLayoutObject,
