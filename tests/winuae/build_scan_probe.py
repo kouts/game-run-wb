@@ -17,17 +17,26 @@ def replace_once(source, before, after):
 
 def instrument_app(path):
     source = path.read_text()
-    scan = ('\tstruct RepositoryScanResult result = scanRepositories(session->repositories, drawer,\n'
-            '\t\t&session->settings);')
+    scan_call = '\tstruct RepositoryScanResult result = scanRepositories(session->repositories, drawer,\n'
+    scan_with_progress = scan_call + '\t\t&session->settings, &progress);'
     guard = '\tif (result.save == REPOSITORY_SAVE_REQUEST)'
     save = '\t\tsaveGameList(window, &session->savedList);'
+    save_probe = ('\t\tULONG saveStarted = scanPhaseStamp();\n' + save +
+                  '\n\t\tscanPhaseRecord(SCAN_SAVE, saveStarted);')
+    if scan_with_progress in source:
+        scan = scan_with_progress
+        saving = f'{guard}\n\t{{\n\t\tdrawStatus(ui, GetMBString(MSG_SavingGamelist));\n'
+        before_save = f'{saving}{save}\n\t}}'
+    else:
+        scan = scan_call + '\t\t&session->settings);'
+        saving = f'{guard}\n\t{{\n'
+        before_save = f'{guard}\n{save}'
     for before, after in (
         ('static BOOL scanSelectedRepository(',
          '#include "scan-phases-capture.h"\n\nstatic BOOL scanSelectedRepository('),
         (scan, '\tscanPhaseOpen();\n\tULONG scanStarted = scanPhaseStamp();\n'
          f'{scan}\n\tscanPhaseRecord(SCAN_TOTAL, scanStarted);'),
-        (f'{guard}\n{save}', f'{guard}\n\t{{\n\t\tULONG saveStarted = scanPhaseStamp();\n{save}\n'
-         '\t\tscanPhaseRecord(SCAN_SAVE, saveStarted);\n\t}\n\tscanPhaseReport();'),
+        (before_save, f'{saving}{save_probe}\n\t}}\n\tscanPhaseReport();'),
     ):
         source = replace_once(source, before, after)
     path.write_text(source)

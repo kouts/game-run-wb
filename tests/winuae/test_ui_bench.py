@@ -31,7 +31,8 @@ class UIBenchmarkTests(unittest.TestCase):
                 self.assertFalse((work / 'UiGames/0004').exists())
 
     def test_measurements_require_all_stages_and_real_activity(self):
-        counts = {('search-1', 'list'): 6, ('search-2', 'list'): 6,
+        counts = {('startup', 'csv-load'): 1, ('startup', 'window-open'): 1,
+                  ('startup', 'startup-ready'): 1, ('search-1', 'list'): 6, ('search-2', 'list'): 6,
                   ('groups', 'list'): 4, ('navigation', 'move'): 12}
         lines = ['frequency 100']
         for stage in STAGES:
@@ -52,4 +53,8 @@ class UIBenchmarkTests(unittest.TestCase):
                 read_measurements(path)
             path.write_text(text.replace('phase groups render 10 0\n', ''), encoding='ascii')
             with self.assertRaisesRegex(ValueError, 'Incomplete phase report for groups'):
+                read_measurements(path)
+            path.write_text(text.replace('startup startup-ready 10 1', 'startup startup-ready 9 1'),
+                            encoding='ascii')
+            with self.assertRaisesRegex(ValueError, 'Startup completed before its window'):
                 read_measurements(path)

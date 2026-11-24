@@ -22,578 +22,442 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Language: tr\n"
 
-msgctxt "MSG_AppDescription (//)"
-msgid "A front-end to WHDLoad"
-msgstr "WHDLoad için arayüz"
-
-msgctxt "MSG_AppCopyright (//)"
-msgid "Emmanuel Vasilakis"
-msgstr "Emmanuel Vasilakis"
-
-msgctxt "MSG_WI_MainWindow (//)"
-msgid "iGame"
-msgstr "iGame"
-
-msgctxt "MSG_MNlabel2Actions (//)"
+msgctxt "MSG_MNlabel2Actions (3//)"
 msgid "Actions"
 msgstr "Eylemler"
 
-msgctxt "MSG_MNlabelScan (//)"
+msgctxt "MSG_MNlabelScan (4//)"
 msgid "Scan Repositories"
 msgstr "Oyun Depolarını Tara"
 
-msgctxt "MSG_MNlabelScanChar (//)"
-msgid "R_"
-msgstr "r_"
-
-msgctxt "MSG_MNMainAddnonWHDLoadgame (//)"
+msgctxt "MSG_MNMainAddnonWHDLoadgame (6//)"
 msgid "Add game..."
 msgstr "Oyun ekle..."
 
-msgctxt "MSG_MNMainAddnonWHDLoadgameChar (//)"
-msgid "A_"
-msgstr "e_"
-
-msgctxt "MSG_MNMainMenuShowHidehiddenentries (//)"
+msgctxt "MSG_MNMainMenuShowHidehiddenentries (8//)"
 msgid "Show hidden entries"
 msgstr "Gizli girişleri göster"
 
-msgctxt "MSG_MNMainOpenList (//)"
-msgid "Open List..."
-msgstr "Liste'yi Aç..."
-
-msgctxt "MSG_MNMainOpenListChar (//)"
-msgid "O_"
-msgstr "L_"
-
-msgctxt "MSG_MNMainSaveList (//)"
-msgid "Save List"
-msgstr "Liste'yi Kaydet"
-
-msgctxt "MSG_MNMainSaveListChar (//)"
-msgid "S_"
-msgstr "s_"
-
-msgctxt "MSG_MNMainSaveListAs (//)"
-msgid "Save List As..."
-msgstr "Liste'yi Farklı Kaydet..."
-
-msgctxt "MSG_MNMainExportListtoTextfile (//)"
-msgid "Export List to Text file..."
-msgstr "Listeyi Metin Dosyasına Çıkar..."
-
-msgctxt "MSG_MNMainAbout (//)"
+msgctxt "MSG_MNMainAbout (15//)"
 msgid "About..."
 msgstr "Hakkında..."
 
-msgctxt "MSG_MNMainQuit (//)"
+msgctxt "MSG_MNMainQuit (16//)"
 msgid "Quit"
 msgstr "Çıkış"
 
-msgctxt "MSG_MNMainQuitChar (//)"
-msgid "Q_"
-msgstr "Ç_"
-
-msgctxt "MSG_MNlabel2Game (//)"
+msgctxt "MSG_MNlabel2Game (18//)"
 msgid "Game"
 msgstr "Oyun"
 
-msgctxt "MSG_MNMainMenuDuplicate (//)"
-msgid "Duplicate..."
-msgstr "Duplicate..."
-
-msgctxt "MSG_MNMainProperties (//)"
+msgctxt "MSG_MNMainProperties (20//)"
 msgid "Properties..."
 msgstr "Özellikler..."
 
-msgctxt "MSG_MNMainPropertiesChar (//)"
-msgid "P_"
-msgstr "Ö_"
-
-msgctxt "MSG_MNMainDelete (//)"
-msgid "Delete"
-msgstr "Sil"
-
-msgctxt "MSG_MNMainDeleteChar (//)"
-msgid "D_"
-msgstr "_l"
-
-msgctxt "MSG_MNlabel2Tools (//)"
-msgid "Settings"
-msgstr "Ayarlar"
-
-msgctxt "MSG_MNMainiGameSettings (//)"
+msgctxt "MSG_MNMainiGameSettings (25//)"
 msgid "Settings..."
 msgstr "Ayarlar..."
 
-msgctxt "MSG_MNlabel2GameRepositories (//)"
+msgctxt "MSG_MNlabel2GameRepositories (26//)"
 msgid "Repositories..."
 msgstr "Oyun Depoları..."
 
-msgctxt "MSG_MNMainMUISettings (//)"
-msgid "MUI Settings..."
-msgstr "MUI Ayarları..."
-
-msgctxt "MSG_LA_Filter (//)"
+msgctxt "MSG_LA_Filter (28//)"
 msgid "Filter:"
 msgstr "Filtre:"
 
-msgctxt "MSG_LV_GenresListTitle (//)"
+msgctxt "MSG_LV_GenresListTitle (29//)"
 msgid "Genres"
 msgstr "Tarzlar"
 
-msgctxt "MSG_WI_Properties (//)"
+msgctxt "MSG_WI_Properties (30//)"
 msgid "Game Properties"
 msgstr "Oyun Özellikleri"
 
-msgctxt "MSG_STR_PropertiesGameTitleTitle (//)"
+msgctxt "MSG_STR_PropertiesGameTitleTitle (31//)"
 msgid "Title:"
 msgstr "Başlık"
 
-msgctxt "MSG_LA_PropertiesGenre (//)"
+msgctxt "MSG_LA_PropertiesGenre (32//)"
 msgid "Genre:"
 msgstr "Tarz:"
 
-msgctxt "MSG_CY_PropertiesGenre0 (//)"
-msgid "Unknown"
-msgstr "Bilinmiyor"
-
-msgctxt "MSG_CH_PropertiesFavorite (//)"
-msgid "Favourite:"
-msgstr "Favori:"
-
-msgctxt "MSG_CH_PropertiesHidden (//)"
-msgid "Hidden:"
-msgstr "Gizli:"
-
-msgctxt "MSG_LA_PropertiesTimesPlayed (//)"
-msgid "Times Played:"
-msgstr "Oynanan Süre:"
-
-msgctxt "MSG_LA_PropertiesSlavePath (//)"
+msgctxt "MSG_LA_PropertiesSlavePath (37//)"
 msgid "Slave Path:"
 msgstr "Slave Yolu:"
 
-msgctxt "MSG_TX_PropertiesTooltypesTitle (//)"
+msgctxt "MSG_TX_PropertiesTooltypesTitle (38//)"
 msgid "Tooltypes"
 msgstr "Araç türleri"
 
-msgctxt "MSG_BT_PropertiesOK (//)"
+msgctxt "MSG_BT_PropertiesOK (39//)"
 msgid "Save"
 msgstr "Tamam"
 
-msgctxt "MSG_BT_PropertiesCancel (//)"
+msgctxt "MSG_BT_PropertiesCancel (40//)"
 msgid "Cancel"
 msgstr "Vazgeç"
 
-msgctxt "MSG_WI_GameRepositories (//)"
+msgctxt "MSG_WI_GameRepositories (41//)"
 msgid "Game Repositories"
 msgstr "Oyun Depoları"
 
-msgctxt "MSG_BT_AddRepo (//)"
+msgctxt "MSG_BT_AddRepo (42//)"
 msgid "Add"
 msgstr "Ekle"
 
-msgctxt "MSG_BT_RemoveRepo (//)"
+msgctxt "MSG_BT_RemoveRepo (43//)"
 msgid "Remove"
 msgstr "Kaldır"
 
-msgctxt "MSG_BT_CloseRepoWindow (//)"
-msgid "Close"
-msgstr "Kapat"
-
-msgctxt "MSG_WI_AddNonWHDLoad (//)"
+msgctxt "MSG_WI_AddNonWHDLoad (45//)"
 msgid "Add a Game"
 msgstr "Oyun Ekle"
 
-msgctxt "MSG_LA_AddGameTitle (//)"
+msgctxt "MSG_LA_AddGameTitle (46//)"
 msgid "Title:"
 msgstr "Başlık:"
 
-msgctxt "MSG_LA_AddGamePath (//)"
+msgctxt "MSG_LA_AddGamePath (47//)"
 msgid "Path:"
 msgstr "Yol:"
 
-msgctxt "MSG_LA_AddGameGenre (//)"
+msgctxt "MSG_LA_AddGameGenre (48//)"
 msgid "Genre:"
 msgstr "Tarz:"
 
-msgctxt "MSG_CY_AddGameGenre0 (//)"
-msgid "Unknown"
-msgstr "Bilinmiyor"
-
-msgctxt "MSG_BT_AddGameOK (//)"
+msgctxt "MSG_BT_AddGameOK (50//)"
 msgid "OK"
 msgstr "Tamam"
 
-msgctxt "MSG_BT_AddGameCancel (//)"
+msgctxt "MSG_BT_AddGameCancel (51//)"
 msgid "Cancel"
 msgstr "Vazgeç"
 
-msgctxt "MSG_WI_About (//)"
+msgctxt "MSG_WI_About (52//)"
 msgid "About iGame"
 msgstr "iGame Hakkında"
 
-msgctxt "MSG_TX_About (//)"
+msgctxt "MSG_TX_About (53//)"
 msgid "Emmanuel Vasilakis (mrzammler@mm.st)\n& Contributors\n\n"
 msgstr " Emmanuel Vasilakis (mrzammler@mm.st)\n\nKatkıda Bulunanlar:\nDimitris Panokostas (midwan@gmail.com)\nGeorge Sokianos (walkero@gmail.com)\nChris Charabaruk (chris+igame@charabaruk.com)\nJavier R. Santurde (tolkien)\n\n"
 
-msgctxt "MSG_BT_AboutOK (//)"
+msgctxt "MSG_BT_AboutOK (54//)"
 msgid "OK"
 msgstr "Tamam"
 
-msgctxt "MSG_WI_Settings (//)"
+msgctxt "MSG_WI_Settings (55//)"
 msgid "iGame Settings"
 msgstr "iGame Ayarları"
 
-msgctxt "MSG_LA_HideScreenshots (//)"
+msgctxt "MSG_LA_HideScreenshots (56//)"
 msgid "Hide Screenshots"
 msgstr "Ekran Görüntülerini Gizle"
 
-msgctxt "MSG_GR_ScreenshotsTitle (//)"
+msgctxt "MSG_GR_ScreenshotsTitle (57//)"
 msgid "Screenshots"
 msgstr "Ekran görüntüleri"
 
-msgctxt "MSG_LA_NoGuiGfx (//)"
-msgid "No GuiGfx"
-msgstr "GuiGfx Yok"
-
-msgctxt "MSG_LA_ScreenshotSize (//)"
+msgctxt "MSG_LA_ScreenshotSize (59//)"
 msgid "Screenshot Size:"
 msgstr "Ekran Görüntü Boyutu:"
 
-msgctxt "MSG_CY_ScreenshotSize0 (//)"
+msgctxt "MSG_CY_ScreenshotSize0 (60//)"
 msgid "160x128"
 msgstr "160x128"
 
-msgctxt "MSG_CY_ScreenshotSize1 (//)"
+msgctxt "MSG_CY_ScreenshotSize1 (61//)"
 msgid "320x256"
 msgstr "320x256"
 
-msgctxt "MSG_CY_ScreenshotSize2 (//)"
+msgctxt "MSG_CY_ScreenshotSize2 (62//)"
 msgid "Custom"
 msgstr "Özel"
 
-msgctxt "MSG_LA_Width (//)"
+msgctxt "MSG_LA_Width (63//)"
 msgid "Width"
 msgstr "Genişlik"
 
-msgctxt "MSG_LA_Height (//)"
+msgctxt "MSG_LA_Height (64//)"
 msgid "Height"
 msgstr "Yükseklik"
 
-msgctxt "MSG_GR_TitlesTitle (//)"
+msgctxt "MSG_GR_TitlesTitle (65//)"
 msgid "Titles"
 msgstr "Başlık"
 
-msgctxt "MSG_RA_TitlesFromTitle (//)"
+msgctxt "MSG_RA_TitlesFromTitle (66//)"
 msgid "Titles From:"
 msgstr "Başlıklar:"
 
-msgctxt "MSG_RA_TitlesFrom0 (//)"
+msgctxt "MSG_RA_TitlesFrom0 (67//)"
 msgid "Slave Contents"
 msgstr "Slave İçerikleri"
 
-msgctxt "MSG_RA_TitlesFrom1 (//)"
+msgctxt "MSG_RA_TitlesFrom1 (68//)"
 msgid "Directories"
 msgstr "Dizinler"
 
-msgctxt "MSG_LA_SmartSpaces (//)"
+msgctxt "MSG_LA_SmartSpaces (69//)"
 msgid "No Smart Spaces"
 msgstr "Akıllı Boşluklar Yok"
 
-msgctxt "MSG_GR_MiscTitle (//)"
+msgctxt "MSG_GR_MiscTitle (70//)"
 msgid "Misc"
 msgstr "Çeşitli"
 
-msgctxt "MSG_LA_SaveStatsOnExit (//)"
+msgctxt "MSG_LA_SaveStatsOnExit (71//)"
 msgid "Save stats on exit"
 msgstr "İstatistikleri Çıkışta Kaydet"
 
-msgctxt "MSG_LA_FilterUseEnter (//)"
+msgctxt "MSG_LA_FilterUseEnter (72//)"
 msgid "Use enter to filter"
 msgstr "Filtrelemek için Enter kullanın"
 
-msgctxt "MSG_LA_HideSidepanel (//)"
-msgid "Hide side panel"
-msgstr "Yan paneli gizle"
-
-msgctxt "MSG_BT_SettingsSave (//)"
+msgctxt "MSG_BT_SettingsSave (74//)"
 msgid "Save"
 msgstr "Kaydet"
 
-msgctxt "MSG_BT_SettingsUse (//)"
+msgctxt "MSG_BT_SettingsUse (75//)"
 msgid "Use"
 msgstr "Kullan"
 
-msgctxt "MSG_BT_SettingsCancel (//)"
+msgctxt "MSG_BT_SettingsCancel (76//)"
 msgid "Cancel"
 msgstr "Vazgeç"
 
-msgctxt "MSG_SelectDir (//)"
-msgid "Select path..."
-msgstr "Dizin seç..."
-
-msgctxt "MSG_GameExecutable (//)"
-msgid "Select executable..."
-msgstr "Çalıştırılabilir Oyun Dosyasını seç..."
-
-msgctxt "MSG_TotalNumberOfGames (//)"
+msgctxt "MSG_TotalNumberOfGames (79//)"
 msgid "Total %d games."
 msgstr "Toplam oyun %d."
 
-msgctxt "MSG_UnknownGenre (//)"
+msgctxt "MSG_UnknownGenre (80//)"
 msgid "Unknown"
 msgstr "Bilinmiyor"
 
-msgctxt "MSG_FilterShowAll (//)"
-msgid "--Show All--"
-msgstr "--Tümünü Göster"
-
-msgctxt "MSG_FilterFavorites (//)"
+msgctxt "MSG_FilterFavorites (82//)"
 msgid "--Favourites--"
 msgstr "--Favoriler--"
 
-msgctxt "MSG_FilterLastPlayed (//)"
+msgctxt "MSG_FilterLastPlayed (83//)"
 msgid "--Last Played--"
 msgstr "--Son Oynanan--"
 
-msgctxt "MSG_FilterMostPlayed (//)"
+msgctxt "MSG_FilterMostPlayed (84//)"
 msgid "--Most Played--"
 msgstr "--Ençok Oynanan--"
 
-msgctxt "MSG_FilterNeverPlayed (//)"
+msgctxt "MSG_FilterNeverPlayed (85//)"
 msgid "--Never Played--"
 msgstr "--Hiç Oynanmayan--"
 
-msgctxt "MSG_RunningGameTitle (//)"
-msgid "Running %s..."
-msgstr "%s çalıştırılıyor"
-
-msgctxt "MSG_ErrorExecutingWhdload (//)"
+msgctxt "MSG_ErrorExecutingWhdload (87//)"
 msgid "Error while executing the selected entry.\nPlease make sure WHDLoad is in your path."
 msgstr "WHDload veya oyunu yürütürken hata.\n Lütfen Whdload uygulumasının c dizininde olduğunu doğrulayın."
 
-msgctxt "MSG_ScanningPleaseWait (//)"
+msgctxt "MSG_ScanningPleaseWait (88//)"
 msgid "Scanning [%s]. Please wait..."
 msgstr "[%s] Taranıyor. Lütfen bekleyin..."
 
-msgctxt "MSG_CouldNotCreateReposFile (//)"
+msgctxt "MSG_CouldNotCreateReposFile (89//)"
 msgid "Could not create repos.prefs file!"
 msgstr "repos.prefs dosyası oluşturulamadı!"
 
-msgctxt "MSG_SelectGameFromList (//)"
+msgctxt "MSG_SelectGameFromList (90//)"
 msgid "Please select an entry from the list."
 msgstr "Lütfen listeden bir oyun seçin."
 
-msgctxt "MSG_TitleAlreadyExists (//)"
-msgid "The title you selected, already exists."
-msgstr "Seçtiğiniz başlık zaten var."
-
-msgctxt "MSG_SavingGamelist (//)"
+msgctxt "MSG_SavingGamelist (92//)"
 msgid "Please wait, saving gameslist..."
 msgstr "Lütfen bekleyin, oyun listesi kayıtediliyor..."
 
-msgctxt "MSG_FailedOpeningGameslist (//)"
+msgctxt "MSG_FailedOpeningGameslist (93//)"
 msgid "Could not open gameslist file!"
 msgstr "Oyun listesi dosyası açılamadı!"
 
-msgctxt "MSG_BadTooltype (//)"
+msgctxt "MSG_BadTooltype (94//)"
 msgid "Bad tooltype!"
 msgstr "Kötü dosya türü!"
 
-msgctxt "MSG_NoTitleSpecified (//)"
+msgctxt "MSG_NoTitleSpecified (95//)"
 msgid "Please let me know the name of the game..."
 msgstr "Lütfen oyunun adını bana bildirin..."
 
-msgctxt "MSG_NoExecutableSpecified (//)"
+msgctxt "MSG_NoExecutableSpecified (96//)"
 msgid "Please pick the game executable..."
 msgstr "Lütfen çalıştırılabilir oyun dosyasını seç..."
 
-msgctxt "MSG_NotEnoughMemory (//)"
+msgctxt "MSG_NotEnoughMemory (97//)"
 msgid "Could not allocate memory! Aborting..."
 msgstr "Bellek alanı ayrılamadı! İptal ediliyor..."
 
-msgctxt "MSG_DirectoryNotFound (//)"
+msgctxt "MSG_DirectoryNotFound (98//)"
 msgid "Game Directory not found!"
 msgstr "Oyun Dizini bulunamadı!"
 
-msgctxt "MSG_LA_StartWithFavorites (//)"
+msgctxt "MSG_LA_StartWithFavorites (99//)"
 msgid "Display favourites on start"
 msgstr "Başlangıçta favorileri göster"
 
-msgctxt "MSG_MNMainOpenCurrentDir (//)"
+msgctxt "MSG_MNMainOpenCurrentDir (100//)"
 msgid "Open game folder"
 msgstr "Oyun klasörünü aç"
 
-msgctxt "MSG_MNMainOpenCurrentDirChar (//)"
-msgid "W_"
-msgstr "n_"
-
-msgctxt "MSG_slavePathDoesntExist (//)"
+msgctxt "MSG_slavePathDoesntExist (102//)"
 msgid "Slave path does not exist!"
 msgstr "Slave dizini yok!"
 
-msgctxt "MSG_compiledForAboutWin (//)"
+msgctxt "MSG_compiledForAboutWin (103//)"
 msgid "compiled for"
 msgstr "derlenen sürüm"
 
-msgctxt "MSG_MNMainPreferences (//)"
+msgctxt "MSG_MNMainPreferences (104//)"
 msgid "Preferences"
 msgstr "Terçihler"
 
-msgctxt "MSG_ScanCompletedUpdatingList (//)"
+msgctxt "MSG_ScanCompletedUpdatingList (105//)"
 msgid "Scan completed. Updating the list now."
 msgstr "Tarama tamamlandı. Şimdi liste güncelleniyor."
 
-msgctxt "MSG_LoadingSavedList (//)"
+msgctxt "MSG_LoadingSavedList (106//)"
 msgid "Loading the saved list. Please wait."
 msgstr "Kayıt listesi yükleniyor. Lütfen bekleyin."
 
-msgctxt "MSG_ICONPICTURESTORE_FAILED (//)"
+msgctxt "MSG_ICONPICTURESTORE_FAILED (107//)"
 msgid "Could not store default picture icon"
 msgstr "Varsayılan resim simgesi saklanamadı"
 
-msgctxt "MSG_LV_GAMESLIST_TITLE (//)"
+msgctxt "MSG_LV_GAMESLIST_TITLE (108//)"
 msgid "Title"
 msgstr ""
 
-msgctxt "MSG_LV_GAMESLIST_YEAR (//)"
+msgctxt "MSG_LV_GAMESLIST_YEAR (109//)"
 msgid "Year"
 msgstr ""
 
-msgctxt "MSG_LV_GAMESLIST_PLAYERS (//)"
+msgctxt "MSG_LV_GAMESLIST_PLAYERS (110//)"
 msgid "Players"
 msgstr ""
 
-msgctxt "MSG_LA_UseIgameDataTitle (//)"
+msgctxt "MSG_LA_UseIgameDataTitle (111//)"
 msgid "Prefer igame.data"
 msgstr ""
 
-msgctxt "MSG_WI_Information (//)"
+msgctxt "MSG_WI_Information (112//)"
 msgid "Item information"
 msgstr ""
 
-msgctxt "MSG_MNMainIformation (//)"
+msgctxt "MSG_MNMainIformation (113//)"
 msgid "Information..."
 msgstr ""
 
-msgctxt "MSG_LA_ReleaseYear (//)"
+msgctxt "MSG_LA_ReleaseYear (114//)"
 msgid "Release year:"
 msgstr ""
 
-msgctxt "MSG_LA_ReleasedBy (//)"
+msgctxt "MSG_LA_ReleasedBy (115//)"
 msgid "Released by:"
 msgstr ""
 
-msgctxt "MSG_LA_Chipset (//)"
+msgctxt "MSG_LA_Chipset (116//)"
 msgid "Chipset:"
 msgstr ""
 
-msgctxt "MSG_LA_NoOfPlayers (//)"
+msgctxt "MSG_LA_NoOfPlayers (117//)"
 msgid "No of players:"
 msgstr ""
 
-msgctxt "MSG_LA_TimesPlayed (//)"
+msgctxt "MSG_LA_TimesPlayed (118//)"
 msgid "Times played:"
 msgstr ""
 
-msgctxt "MSG_LA_Favourite (//)"
+msgctxt "MSG_LA_Favourite (119//)"
 msgid "Favourite"
 msgstr ""
 
-msgctxt "MSG_LA_Hidden (//)"
+msgctxt "MSG_LA_Hidden (120//)"
 msgid "Hidden"
 msgstr ""
 
-msgctxt "MSG_GR_LinksTitle (//)"
-msgid "Links"
-msgstr ""
-
-msgctxt "MSG_ItemExecutableOrSlave (//)"
+msgctxt "MSG_ItemExecutableOrSlave (122//)"
 msgid "Select the slave or the executable file"
 msgstr ""
 
-msgctxt "MSG_BT_LaunchGame (//)"
-msgid "Launch"
-msgstr ""
-
-msgctxt "MSG_ErrorTitle (//)"
+msgctxt "MSG_ErrorTitle (124//)"
 msgid "iGame error"
 msgstr ""
 
-msgctxt "MSG_ScanIncomplete (//)"
+msgctxt "MSG_ScanIncomplete (125//)"
 msgid "Scan incomplete"
 msgstr ""
 
-msgctxt "MSG_RepoScanFailed (//)"
+msgctxt "MSG_RepoScanFailed (126//)"
 msgid "Repository scan failed (%ld)."
 msgstr ""
 
-msgctxt "MSG_OriginalListKept (//)"
+msgctxt "MSG_OriginalListKept (127//)"
 msgid "The original game list was kept. Repair or move gameslist.csv, then restart iGame."
 msgstr ""
 
-msgctxt "MSG_ListSaveFailed (//)"
+msgctxt "MSG_ListSaveFailed (128//)"
 msgid "Could not save the game list. Check PROGDIR:.igame-save."
 msgstr ""
 
-msgctxt "MSG_ListRecoveryFailed (//)"
+msgctxt "MSG_ListRecoveryFailed (129//)"
 msgid "Could not recover gameslist.csv. Check PROGDIR:.igame-save, then restart iGame."
 msgstr ""
 
-msgctxt "MSG_NativeWindowFailed (//)"
+msgctxt "MSG_NativeWindowFailed (130//)"
 msgid "Unable to open the ReAction window."
 msgstr ""
 
-msgctxt "MSG_InvalidCSVField (//)"
+msgctxt "MSG_InvalidCSVField (131//)"
 msgid "Remove line breaks and quotes immediately followed by a semicolon."
 msgstr ""
 
-msgctxt "MSG_TooltypesReloaded (//)"
+msgctxt "MSG_TooltypesReloaded (132//)"
 msgid "Tooltypes reloaded for the new path. Review them before saving."
 msgstr ""
 
-msgctxt "MSG_HideSidePanelOnRestart (//)"
+msgctxt "MSG_HideSidePanelOnRestart (133//)"
 msgid "Hide side panel (Save and restart)"
 msgstr ""
 
-msgctxt "MSG_RepositoryLoadFailed (//)"
+msgctxt "MSG_RepositoryLoadFailed (134//)"
 msgid "Could not read PROGDIR:repos.prefs."
 msgstr ""
 
-msgctxt "MSG_NativeAllGames (//)"
+msgctxt "MSG_NativeAllGames (135//)"
 msgid "All games"
 msgstr "Tüm oyunlar"
 
-msgctxt "MSG_NativeAllChipsets (//)"
+msgctxt "MSG_NativeAllChipsets (136//)"
 msgid "All chipsets"
 msgstr "Tüm çip setleri"
 
-msgctxt "MSG_NativeGuide (//)"
+msgctxt "MSG_NativeGuide (137//)"
 msgid "iGame Guide..."
 msgstr "iGame Kılavuzu..."
 
-msgctxt "MSG_NativeGuideFailed (//)"
+msgctxt "MSG_NativeGuideFailed (138//)"
 msgid "Could not open PROGDIR:iGame.guide."
 msgstr "PROGDIR:iGame.guide açılamadı."
 
-msgctxt "MSG_NativeAllGenres (//)"
+msgctxt "MSG_NativeAllGenres (139//)"
 msgid "All genres"
 msgstr "Tüm türler"
 
-msgctxt "MSG_BT_RepoAddDrawer (//)"
+msgctxt "MSG_BT_RepoAddDrawer (140//)"
 msgid "Add drawer..."
 msgstr "Klasör ekle..."
 
-msgctxt "MSG_BT_RepoAddPath (//)"
+msgctxt "MSG_BT_RepoAddPath (141//)"
 msgid "Add by path..."
 msgstr "Yol gir..."
 
-msgctxt "MSG_WI_RepoDrawer (//)"
+msgctxt "MSG_WI_RepoDrawer (142//)"
 msgid "Add Repository Drawer"
 msgstr "Oyun klasörü ekle"
 
-msgctxt "MSG_WI_RepoPath (//)"
+msgctxt "MSG_WI_RepoPath (143//)"
 msgid "Add Repository by Path"
 msgstr "Oyun yolu ekle"

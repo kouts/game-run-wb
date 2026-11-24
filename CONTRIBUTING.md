@@ -24,16 +24,21 @@ runs host tests and uses Semantic Release to decide whether to publish. For
 a release, it sets the version in [`src/version.h`](src/version.h), runs
 `make package`, commits the header, tags that commit as `vMAJOR.MINOR.PATCH`,
 and publishes release notes and `iGame-68K.lha` on GitHub. Run WinUAE checks
-locally before merging release-ready changes. Treat published versions as
+locally before merging release-ready changes. After publication, download
+the release's LhA, run the packaged Workbench check below with that file
+as `--archive`, and record its SHA-256. Treat published versions as
 immutable. [Semantic Versioning specification](https://semver.org/)
 
 If publication fails after the tag is pushed, finish the GitHub Release for
-that tag with an LhA built from its tagged source. Semantic Release treats
-the existing tag as already released on subsequent runs.
+that tag with an LhA built from its tagged source. If the original CI
+build log shows `-DRELEASE_DATE`, use that date with
+`make package RELEASE_DATE=YYYY-MM-DD`. Verify the resulting archive
+in WinUAE before uploading it. Semantic Release treats the existing tag
+as already released on subsequent runs.
 
 ## Build and test
 
-Use Git, Make, a C99 compiler, and Python 3.8 or later in a Unix-like build
+Use Git, Make, a C99 compiler, and Python 3.9 or later in a Unix-like build
 environment. The Amiga build uses a running Docker engine and the VBCC image
 pinned in [`config/vbcc-image`](config/vbcc-image).
 
@@ -46,9 +51,19 @@ commands live in `scripts/`.
 | `make doctor`        | Check host prerequisites.                                                                                    |
 | `make test`          | Run the C and Python host tests. The first run fetches a checksum-verified Unity archive into `build/host/`. |
 | `make test-sanitize` | Run the host suites with Clang AddressSanitizer and UndefinedBehaviorSanitizer enabled for C.                |
-| `make compdb`        | Generate `build/compile_commands.json` for clangd.                                                           |
+| `make lint`          | Check C functions and catalog references locally. Requires Cppcheck and Docker.                              |
+| `make compdb`        | Generate `build/compile_commands.json` from the host test recipes.                                           |
 | `make build`         | Build `build/iGame` for 68020 and `build/iGame.000` for 68000.                                               |
 | `make package`       | Build the distributable `build/iGame-68K.lha`.                                                               |
+
+Cppcheck diagnostics from `make lint` are advisory. Unused catalog messages
+fail the check. To select another executable, run
+`make lint CPPCHECK=/path/to/cppcheck`.
+
+For clangd, use `make compdb COMPDB_SCOPE=native` to index every `src/*.c`
+with the pinned AmigaOS 3.2 NDK and generated catalog header. This mode
+requires Docker and retains the host test entries. VBCC builds the Amiga
+executables.
 
 Run `./scripts/build-workbench-test-drawer.sh` to stage both executables,
 the Workbench icon, the default preview, and the LhA in `tmp/` for a manual

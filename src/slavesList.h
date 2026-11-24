@@ -27,17 +27,10 @@
 
 int slavesListReadCSV(FILE *, BOOL *);
 BOOL slavesListWriteCSV(FILE *);
-void slavesListAddHead(slavesList *);
 void slavesListAddTail(slavesList *);
-void slavesListPrint(void);
-void slavesListClearTitles(void);
 slavesList *slavesListSearchByPath(char *, unsigned int);
-slavesList *slavesListSearchByTitle(char *, unsigned int);
 void slavesListCountInstancesByTitle(slavesList *);
 slavesList *getSlavesListHead(void);
-void setSlavesListBuffer(slavesList *);
-slavesList *getSlavesListBuffer(void);
 void emptySlavesList(void);
-int slavesListNodeCount(int);
 
 #endif

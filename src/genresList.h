@@ -23,12 +23,9 @@
 #ifndef _GENRES_LIST_H
 #define _GENRES_LIST_H
 
-void genresListAddTail(genresList *);
-void genresListPrint(void);
 genresList *genresListSearchByTitle(const char *, unsigned int);
 genresList *getGenresListHead(void);
 void emptyGenresList(void);
-int genresListNodeCount(int);
 genresList *addGenreInList(const char *);
 void sortGenresList(void);
 

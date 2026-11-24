@@ -365,7 +365,7 @@ static BPTR lockScanChild(BPTR parent, const char *name, const char *path)
 }
 
 static LONG scanDrawer(struct ScanIndex *index, struct ScanPrefix *scratch, BPTR lock, const char *childPath,
-	const igame_settings *settings, BOOL refreshTitles, void (*progress)(const char *))
+	const igame_settings *settings, BOOL refreshTitles, const struct RepositoryScanProgress *progress)
 {
 	struct FileInfoBlock *info = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
 	if (!info)
@@ -443,7 +443,11 @@ static LONG scanDrawer(struct ScanIndex *index, struct ScanPrefix *scratch, BPTR
 		goto cleanup;
 
 	if (progress)
-		progress(names->drawer);
+	{
+		LONG dosError = IoErr();
+		progress->drawer(progress->context, names->drawerName[0] ? names->drawerName : names->drawer);
+		SetIoErr(dosError);
+	}
 	for (;;)
 	{
 		const char *entryName;
@@ -544,7 +548,7 @@ static LONG repositoryDiskType(BPTR lock)
 }
 
 static LONG scanRepository(struct ScanIndex *index, const char *path, const igame_settings *settings,
-	BOOL refreshTitles, void (*progress)(const char *))
+	BOOL refreshTitles, const struct RepositoryScanProgress *progress)
 {
 	BPTR lock = Lock(path, SHARED_LOCK);
 	if (!lock)
@@ -559,18 +563,8 @@ static LONG scanRepository(struct ScanIndex *index, const char *path, const igam
 	return error;
 }
 
-LONG scanGameRepository(const char *path, const igame_settings *settings,
-	BOOL refreshTitles, void (*progress)(const char *))
-{
-	struct ScanIndex index = {0};
-	initScanIndex(&index);
-	LONG error = scanRepository(&index, path, settings, refreshTitles, progress);
-	freeScanIndex(&index);
-	return error;
-}
-
 struct RepositoryScanResult scanRepositories(const repos_list *repositories, const char *drawer,
-	igame_settings *settings)
+	igame_settings *settings, const struct RepositoryScanProgress *progress)
 {
 	struct ScanIndex index = {0};
 	initScanIndex(&index);
@@ -581,7 +575,7 @@ struct RepositoryScanResult scanRepositories(const repos_list *repositories, con
 	{
 		for (const repos_list *repo = repositories; repo; repo = repo->next)
 		{
-			LONG error = scanRepository(&index, repo->repo, settings, refreshTitles, NULL);
+			LONG error = scanRepository(&index, repo->repo, settings, refreshTitles, progress);
 			if (error == ERROR_NO_FREE_STORE)
 			{
 				firstError = error;
@@ -592,7 +586,7 @@ struct RepositoryScanResult scanRepositories(const repos_list *repositories, con
 		}
 	}
 	else
-		firstError = scanRepository(&index, drawer, settings, refreshTitles, NULL);
+		firstError = scanRepository(&index, drawer, settings, refreshTitles, progress);
 	freeScanIndex(&index);
 
 	if (!firstError)

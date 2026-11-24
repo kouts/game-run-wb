@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile host suites or publish the same compiler arguments for clangd."""
+"""Compile host suites, prepare native headers, or publish a compilation database."""
 
 import argparse
 import hashlib
@@ -105,7 +105,7 @@ def run_suite(name, scan_scale=False):
             print(f'PASS: archived 3,000-row saved-list fixture SHA-256 {digest}')
 
 
-def native_index_record():
+def prepare_native_headers():
     # Use the pinned NDK with its portable prototypes. VBCC still builds the app.
     subprocess.run([str(ROOT / 'scripts/run-vbcc.sh'), str(ROOT), 'make', '-f', 'Makefile.docker',
                     'build/iGame_strings.h'], check=True)
@@ -118,12 +118,6 @@ def native_index_record():
         target.mkdir(exist_ok=True)
         # Keep the include path stable across database updates.
         shutil.copytree(ndk, target, dirs_exist_ok=True)
-    source = 'src/nativeSettingsDialog.c'
-    return {
-        'directory': str(ROOT), 'file': source,
-        'arguments': ['clang', '-std=c99', '-D_NO_INLINE', '-Ibuild', '-isystem',
-                      'build/clangd-ndk', '-c', source],
-    }
 
 
 def compile_database(include_native):
@@ -135,8 +129,17 @@ def compile_database(include_native):
                 'directory': str(ROOT), 'file': source, 'arguments': [*command, '-c', source],
             })
     if include_native:
-        record = native_index_record()
-        records[record['file']] = record
+        prepare_native_headers()
+        for path in sorted((ROOT / 'src').glob('*.c')):
+            source = path.relative_to(ROOT).as_posix()
+            records[source] = {
+                'directory': str(ROOT), 'file': source,
+                'arguments': [
+                    'clang', '-std=c99', '-Ibuild', '-isystem', 'build/clangd-ndk',
+                    # The NDK uses long in HOOKFUNC and 32-bit ULONG in the Hook fields.
+                    '-Wno-error=incompatible-function-pointer-types', '-c', source,
+                ],
+            }
     destination = ROOT / 'build/compile_commands.json'
     with tempfile.NamedTemporaryFile(mode='w', dir=destination.parent, delete=False) as output:
         temporary = Path(output.name)
@@ -152,12 +155,14 @@ def compile_database(include_native):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=(*SUITES, 'compdb', 'scan-scale'),
+    parser.add_argument('operation', choices=(*SUITES, 'compdb', 'native-headers', 'scan-scale'),
                         help='scan-scale runs the repository fixtures up to 5,000 slaves')
-    parser.add_argument('--native', action='store_true', help='include the native indexing pilot')
+    parser.add_argument('--native', action='store_true', help='index all application sources with the native NDK')
     args = parser.parse_args()
     if args.operation == 'compdb':
         compile_database(args.native)
+    elif args.operation == 'native-headers':
+        prepare_native_headers()
     elif args.operation == 'scan-scale':
         run_suite('repository', scan_scale=True)
     else:

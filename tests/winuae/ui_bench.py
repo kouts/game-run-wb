@@ -14,7 +14,8 @@ import smoke
 STAGES = ('startup', 'search-1', 'search-2', 'groups', 'navigation')
 PHASES = ('list', 'detach-free', 'visit-alloc', 'attach-sort', 'selection', 'choices',
           'row-alloc', 'move', 'preview', 'default-load', 'game-load', 'default-decode',
-          'game-decode', 'icon-attempt', 'render')
+          'game-decode', 'icon-attempt', 'render', 'csv-load', 'window-open',
+          'startup-ready', 'preview-layout')
 ROOT_PATH = 'SYS:ScanBench/UiGames'
 PREFERENCES = ('no_guigfx=0\nhide_side_panel=0\nhide_screenshots=0\n'
                'screenshot_width=160\nscreenshot_height=128\n'
@@ -102,6 +103,12 @@ def read_measurements(path):
     for name, sample in stages.items():
         if 'memory' not in sample or set(sample['phases']) != set(PHASES):
             raise ValueError(f'Incomplete phase report for {name}')
+    startup = stages['startup']['phases']
+    for phase in ('csv-load', 'window-open', 'startup-ready'):
+        if startup[phase]['calls'] != 1:
+            raise ValueError(f'Expected one startup measurement for {phase}')
+    if startup['startup-ready']['ticks'] < max(startup['window-open']['ticks'], startup['csv-load']['ticks']):
+        raise ValueError('Startup completed before its window or saved list was ready')
     for stage, minimum in (('search-1', 6), ('search-2', 6), ('groups', 4)):
         if stages[stage]['phases']['list']['calls'] < minimum:
             raise ValueError(f'{stage} did not measure {minimum} list rebuilds')

@@ -114,7 +114,7 @@ static LONG scan(const char *root, igame_settings *settings, const char *label,
 	unsigned int entries, enum RepositoryScanSave expectedSave)
 {
 	memset(&comparisons, 0, sizeof(comparisons));
-	struct RepositoryScanResult result = scanRepositories(NULL, root, settings);
+	struct RepositoryScanResult result = scanRepositories(NULL, root, settings, NULL);
 	printf("%s entries=%u path=%" PRIu64 " title=%" PRIu64 " path-after-title=%" PRIu64 "\n",
 		label, entries, comparisons.paths, comparisons.titles, comparisons.pathsAfterTitleMatch);
 	assert(result.save == expectedSave);

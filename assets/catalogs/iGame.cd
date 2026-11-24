@@ -1,435 +1,333 @@
 ; $VER: igame.cd 2.5 (26.05.2025)
 ;
 ;
-MSG_AppDescription (//)
-A front-end to WHDLoad
-;
-MSG_AppCopyright (//)
-Emmanuel Vasilakis
-;
-MSG_WI_MainWindow (//)
-iGame
-;
-MSG_MNlabel2Actions (//)
+MSG_MNlabel2Actions (3//)
 Actions
 ;
-MSG_MNlabelScan (//)
+MSG_MNlabelScan (4//)
 Scan Repositories
 ;
-MSG_MNlabelScanChar (//)
-R_
-;
-MSG_MNMainAddnonWHDLoadgame (//)
+MSG_MNMainAddnonWHDLoadgame (6//)
 Add game...
 ;
-MSG_MNMainAddnonWHDLoadgameChar (//)
-A_
-;
-MSG_MNMainMenuShowHidehiddenentries (//)
+MSG_MNMainMenuShowHidehiddenentries (8//)
 Show hidden entries
 ;
-MSG_MNMainOpenList (//)
-Open List...
-;
-MSG_MNMainOpenListChar (//)
-O_
-;
-MSG_MNMainSaveList (//)
-Save List
-;
-MSG_MNMainSaveListChar (//)
-S_
-;
-MSG_MNMainSaveListAs (//)
-Save List As...
-;
-MSG_MNMainExportListtoTextfile (//)
-Export List to Text file...
-;
-MSG_MNMainAbout (//)
+MSG_MNMainAbout (15//)
 About...
 ;
-MSG_MNMainQuit (//)
+MSG_MNMainQuit (16//)
 Quit
 ;
-MSG_MNMainQuitChar (//)
-Q_
-;
-MSG_MNlabel2Game (//)
+MSG_MNlabel2Game (18//)
 Game
 ;
-MSG_MNMainMenuDuplicate (//)
-Duplicate...
-;
-MSG_MNMainProperties (//)
+MSG_MNMainProperties (20//)
 Properties...
 ;
-MSG_MNMainPropertiesChar (//)
-P_
-;
-MSG_MNMainDelete (//)
-Delete
-;
-MSG_MNMainDeleteChar (//)
-D_
-;
-MSG_MNlabel2Tools (//)
-Settings
-;
-MSG_MNMainiGameSettings (//)
+MSG_MNMainiGameSettings (25//)
 Settings...
 ;
-MSG_MNlabel2GameRepositories (//)
+MSG_MNlabel2GameRepositories (26//)
 Repositories...
 ;
-MSG_MNMainMUISettings (//)
-MUI Settings...
-;
-MSG_LA_Filter (//)
+MSG_LA_Filter (28//)
 Filter:
 ;
-MSG_LV_GenresListTitle (//)
+MSG_LV_GenresListTitle (29//)
 Genres
 ;
-MSG_WI_Properties (//)
+MSG_WI_Properties (30//)
 Game Properties
 ;
-MSG_STR_PropertiesGameTitleTitle (//)
+MSG_STR_PropertiesGameTitleTitle (31//)
 Title:
 ;
-MSG_LA_PropertiesGenre (//)
+MSG_LA_PropertiesGenre (32//)
 Genre:
 ;
-MSG_CY_PropertiesGenre0 (//)
-Unknown
-;
-MSG_CH_PropertiesFavorite (//)
-Favourite:
-;
-MSG_CH_PropertiesHidden (//)
-Hidden:
-;
-MSG_LA_PropertiesTimesPlayed (//)
-Times Played:
-;
-MSG_LA_PropertiesSlavePath (//)
+MSG_LA_PropertiesSlavePath (37//)
 Slave Path:
 ;
-MSG_TX_PropertiesTooltypesTitle (//)
+MSG_TX_PropertiesTooltypesTitle (38//)
 Tooltypes
 ;
-MSG_BT_PropertiesOK (//)
+MSG_BT_PropertiesOK (39//)
 Save
 ;
-MSG_BT_PropertiesCancel (//)
+MSG_BT_PropertiesCancel (40//)
 Cancel
 ;
-MSG_WI_GameRepositories (//)
+MSG_WI_GameRepositories (41//)
 Game Repositories
 ;
-MSG_BT_AddRepo (//)
+MSG_BT_AddRepo (42//)
 Add
 ;
-MSG_BT_RemoveRepo (//)
+MSG_BT_RemoveRepo (43//)
 Remove
 ;
-MSG_BT_CloseRepoWindow (//)
-Close
-;
-MSG_WI_AddNonWHDLoad (//)
+MSG_WI_AddNonWHDLoad (45//)
 Add a Game
 ;
-MSG_LA_AddGameTitle (//)
+MSG_LA_AddGameTitle (46//)
 Title:
 ;
-MSG_LA_AddGamePath (//)
+MSG_LA_AddGamePath (47//)
 Path:
 ;
-MSG_LA_AddGameGenre (//)
+MSG_LA_AddGameGenre (48//)
 Genre:
 ;
-MSG_CY_AddGameGenre0 (//)
-Unknown
-;
-MSG_BT_AddGameOK (//)
+MSG_BT_AddGameOK (50//)
 OK
 ;
-MSG_BT_AddGameCancel (//)
+MSG_BT_AddGameCancel (51//)
 Cancel
 ;
-MSG_WI_About (//)
+MSG_WI_About (52//)
 About iGame
 ;
-MSG_TX_About (//)
+MSG_TX_About (53//)
 Emmanuel Vasilakis (mrzammler@mm.st)\n& Contributors\n\n
 ;
-MSG_BT_AboutOK (//)
+MSG_BT_AboutOK (54//)
 OK
 ;
-MSG_WI_Settings (//)
+MSG_WI_Settings (55//)
 iGame Settings
 ;
-MSG_LA_HideScreenshots (//)
+MSG_LA_HideScreenshots (56//)
 Hide Screenshots
 ;
-MSG_GR_ScreenshotsTitle (//)
+MSG_GR_ScreenshotsTitle (57//)
 Screenshots
 ;
-MSG_LA_NoGuiGfx (//)
-No GuiGfx
-;
-MSG_LA_ScreenshotSize (//)
+MSG_LA_ScreenshotSize (59//)
 Screenshot Size:
 ;
-MSG_CY_ScreenshotSize0 (//)
+MSG_CY_ScreenshotSize0 (60//)
 160x128
 ;
-MSG_CY_ScreenshotSize1 (//)
+MSG_CY_ScreenshotSize1 (61//)
 320x256
 ;
-MSG_CY_ScreenshotSize2 (//)
+MSG_CY_ScreenshotSize2 (62//)
 Custom
 ;
-MSG_LA_Width (//)
+MSG_LA_Width (63//)
 Width
 ;
-MSG_LA_Height (//)
+MSG_LA_Height (64//)
 Height
 ;
-MSG_GR_TitlesTitle (//)
+MSG_GR_TitlesTitle (65//)
 Titles
 ;
-MSG_RA_TitlesFromTitle (//)
+MSG_RA_TitlesFromTitle (66//)
 Titles From:
 ;
-MSG_RA_TitlesFrom0 (//)
+MSG_RA_TitlesFrom0 (67//)
 Slave Contents
 ;
-MSG_RA_TitlesFrom1 (//)
+MSG_RA_TitlesFrom1 (68//)
 Directories
 ;
-MSG_LA_SmartSpaces (//)
+MSG_LA_SmartSpaces (69//)
 No Smart Spaces
 ;
-MSG_GR_MiscTitle (//)
+MSG_GR_MiscTitle (70//)
 Misc
 ;
-MSG_LA_SaveStatsOnExit (//)
+MSG_LA_SaveStatsOnExit (71//)
 Save stats on exit
 ;
-MSG_LA_FilterUseEnter (//)
+MSG_LA_FilterUseEnter (72//)
 Use enter to filter
 ;
-MSG_LA_HideSidepanel (//)
-Hide side panel
-;
-MSG_BT_SettingsSave (//)
+MSG_BT_SettingsSave (74//)
 Save
 ;
-MSG_BT_SettingsUse (//)
+MSG_BT_SettingsUse (75//)
 Use
 ;
-MSG_BT_SettingsCancel (//)
+MSG_BT_SettingsCancel (76//)
 Cancel
 ;
-MSG_SelectDir (//)
-Select path...
-;
-MSG_GameExecutable (//)
-Select executable...
-;
-MSG_TotalNumberOfGames (//)
+MSG_TotalNumberOfGames (79//)
 Total %d games.
 ;
-MSG_UnknownGenre (//)
+MSG_UnknownGenre (80//)
 Unknown
 ;
-MSG_FilterShowAll (//)
---Show All--
-;
-MSG_FilterFavorites (//)
+MSG_FilterFavorites (82//)
 --Favourites--
 ;
-MSG_FilterLastPlayed (//)
+MSG_FilterLastPlayed (83//)
 --Last Played--
 ;
-MSG_FilterMostPlayed (//)
+MSG_FilterMostPlayed (84//)
 --Most Played--
 ;
-MSG_FilterNeverPlayed (//)
+MSG_FilterNeverPlayed (85//)
 --Never Played--
 ;
-MSG_RunningGameTitle (//)
-Running %s...
-;
-MSG_ErrorExecutingWhdload (//)
+MSG_ErrorExecutingWhdload (87//)
 Error while executing the selected entry.\nPlease make sure WHDLoad is in your path.
 ;
-MSG_ScanningPleaseWait (//)
+MSG_ScanningPleaseWait (88//)
 Scanning [%s]. Please wait...
 ;
-MSG_CouldNotCreateReposFile (//)
+MSG_CouldNotCreateReposFile (89//)
 Could not create repos.prefs file!
 ;
-MSG_SelectGameFromList (//)
+MSG_SelectGameFromList (90//)
 Please select an entry from the list.
 ;
-MSG_TitleAlreadyExists (//)
-The title you selected, already exists.
-;
-MSG_SavingGamelist (//)
+MSG_SavingGamelist (92//)
 Please wait, saving gameslist...
 ;
-MSG_FailedOpeningGameslist (//)
+MSG_FailedOpeningGameslist (93//)
 Could not open gameslist file!
 ;
-MSG_BadTooltype (//)
+MSG_BadTooltype (94//)
 Bad tooltype!
 ;
-MSG_NoTitleSpecified (//)
+MSG_NoTitleSpecified (95//)
 Please let me know the name of the game...
 ;
-MSG_NoExecutableSpecified (//)
+MSG_NoExecutableSpecified (96//)
 Please pick the game executable...
 ;
-MSG_NotEnoughMemory (//)
+MSG_NotEnoughMemory (97//)
 Could not allocate memory! Aborting...
 ;
-MSG_DirectoryNotFound (//)
+MSG_DirectoryNotFound (98//)
 Game Directory not found!
 ;
-MSG_LA_StartWithFavorites (//)
+MSG_LA_StartWithFavorites (99//)
 Display favourites on start
 ;
-MSG_MNMainOpenCurrentDir (//)
+MSG_MNMainOpenCurrentDir (100//)
 Open game folder
 ;
-MSG_MNMainOpenCurrentDirChar (//)
-W_
-;
-MSG_slavePathDoesntExist (//)
+MSG_slavePathDoesntExist (102//)
 Slave path does not exist!
 ;
-MSG_compiledForAboutWin (//)
+MSG_compiledForAboutWin (103//)
 compiled for
 ;
-MSG_MNMainPreferences (//)
+MSG_MNMainPreferences (104//)
 Preferences
 ;
-MSG_ScanCompletedUpdatingList (//)
+MSG_ScanCompletedUpdatingList (105//)
 Scan completed. Updating the list now.
 ;
-MSG_LoadingSavedList (//)
+MSG_LoadingSavedList (106//)
 Loading the saved list. Please wait.
 ;
-MSG_ICONPICTURESTORE_FAILED (//)
+MSG_ICONPICTURESTORE_FAILED (107//)
 Could not store default picture icon
 ;
-MSG_LV_GAMESLIST_TITLE (//)
+MSG_LV_GAMESLIST_TITLE (108//)
 Title
 ;
-MSG_LV_GAMESLIST_YEAR (//)
+MSG_LV_GAMESLIST_YEAR (109//)
 Year
 ;
-MSG_LV_GAMESLIST_PLAYERS (//)
+MSG_LV_GAMESLIST_PLAYERS (110//)
 Players
 ;
-MSG_LA_UseIgameDataTitle (//)
+MSG_LA_UseIgameDataTitle (111//)
 Prefer igame.data
 ;
-MSG_WI_Information (//)
+MSG_WI_Information (112//)
 Item information
 ;
-MSG_MNMainIformation (//)
+MSG_MNMainIformation (113//)
 Information...
 ;
-MSG_LA_ReleaseYear (//)
+MSG_LA_ReleaseYear (114//)
 Release year:
 ;
-MSG_LA_ReleasedBy (//)
+MSG_LA_ReleasedBy (115//)
 Released by:
 ;
-MSG_LA_Chipset (//)
+MSG_LA_Chipset (116//)
 Chipset:
 ;
-MSG_LA_NoOfPlayers (//)
+MSG_LA_NoOfPlayers (117//)
 No of players:
 ;
-MSG_LA_TimesPlayed (//)
+MSG_LA_TimesPlayed (118//)
 Times played:
 ;
-MSG_LA_Favourite (//)
+MSG_LA_Favourite (119//)
 Favourite
 ;
-MSG_LA_Hidden (//)
+MSG_LA_Hidden (120//)
 Hidden
 ;
-MSG_GR_LinksTitle (//)
-Links
-;
-MSG_ItemExecutableOrSlave (//)
+MSG_ItemExecutableOrSlave (122//)
 Select the slave or the executable file
 ;
-MSG_BT_LaunchGame (//)
-Launch
-;
-MSG_ErrorTitle (//)
+MSG_ErrorTitle (124//)
 iGame error
 ;
-MSG_ScanIncomplete (//)
+MSG_ScanIncomplete (125//)
 Scan incomplete
 ;
-MSG_RepoScanFailed (//)
+MSG_RepoScanFailed (126//)
 Repository scan failed (%ld).
 ;
-MSG_OriginalListKept (//)
+MSG_OriginalListKept (127//)
 The original game list was kept. Repair or move gameslist.csv, then restart iGame.
 ;
-MSG_ListSaveFailed (//)
+MSG_ListSaveFailed (128//)
 Could not save the game list. Check PROGDIR:.igame-save.
 ;
-MSG_ListRecoveryFailed (//)
+MSG_ListRecoveryFailed (129//)
 Could not recover gameslist.csv. Check PROGDIR:.igame-save, then restart iGame.
 ;
-MSG_NativeWindowFailed (//)
+MSG_NativeWindowFailed (130//)
 Unable to open the ReAction window.
 ;
-MSG_InvalidCSVField (//)
+MSG_InvalidCSVField (131//)
 Remove line breaks and quotes immediately followed by a semicolon.
 ;
-MSG_TooltypesReloaded (//)
+MSG_TooltypesReloaded (132//)
 Tooltypes reloaded for the new path. Review them before saving.
 ;
-MSG_HideSidePanelOnRestart (//)
+MSG_HideSidePanelOnRestart (133//)
 Hide side panel (Save and restart)
 ;
-MSG_RepositoryLoadFailed (//)
+MSG_RepositoryLoadFailed (134//)
 Could not read PROGDIR:repos.prefs.
 ;
-MSG_NativeAllGames (//)
+MSG_NativeAllGames (135//)
 All games
 ;
-MSG_NativeAllChipsets (//)
+MSG_NativeAllChipsets (136//)
 All chipsets
 ;
-MSG_NativeGuide (//)
+MSG_NativeGuide (137//)
 iGame Guide...
 ;
-MSG_NativeGuideFailed (//)
+MSG_NativeGuideFailed (138//)
 Could not open PROGDIR:iGame.guide.
 ;
-MSG_NativeAllGenres (//)
+MSG_NativeAllGenres (139//)
 All genres
 ;
-MSG_BT_RepoAddDrawer (//)
+MSG_BT_RepoAddDrawer (140//)
 Add drawer...
 ;
-MSG_BT_RepoAddPath (//)
+MSG_BT_RepoAddPath (141//)
 Add by path...
 ;
-MSG_WI_RepoDrawer (//)
+MSG_WI_RepoDrawer (142//)
 Add Repository Drawer
 ;
-MSG_WI_RepoPath (//)
+MSG_WI_RepoPath (143//)
 Add Repository by Path
 ;

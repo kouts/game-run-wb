@@ -23,12 +23,8 @@
 #ifndef _CHIPSET_LIST_H
 #define _CHIPSET_LIST_H
 
-void chipsetListAddTail(chipsetList *);
-void chipsetListPrint(void);
-chipsetList *chipsetListSearchByTitle(const char *, unsigned int);
 chipsetList *getChipsetListHead(void);
 void emptyChipsetList(void);
-int chipsetListNodeCount(int);
 BOOL addChipsetInList(const char *);
 
 #endif

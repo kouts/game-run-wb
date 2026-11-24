@@ -45,13 +45,10 @@ enum NativeListClick
 
 /* Initialize before any cleanup path can call freeNativeList. Set searchOnEnter from settings. */
 void initNativeList(struct NativeListView *view);
-/* Before the window: build the initial rows, side panel choices and columns. */
-BOOL buildNativeList(struct NativeListView *view, ULONG group, BOOL sidePanel);
+/* Allocate the column information before constructing the window. */
+BOOL allocateNativeListColumns(struct NativeListView *view);
 /* After the window is disposed. The genre and chipset models stay with the caller. */
 void freeNativeList(struct NativeListView *view);
-
-/* Once the window is open: apply the current order, which starts as the reference's title order. */
-void sortNativeList(struct NativeListView *view, struct Window *window);
 
 slavesList *nativeListSelection(const struct NativeListView *view);
 enum NativeListUpdate { NATIVE_LIST_ERROR, NATIVE_LIST_UNCHANGED, NATIVE_LIST_REFRESHED };

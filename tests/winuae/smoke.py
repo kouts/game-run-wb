@@ -606,7 +606,7 @@ def instrument_title_storage(build):
     source = build / 'src/nativeListView.c'
     text = source.read_text(encoding='utf-8')
     anchor = '\treturn NATIVE_LIST_REFRESHED;'
-    observer = '''	if (event == GAME_LIST_EDIT || event == GAME_LIST_SCAN)
+    observer = '''	if (event == GAME_LIST_EDIT || event == GAME_LIST_RELOAD)
 	{
 		struct Node *row = view->rows.lh_Head;
 		ULONG game = 0, title = 0;
@@ -702,10 +702,33 @@ def instrument_game_edit(build, workflow):
 def instrument_preview(build, track_hidden=False):
     source = build / 'src/nativePreview.c'
     text = source.read_text(encoding='utf-8')
+    record_state = r'''
+static const char *previewSource;
+static BOOL previewDrawn;
+
+static void recordPreviewState(const struct NativePreview *preview, const struct Window *window)
+{
+	FILE *out = fopen("IGAMETEST:preview-state.txt", "w");
+	if (!out)
+		return;
+	if (preview->area)
+	{
+		ULONG area = 0;
+		GetAttr(SPACE_AreaBox, preview->area, &area);
+		const struct IBox *box = (const struct IBox *)area;
+		fprintf(out, "%s %d\nbox %d %d %d %d, picture %lu x %lu\n", previewSource, previewDrawn,
+			box ? window->LeftEdge + box->Left : -1, box ? window->TopEdge + box->Top : -1,
+			box ? box->Width : -1, box ? box->Height : -1,
+			preview->pictureWidth, preview->pictureHeight);
+	}
+	else
+		fputs("hidden 1\n", out);
+	fclose(out);
+}
+'''
     for anchor, replacement in (
         ('#include <string.h>', '#include <stdio.h>\n#include <string.h>'),
-        ('static struct GfxBase *GfxBase;',
-         'static struct GfxBase *GfxBase;\nstatic const char *previewSource;\nstatic BOOL previewDrawn;'),
+        ('static struct GfxBase *GfxBase;', 'static struct GfxBase *GfxBase;\n' + record_state),
         ('width, height, 0xc0);', 'width, height, 0xc0), previewDrawn = TRUE;'),
         ('bounds.MinY, IDS_NORMAL, NULL);', 'bounds.MinY, IDS_NORMAL, NULL), previewDrawn = TRUE;'),
         ('if (AddPart(path, "igame.iff", sizeof(path)) && loadPicture(preview, window, path))\n\t\t\treturn;',
@@ -717,25 +740,20 @@ def instrument_preview(build, track_hidden=False):
          'previewSource = loadPicture(preview, window, DEFAULT_SCREENSHOT_FILE) ? "default" : "missing";'),
         ('DoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);',
          'previewDrawn = FALSE;\n\tDoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);\n'
-         '\tULONG area = 0; GetAttr(SPACE_AreaBox, preview->area, &area);\n'
-         '\tconst struct IBox *box = (const struct IBox *)area;\n'
-         '\tFILE *out = fopen("IGAMETEST:preview-state.txt", "w");\n'
-         '\tif (out) { fprintf(out, "%s %d\\nbox %d %d %d %d, picture %lu x %lu\\n", previewSource, previewDrawn,\n'
-         '\t\tbox ? window->LeftEdge + box->Left : -1, box ? window->TopEdge + box->Top : -1,\n'
-         '\t\tbox ? box->Width : -1, box ? box->Height : -1,\n'
-         '\t\tpreview->pictureWidth, preview->pictureHeight); fclose(out); }'),
+         '\trecordPreviewState(preview, window);'),
+        ('\tif (window && (removed || preview->area))\n\t\tDoMethod(windowObject, WM_RETHINK);',
+         '\tif (window && (removed || preview->area))\n\t{\n\t\tpreviewDrawn = FALSE;\n'
+         '\t\tDoMethod(windowObject, WM_RETHINK);\n\t}\n\tif (window)\n\t\trecordPreviewState(preview, window);'),
     ):
         if text.count(anchor) != 1:
             raise RuntimeError(f'Cannot attach the preview observer at {anchor!r}')
         text = text.replace(anchor, replacement)
     if track_hidden:
-        anchor = '\tif (!preview->area)\n\t\treturn;'
+        anchor = '\tif (!placement)\n\t\treturn;'
         if text.count(anchor) != 1:
             raise RuntimeError('Cannot observe when preview settings hide the gadget')
-        text = text.replace(anchor, '\tif (!preview->area)\n\t{\n'
-            '\t\tFILE *out = fopen("IGAMETEST:preview-state.txt", "w");\n'
-            '\t\tif (out) { fputs("hidden 1\\n", out); fclose(out); }\n'
-            '\t\treturn;\n\t}')
+        text = text.replace(anchor, '\tif (!placement)\n\t{\n'
+            '\t\trecordPreviewState(preview, window);\n\t\treturn;\n\t}')
     source.write_text(text, encoding='utf-8')
 
     if not track_hidden:

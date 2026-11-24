@@ -130,19 +130,39 @@ static BOOL openWorkbenchPath(const char *path)
 	return opened;
 }
 
+struct WindowBusy
+{
+	struct Requester requester;
+	ULONG idcmp;
+};
+
+static BOOL beginWindowBusy(struct Window *window, struct WindowBusy *busy)
+{
+	InitRequester(&busy->requester);
+	if (!Request(&busy->requester, window))
+		return FALSE;
+	SetWindowPointer(window, WA_BusyPointer, TRUE, TAG_DONE);
+	/* The requester blocks gadgets, while input shortcuts can still reach IDCMP. */
+	busy->idcmp = window->IDCMPFlags;
+	ModifyIDCMP(window, busy->idcmp & ~(IDCMP_RAWKEY | IDCMP_MENUPICK));
+	return TRUE;
+}
+
+static void endWindowBusy(struct Window *window, struct WindowBusy *busy)
+{
+	ModifyIDCMP(window, busy->idcmp);
+	SetWindowPointer(window, WA_BusyPointer, FALSE, TAG_DONE);
+	EndRequest(&busy->requester, window);
+}
+
 static void showGuide(struct Window *window)
 {
-	struct Requester blocker;
-	InitRequester(&blocker);
-	if (!Request(&blocker, window))
+	struct WindowBusy busy;
+	if (!beginWindowBusy(window, &busy))
 	{
 		showError(window, GetMBString(MSG_NotEnoughMemory));
 		return;
 	}
-	SetWindowPointer(window, WA_BusyPointer, TRUE, TAG_DONE);
-	/* The requester blocks gadgets, while Intuition can still deliver raw keys. */
-	ULONG idcmp = window->IDCMPFlags;
-	ModifyIDCMP(window, idcmp & ~IDCMP_RAWKEY);
 	AmigaGuideBase = OpenLibrary("amigaguide.library", 39);
 	BOOL shown = FALSE;
 	if (AmigaGuideBase)
@@ -159,9 +179,7 @@ static void showGuide(struct Window *window)
 		CloseLibrary(AmigaGuideBase);
 		AmigaGuideBase = NULL;
 	}
-	ModifyIDCMP(window, idcmp);
-	SetWindowPointer(window, WA_BusyPointer, FALSE, TAG_DONE);
-	EndRequest(&blocker, window);
+	endWindowBusy(window, &busy);
 	ActivateWindow(window);
 	if (!shown)
 		showError(window, GetMBString(MSG_NativeGuideFailed));
@@ -205,8 +223,45 @@ static void saveGameList(struct Window *window, struct SavedListSession *savedLi
 		showError(window, GetMBString(MSG_ListSaveFailed));
 }
 
-static BOOL scanSelectedRepository(struct Window *window, struct NativeSession *session)
+static void drawStatus(struct NativeWindow *ui, const char *text)
 {
+	SetGadgetAttrs((struct Gadget *)ui->status, ui->window, NULL, GA_Text, text, TAG_DONE);
+}
+
+static void showScanDrawer(struct NativeWindow *ui, const char *name)
+{
+	/* button.gadget clips GA_Text to the current gadget width. */
+	snprintf(ui->statusText, sizeof(ui->statusText), GetMBString(MSG_ScanningPleaseWait), name);
+	drawStatus(ui, ui->statusText);
+}
+
+struct ScanFeedback
+{
+	struct NativeWindow *ui;
+	ULONG lastUpdate;
+};
+
+static ULONG scanStatusTime(void)
+{
+	ULONG seconds, micros;
+	CurrentTime(&seconds, &micros);
+	/* Unsigned differences remain valid when this 32-bit timestamp wraps. */
+	return seconds * 1000000UL + micros;
+}
+
+static void scanDrawerProgress(void *context, const char *name)
+{
+	struct ScanFeedback *feedback = context;
+	ULONG now = scanStatusTime();
+	if (now - feedback->lastUpdate < 1000000UL)
+		return;
+	feedback->lastUpdate = now;
+	showScanDrawer(feedback->ui, name);
+}
+
+static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession *session)
+{
+	struct Window *window = ui->window;
 	struct FileRequester *requester = NULL;
 	const char *drawer = NULL;
 	if (!session->repositories)
@@ -234,16 +289,32 @@ static BOOL scanSelectedRepository(struct Window *window, struct NativeSession *
 		drawer = requester->fr_Drawer;
 	}
 
-	SetWindowPointer(window, WA_BusyPointer, TRUE, TAG_DONE);
+	struct WindowBusy busy;
+	if (!beginWindowBusy(window, &busy))
+	{
+		if (requester)
+			FreeAslRequest(requester);
+		showScanError(window, ERROR_NO_FREE_STORE);
+		return FALSE;
+	}
+	const char *path = session->repositories ? session->repositories->repo : drawer;
+	const char *name = FilePart(path);
+	showScanDrawer(ui, *name ? name : path);
+	struct ScanFeedback feedback = { ui, scanStatusTime() };
+	const struct RepositoryScanProgress progress = { scanDrawerProgress, &feedback };
 	struct RepositoryScanResult result = scanRepositories(session->repositories, drawer,
-		&session->settings);
-	SetWindowPointer(window, WA_BusyPointer, FALSE, TAG_DONE);
+		&session->settings, &progress);
+	endWindowBusy(window, &busy);
 	if (requester)
 		FreeAslRequest(requester);
 	if (result.error)
 		showScanError(window, result.error);
 	if (result.save == REPOSITORY_SAVE_REQUEST)
+	{
+		drawStatus(ui, GetMBString(MSG_SavingGamelist));
 		saveGameList(window, &session->savedList);
+	}
+	drawStatus(ui, GetMBString(result.error ? MSG_ScanIncomplete : MSG_ScanCompletedUpdatingList));
 	return TRUE;
 }
 
@@ -296,7 +367,7 @@ static void showGameCount(struct NativeWindow *ui)
 	ULONG count = 0;
 	GetAttr(LISTBROWSER_TotalNodes, ui->list.games, &count);
 	snprintf(ui->statusText, sizeof(ui->statusText), GetMBString(MSG_TotalNumberOfGames), (int)count);
-	SetGadgetAttrs((struct Gadget *)ui->status, ui->window, NULL, GA_Text, ui->statusText, TAG_DONE);
+	drawStatus(ui, ui->statusText);
 }
 
 static BOOL refreshList(struct NativeWindow *ui, enum GameListEvent event, const slavesList *edited)
@@ -373,7 +444,6 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 	ULONG previousJoystick = 0;
 	struct Window *window = ui->window;
 	struct NativeListView *list = &ui->list;
-	sortNativeList(list, window);
 
 	while (TRUE)
 	{
@@ -436,9 +506,8 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					if (editNativeSettings(window, &session->settings))
 					{
 						list->state.searchOnEnter = session->settings.filter_use_enter != 0;
-						configureNativePreview(&ui->preview, ui->object, window,
-							ui->previewPlacement, &session->settings);
-						updateNativePreview(&ui->preview, window, nativeListSelection(list));
+						configureNativePreview(&ui->preview, ui->object, window, window->WScreen,
+							ui->previewPlacement, &session->settings, nativeListSelection(list));
 					}
 					break;
 
@@ -492,8 +561,8 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					break;
 
 				case MENU_COMMAND + MENU_SCAN:
-					if (scanSelectedRepository(window, session) &&
-					    !refreshList(ui, GAME_LIST_SCAN, NULL))
+					if (scanSelectedRepository(ui, session) &&
+					    !refreshList(ui, GAME_LIST_RELOAD, NULL))
 						return FALSE;
 					break;
 
@@ -542,6 +611,7 @@ int main(void)
 
 	int result = 10;
 	int opened = 0;
+	struct Screen *previewScreen = NULL;
 	for (; opened < sizeof(libraries) / sizeof(libraries[0]); opened++)
 	{
 		struct Library *base = OpenLibrary(libraries[opened].name, 47);
@@ -562,19 +632,7 @@ int main(void)
 	ui.list.state.searchOnEnter = session.settings.filter_use_enter != 0;
 	ULONG initialGroup = session.settings.start_with_favorites ? GROUP_FAVOURITES : GROUP_SHOWALL;
 
-	enum SavedListLoadResult loadResult = loadSavedList(&session.savedList);
-	if (loadResult != SAVED_LIST_READY)
-	{
-		ULONG message = MSG_FailedOpeningGameslist;
-		if (loadResult == SAVED_LIST_RECOVERY_FAILED)
-			message = MSG_ListRecoveryFailed;
-		else if (loadResult == SAVED_LIST_NO_MEMORY)
-			message = MSG_NotEnoughMemory;
-		fprintf(stderr, "iGame: %s\n", GetMBString(message));
-		goto cleanup;
-	}
-
-	if (!buildNativeList(&ui.list, initialGroup, !session.settings.hide_side_panel))
+	if (!allocateNativeListColumns(&ui.list))
 	{
 		fprintf(stderr, "iGame: %s\n", GetMBString(MSG_NotEnoughMemory));
 		goto cleanup;
@@ -689,7 +747,8 @@ int main(void)
 			End,
 			LAYOUT_AddChild, ui.status = ButtonObject,
 				GA_ReadOnly, TRUE,
-				GA_Text, ui.statusText,
+				GA_Underscore, 0,
+				GA_Text, GetMBString(MSG_LoadingSavedList),
 				BUTTON_BevelStyle, BVS_NONE,
 				BUTTON_Transparent, TRUE,
 				BUTTON_Justification, BCJ_LEFT,
@@ -698,18 +757,58 @@ int main(void)
 		End,
 	End;
 
-	if (!ui.object || !(ui.window = RA_OpenWindow(ui.object)))
+	/* Reserve the preview space before WM_OPEN sizes the window and lays out the panes. */
+	if (ui.object && ui.previewPlacement && !session.settings.hide_screenshots)
+		previewScreen = LockPubScreen(NULL);
+	if (previewScreen)
+	{
+		SetAttrs(ui.object, WA_PubScreen, previewScreen, TAG_DONE);
+		configureNativePreview(&ui.preview, ui.object, NULL, previewScreen, ui.previewPlacement,
+			&session.settings, NULL);
+	}
+	if (ui.object)
+		ui.window = RA_OpenWindow(ui.object);
+	if (!ui.window)
 	{
 		fprintf(stderr, "iGame: %s\n", GetMBString(MSG_NativeWindowFailed));
 		goto cleanup;
 	}
+	if (previewScreen)
+	{
+		UnlockPubScreen(NULL, previewScreen);
+		previewScreen = NULL;
+	}
 
+	struct WindowBusy busy;
+	if (!beginWindowBusy(ui.window, &busy))
+	{
+		showError(ui.window, GetMBString(MSG_NotEnoughMemory));
+		goto cleanup;
+	}
+	if (ui.preview.area)
+		updateNativePreview(&ui.preview, ui.window, NULL);
+	else
+		configureNativePreview(&ui.preview, ui.object, ui.window, ui.window->WScreen,
+			ui.previewPlacement, &session.settings, NULL);
+	enum SavedListLoadResult loadResult = loadSavedList(&session.savedList);
+	ULONG loadMessage = 0;
+	if (loadResult == SAVED_LIST_RECOVERY_FAILED)
+		loadMessage = MSG_ListRecoveryFailed;
+	else if (loadResult == SAVED_LIST_READ_FAILED)
+		loadMessage = MSG_FailedOpeningGameslist;
+	else if (loadResult == SAVED_LIST_NO_MEMORY ||
+	         updateNativeList(&ui.list, ui.window, GAME_LIST_RELOAD, NULL) == NATIVE_LIST_ERROR)
+		loadMessage = MSG_NotEnoughMemory;
+	else
+		showGameCount(&ui);
+	endWindowBusy(ui.window, &busy);
+	if (loadMessage)
+	{
+		showError(ui.window, GetMBString(loadMessage));
+		goto cleanup;
+	}
 	if (!loadNativeRepositories(&session.repositories))
 		showError(ui.window, GetMBString(MSG_RepositoryLoadFailed));
-	configureNativePreview(&ui.preview, ui.object, ui.window, ui.previewPlacement,
-		&session.settings);
-	showGameCount(&ui);
-	updateNativePreview(&ui.preview, ui.window, NULL);
 	if (runWindow(&ui, &session))
 		result = 0;
 	else
@@ -718,6 +817,8 @@ int main(void)
 cleanup:
 	if (ui.object)
 		DisposeObject(ui.object);
+	if (previewScreen)
+		UnlockPubScreen(NULL, previewScreen);
 	closeNativePreview(&ui.preview);
 	freeNativeRepositories(session.repositories);
 	freeNativeList(&ui.list);

@@ -31,9 +31,8 @@
 #include "slavesList.h"
 #include "strfuncs.h"
 
-slavesList *slavesListHead = NULL;
-slavesList *slavesListTail = NULL;
-slavesList *slavesListBuffer = NULL;
+static slavesList *slavesListHead = NULL;
+static slavesList *slavesListTail = NULL;
 
 /* Five text fields, eight 32-bit integers, delimiters, quotes and line ending. */
 enum { CSV_LINE_SIZE = 700 };
@@ -186,24 +185,6 @@ static int isListEmpty(const void *head)
 	return head == NULL;
 }
 
-void slavesListAddHead(slavesList *node)
-{
-	if (node != NULL)
-	{
-		node->next = NULL;
-
-		if (isListEmpty(slavesListHead))
-		{
-			slavesListHead = node;
-		}
-		else
-		{
-			node->next = slavesListHead;
-			slavesListHead = node;
-		}
-	}
-}
-
 void slavesListAddTail(slavesList *node)
 {
 	if (node != NULL)
@@ -235,21 +216,6 @@ static BOOL slavesListRemoveHead(void) {
 	return TRUE;
 }
 
-void slavesListPrint(void)
-{
-	int cnt = 0;
-	slavesList *currPtr = slavesListHead;
-	while (currPtr != NULL)
-	{
-		printf("----> %d\t%s\t%s\n", currPtr->instance, currPtr->title, currPtr->genre);
-		printf("----> %s\t%d\t%d\n", currPtr->path, currPtr->favourite, currPtr->times_played);
-		printf("----> %d\t%d\t%s\n\n", currPtr->last_played, currPtr->hidden, currPtr->user_title);
-		currPtr = currPtr->next;
-		cnt++;
-	}
-	printf("END OF LIST: %d items\n", cnt);
-}
-
 /*
 *	Search the slavesList by item path.
 *	If found returns the node pointer, otherwise returns NULL
@@ -266,25 +232,6 @@ slavesList *slavesListSearchByPath(char *path, unsigned int pathSize)
 	slavesList *currPtr = slavesListHead;
 	while (currPtr != NULL && strncmp(currPtr->path, path, pathSize))
 	{
-		currPtr = currPtr->next;
-	}
-
-	return currPtr;
-}
-
-slavesList *slavesListSearchByTitle(char *title, unsigned int titleSize)
-{
-	if (isListEmpty(slavesListHead))
-	{
-		return NULL;
-	}
-
-	slavesList *currPtr = slavesListHead;
-	while (
-		currPtr != NULL &&
-		strncmp(currPtr->user_title, title, titleSize) &&
-		strncmp(currPtr->title, title, titleSize)
-	) {
 		currPtr = currPtr->next;
 	}
 
@@ -318,31 +265,8 @@ slavesList *getSlavesListHead(void)
 	return slavesListHead;
 }
 
-void setSlavesListBuffer(slavesList *node)
-{
-	slavesListBuffer = node;
-}
-
-slavesList *getSlavesListBuffer(void)
-{
-	return slavesListBuffer;
-}
-
 void emptySlavesList(void)
 {
 	while(slavesListRemoveHead())
 	{}
-}
-
-int slavesListNodeCount(int cnt)
-{
-	static int nodeCount = 0;
-
-	if (cnt == -1)
-	{
-		return nodeCount;
-	}
-
-	nodeCount = cnt;
-	return nodeCount;
 }

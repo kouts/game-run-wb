@@ -49,7 +49,7 @@ def main():
     args = parser.parse_args()
     compiler = shlex.split(os.environ.get('CC') or 'cc')
     checks = [
-        (f'Python 3.8+ ({sys.executable})', sys.version_info >= (3, 8)),
+        (f'Python 3.9+ ({sys.executable})', sys.version_info >= (3, 9)),
         ('Git', shutil.which('git') is not None),
         ('C99 compiler (' + ' '.join(compiler) + ')', succeeds(
             *compiler, '-std=c99', '-fsyntax-only', '-x', 'c', '-',
