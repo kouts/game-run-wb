@@ -20,16 +20,27 @@ def instrument(path, replacements):
 def instrument_app(path):
     wait = '\t\tif (Wait(windowSignal | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)'
     movement = '\tif (moveNativeList(&ui->list, ui->window, move))'
+    load = '\tenum SavedListLoadResult loadResult = loadSavedList(&session.savedList);'
+    first_window = '\t\tfprintf(stderr, "iGame: %s\\n", GetMBString(MSG_NativeWindowFailed));\n'
+    first_window += '\t\tgoto cleanup;\n\t}\n'
+    legacy_sort = '\tsortNativeList(list, window);'
+    source = path.read_text()
+    run_start = legacy_sort if legacy_sort in source else '\tstruct NativeListView *list = &ui->list;'
+    ready = run_start
+    if run_start == legacy_sort:
+        ready = ('\tULONG sortStart = uiPerfStamp();\n' + legacy_sort +
+                 '\n\tuiPerfRecord(UI_LIST_ATTACH_SORT, sortStart);')
     instrument(path, (
         ('struct NativeSession\n', '#include "ui-perf-capture.h"\n\nstruct NativeSession\n'),
         ('\tint opened = 0;\n', '\tint opened = 0;\n\tif (!uiPerfOpen())\n\t\tgoto cleanup;\n'),
         ('cleanup:\n\tif (ui.object)', 'cleanup:\n\tuiPerfClose();\n\tif (ui.object)'),
+        (load, '\tULONG loadStart = uiPerfStamp();\n' + load +
+         '\n\tuiPerfRecord(UI_CSV_LOAD, loadStart);'),
+        (first_window, first_window + '\tuiPerfRecord(UI_WINDOW_OPEN, uiPerfStarted);\n'),
         (movement, '\tULONG moveStart = uiPerfStamp();\n'
          '\tBOOL moved = moveNativeList(&ui->list, ui->window, move);\n'
          '\tuiPerfRecord(UI_MOVE, moveStart);\n\tif (moved)'),
-        ('\tsortNativeList(list, window);',
-         '\tULONG sortStart = uiPerfStamp();\n\tsortNativeList(list, window);\n'
-         '\tuiPerfRecord(UI_LIST_ATTACH_SORT, sortStart);\n'
+        (run_start, ready + '\n\tuiPerfRecord(UI_STARTUP_READY, uiPerfStarted);\n'
          '\tif (!uiPerfEnd(UI_STARTUP))\n\t\treturn FALSE;\n'
          '\tULONG probeSignal = 1UL << uiPerfPort->mp_SigBit;'),
         (wait, '\t\tULONG signals = Wait(windowSignal | probeSignal | SIGBREAKF_CTRL_C);\n'
@@ -65,16 +76,19 @@ def instrument_list(path):
         attach = attach.replace('window, NULL', 'NULL, NULL', 1)
     selection = ('\tSetGadgetAttrs((struct Gadget *)view->games, window, NULL,\n'
                  '\t\tLISTBROWSER_Selected, index, LISTBROWSER_MakeVisible, index, TAG_DONE);')
-    instrument(path, (
-        ('#include "strfuncs.h"', '#include "strfuncs.h"\n#include "ui-perf-phases.h"'),
-        ('\tstruct Node *row = AllocListBrowserNode(COLUMN_COUNT,',
-         '\tuiPerfHit(UI_ROW_ALLOC);\n\tstruct Node *row = AllocListBrowserNode(COLUMN_COUNT,'),
+    legacy_startup = (
         (startup_visit, '\tULONG started = uiPerfStamp();\n' + startup_visit +
          '\n\tuiPerfRecord(UI_LIST_VISIT, started);'),
         (choices, '\tBOOL ready = TRUE;\n\tif (built.complete && sidePanel)\n\t{\n'
          '\t\tstarted = uiPerfStamp();\n'
          f'\t\tready = {build_genres} && {build_chipsets};\n'
          '\t\tuiPerfRecord(UI_CHOICES, started);\n\t}\n\tif (!built.complete || !ready)'),
+    ) if startup_visit in path.read_text() else ()
+    instrument(path, (
+        ('#include "strfuncs.h"', '#include "strfuncs.h"\n#include "ui-perf-phases.h"'),
+        ('\tstruct Node *row = AllocListBrowserNode(COLUMN_COUNT,',
+         '\tuiPerfHit(UI_ROW_ALLOC);\n\tstruct Node *row = AllocListBrowserNode(COLUMN_COUNT,'),
+        *legacy_startup,
         ('\t\treturn NATIVE_LIST_UNCHANGED;\n\tif (event',
          '\t\treturn NATIVE_LIST_UNCHANGED;\n\tULONG totalStart = uiPerfStamp();\n'
          '\tULONG started;\n\tif (event'),
@@ -90,6 +104,7 @@ def instrument_list(path):
 
 
 def instrument_preview(path):
+    rethink = 'DoMethod(windowObject, WM_RETHINK);'
     wrapper = '''static BOOL loadPicture(struct NativePreview *preview, struct Window *window, const char *path)
 {
 	BOOL fallback = !strcmp(path, DEFAULT_SCREENSHOT_FILE);
@@ -130,6 +145,10 @@ static struct DiskObject *loadMeasuredIcon(const char *path)
         ('\tDoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);',
          '\tDoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);\n'
          '\tuiPerfRecord(UI_PREVIEW, started);'),
+        (rethink, 'uiPerfRethink(windowObject);'),
+        ('void configureNativePreview(', 'static void uiPerfRethink(Object *windowObject)\n'
+         '{\n\tULONG started = uiPerfStamp();\n\t' + rethink +
+         '\n\tuiPerfRecord(UI_PREVIEW_LAYOUT, started);\n}\n\nvoid configureNativePreview('),
     ))
 
 

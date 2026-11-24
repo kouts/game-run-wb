@@ -20,578 +20,442 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Language: \n"
 
-msgctxt "MSG_AppDescription (//)"
-msgid "A front-end to WHDLoad"
-msgstr ""
-
-msgctxt "MSG_AppCopyright (//)"
-msgid "Emmanuel Vasilakis"
-msgstr ""
-
-msgctxt "MSG_WI_MainWindow (//)"
-msgid "iGame"
-msgstr ""
-
-msgctxt "MSG_MNlabel2Actions (//)"
+msgctxt "MSG_MNlabel2Actions (3//)"
 msgid "Actions"
 msgstr ""
 
-msgctxt "MSG_MNlabelScan (//)"
+msgctxt "MSG_MNlabelScan (4//)"
 msgid "Scan Repositories"
 msgstr ""
 
-msgctxt "MSG_MNlabelScanChar (//)"
-msgid "R_"
-msgstr ""
-
-msgctxt "MSG_MNMainAddnonWHDLoadgame (//)"
+msgctxt "MSG_MNMainAddnonWHDLoadgame (6//)"
 msgid "Add game..."
 msgstr ""
 
-msgctxt "MSG_MNMainAddnonWHDLoadgameChar (//)"
-msgid "A_"
-msgstr ""
-
-msgctxt "MSG_MNMainMenuShowHidehiddenentries (//)"
+msgctxt "MSG_MNMainMenuShowHidehiddenentries (8//)"
 msgid "Show hidden entries"
 msgstr ""
 
-msgctxt "MSG_MNMainOpenList (//)"
-msgid "Open List..."
-msgstr ""
-
-msgctxt "MSG_MNMainOpenListChar (//)"
-msgid "O_"
-msgstr ""
-
-msgctxt "MSG_MNMainSaveList (//)"
-msgid "Save List"
-msgstr ""
-
-msgctxt "MSG_MNMainSaveListChar (//)"
-msgid "S_"
-msgstr ""
-
-msgctxt "MSG_MNMainSaveListAs (//)"
-msgid "Save List As..."
-msgstr ""
-
-msgctxt "MSG_MNMainExportListtoTextfile (//)"
-msgid "Export List to Text file..."
-msgstr ""
-
-msgctxt "MSG_MNMainAbout (//)"
+msgctxt "MSG_MNMainAbout (15//)"
 msgid "About..."
 msgstr ""
 
-msgctxt "MSG_MNMainQuit (//)"
+msgctxt "MSG_MNMainQuit (16//)"
 msgid "Quit"
 msgstr ""
 
-msgctxt "MSG_MNMainQuitChar (//)"
-msgid "Q_"
-msgstr ""
-
-msgctxt "MSG_MNlabel2Game (//)"
+msgctxt "MSG_MNlabel2Game (18//)"
 msgid "Game"
 msgstr ""
 
-msgctxt "MSG_MNMainMenuDuplicate (//)"
-msgid "Duplicate..."
-msgstr ""
-
-msgctxt "MSG_MNMainProperties (//)"
+msgctxt "MSG_MNMainProperties (20//)"
 msgid "Properties..."
 msgstr ""
 
-msgctxt "MSG_MNMainPropertiesChar (//)"
-msgid "P_"
-msgstr ""
-
-msgctxt "MSG_MNMainDelete (//)"
-msgid "Delete"
-msgstr ""
-
-msgctxt "MSG_MNMainDeleteChar (//)"
-msgid "D_"
-msgstr ""
-
-msgctxt "MSG_MNlabel2Tools (//)"
-msgid "Settings"
-msgstr ""
-
-msgctxt "MSG_MNMainiGameSettings (//)"
+msgctxt "MSG_MNMainiGameSettings (25//)"
 msgid "Settings..."
 msgstr ""
 
-msgctxt "MSG_MNlabel2GameRepositories (//)"
+msgctxt "MSG_MNlabel2GameRepositories (26//)"
 msgid "Repositories..."
 msgstr ""
 
-msgctxt "MSG_MNMainMUISettings (//)"
-msgid "MUI Settings..."
-msgstr ""
-
-msgctxt "MSG_LA_Filter (//)"
+msgctxt "MSG_LA_Filter (28//)"
 msgid "Filter:"
 msgstr ""
 
-msgctxt "MSG_LV_GenresListTitle (//)"
+msgctxt "MSG_LV_GenresListTitle (29//)"
 msgid "Genres"
 msgstr ""
 
-msgctxt "MSG_WI_Properties (//)"
+msgctxt "MSG_WI_Properties (30//)"
 msgid "Game Properties"
 msgstr ""
 
-msgctxt "MSG_STR_PropertiesGameTitleTitle (//)"
+msgctxt "MSG_STR_PropertiesGameTitleTitle (31//)"
 msgid "Title:"
 msgstr ""
 
-msgctxt "MSG_LA_PropertiesGenre (//)"
+msgctxt "MSG_LA_PropertiesGenre (32//)"
 msgid "Genre:"
 msgstr ""
 
-msgctxt "MSG_CY_PropertiesGenre0 (//)"
-msgid "Unknown"
-msgstr ""
-
-msgctxt "MSG_CH_PropertiesFavorite (//)"
-msgid "Favourite:"
-msgstr ""
-
-msgctxt "MSG_CH_PropertiesHidden (//)"
-msgid "Hidden:"
-msgstr ""
-
-msgctxt "MSG_LA_PropertiesTimesPlayed (//)"
-msgid "Times Played:"
-msgstr ""
-
-msgctxt "MSG_LA_PropertiesSlavePath (//)"
+msgctxt "MSG_LA_PropertiesSlavePath (37//)"
 msgid "Slave Path:"
 msgstr ""
 
-msgctxt "MSG_TX_PropertiesTooltypesTitle (//)"
+msgctxt "MSG_TX_PropertiesTooltypesTitle (38//)"
 msgid "Tooltypes"
 msgstr ""
 
-msgctxt "MSG_BT_PropertiesOK (//)"
+msgctxt "MSG_BT_PropertiesOK (39//)"
 msgid "Save"
 msgstr ""
 
-msgctxt "MSG_BT_PropertiesCancel (//)"
+msgctxt "MSG_BT_PropertiesCancel (40//)"
 msgid "Cancel"
 msgstr ""
 
-msgctxt "MSG_WI_GameRepositories (//)"
+msgctxt "MSG_WI_GameRepositories (41//)"
 msgid "Game Repositories"
 msgstr ""
 
-msgctxt "MSG_BT_AddRepo (//)"
+msgctxt "MSG_BT_AddRepo (42//)"
 msgid "Add"
 msgstr ""
 
-msgctxt "MSG_BT_RemoveRepo (//)"
+msgctxt "MSG_BT_RemoveRepo (43//)"
 msgid "Remove"
 msgstr ""
 
-msgctxt "MSG_BT_CloseRepoWindow (//)"
-msgid "Close"
-msgstr ""
-
-msgctxt "MSG_WI_AddNonWHDLoad (//)"
+msgctxt "MSG_WI_AddNonWHDLoad (45//)"
 msgid "Add a Game"
 msgstr ""
 
-msgctxt "MSG_LA_AddGameTitle (//)"
+msgctxt "MSG_LA_AddGameTitle (46//)"
 msgid "Title:"
 msgstr ""
 
-msgctxt "MSG_LA_AddGamePath (//)"
+msgctxt "MSG_LA_AddGamePath (47//)"
 msgid "Path:"
 msgstr ""
 
-msgctxt "MSG_LA_AddGameGenre (//)"
+msgctxt "MSG_LA_AddGameGenre (48//)"
 msgid "Genre:"
 msgstr ""
 
-msgctxt "MSG_CY_AddGameGenre0 (//)"
-msgid "Unknown"
-msgstr ""
-
-msgctxt "MSG_BT_AddGameOK (//)"
+msgctxt "MSG_BT_AddGameOK (50//)"
 msgid "OK"
 msgstr ""
 
-msgctxt "MSG_BT_AddGameCancel (//)"
+msgctxt "MSG_BT_AddGameCancel (51//)"
 msgid "Cancel"
 msgstr ""
 
-msgctxt "MSG_WI_About (//)"
+msgctxt "MSG_WI_About (52//)"
 msgid "About iGame"
 msgstr ""
 
-msgctxt "MSG_TX_About (//)"
+msgctxt "MSG_TX_About (53//)"
 msgid "Emmanuel Vasilakis (mrzammler@mm.st)\n& Contributors\n\n"
 msgstr ""
 
-msgctxt "MSG_BT_AboutOK (//)"
+msgctxt "MSG_BT_AboutOK (54//)"
 msgid "OK"
 msgstr ""
 
-msgctxt "MSG_WI_Settings (//)"
+msgctxt "MSG_WI_Settings (55//)"
 msgid "iGame Settings"
 msgstr ""
 
-msgctxt "MSG_LA_HideScreenshots (//)"
+msgctxt "MSG_LA_HideScreenshots (56//)"
 msgid "Hide Screenshots"
 msgstr ""
 
-msgctxt "MSG_GR_ScreenshotsTitle (//)"
+msgctxt "MSG_GR_ScreenshotsTitle (57//)"
 msgid "Screenshots"
 msgstr ""
 
-msgctxt "MSG_LA_NoGuiGfx (//)"
-msgid "No GuiGfx"
-msgstr ""
-
-msgctxt "MSG_LA_ScreenshotSize (//)"
+msgctxt "MSG_LA_ScreenshotSize (59//)"
 msgid "Screenshot Size:"
 msgstr ""
 
-msgctxt "MSG_CY_ScreenshotSize0 (//)"
+msgctxt "MSG_CY_ScreenshotSize0 (60//)"
 msgid "160x128"
 msgstr ""
 
-msgctxt "MSG_CY_ScreenshotSize1 (//)"
+msgctxt "MSG_CY_ScreenshotSize1 (61//)"
 msgid "320x256"
 msgstr ""
 
-msgctxt "MSG_CY_ScreenshotSize2 (//)"
+msgctxt "MSG_CY_ScreenshotSize2 (62//)"
 msgid "Custom"
 msgstr ""
 
-msgctxt "MSG_LA_Width (//)"
+msgctxt "MSG_LA_Width (63//)"
 msgid "Width"
 msgstr ""
 
-msgctxt "MSG_LA_Height (//)"
+msgctxt "MSG_LA_Height (64//)"
 msgid "Height"
 msgstr ""
 
-msgctxt "MSG_GR_TitlesTitle (//)"
+msgctxt "MSG_GR_TitlesTitle (65//)"
 msgid "Titles"
 msgstr ""
 
-msgctxt "MSG_RA_TitlesFromTitle (//)"
+msgctxt "MSG_RA_TitlesFromTitle (66//)"
 msgid "Titles From:"
 msgstr ""
 
-msgctxt "MSG_RA_TitlesFrom0 (//)"
+msgctxt "MSG_RA_TitlesFrom0 (67//)"
 msgid "Slave Contents"
 msgstr ""
 
-msgctxt "MSG_RA_TitlesFrom1 (//)"
+msgctxt "MSG_RA_TitlesFrom1 (68//)"
 msgid "Directories"
 msgstr ""
 
-msgctxt "MSG_LA_SmartSpaces (//)"
+msgctxt "MSG_LA_SmartSpaces (69//)"
 msgid "No Smart Spaces"
 msgstr ""
 
-msgctxt "MSG_GR_MiscTitle (//)"
+msgctxt "MSG_GR_MiscTitle (70//)"
 msgid "Misc"
 msgstr ""
 
-msgctxt "MSG_LA_SaveStatsOnExit (//)"
+msgctxt "MSG_LA_SaveStatsOnExit (71//)"
 msgid "Save stats on exit"
 msgstr ""
 
-msgctxt "MSG_LA_FilterUseEnter (//)"
+msgctxt "MSG_LA_FilterUseEnter (72//)"
 msgid "Use enter to filter"
 msgstr ""
 
-msgctxt "MSG_LA_HideSidepanel (//)"
-msgid "Hide side panel"
-msgstr ""
-
-msgctxt "MSG_BT_SettingsSave (//)"
+msgctxt "MSG_BT_SettingsSave (74//)"
 msgid "Save"
 msgstr ""
 
-msgctxt "MSG_BT_SettingsUse (//)"
+msgctxt "MSG_BT_SettingsUse (75//)"
 msgid "Use"
 msgstr ""
 
-msgctxt "MSG_BT_SettingsCancel (//)"
+msgctxt "MSG_BT_SettingsCancel (76//)"
 msgid "Cancel"
 msgstr ""
 
-msgctxt "MSG_SelectDir (//)"
-msgid "Select path..."
-msgstr ""
-
-msgctxt "MSG_GameExecutable (//)"
-msgid "Select executable..."
-msgstr ""
-
-msgctxt "MSG_TotalNumberOfGames (//)"
+msgctxt "MSG_TotalNumberOfGames (79//)"
 msgid "Total %d games."
 msgstr ""
 
-msgctxt "MSG_UnknownGenre (//)"
+msgctxt "MSG_UnknownGenre (80//)"
 msgid "Unknown"
 msgstr ""
 
-msgctxt "MSG_FilterShowAll (//)"
-msgid "--Show All--"
-msgstr ""
-
-msgctxt "MSG_FilterFavorites (//)"
+msgctxt "MSG_FilterFavorites (82//)"
 msgid "--Favourites--"
 msgstr ""
 
-msgctxt "MSG_FilterLastPlayed (//)"
+msgctxt "MSG_FilterLastPlayed (83//)"
 msgid "--Last Played--"
 msgstr ""
 
-msgctxt "MSG_FilterMostPlayed (//)"
+msgctxt "MSG_FilterMostPlayed (84//)"
 msgid "--Most Played--"
 msgstr ""
 
-msgctxt "MSG_FilterNeverPlayed (//)"
+msgctxt "MSG_FilterNeverPlayed (85//)"
 msgid "--Never Played--"
 msgstr ""
 
-msgctxt "MSG_RunningGameTitle (//)"
-msgid "Running %s..."
-msgstr ""
-
-msgctxt "MSG_ErrorExecutingWhdload (//)"
+msgctxt "MSG_ErrorExecutingWhdload (87//)"
 msgid "Error while executing the selected entry.\nPlease make sure WHDLoad is in your path."
 msgstr ""
 
-msgctxt "MSG_ScanningPleaseWait (//)"
+msgctxt "MSG_ScanningPleaseWait (88//)"
 msgid "Scanning [%s]. Please wait..."
 msgstr ""
 
-msgctxt "MSG_CouldNotCreateReposFile (//)"
+msgctxt "MSG_CouldNotCreateReposFile (89//)"
 msgid "Could not create repos.prefs file!"
 msgstr ""
 
-msgctxt "MSG_SelectGameFromList (//)"
+msgctxt "MSG_SelectGameFromList (90//)"
 msgid "Please select an entry from the list."
 msgstr ""
 
-msgctxt "MSG_TitleAlreadyExists (//)"
-msgid "The title you selected, already exists."
-msgstr ""
-
-msgctxt "MSG_SavingGamelist (//)"
+msgctxt "MSG_SavingGamelist (92//)"
 msgid "Please wait, saving gameslist..."
 msgstr ""
 
-msgctxt "MSG_FailedOpeningGameslist (//)"
+msgctxt "MSG_FailedOpeningGameslist (93//)"
 msgid "Could not open gameslist file!"
 msgstr ""
 
-msgctxt "MSG_BadTooltype (//)"
+msgctxt "MSG_BadTooltype (94//)"
 msgid "Bad tooltype!"
 msgstr ""
 
-msgctxt "MSG_NoTitleSpecified (//)"
+msgctxt "MSG_NoTitleSpecified (95//)"
 msgid "Please let me know the name of the game..."
 msgstr ""
 
-msgctxt "MSG_NoExecutableSpecified (//)"
+msgctxt "MSG_NoExecutableSpecified (96//)"
 msgid "Please pick the game executable..."
 msgstr ""
 
-msgctxt "MSG_NotEnoughMemory (//)"
+msgctxt "MSG_NotEnoughMemory (97//)"
 msgid "Could not allocate memory! Aborting..."
 msgstr ""
 
-msgctxt "MSG_DirectoryNotFound (//)"
+msgctxt "MSG_DirectoryNotFound (98//)"
 msgid "Game Directory not found!"
 msgstr ""
 
-msgctxt "MSG_LA_StartWithFavorites (//)"
+msgctxt "MSG_LA_StartWithFavorites (99//)"
 msgid "Display favourites on start"
 msgstr ""
 
-msgctxt "MSG_MNMainOpenCurrentDir (//)"
+msgctxt "MSG_MNMainOpenCurrentDir (100//)"
 msgid "Open game folder"
 msgstr ""
 
-msgctxt "MSG_MNMainOpenCurrentDirChar (//)"
-msgid "W_"
-msgstr ""
-
-msgctxt "MSG_slavePathDoesntExist (//)"
+msgctxt "MSG_slavePathDoesntExist (102//)"
 msgid "Slave path does not exist!"
 msgstr ""
 
-msgctxt "MSG_compiledForAboutWin (//)"
+msgctxt "MSG_compiledForAboutWin (103//)"
 msgid "compiled for"
 msgstr ""
 
-msgctxt "MSG_MNMainPreferences (//)"
+msgctxt "MSG_MNMainPreferences (104//)"
 msgid "Preferences"
 msgstr ""
 
-msgctxt "MSG_ScanCompletedUpdatingList (//)"
+msgctxt "MSG_ScanCompletedUpdatingList (105//)"
 msgid "Scan completed. Updating the list now."
 msgstr ""
 
-msgctxt "MSG_LoadingSavedList (//)"
+msgctxt "MSG_LoadingSavedList (106//)"
 msgid "Loading the saved list. Please wait."
 msgstr ""
 
-msgctxt "MSG_ICONPICTURESTORE_FAILED (//)"
+msgctxt "MSG_ICONPICTURESTORE_FAILED (107//)"
 msgid "Could not store default picture icon"
 msgstr ""
 
-msgctxt "MSG_LV_GAMESLIST_TITLE (//)"
+msgctxt "MSG_LV_GAMESLIST_TITLE (108//)"
 msgid "Title"
 msgstr ""
 
-msgctxt "MSG_LV_GAMESLIST_YEAR (//)"
+msgctxt "MSG_LV_GAMESLIST_YEAR (109//)"
 msgid "Year"
 msgstr ""
 
-msgctxt "MSG_LV_GAMESLIST_PLAYERS (//)"
+msgctxt "MSG_LV_GAMESLIST_PLAYERS (110//)"
 msgid "Players"
 msgstr ""
 
-msgctxt "MSG_LA_UseIgameDataTitle (//)"
+msgctxt "MSG_LA_UseIgameDataTitle (111//)"
 msgid "Prefer igame.data"
 msgstr ""
 
-msgctxt "MSG_WI_Information (//)"
+msgctxt "MSG_WI_Information (112//)"
 msgid "Item information"
 msgstr ""
 
-msgctxt "MSG_MNMainIformation (//)"
+msgctxt "MSG_MNMainIformation (113//)"
 msgid "Information..."
 msgstr ""
 
-msgctxt "MSG_LA_ReleaseYear (//)"
+msgctxt "MSG_LA_ReleaseYear (114//)"
 msgid "Release year:"
 msgstr ""
 
-msgctxt "MSG_LA_ReleasedBy (//)"
+msgctxt "MSG_LA_ReleasedBy (115//)"
 msgid "Released by:"
 msgstr ""
 
-msgctxt "MSG_LA_Chipset (//)"
+msgctxt "MSG_LA_Chipset (116//)"
 msgid "Chipset:"
 msgstr ""
 
-msgctxt "MSG_LA_NoOfPlayers (//)"
+msgctxt "MSG_LA_NoOfPlayers (117//)"
 msgid "No of players:"
 msgstr ""
 
-msgctxt "MSG_LA_TimesPlayed (//)"
+msgctxt "MSG_LA_TimesPlayed (118//)"
 msgid "Times played:"
 msgstr ""
 
-msgctxt "MSG_LA_Favourite (//)"
+msgctxt "MSG_LA_Favourite (119//)"
 msgid "Favourite"
 msgstr ""
 
-msgctxt "MSG_LA_Hidden (//)"
+msgctxt "MSG_LA_Hidden (120//)"
 msgid "Hidden"
 msgstr ""
 
-msgctxt "MSG_GR_LinksTitle (//)"
-msgid "Links"
-msgstr ""
-
-msgctxt "MSG_ItemExecutableOrSlave (//)"
+msgctxt "MSG_ItemExecutableOrSlave (122//)"
 msgid "Select the slave or the executable file"
 msgstr ""
 
-msgctxt "MSG_BT_LaunchGame (//)"
-msgid "Launch"
-msgstr ""
-
-msgctxt "MSG_ErrorTitle (//)"
+msgctxt "MSG_ErrorTitle (124//)"
 msgid "iGame error"
 msgstr ""
 
-msgctxt "MSG_ScanIncomplete (//)"
+msgctxt "MSG_ScanIncomplete (125//)"
 msgid "Scan incomplete"
 msgstr ""
 
-msgctxt "MSG_RepoScanFailed (//)"
+msgctxt "MSG_RepoScanFailed (126//)"
 msgid "Repository scan failed (%ld)."
 msgstr ""
 
-msgctxt "MSG_OriginalListKept (//)"
+msgctxt "MSG_OriginalListKept (127//)"
 msgid "The original game list was kept. Repair or move gameslist.csv, then restart iGame."
 msgstr ""
 
-msgctxt "MSG_ListSaveFailed (//)"
+msgctxt "MSG_ListSaveFailed (128//)"
 msgid "Could not save the game list. Check PROGDIR:.igame-save."
 msgstr ""
 
-msgctxt "MSG_ListRecoveryFailed (//)"
+msgctxt "MSG_ListRecoveryFailed (129//)"
 msgid "Could not recover gameslist.csv. Check PROGDIR:.igame-save, then restart iGame."
 msgstr ""
 
-msgctxt "MSG_NativeWindowFailed (//)"
+msgctxt "MSG_NativeWindowFailed (130//)"
 msgid "Unable to open the ReAction window."
 msgstr ""
 
-msgctxt "MSG_InvalidCSVField (//)"
+msgctxt "MSG_InvalidCSVField (131//)"
 msgid "Remove line breaks and quotes immediately followed by a semicolon."
 msgstr ""
 
-msgctxt "MSG_TooltypesReloaded (//)"
+msgctxt "MSG_TooltypesReloaded (132//)"
 msgid "Tooltypes reloaded for the new path. Review them before saving."
 msgstr ""
 
-msgctxt "MSG_HideSidePanelOnRestart (//)"
+msgctxt "MSG_HideSidePanelOnRestart (133//)"
 msgid "Hide side panel (Save and restart)"
 msgstr ""
 
-msgctxt "MSG_RepositoryLoadFailed (//)"
+msgctxt "MSG_RepositoryLoadFailed (134//)"
 msgid "Could not read PROGDIR:repos.prefs."
 msgstr ""
 
-msgctxt "MSG_NativeAllGames (//)"
+msgctxt "MSG_NativeAllGames (135//)"
 msgid "All games"
 msgstr ""
 
-msgctxt "MSG_NativeAllChipsets (//)"
+msgctxt "MSG_NativeAllChipsets (136//)"
 msgid "All chipsets"
 msgstr ""
 
-msgctxt "MSG_NativeGuide (//)"
+msgctxt "MSG_NativeGuide (137//)"
 msgid "iGame Guide..."
 msgstr ""
 
-msgctxt "MSG_NativeGuideFailed (//)"
+msgctxt "MSG_NativeGuideFailed (138//)"
 msgid "Could not open PROGDIR:iGame.guide."
 msgstr ""
 
-msgctxt "MSG_NativeAllGenres (//)"
+msgctxt "MSG_NativeAllGenres (139//)"
 msgid "All genres"
 msgstr ""
 
-msgctxt "MSG_BT_RepoAddDrawer (//)"
+msgctxt "MSG_BT_RepoAddDrawer (140//)"
 msgid "Add drawer..."
 msgstr ""
 
-msgctxt "MSG_BT_RepoAddPath (//)"
+msgctxt "MSG_BT_RepoAddPath (141//)"
 msgid "Add by path..."
 msgstr ""
 
-msgctxt "MSG_WI_RepoDrawer (//)"
+msgctxt "MSG_WI_RepoDrawer (142//)"
 msgid "Add Repository Drawer"
 msgstr ""
 
-msgctxt "MSG_WI_RepoPath (//)"
+msgctxt "MSG_WI_RepoPath (143//)"
 msgid "Add Repository by Path"
 msgstr ""

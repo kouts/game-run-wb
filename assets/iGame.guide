@@ -79,7 +79,7 @@ Both editions read ENVARC:igame.prefs before the copy in their own drawer. Chang
 1. Open @{b}Preferences > Repositories...@{ub}.
 2. Choose @{b}Add drawer...@{ub} and confirm each drawer that holds your installed WHDLoad games or demos. Use @{b}Add by path...@{ub} to enter an Amiga assign or an offline volume.
 3. Choose Save to remember these locations.
-4. Open @{b}Actions > Scan Repositories@{ub}. iGame searches those drawers and their subdirectories for .slave files. If the repository list is empty, iGame asks for a drawer to scan once.
+4. Open @{b}Actions > Scan Repositories@{ub}. iGame searches those drawers and their subdirectories for .slave files. The status line shows the current drawer during the scan and returns to the game count when the list refreshes. If the repository list is empty, iGame asks for a drawer to scan once.
 5. Double-click a title to start it. You can also select the row and press Return while the game list has focus.
 
 For a standalone Amiga game or demo, open @{b}Actions > Add game...@{ub}. Enter a title and the path to its executable, then choose @{b}OK@{ub}.
@@ -87,6 +87,8 @@ For a standalone Amiga game or demo, open @{b}Actions > Add game...@{ub}. Enter 
 
 @NODE "MAINWIN" "Browse your library"
 @{lindent 3}
+When iGame opens, wait for the saved list to load and the game count to appear at the bottom of the window.
+
 Type in the Filter field to find a title. Live search starts after three characters and ignores case. Turn on @{b}Use enter to filter@{ub} in Settings if you prefer to apply your search with Return. Clear the Filter field to see all titles in the current group, genre, and chipset.
 
 Use the group selector above the list to show All games, Favourites, Last Played, Most Played, or Never Played. The chipset and genre selectors narrow the list further. Select All chipsets or All genres to clear the corresponding filter. The count at the bottom reflects the visible games.

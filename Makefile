@@ -1,5 +1,6 @@
 DOCKER ?= docker
 PYTHON ?= python3
+CPPCHECK ?= cppcheck
 SMOKE_ARGS ?= --native --workflow core-suite
 SANITIZER_FLAGS := -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
 
@@ -15,7 +16,7 @@ export NATIVE_LDFLAGS
 endif
 vbcc = ./scripts/run-vbcc.sh "$(CURDIR)" make -f Makefile.docker
 
-.PHONY: all build package test test-sanitize compdb doctor smoke
+.PHONY: all build package test test-sanitize lint compdb doctor smoke
 all: build
 
 build:
@@ -25,6 +26,7 @@ package:
 	$(vbcc) release-native
 
 test:
+	$(PYTHON) scripts/check-po-order.py assets/catalogs/iGame.cd assets/catalogs/po/iGame.pot $(wildcard assets/catalogs/po/*.po)
 	sh tests/host/saved-list.sh
 	$(PYTHON) scripts/host-tests.py saved-list-file
 	sh tests/host/repository.sh
@@ -38,6 +40,15 @@ test:
 
 test-sanitize:
 	$(MAKE) test CC=clang CFLAGS="$(CFLAGS) $(SANITIZER_FLAGS)" LDFLAGS="$(LDFLAGS) $(SANITIZER_FLAGS)"
+
+lint:
+	@command -v "$(CPPCHECK)" >/dev/null 2>&1 || { \
+		printf 'Could not find Cppcheck executable "%s". Install Cppcheck or set CPPCHECK to its path.\n' "$(CPPCHECK)" >&2; \
+		exit 1; \
+	}
+	$(PYTHON) scripts/host-tests.py native-headers
+	"$(CPPCHECK)" --enable=unusedFunction --std=c99 --platform=unix32 -D_NO_INLINE -Ibuild -Ibuild/clangd-ndk --quiet src
+	$(PYTHON) scripts/check-po-order.py --source-dir src assets/catalogs/iGame.cd
 
 compdb:
 	$(PYTHON) scripts/host-tests.py compdb $(if $(filter native,$(COMPDB_SCOPE)),--native)

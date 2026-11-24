@@ -121,7 +121,7 @@ static BOOL matchingIconOptions(struct GameLaunch *launch, const char *slaveName
 				continue;
 
 			char iconName[sizeof(info->fib_FileName)];
-			size_t length = extension - info->fib_FileName;
+			size_t length = extension - (const char *)info->fib_FileName;
 			memcpy(iconName, info->fib_FileName, length);
 			iconName[length] = '\0';
 			struct DiskObject *icon = GetDiskObject(iconName);

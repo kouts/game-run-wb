@@ -77,7 +77,7 @@ static void checkMembership(void)
 	assert(rows.count == 1 && rows.games[0] == &games[4]);
 	assert(!strcmp(state.query, "DU"));
 
-	transition = changeGameList(&state, GAME_LIST_SCAN, "", &games[1]);
+	transition = changeGameList(&state, GAME_LIST_RELOAD, "", &games[1]);
 	assert(transition.refresh && transition.reloadChoices && !transition.keepGenre && !transition.reselect);
 	assert(!strcmp(state.query, "DU"));
 }

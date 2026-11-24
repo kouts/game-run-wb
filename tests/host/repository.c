@@ -359,8 +359,8 @@ static void checkSmartSpaces(void)
 	assert(mkdir("A10TankKiller2Disk", 0700) == 0);
 	FILE *slave = fopen("A10TankKiller2Disk/Test.slave", "wb");
 	assert(slave && fclose(slave) == 0);
-	const igame_settings settings = { .titles_from_dirs = TRUE };
-	assert(scanGameRepository("A10TankKiller2Disk", &settings, FALSE, NULL) == 0);
+	igame_settings settings = { .titles_from_dirs = TRUE };
+	assert(scanRepositories(NULL, "A10TankKiller2Disk", &settings, NULL).error == 0);
 	const slavesList *game = getSlavesListHead();
 	assert(game && !game->next && !strcmp(game->title, "A10 Tank Killer 2 Disk"));
 	emptySlavesList();
@@ -455,7 +455,7 @@ static void checkMetadataLookahead(void)
 			scanTestSetAllocFailure(SCAN_TEST_GAME, 0, 2);
 		igame_settings settings = { .useIgameDataTitle = TRUE, .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
 		unsigned int mallocBefore = scanTestMallocCalls();
-		struct RepositoryScanResult result = scanRepositories(NULL, cases[i].root, &settings);
+		struct RepositoryScanResult result = scanRepositories(NULL, cases[i].root, &settings, NULL);
 		unsigned int allocations = scanTestMallocCalls() - mallocBefore;
 		printf("%s: root ExNext=%u, metadata locks=%u, first lock after ExNext=%u, child locks=%u, Info=%u, malloc=%u, error=%ld\n",
 			cases[i].label, lookaheadTest.nextCalls, lookaheadTest.metadataLocks,
@@ -485,7 +485,7 @@ static void checkMetadataLookahead(void)
 	memset(&lookaheadTest, 0, sizeof(lookaheadTest));
 	lookaheadTest.root = "LookVoid";
 	igame_settings metadataDisabled = {0};
-	assert(scanRepositories(NULL, lookaheadTest.root, &metadataDisabled).error == 0);
+	assert(scanRepositories(NULL, lookaheadTest.root, &metadataDisabled, NULL).error == 0);
 	assert(lookaheadTest.infoCalls == 0 && lookaheadTest.metadataLocks == 0 && lookaheadTest.nextCalls == 1);
 	memset(&lookaheadTest, 0, sizeof(lookaheadTest));
 }
@@ -499,7 +499,7 @@ static void checkRelativeChildLocks(void)
 	writeLookaheadFile("Relative/Root/Child/A.slave", "");
 	BPTR prior = Lock("Relative/Prior", SHARED_LOCK);
 	assert(prior && CurrentDir(prior) == 0);
-	const igame_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
+	igame_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
 	const struct { LONG relativeError, absoluteError; } cases[] = {
 		{ 0, 0 },
 		{ ERROR_LINE_TOO_LONG, 0 },
@@ -521,7 +521,7 @@ static void checkRelativeChildLocks(void)
 			lookaheadTest.root = "Relative/Root";
 			lookaheadTest.failExNextAt = 2;
 		}
-		LONG error = scanGameRepository("Relative/Root", &settings, FALSE, NULL);
+		LONG error = scanRepositories(NULL, "Relative/Root", &settings, NULL).error;
 		assert(error == cases[i].absoluteError && testCurrentDirectory == prior);
 		assert(relativeTest.relativeLocks == 1 && relativeTest.currentDirChanges == 2);
 		assert(relativeTest.absoluteLocks == (cases[i].relativeError ? 1 : 0));
@@ -543,7 +543,7 @@ static void checkRelativeChildLocks(void)
 	writeLookaheadFile("Relative/Syntax/Sub/Child/C.slave", "");
 	relativeTest.active = relativeTest.syntax = TRUE;
 	relativeTest.initial = prior;
-	assert(scanGameRepository("Relative/Syntax", &settings, FALSE, NULL) == 0);
+	assert(scanRepositories(NULL, "Relative/Syntax", &settings, NULL).error == 0);
 	assert(relativeTest.relativeLocks == 0 && relativeTest.currentDirChanges == 0 &&
 		relativeTest.absoluteLocks == 2 && testCurrentDirectory == prior);
 	const slavesList *game = getSlavesListHead();
@@ -575,8 +575,8 @@ static void checkSlaveTitle(unsigned int version, BOOL magic, unsigned int offse
 	const char *stored, const char *expected)
 {
 	writeSlave(version, magic, offset, stored);
-	const igame_settings settings = { 0 };
-	assert(scanGameRepository("Repo/Ready", &settings, FALSE, NULL) == 0);
+	igame_settings settings = { 0 };
+	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	const slavesList *game = getSlavesListHead();
 	assert(game && !game->next && !strcmp(game->title, expected));
 	emptySlavesList();
@@ -593,7 +593,7 @@ static void checkMetadataAndRetry(void)
 	assert(fputs("\n", file) != EOF && fclose(file) == 0);
 
 	igame_settings settings = { .useIgameDataTitle = TRUE, .titles_from_dirs = TRUE };
-	assert(scanGameRepository("Repo", &settings, FALSE, NULL) == ERROR_OBJECT_IN_USE);
+	assert(scanRepositories(NULL, "Repo", &settings, NULL).error == ERROR_OBJECT_IN_USE);
 	slavesList *game = getSlavesListHead();
 	assert(game && !game->next && !strcmp(game->title, "Metadata Title"));
 	assert(!strcmp(game->path, "Repo/Ready/Game.slave"));
@@ -608,18 +608,34 @@ static void checkMetadataAndRetry(void)
 	game->players = 3;
 	strcpy(game->user_title, "Custom Title");
 	strcpy(game->title, "Old Title");
-	assert(scanGameRepository("Repo/Ready", &settings, FALSE, NULL) == 0);
+	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	assert(getSlavesListHead() == game && !game->next);
 	assert(!strcmp(game->title, "Metadata Title") && !strcmp(game->user_title, "Custom Title"));
 	assert(game->favourite == 1 && game->times_played == 8 && game->hidden == 1);
 	assert(game->last_played == 1 && game->year == 1994 && game->players == 3);
 
 	settings.useIgameDataTitle = FALSE;
-	assert(scanGameRepository("Repo/Ready", &settings, FALSE, NULL) == 0);
+	settings.lastScanSetup = nativeScanSetup(&settings);
+	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(game->title, "Metadata Title"));
-	assert(scanGameRepository("Repo/Ready", &settings, TRUE, NULL) == 0);
+	settings.lastScanSetup = 7;
+	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(game->title, "Ready") && !game->next);
 	emptySlavesList();
+}
+
+struct DrawerProgress
+{
+	const char *const *names;
+	size_t count, seen;
+};
+
+static void recordDrawer(void *context, const char *name)
+{
+	struct DrawerProgress *progress = context;
+	assert(progress->seen < progress->count);
+	assert(!strcmp(name, progress->names[progress->seen++]));
+	SetIoErr(ERROR_LINE_TOO_LONG);
 }
 
 static void checkScanOutcomes(void)
@@ -627,9 +643,13 @@ static void checkScanOutcomes(void)
 	repos_list ready = { .repo = "Repo/Ready" };
 	repos_list unavailable = { .repo = "Repo/Offline", .next = &ready };
 	igame_settings settings = { .titles_from_dirs = TRUE, .lastScanSetup = 7 };
+	const char *const names[] = { "Ready" };
+	struct DrawerProgress progress = { .names = names, .count = 1 };
+	const struct RepositoryScanProgress hook = { recordDrawer, &progress };
 
-	struct RepositoryScanResult result = scanRepositories(&unavailable, NULL, &settings);
+	struct RepositoryScanResult result = scanRepositories(&unavailable, NULL, &settings, &hook);
 	assert(result.error == ERROR_OBJECT_IN_USE && result.save == REPOSITORY_SAVE_REQUEST);
+	assert(progress.seen == progress.count);
 	assert(settings.lastScanSetup == 7 && getSlavesListHead());
 	emptySlavesList();
 
@@ -637,26 +657,26 @@ static void checkScanOutcomes(void)
 	ready.next = &following;
 	readyLocks = 0;
 	scanTestSetAllocFailure(SCAN_TEST_FIB, 0, 2);
-	result = scanRepositories(&ready, NULL, &settings);
+	result = scanRepositories(&ready, NULL, &settings, &hook);
 	assert(result.error == ERROR_NO_FREE_STORE && result.save == REPOSITORY_SAVE_SKIP);
 	assert(settings.lastScanSetup == 7 && !getSlavesListHead() && readyLocks == 1);
 
-	result = scanRepositories(NULL, "Repo/Ready", &settings);
+	result = scanRepositories(NULL, "Repo/Ready", &settings, NULL);
 	assert(result.error == 0 && result.save == REPOSITORY_SAVE_REQUEST);
 	assert(settings.lastScanSetup == nativeScanSetup(&settings) && getSlavesListHead());
 	assert(!strcmp(getSlavesListHead()->title, "Ready"));
 	settings.useIgameDataTitle = TRUE;
-	result = scanRepositories(NULL, "Repo/Ready", &settings);
+	result = scanRepositories(NULL, "Repo/Ready", &settings, NULL);
 	assert(result.error == 0 && result.save == REPOSITORY_SAVE_REQUEST);
 	assert(!strcmp(getSlavesListHead()->title, "Metadata Title"));
 	emptySlavesList();
 	settings.useIgameDataTitle = FALSE;
-	assert(scanRepositories(NULL, "Repo/Ready", &settings).error == 0);
+	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	strcpy(getSlavesListHead()->title, "Edited");
-	assert(scanRepositories(NULL, "Repo/Ready", &settings).error == 0);
+	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(getSlavesListHead()->title, "Edited"));
 	settings.no_smart_spaces = TRUE;
-	assert(scanRepositories(NULL, "Repo/Ready", &settings).error == 0);
+	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(getSlavesListHead()->title, "Ready"));
 	emptySlavesList();
 }
@@ -668,7 +688,8 @@ static void checkCanonicalChildPaths(void)
 	assert(mkdir("Canonical/GameTitle/Deep", 0700) == 0);
 	FILE *slave = fopen("Canonical/GameTitle/Deep/Test.slave", "wb");
 	assert(slave && fclose(slave) == 0);
-	const igame_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
+	igame_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
+	const char *const names[] = { "Canonical", "GameTitle", "Deep" };
 	const struct {
 		BOOL alternateSpelling, linkType;
 		unsigned int expectedCalls;
@@ -678,7 +699,10 @@ static void checkCanonicalChildPaths(void)
 		alternateDirectorySpelling = cases[i].alternateSpelling;
 		examineDrawerAsLink = cases[i].linkType;
 		nameFromLockCalls = 0;
-		assert(scanGameRepository("ScanAlias:", &settings, FALSE, NULL) == 0);
+		struct DrawerProgress progress = { .names = names, .count = sizeof(names) / sizeof(names[0]) };
+		const struct RepositoryScanProgress hook = { recordDrawer, &progress };
+		assert(scanRepositories(NULL, "ScanAlias:", &settings, &hook).error == 0);
+		assert(progress.seen == progress.count);
 		const slavesList *game = getSlavesListHead();
 		assert(game && !game->next && !strcmp(game->path, "Canonical/GameTitle/Deep/Test.slave"));
 		assert(!strcmp(game->title, "Deep"));
@@ -687,6 +711,18 @@ static void checkCanonicalChildPaths(void)
 	}
 	alternateDirectorySpelling = FALSE;
 	examineDrawerAsLink = FALSE;
+}
+
+static void checkProgressPreservesDosError(void)
+{
+	lookaheadTest.root = "LookVoid";
+	igame_settings settings = { .useIgameDataTitle = TRUE };
+	const char *const names[] = { "LookVoid" };
+	struct DrawerProgress progress = { .names = names, .count = 1 };
+	const struct RepositoryScanProgress hook = { recordDrawer, &progress };
+	assert(scanRepositories(NULL, lookaheadTest.root, &settings, &hook).error == 0);
+	assert(progress.seen == progress.count && IoErr() == ERROR_NO_MORE_ENTRIES);
+	memset(&lookaheadTest, 0, sizeof(lookaheadTest));
 }
 
 static void writeBoundaryLine(FILE *file, const char *key)
@@ -739,6 +775,7 @@ int main(int argc, char **argv)
 	checkMetadataAndRetry();
 	checkScanOutcomes();
 	checkCanonicalChildPaths();
+	checkProgressPreservesDosError();
 	checkSharedMetadata();
 	checkScanScale(argc == 2);
 	puts("PASS: repository error recovery, scan options, metadata, and WHDLoad title parsing");

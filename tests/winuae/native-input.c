@@ -25,7 +25,7 @@ struct WindowState
 {
 	WORD left, top, width, height;
 	WORD borderTop, borderBottom, fontHeight, minWidth;
-	BOOL hasUserPort;
+	BOOL hasUserPort, requesting;
 	UBYTE ownerType;
 	BPTR ownerCli;
 	struct Task *owner;
@@ -56,6 +56,7 @@ static BOOL snapshotWindow(struct Screen *screen, struct WindowState *state, con
 		state->fontHeight = window->RPort->TxHeight;
 		struct Task *owner = window->UserPort ? window->UserPort->mp_SigTask : NULL;
 		state->hasUserPort = window->UserPort != NULL;
+		state->requesting = window->FirstRequest != NULL;
 		state->owner = owner;
 		state->ownerType = owner ? owner->tc_Node.ln_Type : 0;
 		state->ownerCli = state->ownerType == NT_PROCESS ? ((struct Process *)owner)->pr_CLI : 0;
@@ -1149,11 +1150,17 @@ static BOOL selectAcrossDivider(struct IOStdReq *io, struct Screen *screen,
 static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const char *mode)
 {
 	struct WindowState state;
-	for (int retry = 0; !snapshot(screen, &state); retry++)
+	BOOL visible = FALSE;
+	for (int retry = 0; ; retry++)
 	{
+		/* A loading requester may follow the first visible frame. */
+		BOOL found = snapshot(screen, &state);
+		if (visible && found && !state.requesting)
+			break;
+		visible = found;
 		if (retry == 150)
 		{
-			puts("FAIL: iGame window did not open");
+			puts("FAIL: iGame window did not become ready");
 			return FALSE;
 		}
 		Delay(5);

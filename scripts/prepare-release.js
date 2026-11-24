@@ -1,8 +1,8 @@
-const { execFileSync } = require("node:child_process");
-const { readFileSync, statSync, writeFileSync } = require("node:fs");
-const { join } = require("node:path");
+import { execFileSync } from "node:child_process";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-exports.prepare = function prepare(_config, { cwd, nextRelease }) {
+export function prepare(_config, { cwd, nextRelease }) {
   const { version } = nextRelease;
   const parts = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
   if (!parts) {
@@ -29,4 +29,4 @@ exports.prepare = function prepare(_config, { cwd, nextRelease }) {
   if (!archive.isFile() || archive.size === 0) {
     throw new Error("Expected a nonempty build/iGame-68K.lha from make package");
   }
-};
+}

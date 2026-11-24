@@ -10,7 +10,7 @@ static BOOL waitForScanBenchWindow(struct Screen *screen, struct WindowState *st
 {
 	for (int attempt = 0; attempt < 600; attempt++)
 	{
-		if (snapshot(screen, state) && !strcmp(state->title, "iGame"))
+		if (snapshot(screen, state) && !strcmp(state->title, "iGame") && !state->requesting)
 			return TRUE;
 		Delay(5);
 	}
@@ -26,7 +26,7 @@ static BOOL waitForScanBenchWindow(struct Screen *screen, struct WindowState *st
 	UnlockIBase(lock);
 	for (unsigned int i = 0; i < count; i++)
 		printf("Window: %s\n", titles[i]);
-	puts("FAIL: iGame did not open its window");
+	puts("FAIL: iGame window did not become ready");
 	return FALSE;
 }
 
@@ -55,9 +55,12 @@ static BOOL measureInitialScan(struct IOStdReq *io, struct Screen *screen)
 	struct WindowState state;
 	if (!waitForScanBenchWindow(screen, &state))
 		return FALSE;
-	if (!click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
-		return FALSE;
+	/* The window can appear before the native startup requester is installed. */
 	Delay(50);
+	if (!waitForScanBenchWindow(screen, &state) ||
+	    !click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
+		return FALSE;
+	Delay(5);
 	BPTR saved = Lock(scanBenchList, SHARED_LOCK);
 	if (saved)
 	{

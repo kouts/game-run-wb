@@ -19,7 +19,8 @@ struct NativePreview
 };
 
 void configureNativePreview(struct NativePreview *preview, Object *windowObject,
-	struct Window *window, Object *placement, const igame_settings *settings);
+	struct Window *window, const struct Screen *screen, Object *placement,
+	const igame_settings *settings, const slavesList *game);
 void updateNativePreview(struct NativePreview *preview, struct Window *window, const slavesList *game);
 void closeNativePreview(struct NativePreview *preview);
 

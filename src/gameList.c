@@ -27,7 +27,7 @@ struct GameListTransition changeGameList(struct GameListState *state, enum GameL
 			state->hiddenOnly = !state->hiddenOnly;
 			return (struct GameListTransition) { .refresh = TRUE };
 		case GAME_LIST_EDIT:
-		case GAME_LIST_SCAN:
+		case GAME_LIST_RELOAD:
 			return (struct GameListTransition) {
 				.refresh = TRUE, .reloadChoices = TRUE,
 				.keepGenre = event == GAME_LIST_EDIT,

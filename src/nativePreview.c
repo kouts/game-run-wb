@@ -143,7 +143,7 @@ static void loadGamePreview(struct NativePreview *preview, struct Window *window
 	if (game)
 	{
 		char path[MAX_PATH_SIZE];
-		size_t drawerLength = FilePart(game->path) - game->path;
+		size_t drawerLength = (const char *)FilePart(game->path) - game->path;
 		memcpy(path, game->path, drawerLength);
 		path[drawerLength] = '\0';
 		if (AddPart(path, "igame.iff", sizeof(path)) && loadPicture(preview, window, path))
@@ -177,10 +177,12 @@ void updateNativePreview(struct NativePreview *preview, struct Window *window, c
 }
 
 void configureNativePreview(struct NativePreview *preview, Object *windowObject,
-	struct Window *window, Object *placement, const igame_settings *settings)
+	struct Window *window, const struct Screen *screen, Object *placement,
+	const igame_settings *settings, const slavesList *game)
 {
 	if (!placement)
 		return;
+	BOOL removed = preview->area != NULL;
 	if (preview->area)
 	{
 		SetGadgetAttrs((struct Gadget *)placement, window, NULL, LAYOUT_RemoveChild, preview->area, TAG_DONE);
@@ -197,8 +199,8 @@ void configureNativePreview(struct NativePreview *preview, Object *windowObject,
 			GfxBase = (struct GfxBase *)OpenLibrary("graphics.library", 39);
 		if (SpaceBase)
 		{
-			ULONG maxWidth = window->WScreen->Width / 2;
-			ULONG maxHeight = window->WScreen->Height / 2;
+			ULONG maxWidth = screen->Width / 2;
+			ULONG maxHeight = screen->Height / 2;
 			preview->width = settings->screenshot_width > 0 ? settings->screenshot_width : 160;
 			preview->height = settings->screenshot_height > 0 ? settings->screenshot_height : 128;
 			if (preview->width > maxWidth)
@@ -218,6 +220,8 @@ void configureNativePreview(struct NativePreview *preview, Object *windowObject,
 			End;
 			if (preview->area)
 			{
+				if (window)
+					loadGamePreview(preview, window, game);
 				SetGadgetAttrs((struct Gadget *)placement, window, NULL,
 					LAYOUT_Inverted, TRUE,
 					LAYOUT_AddChild, preview->area, CHILD_WeightedHeight, 0,
@@ -225,7 +229,8 @@ void configureNativePreview(struct NativePreview *preview, Object *windowObject,
 			}
 		}
 	}
-	DoMethod(windowObject, WM_RETHINK);
+	if (window && (removed || preview->area))
+		DoMethod(windowObject, WM_RETHINK);
 }
 
 void closeNativePreview(struct NativePreview *preview)

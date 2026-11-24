@@ -10,7 +10,7 @@ UWORD uiPerfPicture;
 static struct MsgPort *uiPerfPort, *uiPerfTimerPort;
 static struct timerequest *uiPerfTimer;
 static ULONG uiPerfFrequency;
-static ULONG uiPerfStage;
+static ULONG uiPerfStage, uiPerfStarted;
 static struct {
 	BOOL recorded;
 	ULONG chipBefore, chipAfter, fastBefore, fastAfter;
@@ -55,7 +55,10 @@ static BOOL uiPerfOpen(void)
 	uiPerfFrequency = ReadEClock(&time);
 	uiPerfPort->mp_Node.ln_Name = (STRPTR)UI_PERF_PORT;
 	AddPort(uiPerfPort);
-	return uiPerfFrequency && uiPerfBegin(UI_STARTUP);
+	if (!uiPerfFrequency || !uiPerfBegin(UI_STARTUP))
+		return FALSE;
+	uiPerfStarted = uiPerfStamp();
+	return TRUE;
 }
 
 static UWORD uiPerfRowId(const slavesList *game)
@@ -150,7 +153,8 @@ static void uiPerfClose(void)
 		static const char *const stages[] = { "startup", "search-1", "search-2", "groups", "navigation" };
 		static const char *const phases[] = { "list", "detach-free", "visit-alloc", "attach-sort",
 			"selection", "choices", "row-alloc", "move", "preview", "default-load", "game-load",
-			"default-decode", "game-decode", "icon-attempt", "render" };
+			"default-decode", "game-decode", "icon-attempt", "render",
+			"csv-load", "window-open", "startup-ready", "preview-layout" };
 		FILE *out = fopen("IGAMETEST:ui-perf.txt", "w");
 		if (out)
 		{

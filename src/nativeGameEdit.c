@@ -61,8 +61,15 @@ static const char *const linkNames[] = { "Lemon Amiga", "Hall of Light", "Pou\xe
 static const char *const linkFormats[] = { DEFAULT_LEMONAMIGA_URL, DEFAULT_HOL_URL, DEFAULT_POUET_URL };
 
 /* URL_OpenA is OpenURL's first public entry, with URL in A0 and tags in A1. */
+#ifdef __VBCC__
 static ULONG openGameURL(__reg("a6") struct Library *, __reg("a0") const char *,
 	__reg("a1") struct TagItem *) = "\tjsr\t-30(a6)";
+#else
+/* The portable NDK prototypes omit these register-ABI entry points. */
+extern ULONG openGameURL(struct Library *, const char *, struct TagItem *);
+extern Class *__CHECKBOX_GetClass(void *);
+extern Class *__TEXTEDITOR_GetClass(void *);
+#endif
 
 static void editMessage(struct Window *window, const char *message)
 {

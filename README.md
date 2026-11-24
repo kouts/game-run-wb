@@ -46,9 +46,9 @@ AmigaOS 3.2 and 3.2.2.1.
    confirm a drawer that contains installed WHDLoad games. Use **Add by
    path...** to enter an Amiga assign or an offline volume. Add your other
    game drawers and choose **Save**.
-4. Choose **Actions > Scan Repositories**. When the games appear,
-   double-click a title to start it. Use **Actions > Add game...** to add a
-   standalone executable.
+4. Choose **Actions > Scan Repositories**. The status line shows the drawer
+   being scanned. Once the list refreshes, double-click a title to start it,
+   or use **Actions > Add game...** to add a standalone executable.
 
 Open **Actions > iGame Guide...** for the manual, or press **Help** while
 the game list has focus. [Bundled AmigaGuide](assets/iGame.guide)
@@ -72,7 +72,7 @@ own drawer. Changes saved to `ENVARC:` can affect both editions.
 
 ## Build from source
 
-Build with Make, a C99 host compiler, Python 3.8 or later, and Docker.
+Build with Make, a C99 host compiler, Python 3.9 or later, and Docker.
 
 ```sh
 make test

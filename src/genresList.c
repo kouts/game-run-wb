@@ -20,7 +20,6 @@
   along with iGame. If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -30,14 +29,14 @@
 #include "genresList.h"
 #include "strfuncs.h"
 
-genresList *genresListHead = NULL;
+static genresList *genresListHead = NULL;
 
 static int isListEmpty(const void *head)
 {
 	return head == NULL;
 }
 
-void genresListAddTail(genresList *node)
+static void genresListAddTail(genresList *node)
 {
 	if (node != NULL)
 	{
@@ -73,19 +72,6 @@ static BOOL genresListRemoveHead(void) {
 	return TRUE;
 }
 
-void genresListPrint(void)
-{
-	int cnt = 0;
-	genresList *currPtr = genresListHead;
-	while (currPtr != NULL)
-	{
-		printf("----> %s\n", currPtr->title);
-		currPtr = currPtr->next;
-		cnt++;
-	}
-	printf("END OF LIST: %d items\n", cnt);
-}
-
 genresList *genresListSearchByTitle(const char *title, unsigned int titleSize)
 {
 	if (isListEmpty(genresListHead))
@@ -113,19 +99,6 @@ void emptyGenresList(void)
 {
 	while(genresListRemoveHead())
 	{}
-}
-
-int genresListNodeCount(int cnt)
-{
-	static int nodeCount = 0;
-
-	if (cnt == -1)
-	{
-		return nodeCount;
-	}
-
-	nodeCount = cnt;
-	return nodeCount;
 }
 
 genresList *addGenreInList(const char *title)

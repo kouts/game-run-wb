@@ -1,9 +1,9 @@
-module.exports = {
+export default {
   branches: ["main"],
   plugins: [
     "@semantic-release/commit-analyzer",
     "@semantic-release/release-notes-generator",
-    "./scripts/prepare-release.cjs",
+    "./scripts/prepare-release.js",
     ["@semantic-release/git", {
       assets: ["src/version.h"],
       message: "chore(release): ${nextRelease.version} [skip ci]",

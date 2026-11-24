@@ -20,7 +20,6 @@
   along with iGame. If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -30,14 +29,14 @@
 #include "chipsetList.h"
 #include "strfuncs.h"
 
-chipsetList *chipsetListHead = NULL;
+static chipsetList *chipsetListHead = NULL;
 
 static int isListEmpty(const void *head)
 {
 	return head == NULL;
 }
 
-void chipsetListAddTail(chipsetList *node)
+static void chipsetListAddTail(chipsetList *node)
 {
 	if (node != NULL)
 	{
@@ -73,20 +72,7 @@ static BOOL chipsetListRemoveHead(void) {
 	return TRUE;
 }
 
-void chipsetListPrint(void)
-{
-	int cnt = 0;
-	chipsetList *currPtr = chipsetListHead;
-	while (currPtr != NULL)
-	{
-		printf("----> %s\n", currPtr->title);
-		currPtr = currPtr->next;
-		cnt++;
-	}
-	printf("END OF LIST: %d items\n", cnt);
-}
-
-chipsetList *chipsetListSearchByTitle(const char *title, unsigned int titleSize)
+static chipsetList *chipsetListSearchByTitle(const char *title, unsigned int titleSize)
 {
 	if (isListEmpty(chipsetListHead))
 	{
@@ -113,19 +99,6 @@ void emptyChipsetList(void)
 {
 	while(chipsetListRemoveHead())
 	{}
-}
-
-int chipsetListNodeCount(int cnt)
-{
-	static int nodeCount = 0;
-
-	if (cnt == -1)
-	{
-		return nodeCount;
-	}
-
-	nodeCount = cnt;
-	return nodeCount;
 }
 
 BOOL addChipsetInList(const char *title)

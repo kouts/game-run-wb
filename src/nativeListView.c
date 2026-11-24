@@ -160,6 +160,8 @@ static BOOL refreshChipsets(struct NativeListView *view, struct Window *window, 
 		return TRUE;
 	ULONG selected = 0;
 	GetAttr(CHOOSER_Selected, view->chipsets, &selected);
+	if (selected == ~0UL)
+		selected = 0;
 	SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
 	freeChipsetLabels(&view->chipsetLabels);
 	/* MUI retains known chipset choices in first-seen order until restart. */
@@ -186,7 +188,7 @@ static const char *selectedChipset(const struct NativeListView *view)
 	return (const char *)chipset;
 }
 
-void sortNativeList(struct NativeListView *view, struct Window *window)
+static void sortNativeList(struct NativeListView *view, struct Window *window)
 {
 	ULONG column = view->sortColumn < COLUMN_COUNT ? view->sortColumn : COL_TITLE;
 	DoGadgetMethod((struct Gadget *)view->games, window, NULL, LBM_SORT, NULL, column,
@@ -211,15 +213,8 @@ void initNativeList(struct NativeListView *view)
 	NewList(&view->chipsetLabels);
 }
 
-BOOL buildNativeList(struct NativeListView *view, ULONG group, BOOL sidePanel)
+BOOL allocateNativeListColumns(struct NativeListView *view)
 {
-	const struct GameListFilters initial = { .group = group };
-	struct GameListRows built = visitGameList(&view->state, &initial, getSlavesListHead(),
-		NULL, addGameRow, &view->rows);
-	if (!built.complete ||
-	    (sidePanel && (!buildGenreRows(&view->genreRows, NULL) || !buildChipsetLabels(&view->chipsetLabels, NULL))))
-		return FALSE;
-
 	view->columns = AllocLBColumnInfo(COLUMN_COUNT,
 		LBCIA_Column, COL_TITLE, LBCIA_Title, GetMBString(MSG_LV_GAMESLIST_TITLE),
 		LBCIA_Weight, 70, LBCIA_Sortable, TRUE, LBCIA_SortArrow, TRUE,

@@ -88,15 +88,9 @@
 
 #ifdef %b_ARRAY
 
-struct %b_ArrayType
+static CONST_STRPTR const %b_Array[] =
 {
-    LONG         cca_ID;
-    CONST_STRPTR cca_Str;
-};
-
-static const struct %b_ArrayType %b_Array[] =
-{
-    { %i, (CONST_STRPTR)%i_STR },
+    [%i] = %i_STR,
 };
 
 
