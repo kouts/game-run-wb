@@ -54,21 +54,18 @@ static BOOL checkUiListRaster(struct IOStdReq *io, struct Screen *screen, const 
 	struct MsgPort *reply, ULONG total)
 {
 	struct UiListRaster favourites, full, scrolled, reset, zero, one, repeatedZero, repeatedOne;
-	if (!chooseGroup(io, screen, window, GROUP_ALL, GROUP_FAVOURITES) ||
+	if (!chooseUiGroup(io, screen, window, reply, GROUP_ALL, GROUP_FAVOURITES) ||
 	    !checkUiRows(reply, "", GROUP_FAVOURITES, total / 4) ||
 	    !readUiListRaster(io, screen, window, reply, FALSE, &favourites) ||
-	    !chooseGroup(io, screen, window, GROUP_FAVOURITES, GROUP_ALL) ||
+	    !chooseUiGroup(io, screen, window, reply, GROUP_FAVOURITES, GROUP_ALL) ||
 	    !checkUiRows(reply, "", GROUP_ALL, total) ||
 	    !readUiListRaster(io, screen, window, reply, FALSE, &full))
 		return FALSE;
-	const WORD firstX = uiPerfRequest.listX + uiPerfRequest.listW / 4;
-	const WORD firstY = uiPerfRequest.listY + 2 + (window->fontHeight + 3) * 3 / 2;
-	if (!click(io, screen, firstX, firstY) ||
-	    !waitUiState(reply, "", GROUP_ALL, total, 1, UI_DEFAULT_PICTURE) ||
+	if (!selectUiFirstRow(io, screen, window, reply, total) ||
 	    !sendUiKey(io, 0x4e) ||
 	    !waitUiState(reply, "", GROUP_ALL, total, total / 2 + 1, UI_DEFAULT_PICTURE) ||
 	    !readUiListRaster(io, screen, window, reply, TRUE, &scrolled) ||
-	    !chooseGroup(io, screen, window, GROUP_ALL, GROUP_FAVOURITES) ||
+	    !chooseUiGroup(io, screen, window, reply, GROUP_ALL, GROUP_FAVOURITES) ||
 	    !checkUiRows(reply, "", GROUP_FAVOURITES, total / 4) ||
 	    !readUiListRaster(io, screen, window, reply, FALSE, &reset))
 		return FALSE;
@@ -79,7 +76,7 @@ static BOOL checkUiListRaster(struct IOStdReq *io, struct Screen *screen, const 
 		       full.edge, scrolled.edge, favourites.body, favourites.edge, reset.body, reset.edge);
 		return FALSE;
 	}
-	if (!chooseGroup(io, screen, window, GROUP_FAVOURITES, GROUP_ALL) ||
+	if (!chooseUiGroup(io, screen, window, reply, GROUP_FAVOURITES, GROUP_ALL) ||
 	    !checkUiRows(reply, "", GROUP_ALL, total) ||
 	    !uiRasterSearch(io, screen, reply, 0, "0001", "0001", 1) ||
 	    !readUiListRaster(io, screen, window, reply, FALSE, &one) ||

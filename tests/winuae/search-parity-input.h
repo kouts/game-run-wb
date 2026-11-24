@@ -30,8 +30,8 @@ static BOOL recordSearchParity(struct IOStdReq *io, struct Screen *screen,
 	char titles[4][128];
 	int count = 0;
 	WORD x = main->left + main->width / 3;
-	WORD y = main->top + main->borderTop + NATIVE_FIRST_ROW;
-	for (; count < 4; count++, y += main->fontHeight + 3)
+	WORD y = nativeFirstRowY(main);
+	for (; count < 4; count++, y += nativeRowHeight(main))
 	{
 		if (!click(io, screen, x, y))
 			return FALSE;
@@ -108,7 +108,7 @@ static BOOL exerciseSearchParity(struct IOStdReq *io, struct Screen *screen, BOO
 		queryX = main.left + x[2] + width[2] / 2;
 		queryY = main.top + y[2] + height[2] / 2;
 	}
-	else if (main.width != NATIVE_WIDTH || main.height != NATIVE_HEIGHT || main.fontHeight != 11)
+	else if (!nativeLayoutCalibrated(&main))
 	{
 		printf("FAIL: search calibration mismatch: %dx%d, font height %d\n",
 		       main.width, main.height, main.fontHeight);

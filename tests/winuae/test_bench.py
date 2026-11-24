@@ -76,6 +76,43 @@ class BenchmarkBootTests(unittest.TestCase):
         self.assertIs(signal.getsignal(signal.SIGTERM), unexpected_sigterm)
         self.assertTrue(self.disk.exists())
 
+    def boot_disposable(self, status, keep=False):
+        (self.shared / 'result.txt').write_text(status + '\n', encoding='ascii')
+        self.disk.touch()
+        with bench.disposable_disk(self.disk, keep) as guest:
+            bench.boot_guest(PROFILE, self.disk, self.shared, self.work / 'bench.uae', 5, guest=guest)
+
+    def test_disposable_disk_is_removed_once_winuae_is_confirmed_absent(self):
+        self.boot_disposable('PASS')
+        self.assertFalse(self.disk.exists())
+        with self.assertRaisesRegex(RuntimeError, 'Guest benchmark failed'):
+            self.boot_disposable('FAIL')
+        self.assertFalse(self.disk.exists())
+        self.assertEqual(self.stop.call_count, 2)
+        self.disk.touch()
+        with self.assertRaisesRegex(OSError, 'staging failed'), bench.disposable_disk(self.disk):
+            raise OSError('staging failed')
+        self.assertFalse(self.disk.exists())
+        self.assertTrue(self.shared.is_dir())
+
+    def test_keep_artifacts_retains_the_disk_after_a_confirmed_exit(self):
+        self.boot_disposable('PASS', keep=True)
+        self.stop.assert_called_once_with('identity')
+        self.assertTrue(self.disk.exists())
+
+    def test_disk_is_retained_while_winuae_could_still_own_it(self):
+        stderr = io.StringIO()
+        self.stop.side_effect = RuntimeError('stop failed')
+        with redirect_stderr(stderr), self.assertRaisesRegex(RuntimeError, 'Guest benchmark failed'):
+            self.boot_disposable('FAIL')
+        self.assertTrue(self.disk.exists())
+        self.stop.side_effect = None
+        with mock.patch.object(smoke, 'launch_guest', side_effect=RuntimeError('no identity')), \
+                redirect_stderr(stderr), self.assertRaisesRegex(RuntimeError, 'no identity'):
+            self.boot_disposable('PASS')
+        self.assertTrue(self.disk.exists())
+        self.assertEqual(stderr.getvalue().count('shutdown could not be confirmed'), 2)
+
 
 class BenchmarkTests(unittest.TestCase):
     def test_metadata_flag_changes_only_the_metadata_preference(self):

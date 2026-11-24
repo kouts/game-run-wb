@@ -33,6 +33,9 @@ RUN_MARKER_CONTENT = b'iGame WinUAE smoke run\n'
 KEEP_MARKER = '.keep-artifacts'
 RUN_RETENTION_DAYS = 7
 RUN_RETENTION_LIMIT = 20
+GUEST_TOOLS = Path(os.environ.get('IGAME_GUEST_TOOLS', BASE / 'guest-tools')).expanduser()
+GUEST_TOOLS_VOLUME = 'IGTOOLS'
+MUI_TOOL = 'MUI/Libs/muimaster.library'
 EXE = os.environ.get('IGAME_WINUAE_EXE', r'C:\Program Files\WinUAE\winuae64.exe')
 VBCC = ROOT / 'scripts/run-vbcc.sh'
 CORE_CHECKS = ('window', 'close', 'keyboard', 'hidden')
@@ -414,6 +417,54 @@ def disk_tool(disk, *args, read_only=False):
     env = dict(os.environ, PYTHONPATH=str(TOOLS))
     options = ('-r',) if read_only else ()
     run(sys.executable, str(XDFTOOL), *options, str(disk), *args, env=env)
+
+
+def disk_has(disk, path):
+    env = dict(os.environ, PYTHONPATH=str(TOOLS))
+    return subprocess.run([sys.executable, str(XDFTOOL), '-r', str(disk), 'list', path],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env).returncode == 0
+
+
+def guest_tools(args):
+    """Return the (path, purpose) tools a guest needs, staged from GUEST_TOOLS or kept from the baseline."""
+    tools = []
+    if args.packaged and args.native:
+        tools.append(('C/LhA', '--packaged'))
+    if args.workflow == 'real-whdload':
+        tools.append(('C/WHDLoad', '--workflow real-whdload'))
+    if args.workflow == 'game-information':
+        tools.append(('Libs/openurl.library', '--workflow game-information'))
+    return tools
+
+
+def check_guest_tools(plans, baseline):
+    for plan in plans:
+        args = plan.options
+        for path, purpose in guest_tools(args):
+            if not (GUEST_TOOLS / path).is_file() and not disk_has(baseline, path):
+                raise RuntimeError(f'{purpose} requires {GUEST_TOOLS / path} or {path} on {baseline}; '
+                                   'see tests/winuae/README.md#guest-prerequisites')
+        if args.mui and not (GUEST_TOOLS / MUI_TOOL).is_file() and not disk_has(baseline, 'Expansion/MUI'):
+            raise RuntimeError(f'MUI runs need a standalone MUI tree with {GUEST_TOOLS / MUI_TOOL} '
+                               f'or Expansion/MUI on {baseline}; see tests/winuae/README.md#guest-prerequisites')
+
+
+def stage_guest_tools(disk, shared, args):
+    """Install host-provided tools on the disposable disk; return whether to mount the MUI tree."""
+    staged = []
+    for path, _ in guest_tools(args):
+        source = GUEST_TOOLS / path
+        if source.is_file():
+            replace = ('delete', path, '+') if disk_has(disk, path) else ()
+            disk_tool(disk, *replace, 'write', str(source), path)
+            staged.append(f'{path} {hashlib.sha256(source.read_bytes()).hexdigest()}')
+    mount_mui = args.mui and not disk_has(disk, 'Expansion/MUI')
+    if mount_mui:
+        staged.append(f'{MUI_TOOL} {hashlib.sha256((GUEST_TOOLS / MUI_TOOL).read_bytes()).hexdigest()}')
+    if staged:
+        (shared / 'guest-tools.txt').write_text('\n'.join(staged) + '\n', encoding='ascii')
+        print('Staged guest tools:\n  ' + '\n  '.join(staged), flush=True)
+    return mount_mui
 
 
 def build_probe(shared, source):
@@ -1262,10 +1313,20 @@ def run_parity_pair(plans, pair, members):
             raise RuntimeError('The frontends ran on different guest versions')
         mui_size = (mui / 'parity-window.txt').read_text(encoding='ascii').split()
         native_size = (native / 'parity-window.txt').read_text(encoding='ascii').split()
-        if len(mui_size) != 2 or mui_size != native_size:
+        if any(len(size) != 2 or any(not part.isdigit() or int(part) == 0 for part in size)
+               for size in (mui_size, native_size)):
+            raise RuntimeError('A frontend did not record valid window dimensions')
+        tools = mui / 'guest-tools.txt'
+        standalone_mui = tools.is_file() and any(
+            line.split(' ', 1)[0] == MUI_TOOL
+            for line in tools.read_text(encoding='ascii').splitlines())
+        if mui_size != native_size and not standalone_mui:
             raise RuntimeError(f'Opening window sizes differ: MUI {"x".join(mui_size)}, '
                                f'ReAction {"x".join(native_size)}')
-        summary.append(f'Opening window: {"x".join(mui_size)}')
+        summary.append(f'Opening windows measured {"x".join(mui_size)} for MUI and '
+                       f'{"x".join(native_size)} for ReAction')
+        if standalone_mui:
+            summary.append('MUI used the standalone fixture defaults.')
         if scenario == 'genre' and not filecmp.cmp(mui / 'genres', native / 'genres', shallow=False):
             raise RuntimeError('The frontends loaded different genre names')
         mui_rows = read_parity_rows(mui)
@@ -1378,6 +1439,7 @@ def main():
     for path in (XDFTOOL, args.baseline / 'baseline.hdf', args.baseline / 'baseline.uae'):
         if not path.is_file():
             raise RuntimeError(f'Missing prerequisite: {path}; see CONTRIBUTING.md#winuae-tests')
+    check_guest_tools(plans, args.baseline / 'baseline.hdf')
     with runner_lock():
         remove_old_runs((args.fixture, args.baseline, args.archive))
         run_scenarios(args, plans)
@@ -1545,6 +1607,9 @@ def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_erro
         report['source_sha256'] = inputs.read_text().strip() if inputs.is_file() else None
         report['archive_sha256'] = hashlib.sha256(archive.read_bytes()).hexdigest() if archive.is_file() else None
         report['binary_sha256'] = hashlib.sha256(binary.read_bytes()).hexdigest() if binary.is_file() else None
+        tools = shared / 'guest-tools.txt'
+        report['guest_tools'] = (dict(line.split(' ', 1) for line in tools.read_text().splitlines())
+                                 if tools.is_file() else None)
     except OSError as exc:
         report['artifact_error'] = str(exc)
     write_run_result(work, report, failure)
@@ -1579,25 +1644,26 @@ def prepare_guest(plan, work, shared):
     stage_test(shared, plan)
     disk = work / 'test.hdf'
     shutil.copyfile(args.baseline / 'baseline.hdf', disk)
+    mount_mui = stage_guest_tools(disk, shared, args)
     if args.packaged and args.native:
-        if args.base_32:
-            lha = work / 'LhA'
-            disk_tool(BASE / 'baseline.hdf', 'read', 'C/LhA', str(lha), read_only=True)
-            disk_tool(disk, 'write', str(lha), 'C/LhA')
-        else:
+        if disk_has(disk, 'Expansion/MUI'):
             disk_tool(disk, 'delete', 'Expansion/MUI', 'all')
         if args.workflow in ('locale', 'locale-de'):
             stage_locale_preferences(disk, work, 'german' if args.workflow == 'locale-de' else 'french')
     if args.launch:
-        disk_tool(disk, 'rename', 'C/WHDLoad', 'C/Real-WHDLoad',
-                  '+', 'write', str(shared / 'launch-fixture'), 'C/WHDLoad')
+        keep_real = ('rename', 'C/WHDLoad', 'C/Real-WHDLoad', '+') if disk_has(disk, 'C/WHDLoad') else ()
+        disk_tool(disk, *keep_real, 'write', str(shared / 'launch-fixture'), 'C/WHDLoad')
     startup = work / 'startup-sequence'
     disk_tool(disk, 'read', 'S/Startup-Sequence', str(startup))
     data = startup.read_bytes()
     marker = b'\nLoadWB\n'
     if data.count(marker) != 1:
         raise RuntimeError('Baseline startup sequence does not contain exactly one LoadWB line')
-    startup.write_bytes(data.replace(marker, marker +
+    mui_assigns = (f'C:Assign MUI: {GUEST_TOOLS_VOLUME}:MUI\nC:Assign LIBS: MUI:Libs ADD\n'
+                   'IF EXISTS MUI:Locale\n  C:Assign LOCALE: MUI:Locale ADD\nEndIF\n'
+                   f'IF EXISTS {GUEST_TOOLS_VOLUME}:Libs\n  C:Assign LIBS: {GUEST_TOOLS_VOLUME}:Libs ADD\nEndIF\n'
+                   ).encode('ascii') if mount_mui else b''
+    startup.write_bytes(data.replace(marker, marker + mui_assigns +
         b'C:Wait 3\nIF EXISTS IGAMETEST:run\n  Execute IGAMETEST:run\nEndIF\n'))
     disk_tool(disk, 'rename', 'S/Startup-Sequence', 'S/Original-Startup-Sequence',
               '+', 'write', str(startup), 'S/Startup-Sequence')
@@ -1615,8 +1681,8 @@ def prepare_guest(plan, work, shared):
     for key in replacement:
         if sum(line.startswith(key) for line in lines) != 1:
             raise RuntimeError(f'Expected exactly one {key} in baseline config')
-    if any(line.startswith(('filesystem2=', 'uaehf1=')) for line in lines):
-        raise RuntimeError('Baseline config already contains a directory filesystem or uaehf1')
+    if any(line.startswith(('filesystem2=', 'uaehf1=', 'uaehf2=')) for line in lines):
+        raise RuntimeError('Baseline config already contains a directory filesystem, uaehf1 or uaehf2')
     lines = [next((v for k, v in replacement.items() if line.startswith(k)), line)
              for line in lines]
     if args.workflow in ('joystick', 'joystick-autosense'):
@@ -1624,11 +1690,15 @@ def prepare_guest(plan, work, shared):
         lines.append('joyport1mode=djoy' if args.workflow == 'joystick-autosense' else 'joyport1mode=cd32joy')
     lines.extend([f'filesystem2=rw,DH1:IGAMETEST:{shared_win},0',
                   f'uaehf1=dir,rw,DH1:IGAMETEST:{shared_win},0'])
+    tools_win = windows_path(GUEST_TOOLS) if mount_mui else ''
+    if mount_mui:
+        lines.extend([f'filesystem2=ro,DH2:{GUEST_TOOLS_VOLUME}:{tools_win},-128',
+                      f'uaehf2=dir,ro,DH2:{GUEST_TOOLS_VOLUME}:{tools_win},-128'])
     config = work / 'test.uae'
     config.write_text('\n'.join(lines) + '\n', encoding='cp1252')
     config_win = windows_path(config)
     # Paths generated under LOCALAPPDATA contain no spaces in this setup.
-    if ' ' in config_win or ' ' in shared_win:
+    if ' ' in config_win or ' ' in shared_win or ' ' in tools_win:
         raise RuntimeError('Test workspace path contains spaces; adjust argument quoting first')
     return config_win
 

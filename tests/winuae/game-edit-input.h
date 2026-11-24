@@ -233,7 +233,7 @@ static BOOL selectGameEditFirstRow(struct IOStdReq *io, struct Screen *screen, c
 {
 	struct WindowState main;
 	return snapshot(screen, &main) &&
-		click(io, screen, main.left + main.width / 3, main.top + main.borderTop + NATIVE_FIRST_ROW) &&
+		click(io, screen, main.left + main.width / 3, nativeFirstRowY(&main)) &&
 		expectTitle(screen, expected);
 }
 
@@ -379,8 +379,8 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
 	struct WindowState main;
 	if (!snapshot(screen, &main))
 		return FALSE;
-	WORD y = main.top + main.borderTop + NATIVE_FIRST_ROW;
-	WORD rowHeight = main.fontHeight + 3;
+	WORD y = nativeFirstRowY(&main);
+	WORD rowHeight = nativeRowHeight(&main);
 	WORD genreX = main.left + main.width - 52;
 	WORD firstGenre = y;
 	WORD rowX = main.left + main.width / 3;
@@ -393,7 +393,7 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	}
 	if (!click(io, screen, genreX, firstGenre + 3 * rowHeight) ||
-	    !click(io, screen, nativeHeaderX(&main, 78), main.top + main.borderTop + NATIVE_LIST_HEADER) ||
+	    !click(io, screen, nativeHeaderX(&main, 78), nativeHeaderY(&main)) ||
 	    !click(io, screen, rowX, y) || !expectTitle(screen, "iGame - beta"))
 		return FALSE;
 	int positions[GE_COUNT][2];

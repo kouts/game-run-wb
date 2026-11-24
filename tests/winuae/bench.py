@@ -2,6 +2,7 @@
 """Time first repository imports on disposable WinUAE IDE images."""
 
 import argparse
+from contextlib import contextmanager
 import csv
 import hashlib
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 from statistics import median
+import sys
 import tempfile
 
 import smoke
@@ -151,12 +153,28 @@ def wait_for_result(shared, guest, timeout, expect_app=False):
                timeout_error=RuntimeError(f'Guest benchmark timed out. See {shared}'))
 
 
-def boot_guest(template, disk, shared, config, timeout, expect_app=False):
+@contextmanager
+def disposable_disk(disk, keep=False):
+    """Yield the guest that may own disk, then delete disk unless kept or possibly in use."""
+    guest = smoke.GuestProcess(disk.parent)
+    try:
+        yield guest
+    finally:
+        if guest.could_be_running:
+            print(f'Kept {disk} because WinUAE shutdown could not be confirmed', file=sys.stderr)
+        elif not keep:
+            try:
+                disk.unlink(missing_ok=True)
+            except OSError as exc:
+                print(f'WARNING: could not remove {disk}: {exc}', file=sys.stderr)
+
+
+def boot_guest(template, disk, shared, config, timeout, expect_app=False, guest=None):
     config.write_bytes(render_profile(template, smoke.windows_path(disk), smoke.windows_path(shared)).encode('cp1252'))
     config_win = smoke.windows_path(config)
     if ' ' in config_win:
         raise RuntimeError('The Windows path to the benchmark workspace must be space-free')
-    with smoke.GuestProcess(config.parent) as guest:
+    with guest or smoke.GuestProcess(config.parent) as guest:
         guest.start(config_win)
         wait_for_result(shared, guest, timeout, expect_app)
 
@@ -225,8 +243,10 @@ def run_guest(args, template, driver, binary, expected_paths, destination, prefe
         (shared / name).write_text(script, encoding='ascii')
     (shared / 'igame.prefs').write_text(preferences, encoding='ascii')
     shutil.copyfile(driver, shared / 'native-input')
-    prepare_image(args.image, disk, binary, shared, destination / 'startup-sequence')
-    boot_guest(template, disk, shared, destination / 'bench.uae', args.timeout, expect_app=True)
+    with disposable_disk(disk, args.keep_artifacts) as guest:
+        prepare_image(args.image, disk, binary, shared, destination / 'startup-sequence')
+        boot_guest(template, disk, shared, destination / 'bench.uae', args.timeout,
+                   expect_app=True, guest=guest)
     verify_volumes(shared)
     sample = scan_marker((shared / 'scan.log').read_text(encoding='latin-1'))
     sample['csv_sha256'] = verify_csv(shared, expected_paths)
@@ -235,8 +255,6 @@ def run_guest(args, template, driver, binary, expected_paths, destination, prefe
     phases = read_phases(shared / 'scan-phases.txt')
     if phases:
         sample['phases'] = phases
-    # Keep the image for diagnosis only if the boot, marker, or CSV check fails.
-    disk.unlink()
     return sample
 
 
@@ -322,6 +340,8 @@ def main():
                         help='reuse completed samples and the original driver in this directory')
     parser.add_argument('--repeat', type=int, default=5)
     parser.add_argument('--timeout', type=int, default=1920)
+    parser.add_argument('--keep-artifacts', action='store_true',
+                        help='keep each disposable guest disk after WinUAE exits')
     args = parser.parse_args()
     builds = dict(args.build)
     if len(builds) != len(args.build) or args.repeat < 1 or args.timeout < 1:

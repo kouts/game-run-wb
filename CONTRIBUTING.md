@@ -100,11 +100,9 @@ Guest checks write `result.json` and `shared/probe.log` under the artifact
 directory printed by the runner. Use `--keep-artifacts` to retain the guest
 disk and staged build for diagnosis.
 
-Use a 68020 A1200 profile for the default `iGame` build. To verify the
-distributable, give the runner the exact archive you intend to release.
-Install Amiga LhA at `C:LhA` on the standard baseline, with MUI under
-`Expansion/MUI` for the original iGame comparisons. The packaged test
-removes MUI from the disk copy so it can verify startup without MUI.
+Use a 68020 A1200 profile for the default `iGame` build. Verify the
+distributable with the exact archive you intend to release.
+[WinUAE scenario prerequisites](tests/winuae/README.md#guest-prerequisites)
 
 ```sh
 make package

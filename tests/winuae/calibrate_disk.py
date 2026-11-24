@@ -15,6 +15,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', type=Path, required=True)
     parser.add_argument('--image', type=Path, required=True)
+    parser.add_argument('--keep-artifacts', action='store_true',
+                        help='keep the disposable guest disk after WinUAE exits')
     args = parser.parse_args()
     template = args.profile.read_bytes().decode('cp1252')
     image_digest = bench.sha256(args.image)
@@ -23,27 +25,28 @@ def main():
     shared = work / 'control'
     shared.mkdir()
     disk = work / 'guest.hdf'
-    shutil.copyfile(args.image, disk)
-    data = work / 'throughput.bin'
-    with data.open('wb') as stream:
-        block = bytes(range(256)) * 128
-        for _ in range(512):
-            stream.write(block)
-    smoke.disk_tool(disk, 'open', 'part=1', '+', 'write', str(data), 'throughput.bin')
-    data.unlink()
-    bench.install_startup(disk, work / 'startup-sequence')
-    smoke.build_probe(shared, 'disk-calibration')
-    (shared / 'run').write_text(
-        'FailAt 21\nVersion FULL >IGAMETEST:versions.txt\n'
-        'Version scsi.device FULL >>IGAMETEST:versions.txt\n'
-        'Info >IGAMETEST:volumes.txt\n'
-        'IGAMETEST:disk-calibration >IGAMETEST:calibration.txt\n'
-        'IF WARN\n  Echo FAIL >IGAMETEST:result.txt\n'
-        'ELSE\n  Echo PASS >IGAMETEST:result.txt\nEndIF\n', encoding='ascii')
-    with smoke.runner_lock():
-        if smoke.winuae_is_running():
-            raise RuntimeError('Another process owns WinUAE')
-        bench.boot_guest(template, disk, shared, work / 'calibration.uae', 300)
+    with bench.disposable_disk(disk, args.keep_artifacts) as guest:
+        shutil.copyfile(args.image, disk)
+        data = work / 'throughput.bin'
+        with data.open('wb') as stream:
+            block = bytes(range(256)) * 128
+            for _ in range(512):
+                stream.write(block)
+        smoke.disk_tool(disk, 'open', 'part=1', '+', 'write', str(data), 'throughput.bin')
+        data.unlink()
+        bench.install_startup(disk, work / 'startup-sequence')
+        smoke.build_probe(shared, 'disk-calibration')
+        (shared / 'run').write_text(
+            'FailAt 21\nVersion FULL >IGAMETEST:versions.txt\n'
+            'Version scsi.device FULL >>IGAMETEST:versions.txt\n'
+            'Info >IGAMETEST:volumes.txt\n'
+            'IGAMETEST:disk-calibration >IGAMETEST:calibration.txt\n'
+            'IF WARN\n  Echo FAIL >IGAMETEST:result.txt\n'
+            'ELSE\n  Echo PASS >IGAMETEST:result.txt\nEndIF\n', encoding='ascii')
+        with smoke.runner_lock():
+            if smoke.winuae_is_running():
+                raise RuntimeError('Another process owns WinUAE')
+            bench.boot_guest(template, disk, shared, work / 'calibration.uae', 300, guest=guest)
     bench.verify_volumes(shared)
     if bench.sha256(args.image) != image_digest:
         raise RuntimeError('The source IDE image changed during calibration')
@@ -61,7 +64,6 @@ def main():
         report[direction] = dict(bytes=size, ticks=ticks, checksum=checksum, mib_per_second=mib_per_second)
         print(f'{direction}: {mib_per_second:.3f} MiB/s ({size} bytes, {ticks} ticks, checksum {checksum})')
     (work / 'calibration.json').write_text(json.dumps(report, indent=2) + '\n', encoding='ascii')
-    disk.unlink()
 
 
 if __name__ == '__main__':

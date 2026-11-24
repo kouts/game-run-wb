@@ -349,7 +349,7 @@ static BOOL checkNarrowPanes(struct IOStdReq *io, struct Screen *screen, const s
 	if (!dragPreviewHorizontally(io, screen, divider, middle, initial->left + initial->width - 12))
 		return FALSE;
 	Delay(15);
-	if (!click(io, screen, initial->left + 40, initial->top + initial->borderTop + NATIVE_FIRST_ROW) ||
+	if (!click(io, screen, initial->left + 40, nativeFirstRowY(initial)) ||
 	    !expectTitle(screen, "iGame - A Screenshot") || !expectPreview("image"))
 		return FALSE;
 	if (!readPaneWidths(initial, &panes) || !checkSeparatedPanes(&panes))
@@ -373,7 +373,7 @@ static BOOL checkNarrowPanes(struct IOStdReq *io, struct Screen *screen, const s
 		return FALSE;
 	}
 	if (!click(io, screen, narrow.left + 40,
-		   narrow.top + narrow.borderTop + NATIVE_FIRST_ROW + 3 * (narrow.fontHeight + 3)) ||
+		   nativeFirstRowY(&narrow) + 3 * nativeRowHeight(&narrow)) ||
 	    !expectTitle(screen, "iGame - D Small Screenshot"))
 		return FALSE;
 	struct IBox box;
@@ -414,12 +414,12 @@ static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen, BOOL mui
 	Delay(5);
 	const char *sources[] = { "image", "icon", "default" };
 	WORD x = state.left + state.width / 3;
-	WORD y = state.top + state.borderTop + NATIVE_FIRST_ROW;
+	WORD y = nativeFirstRowY(&state);
 	for (int i = 0; i < sizeof(sources) / sizeof(sources[0]); i++)
 	{
 		BOOL selected = mui ?
 			press(io, IECLASS_RAWKEY, 0x4d, FALSE) && press(io, IECLASS_RAWKEY, 0x4d, TRUE) :
-			click(io, screen, x, y + i * (state.fontHeight + 3));
+			click(io, screen, x, y + i * nativeRowHeight(&state));
 		if (!selected || !expectPreview(sources[i]))
 			return FALSE;
 		if (!mui && !recordPreviewPixels(screen, sources[i], sources[i], NULL))
@@ -428,8 +428,8 @@ static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen, BOOL mui
 	puts(mui ? "PASS: MUI attached the screenshot, icon and installed fallback images" :
 		"PASS: preview drew the scaled file, icon, and installed fallback");
 	if (!(mui ? checkMuiSmallPreview(io, screen) :
-	    checkReselectedPreviewAssets(io, screen, x, y, state.fontHeight + 3) &&
-	    checkPreviewReplacement(io, screen, x, y, state.fontHeight + 3) &&
+	    checkReselectedPreviewAssets(io, screen, x, y, nativeRowHeight(&state)) &&
+	    checkPreviewReplacement(io, screen, x, y, nativeRowHeight(&state)) &&
 	    checkNarrowPanes(io, screen, &state)))
 		return FALSE;
 	if (!pressMenuKey(io, 0x10))

@@ -16,9 +16,6 @@
 struct IntuitionBase *IntuitionBase;
 struct GfxBase *GfxBase;
 
-/* Offsets from the window's top border on the baseline guest. */
-enum { NATIVE_FIRST_ROW = 64, NATIVE_LIST_HEADER = 43, NATIVE_CHOOSER = 26,
-	NATIVE_WIDTH = 567, NATIVE_HEIGHT = 367 };
 enum { KEY_QUIT = 0x10, KEY_SCAN = 0x13, KEY_RETURN = 0x44 };
 
 struct WindowState
@@ -32,6 +29,33 @@ struct WindowState
 	char ownerName[144];
 	char title[144];
 };
+
+/* Measured on Topaz 8 and on the previous 11-pixel Workbench font. */
+static BOOL nativeLayoutCalibrated(const struct WindowState *state)
+{
+	return state->width == 567 && ((state->fontHeight == 8 && state->height == 358) ||
+		(state->fontHeight == 11 && state->height == 367));
+}
+
+static WORD nativeFirstRowY(const struct WindowState *state)
+{
+	return state->top + state->borderTop + (state->fontHeight == 8 ? 50 : 64);
+}
+
+static WORD nativeRowHeight(const struct WindowState *state)
+{
+	return state->fontHeight == 8 ? 8 : state->fontHeight + 3;
+}
+
+static WORD nativeHeaderY(const struct WindowState *state)
+{
+	return state->top + state->borderTop + (state->fontHeight == 8 ? 37 : 43);
+}
+
+static WORD nativeChooserY(const struct WindowState *state)
+{
+	return state->top + state->borderTop + (state->fontHeight == 8 ? 23 : 26);
+}
 
 static BOOL snapshotWindow(struct Screen *screen, struct WindowState *state, const char *requester)
 {
@@ -390,7 +414,7 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	Delay(25);
 	WORD x = window.left + window.width / 3;
-	WORD y = window.top + window.borderTop + NATIVE_FIRST_ROW;
+	WORD y = nativeFirstRowY(&window);
 	if (!doubleClick(io, screen, x, y))
 		return FALSE;
 
@@ -457,7 +481,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	if (!strcmp(mode, "packaged-launch") && !exercisePackagedGuide(io, screen, &main))
 		return FALSE;
 	WORD x = main.left + main.width / 3;
-	WORD y = main.top + main.borderTop + NATIVE_FIRST_ROW;
+	WORD y = nativeFirstRowY(&main);
 	if (mui)
 	{
 		/* Startup puts the keyboard focus on the game list. */
@@ -539,7 +563,7 @@ static BOOL exerciseSort(struct IOStdReq *io, struct Screen *screen, struct Wind
 		{ 77, { 1, 0, 2, 3, 4 }, "year reselected" },
 		{ 35, { 0, 1, 2, 3, 4 }, "title reselected" }
 	};
-	WORD headingY = state->top + state->borderTop + NATIVE_LIST_HEADER;
+	WORD headingY = nativeHeaderY(state);
 	WORD rowX = state->left + state->width / 3;
 	for (int i = 0; i < sizeof(steps) / sizeof(steps[0]); i++)
 	{
@@ -598,7 +622,7 @@ static BOOL chooseGroup(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *state, enum GroupIndex previous, enum GroupIndex next)
 {
 	return choosePopup(io, screen, state->left + state->width / 4,
-		state->top + state->borderTop + NATIVE_CHOOSER, state->fontHeight + 3, previous, next);
+		nativeChooserY(state), state->fontHeight + 3, previous, next);
 }
 
 static BOOL moveWindowDown(struct IOStdReq *io, struct Screen *screen, struct WindowState *state)
@@ -622,7 +646,7 @@ static BOOL exerciseFavourites(struct IOStdReq *io, struct Screen *screen, struc
 	WORD firstRow, WORD rowHeight)
 {
 	WORD x = state->left + state->width / 3;
-	WORD headingY = state->top + state->borderTop + NATIVE_LIST_HEADER;
+	WORD headingY = nativeHeaderY(state);
 	const char *dune = "iGame - Dune [1]";
 	const char *duneII = "iGame - Dune II";
 	const char *all[] = { "iGame - Alpha Mission", dune, "iGame - Beta Arcade", "iGame - Dune Arcade", duneII };
@@ -683,7 +707,7 @@ static BOOL expectHistoryRows(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *state, WORD rowHeight, const char *const *titles)
 {
 	WORD rowX = state->left + state->width / 3;
-	WORD rowY = state->top + state->borderTop + NATIVE_FIRST_ROW;
+	WORD rowY = nativeFirstRowY(state);
 	char expected[144] = "iGame";
 	for (; *titles; titles++, rowY += rowHeight)
 	{
@@ -724,7 +748,7 @@ static BOOL exercisePlayHistory(struct IOStdReq *io, struct Screen *screen, stru
 	for (int i = 0; i < sizeof(states) / sizeof(states[0]); i++)
 	{
 		if (i == 3 && !click(io, screen, nativeHeaderX(state, 77),
-		                    state->top + state->borderTop + NATIVE_LIST_HEADER))
+		                    nativeHeaderY(state)))
 			return FALSE;
 		if (group != states[i].group && !chooseGroup(io, screen, state, group, states[i].group))
 			return FALSE;
@@ -780,11 +804,11 @@ static BOOL recordNativeRows(struct IOStdReq *io, struct Screen *screen,
 	char titles[5][128];
 	char previous[144] = "iGame";
 	WORD x = window->left + window->width / 3;
-	WORD y = window->top + window->borderTop + NATIVE_FIRST_ROW;
+	WORD y = nativeFirstRowY(window);
 	int count;
 	if (!expectTitle(screen, previous))
 		return FALSE;
-	for (count = 0; count < sizeof(titles) / sizeof(titles[0]); count++, y += window->fontHeight + 3)
+	for (count = 0; count < sizeof(titles) / sizeof(titles[0]); count++, y += nativeRowHeight(window))
 	{
 		if (!click(io, screen, x, y))
 			return FALSE;
@@ -873,12 +897,12 @@ static BOOL exerciseParity(struct IOStdReq *io, struct Screen *screen, BOOL mui,
 	if (!mui && compareChipset && !moveWindowDown(io, screen, &state))
 		return FALSE;
 	WORD playersX = nativeHeaderX(&state, 92);
-	WORD headerY = state.top + state.borderTop + NATIVE_LIST_HEADER;
+	WORD headerY = nativeHeaderY(&state);
 	WORD genreX = state.left + state.width - 52;
 	WORD chipsetX = genreX;
-	WORD chipsetY = state.top + state.borderTop + NATIVE_CHOOSER;
-	WORD firstGenreY = state.top + state.borderTop + NATIVE_FIRST_ROW;
-	WORD genreHeight = state.fontHeight + 3;
+	WORD chipsetY = nativeChooserY(&state);
+	WORD firstGenreY = nativeFirstRowY(&state);
+	WORD genreHeight = nativeRowHeight(&state);
 	WORD queryX = state.left + state.width / 3;
 	WORD queryY = state.top + state.borderTop + 8;
 	WORD groupX = 0, groupY = 0;
@@ -909,7 +933,7 @@ static BOOL exerciseParity(struct IOStdReq *io, struct Screen *screen, BOOL mui,
 		chipsetX = state.left + x[4] + 12;
 		chipsetY = state.top + y[4] + height[4] / 2;
 	}
-	else if (state.width != NATIVE_WIDTH || state.height != NATIVE_HEIGHT || state.fontHeight != 11)
+	else if (!nativeLayoutCalibrated(&state))
 	{
 		printf("FAIL: filter calibration mismatch: %dx%d, font height %d\n",
 		       state.width, state.height, state.fontHeight);
@@ -1026,7 +1050,7 @@ static BOOL exercisePackagedGuide(struct IOStdReq *io, struct Screen *screen, co
 			if (parent &&
 			    (!moveGuideInDepth(screen, guide.title, FALSE) ||
 			     !doubleClick(io, screen, parent->left + parent->width / 3,
-			      parent->top + parent->borderTop + NATIVE_FIRST_ROW) ||
+			      nativeFirstRowY(parent)) ||
 			     !press(io, IECLASS_RAWKEY, 0x4d, FALSE) ||
 			     !press(io, IECLASS_RAWKEY, 0x4d, TRUE) ||
 			     !moveGuideInDepth(screen, guide.title, TRUE)))
@@ -1090,25 +1114,25 @@ static BOOL checkListHighlights(struct IOStdReq *io, struct Screen *screen,
 	if (!movePointer(io, screen, titleX, titleY))
 		return FALSE;
 	Delay(10);
-	/* Read the blank part of each row with the pointer out of the way. */
-	LONG genreBackground = ReadPixel(raster, genreX, strategyY + 4);
+	/* Sample the row centre with the pointer out of the way. */
+	LONG genreBackground = ReadPixel(raster, genreX, strategyY);
 	if (!click(io, screen, genreX, strategyY) || !movePointer(io, screen, titleX, titleY))
 		return FALSE;
 	Delay(10);
-	LONG genreHighlight = ReadPixel(raster, genreX, strategyY + 4);
+	LONG genreHighlight = ReadPixel(raster, genreX, strategyY);
 
-	LONG gameBackground = ReadPixel(raster, gameX, firstRow + 4);
+	LONG gameBackground = ReadPixel(raster, gameX, firstRow);
 	if (!click(io, screen, gameX, firstRow) || !expectTitle(screen, "iGame - Dune [1]") ||
 	    !movePointer(io, screen, titleX, titleY))
 		return FALSE;
 	Delay(10);
-	LONG gameHighlight = ReadPixel(raster, gameX, firstRow + 4);
+	LONG gameHighlight = ReadPixel(raster, gameX, firstRow);
 
 	if (!click(io, screen, gameX, searchY))
 		return FALSE;
 	Delay(10);
-	LONG gameUnfocused = ReadPixel(raster, gameX, firstRow + 4);
-	LONG genreUnfocused = ReadPixel(raster, genreX, strategyY + 4);
+	LONG gameUnfocused = ReadPixel(raster, gameX, firstRow);
+	LONG genreUnfocused = ReadPixel(raster, genreX, strategyY);
 	BOOL gameVisible = gameBackground >= 0 && gameHighlight >= 0 && gameUnfocused >= 0 &&
 		gameBackground != gameHighlight && gameBackground != gameUnfocused;
 	BOOL genreVisible = genreBackground >= 0 && genreHighlight >= 0 && genreUnfocused >= 0 &&
@@ -1207,18 +1231,21 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		return TRUE;
 	}
 
-	/* The coordinates below were measured on the dedicated 3.2.2.1 guest. */
-	if (state.width != NATIVE_WIDTH || state.height != NATIVE_HEIGHT || state.fontHeight != 11)
+	/* Only drive the calibrated native layouts below. */
+	if (!nativeLayoutCalibrated(&state))
 	{
-		printf("FAIL: guest calibration mismatch: %dx%d, font height %d (expected %dx%d, 11)\n",
-		       state.width, state.height, state.fontHeight, NATIVE_WIDTH, NATIVE_HEIGHT);
+		printf("FAIL: guest calibration mismatch: %dx%d, font height %d\n",
+		       state.width, state.height, state.fontHeight);
 		return FALSE;
 	}
 
-	WORD x = state.left + state.width / 3;
+	WORD x = state.left + state.width / 4;
 	WORD searchY = state.top + state.borderTop + 8;
-	WORD firstRow = state.top + state.borderTop + NATIVE_FIRST_ROW;
-	WORD rowHeight = state.fontHeight + 3;
+	WORD firstRow = nativeFirstRowY(&state);
+	WORD rowHeight = nativeRowHeight(&state);
+	if (!click(io, screen, x, state.top + state.borderTop / 2))
+		return FALSE;
+	Delay(5);
 
 	if (!strcmp(mode, "sort"))
 		return exerciseSort(io, screen, &state, firstRow, rowHeight);
@@ -1385,9 +1412,9 @@ static BOOL exerciseEditedList(struct IOStdReq *io, struct Screen *screen, BOOL 
 	if (!snapshot(screen, &state))
 		return FALSE;
 	WORD x = state.left + state.width / 3;
-	WORD y = state.top + state.borderTop + NATIVE_FIRST_ROW;
+	WORD y = nativeFirstRowY(&state);
 	if (!click(io, screen, x, y) || !expectTitle(screen, "iGame - added") ||
-	    !click(io, screen, x, y + state.fontHeight + 3) || !expectTitle(screen, "iGame - renamed") ||
+	    !click(io, screen, x, y + nativeRowHeight(&state)) || !expectTitle(screen, "iGame - renamed") ||
 	    !pressMenuKey(io, 0x25) || !expectTitle(screen, "iGame") ||
 	    !click(io, screen, x, y) || !expectTitle(screen, "iGame - edited"))
 		return FALSE;
@@ -1401,7 +1428,7 @@ static BOOL exerciseDisplayRestart(struct IOStdReq *io, struct Screen *screen)
 	if (!expectTitle(screen, "iGame") || !expectPreview("hidden") || !snapshot(screen, &state))
 		return FALSE;
 	Delay(25);
-	if (!click(io, screen, state.left + state.width - 52, state.top + state.borderTop + NATIVE_FIRST_ROW) ||
+	if (!click(io, screen, state.left + state.width - 52, nativeFirstRowY(&state)) ||
 	    !expectTitle(screen, "iGame - Slave Header Title"))
 		return FALSE;
 	puts("PASS: after restart the side panel was hidden and the game list used its space");

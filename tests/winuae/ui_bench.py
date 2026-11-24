@@ -126,6 +126,8 @@ def main():
     parser.add_argument('--rows', required=True, type=int, choices=(1000, 3000))
     parser.add_argument('--check-raster', action='store_true', help='check rendered list states after timing')
     parser.add_argument('--timeout', type=int, default=300)
+    parser.add_argument('--keep-artifacts', action='store_true',
+                        help='keep the disposable guest disk after WinUAE exits')
     args = parser.parse_args()
     template = args.profile.read_bytes().decode('cp1252')
     bench.render_profile(template, 'DUMMY', 'DUMMY')
@@ -143,12 +145,14 @@ def main():
     else:
         smoke.build_probe(shared, 'native-input')
     disk = output / 'guest.hdf'
-    bench.prepare_image(args.image, disk, args.probe, shared, output / 'startup-sequence')
-    install_fixture(disk, shared)
-    with smoke.runner_lock():
-        if smoke.winuae_is_running():
-            raise RuntimeError('Another process owns WinUAE')
-        bench.boot_guest(template, disk, shared, output / 'bench.uae', args.timeout, expect_app=True)
+    with bench.disposable_disk(disk, args.keep_artifacts) as guest:
+        bench.prepare_image(args.image, disk, args.probe, shared, output / 'startup-sequence')
+        install_fixture(disk, shared)
+        with smoke.runner_lock():
+            if smoke.winuae_is_running():
+                raise RuntimeError('Another process owns WinUAE')
+            bench.boot_guest(template, disk, shared, output / 'bench.uae', args.timeout,
+                             expect_app=True, guest=guest)
     bench.verify_volumes(shared)
     expected = f'UI_VERIFIED {args.rows} exact row IDs, empty selection after rebuilds, 12 timed moves'
     driver_log = (shared / 'ui-driver.log').read_text(encoding='ascii').splitlines()
@@ -168,7 +172,6 @@ def main():
                   fixture_sha256={name: bench.sha256(shared / name) for name in assets},
                   versions=(shared / 'versions.txt').read_text(encoding='latin-1').strip())
     (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='ascii')
-    disk.unlink()
     print('PASS: exact UI rows, selection, previews and saved CSV; see report.json')
 
 

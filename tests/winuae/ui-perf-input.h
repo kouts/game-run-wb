@@ -84,13 +84,21 @@ static BOOL exerciseUiSearch(struct IOStdReq *io, struct Screen *screen, struct 
 		checkUiRows(reply, "", GROUP_ALL, total);
 }
 
+static BOOL chooseUiGroup(struct IOStdReq *io, struct Screen *screen, const struct WindowState *window,
+	struct MsgPort *reply, enum GroupIndex previous, enum GroupIndex next)
+{
+	return requestUiPerf(reply, UI_PERF_STATE, 0) &&
+		choosePopup(io, screen, uiPerfRequest.groupX, uiPerfRequest.groupY,
+			window->fontHeight + 3, previous, next);
+}
+
 static BOOL exerciseUiGroups(struct IOStdReq *io, struct Screen *screen, const struct WindowState *window,
 	struct MsgPort *reply, ULONG total)
 {
 	for (unsigned int i = 0; i < 2; i++)
-		if (!chooseGroup(io, screen, window, GROUP_ALL, GROUP_FAVOURITES) ||
+		if (!chooseUiGroup(io, screen, window, reply, GROUP_ALL, GROUP_FAVOURITES) ||
 		    !checkUiRows(reply, "", GROUP_FAVOURITES, total / 4) ||
-		    !chooseGroup(io, screen, window, GROUP_FAVOURITES, GROUP_ALL) ||
+		    !chooseUiGroup(io, screen, window, reply, GROUP_FAVOURITES, GROUP_ALL) ||
 		    !checkUiRows(reply, "", GROUP_ALL, total))
 			return FALSE;
 	return TRUE;
@@ -115,6 +123,18 @@ static BOOL exerciseUiMoves(struct IOStdReq *io, struct Screen *screen, struct M
 	return TRUE;
 }
 
+static BOOL selectUiFirstRow(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *window, struct MsgPort *reply, ULONG total)
+{
+	if (!requestUiPerf(reply, UI_PERF_LIST_BOX, 0))
+		return FALSE;
+	const WORD x = uiPerfRequest.listX + uiPerfRequest.listW / 4;
+	/* One column header and half a row below the list border. */
+	const WORD y = uiPerfRequest.listY + 2 + (window->fontHeight + 3) * 3 / 2;
+	return click(io, screen, x, y) &&
+		waitUiState(reply, "", GROUP_ALL, total, 1, UI_DEFAULT_PICTURE);
+}
+
 #include "ui-list-raster-input.h"
 
 static BOOL exerciseUiPerf(struct IOStdReq *io, struct Screen *screen, ULONG total, BOOL raster)
@@ -126,12 +146,9 @@ static BOOL exerciseUiPerf(struct IOStdReq *io, struct Screen *screen, ULONG tot
 	if (!reply)
 		return FALSE;
 	BOOL passed = FALSE;
-	const WORD x = window.left + window.width / 3;
-	const WORD firstRow = window.top + window.borderTop + NATIVE_FIRST_ROW;
 	if (!checkUiRows(reply, "", GROUP_ALL, total) ||
 	    !exerciseUiSearch(io, screen, reply, total) ||
-	    !click(io, screen, x, firstRow) ||
-	    !waitUiState(reply, "", GROUP_ALL, total, 1, UI_DEFAULT_PICTURE) ||
+	    !selectUiFirstRow(io, screen, &window, reply, total) ||
 	    !exerciseUiMoves(io, screen, reply, total))
 		goto done;
 	puts("UI_WARMUP verified");
@@ -143,8 +160,7 @@ static BOOL exerciseUiPerf(struct IOStdReq *io, struct Screen *screen, ULONG tot
 	if (!requestUiPerf(reply, UI_PERF_BEGIN, UI_GROUPS) ||
 	    !exerciseUiGroups(io, screen, &window, reply, total) ||
 	    !requestUiPerf(reply, UI_PERF_END, UI_GROUPS) ||
-	    !click(io, screen, x, firstRow) ||
-	    !waitUiState(reply, "", GROUP_ALL, total, 1, UI_DEFAULT_PICTURE) ||
+	    !selectUiFirstRow(io, screen, &window, reply, total) ||
 	    !requestUiPerf(reply, UI_PERF_BEGIN, UI_NAVIGATION))
 		goto done;
 	for (unsigned int i = 0; i < 2; i++)
