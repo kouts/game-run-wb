@@ -1002,7 +1002,7 @@ static BOOL exerciseParity(struct IOStdReq *io, struct Screen *screen, BOOL mui,
 			return FALSE;
 		if (chipset != steps[i].chipset &&
 		    !(mui ? chooseMuiChipset(io, screen, chipsetX, chipsetY, chipset, steps[i].chipset) :
-			    choosePopup(io, screen, chipsetX, chipsetY, genreHeight, chipset, steps[i].chipset)))
+			    choosePopup(io, screen, chipsetX, chipsetY, state.fontHeight + 3, chipset, steps[i].chipset)))
 			return FALSE;
 		genre = steps[i].genre;
 		chipset = steps[i].chipset;

@@ -1,14 +1,18 @@
 /* Guest input for comparing Enter-triggered and live search against MUI. */
 
-static BOOL searchParityKey(struct IOStdReq *io, struct Screen *screen,
-	WORD x, WORD y, UWORD code)
+static BOOL searchFocusedKey(struct IOStdReq *io, UWORD code)
 {
-	if (!click(io, screen, x, y) ||
-	    !press(io, IECLASS_RAWKEY, code, FALSE) || !press(io, IECLASS_RAWKEY, code, TRUE))
+	if (!press(io, IECLASS_RAWKEY, code, FALSE) || !press(io, IECLASS_RAWKEY, code, TRUE))
 		return FALSE;
 	/* Allow the native tick and MUI notification to settle before observing rows. */
 	Delay(30);
 	return TRUE;
+}
+
+static BOOL searchParityKey(struct IOStdReq *io, struct Screen *screen,
+	WORD x, WORD y, UWORD code)
+{
+	return click(io, screen, x, y) && searchFocusedKey(io, code);
 }
 
 static BOOL recordSearchParity(struct IOStdReq *io, struct Screen *screen,
@@ -144,6 +148,26 @@ static BOOL exerciseSearchParity(struct IOStdReq *io, struct Screen *screen, BOO
 		Delay(30);
 		if (!recordSearchParity(io, screen, &main, "group", mui))
 			return FALSE;
+		if (!mui)
+		{
+			static const char *const refinedTitles[] = { "Dune II", NULL };
+			if (!chooseGroup(io, screen, &main, GROUP_FAVOURITES, GROUP_ALL) ||
+			    /* Submit "dunx", which matches no rows. */
+			    !searchParityKey(io, screen, queryX, queryY, 0x32) || /* x */
+			    !searchFocusedKey(io, 0x44) || /* Return */
+			    /* Keep the search focused while changing the query to "dune ". */
+			    !searchFocusedKey(io, 0x41) || /* Backspace */
+			    !searchFocusedKey(io, 0x12) || /* e */
+			    !searchFocusedKey(io, 0x40) || /* Space */
+			    !searchFocusedKey(io, 0x44)) /* Return */
+				return FALSE;
+			if (!expectHistoryRows(io, screen, &main, nativeRowHeight(&main), refinedTitles))
+			{
+				puts("FAIL: editing and submitting again after Return did not show only Dune II");
+				return FALSE;
+			}
+			puts("PASS: editing and submitting again after Return showed only Dune II");
+		}
 	}
 	puts("PASS: search interaction stages recorded");
 	return click(io, screen, main.left + 8, main.top + main.borderTop / 2);

@@ -23,22 +23,23 @@ By Giannis Koutsaftakis
 @{" Repositories                  " LINK "REPOS" 0}
 @{" igame.data files              " LINK "IGDATA" 0}
 @{" Troubleshooting               " LINK "TROUBLE" 0}
+@{" Credits and license           " LINK "CREDITS" 0}
 @ENDNODE
 
 @NODE "INTR" "About iGame 68K"
 @{lindent 3}
-iGame 68K helps you find and launch games and demos already installed on your Amiga. Scan drawers for WHDLoad games or add standalone executables yourself. You can search the resulting library, filter it by genre or chipset, preview games, and keep track of favourites and recently played titles.
+iGame 68K helps you find and launch the games and demos installed on your Amiga. Scan drawers for WHDLoad games or add standalone executables yourself. Search the library, filter it by genre or chipset, preview games, and keep track of favourites and recently played titles.
 
-iGame 68K was created to remove the original iGame's dependency on MUI (Magic User Interface) by using ReAction, the graphical toolkit supplied with AmigaOS 3.2. It builds on iGame by Emmanuel Vasilakis and its contributors and keeps compatibility with game lists, repositories, genres, and preferences from iGame 2.x. iGame 68K is licensed under the GPL, version 3 or later (see LICENSE in the installation drawer).
+iGame 68K is a port of iGame, a launcher for WHDLoad games. Its windows use ReAction, the interface toolkit supplied with AmigaOS 3.2. It reads game lists, repositories, genres, and preferences from iGame 2.x.
 
 To bring over your library and settings, see @{"Install and move your library" LINK "INST" 0}.
 @ENDNODE
 
 @NODE "REQS" "Requirements"
 @{lindent 3}
-Use classic AmigaOS 3.2 or later. Use iGame on a 68020, 68030, 68040, or 68060. Use iGame.000 on a 68000, such as a stock A500, A600, or A2000.
+iGame 68K requires classic AmigaOS 3.2.2 or later. This is the earliest version verified to show the game list correctly. On AmigaOS 3.2 without updates, the game list can appear blank. Use iGame on a 68020, 68030, 68040, or 68060. Use iGame.000 on a 68000, such as a stock A500, A600, or A2000.
 
-The default build has passed startup checks on an A1200 in WinUAE with AmigaOS 3.2 and 3.2.2.1.
+The iGame executable has passed startup checks on an A1200 in WinUAE with AmigaOS 3.2.2.1.
 
 Use Amiga LhA to extract the archive. To play WHDLoad games and demos, install WHDLoad separately and put the WHDLoad command in C: so iGame can find it.
 
@@ -62,13 +63,13 @@ Keep iGame.info, iGame.guide, igame.iff, genres, and the Catalogs drawer beside 
 
 @{b}Bring over an existing library@{ub}
 
-Install iGame 68K in its own drawer. Before starting it, copy the following files from your old iGame drawer.
+Install iGame 68K in its own drawer. Before you start it, copy these files from your old iGame drawer.
 
 @{lindent 6}
 * gameslist.csv holds your games, favourites, hidden entries, and play history.
 * repos.prefs holds the paths to your game drawers.
-* genres contains your list of genres.
-* igame.prefs contains drawer-local settings, when present.
+* genres holds your list of genres.
+* igame.prefs holds drawer-local settings, when present.
 @{lindent 3}
 
 Both editions read ENVARC:igame.prefs before the copy in their own drawer. Changes saved to ENVARC: can affect both editions.
@@ -78,7 +79,7 @@ Both editions read ENVARC:igame.prefs before the copy in their own drawer. Chang
 @{lindent 3}
 1. Open @{b}Preferences > Repositories...@{ub}.
 2. Choose @{b}Add drawer...@{ub} and confirm each drawer that holds your installed WHDLoad games or demos. Use @{b}Add by path...@{ub} to enter an Amiga assign or an offline volume.
-3. Choose Save to remember these locations.
+3. Choose @{b}Save@{ub} to remember these locations.
 4. Open @{b}Actions > Scan Repositories@{ub}. iGame searches those drawers and their subdirectories for .slave files. The status line shows the current drawer during the scan and returns to the game count when the list refreshes. If the repository list is empty, iGame asks for a drawer to scan once.
 5. Double-click a title to start it. You can also select the row and press Return while the game list has focus.
 
@@ -89,7 +90,7 @@ For a standalone Amiga game or demo, open @{b}Actions > Add game...@{ub}. Enter 
 @{lindent 3}
 When iGame opens, wait for the saved list to load and the game count to appear at the bottom of the window.
 
-Type in the Filter field to find a title. Live search starts after three characters and ignores case. Turn on @{b}Use enter to filter@{ub} in Settings if you prefer to apply your search with Return. Clear the Filter field to see all titles in the current group, genre, and chipset.
+Type in the Filter field to find a title. Live search starts after three characters and ignores case. Turn on @{b}Use enter to filter@{ub} in Settings if you prefer to apply your search with Return. The field stays focused after Return so you can keep typing. Clear the Filter field to see all titles in the current group, genre, and chipset.
 
 Use the group selector above the list to show All games, Favourites, Last Played, Most Played, or Never Played. The chipset and genre selectors narrow the list further. Select All chipsets or All genres to clear the corresponding filter. The count at the bottom reflects the visible games.
 
@@ -131,7 +132,7 @@ Select a game and open @{b}Game > Information...@{ub}. This dialog shows details
 
 Edit the title or genre, mark the game as a favourite, or hide it. Choose Save to apply the changes or Cancel to discard them. To find a hidden game and restore it, choose @{b}Actions > Show hidden entries@{ub}, open Information for the title, and clear its hidden status.
 
-If the game has database IDs in igame.data and OpenURL is available, links to Lemon Amiga, Hall of Light, or Pouet appear here.
+If the game has database IDs in igame.data and OpenURL is installed, links to Lemon Amiga, Hall of Light, or Pouet appear here.
 @ENDNODE
 
 @NODE "PROPS" "Game properties"
@@ -148,15 +149,15 @@ Choose Save to apply your edits. Choose Cancel or press Escape to close the dial
 Open @{b}Preferences > Settings...@{ub}.
 
 @{lindent 6}
-* Hide Screenshots turns off previews. For visible previews, choose 160x128, 320x256, or enter custom dimensions.
+* @{b}Hide Screenshots@{ub} turns off previews. For visible previews, choose 160x128, 320x256, or enter custom dimensions.
 * @{b}Titles From:@{ub} lets you choose Slave Contents or Directories. Enable @{b}No Smart Spaces@{ub} to keep directory names as written. Enable @{b}Prefer igame.data@{ub} to let game metadata supply the title.
-* Save stats on exit delays writing play statistics until iGame exits.
+* @{b}Save stats on exit@{ub} delays writing play statistics until iGame exits. A session spent browsing or searching closes without rewriting the game list.
 * @{b}Use enter to filter@{ub} waits for Return before applying a non-empty search.
 * @{b}Hide side panel (Save and restart)@{ub} takes effect after you save the setting and restart iGame.
 * @{b}Display favourites on start@{ub} opens the Favourites group when you launch iGame.
 @{lindent 3}
 
-Save applies and writes the settings. Use applies them for this session. Cancel discards the edits.
+@{b}Save@{ub} applies the settings and stores them. @{b}Use@{ub} applies them for this session only. @{b}Cancel@{ub} discards your changes.
 
 iGame looks for ENVARC:igame.prefs first and uses PROGDIR:igame.prefs as a fallback. It also tries to save settings in ENVARC: before falling back to its own drawer.
 @ENDNODE
@@ -194,7 +195,7 @@ With @{b}Prefer igame.data@{ub} enabled, iGame can use title when it scans the g
 @NODE "TROUBLE" "Troubleshooting"
 @{lindent 3}
 @{b}iGame does not open@{ub}
-Run the executable for your CPU from Shell to see any startup errors. Check that you are running classic AmigaOS 3.2 or later.
+Run the executable for your CPU from Shell to see any startup errors. Check that the Amiga runs classic AmigaOS 3.2.2 or later.
 
 @{b}Games are missing from the list@{ub}
 Clear the Filter field and choose All games, All chipsets, and All genres. If a game still does not appear after a scan, check that its volume is mounted, the repository drawer is readable, and the WHDLoad .slave file is present. Use @{b}Actions > Add game...@{ub} for a standalone executable.
@@ -204,4 +205,11 @@ Check that WHDLoad is installed in C: and that the game still exists in the draw
 
 @{b}Help or screenshots are missing@{ub}
 Check that iGame.guide and igame.iff are next to the executable. If you use your own screenshots, check that MultiView can open them.
+@ENDNODE
+
+@NODE "CREDITS" "Credits and license"
+@{lindent 3}
+iGame 68K is by Giannis Koutsaftakis. It is based on iGame by Emmanuel Vasilakis and its contributors, and the source keeps their copyright notices.
+
+iGame 68K is licensed under the GPL, version 3 or later. See LICENSE in the installation drawer.
 @ENDNODE

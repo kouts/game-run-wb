@@ -54,7 +54,7 @@ compdb:
 	$(PYTHON) scripts/host-tests.py compdb $(if $(filter native,$(COMPDB_SCOPE)),--native)
 
 doctor:
-	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/doctor.py $(if $(filter guest,$(DOCTOR_SCOPE)),--guest)
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/doctor.py $(addprefix --,$(filter guest mui,$(DOCTOR_SCOPE)))
 
 smoke:
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tests/winuae/smoke.py $(SMOKE_ARGS)

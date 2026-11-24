@@ -8,10 +8,16 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 FIXTURE = TESTS / 'fixtures/native-gameslist.csv'
+LEGACY_FIXTURE = TESTS / 'fixtures/legacy-v2.6.1/gameslist.csv'
 MUI_REFERENCE = '83aff5ba5dc07d47e19200b43bc0789a7c19bf05'
 CURRENT_MUI = 'e259a65b23a5b76d311b5e5b2ced53f18a113236'
 PREVIOUS_RELEASE = '08454715cfca2df480677f739639b2158c2ea8a5'
 
+SEARCH_CHECKS = ('live-search', 'enter-search')
+ROW_FIXTURES = {
+    'live-search': 'search', 'enter-search': 'search', 'hidden-view': 'native',
+    'genre': 'genre', 'chipset': 'chipset',
+}
 FIXTURES = {
     'sort': 'sort', 'favourites': 'favourites', 'play-history': 'play-history',
     'game-edit': 'game-edit', 'desktop': 'game-edit', 'game-information': 'game-edit',
@@ -19,8 +25,7 @@ FIXTURES = {
     'skipped-rows': 'skipped-rows',
     'real-icon': 'real-icon', 'real-whdload': 'real-icon', 'preview': 'preview',
     'joystick': 'joystick', 'joystick-autosense': 'joystick',
-    'live-search': 'search', 'enter-search': 'search', 'hidden-view': 'native',
-    'genre': 'genre', 'chipset': 'chipset',
+    **ROW_FIXTURES, 'search-suite': 'search',
 }
 
 
@@ -56,9 +61,9 @@ def plan_guest(options, **overrides):
         mode = (f'{frontend}-launch', args.launch)
         if args.workbench_start:
             mode += ('workbench-start',)
-    elif args.compare:
-        mode = (f'{"mui" if args.mui else "native"}-{args.compare}',)
-    elif args.previous_release and args.native:
+    elif args.compare or args.workflow in ROW_FIXTURES:
+        mode = (f'{"mui" if args.mui else "native"}-{args.compare or args.workflow}',)
+    elif args.native and (args.previous_release or args.workflow == 'legacy-import'):
         mode = ('legacy-load',)
     elif packaged and not args.workflow:
         mode = ('package-empty-workbench' if args.workbench_start else 'package-empty',)
@@ -84,11 +89,13 @@ def plan_guest(options, **overrides):
         return GuestPlan('window-probe', args, BuildInput('probe'), ('window-probe',), 'probe')
 
     name = args.compare or args.workflow or args.launch or (mode[0] if mode else 'window')
-    if args.fixture is None or name in FIXTURES:
+    if name == 'legacy-import':
+        args.fixture = LEGACY_FIXTURE
+    elif args.fixture is None or name in FIXTURES:
         fixture_name = FIXTURES.get(name, 'native')
         args.fixture = TESTS / f'fixtures/{fixture_name}-gameslist.csv'
-    verification = 'core-suite' if args.workflow == 'core-suite' else 'app'
-    driver = ('native-input',) if verification == 'core-suite' else ('native-input', *mode)
+    verification = args.workflow if args.workflow in ('core-suite', 'search-suite') else 'app'
+    driver = ('native-input', *mode) if verification == 'app' else ('native-input',)
     reference = (PREVIOUS_RELEASE if args.previous_release else MUI_REFERENCE if args.compare
                  else build.revision)
     return GuestPlan(name, args, build, driver, verification, reference)
@@ -103,8 +110,8 @@ def plan_scenarios(args):
         return (plan_guest(args, native=False, mui=True, mui_scan=True),
                 replace(plan_guest(args, native=True, mui=False, mui_scan=False), fixture_from=0))
     if args.workflow == 'game-edit':
-        initial = plan_guest(args)
-        return (initial,
-                replace(plan_guest(args, workflow='edit-reopen'), fixture_from=0),
-                replace(plan_guest(args, native=False, mui=True, workflow='edit-reopen'), fixture_from=0))
+        plans = (plan_guest(args), replace(plan_guest(args, workflow='edit-reopen'), fixture_from=0))
+        if args.check_mui_reopen:
+            plans += (replace(plan_guest(args, native=False, mui=True, workflow='edit-reopen'), fixture_from=0),)
+        return plans
     return (plan_guest(args),)

@@ -1,0 +1,15 @@
+These files are exact copies from guest run run-tn_dsgbg in the passing
+WinUAE scenario scenario-previous-release-gd81fjed, preserved in the local
+winuae-appdata-history.tar.gz archive (SHA-256 below).
+
+iGame v2.6.1 (08454715cfca2df480677f739639b2158c2ea8a5) wrote gameslist.csv
+after a synthetic repository scan. The disposable build wrote igame.prefs
+through v2.6.1's settings_save() after a temporary startup patch enabled
+Start with Favourites. The CPU=000 build ran on Kickstart 47.111 and
+Workbench 47.4.
+
+The host staged repos.prefs and genres in the formats read by v2.6.1. They
+contain a synthetic repository path and a synthetic genre.
+
+Archive SHA-256
+12720320e07d4867d617d1be319a2ccf0413d19163568839d9e81bf2910f5795

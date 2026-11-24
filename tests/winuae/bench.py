@@ -94,6 +94,9 @@ def render_profile(template, disk, shared):
                 raise ValueError(f'Expected one {key} entry with {token}')
             if token == '@DISK@' and not re.search(r',0,0,0,512,0,,ide0_mainboard(?:,|\s*$)', line):
                 raise ValueError(f'{key} must describe a full RDB disk on onboard IDE unit 0')
+            if token == '@DISK@':
+                # Old templates omit the device field. WinUAE still needs its colon before a UNC path.
+                line = line.replace(',@DISK@', ',:@DISK@').replace(',"@DISK@"', ',:"@DISK@"')
             if token == '@CONTROL@' and 'IGAMETEST:' not in line:
                 raise ValueError(f'{key} must describe the IGAMETEST control directory')
             line = line.replace(token, path)

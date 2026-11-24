@@ -21,7 +21,7 @@ from threading import current_thread, main_thread
 import time
 
 from scenarios import (
-    CURRENT_MUI, FIXTURE, MUI_REFERENCE, PREVIOUS_RELEASE, TESTS, plan_scenarios,
+    CURRENT_MUI, FIXTURE, MUI_REFERENCE, PREVIOUS_RELEASE, ROW_FIXTURES, SEARCH_CHECKS, TESTS, plan_scenarios,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,6 +41,7 @@ VBCC = ROOT / 'scripts/run-vbcc.sh'
 CORE_CHECKS = ('window', 'close', 'keyboard', 'hidden')
 MUI_REPO = Path(os.environ.get('IGAME_MUI_REFERENCE', ROOT.parent / 'iGame')).expanduser().resolve()
 PACKAGE_DRAWER = 'iGame-68K'
+LEGACY_FILES = ('gameslist.csv', 'igame.prefs', 'repos.prefs', 'genres')
 PACKAGE_CATALOGS = {
     'french': 'français', 'german': 'deutsch', 'greek': 'greek',
     'italiano': 'italiano', 'portuguese': 'português', 'turkish': 'türkçe',
@@ -152,12 +153,13 @@ def stage_previous_release_input(destination, original):
 
 def verify_package(shared, args):
     drawer = shared / PACKAGE_DRAWER
+    legacy = args.previous_release or args.workflow == 'legacy-import'
     expected = {'iGame', 'iGame.000', 'iGame.info', 'iGame.guide', 'igame.iff', 'genres', 'LICENSE'}
     catalogs = {f'Catalogs/{native}/iGame.catalog': f'build/catalogs/{source}/iGame.catalog'
                 for source, native in PACKAGE_CATALOGS.items()}
     expected.update(catalogs)
-    if args.previous_release:
-        expected.update(('gameslist.csv', 'repos.prefs', 'igame.prefs'))
+    if legacy:
+        expected.update(LEGACY_FILES)
     elif args.launch:
         expected.add('gameslist.csv')
     members = {path.relative_to(drawer).as_posix() for path in drawer.rglob('*') if path.is_file()}
@@ -167,7 +169,7 @@ def verify_package(shared, args):
     inputs = {'iGame': 'build/iGame', 'iGame.000': 'build/iGame.000', 'iGame.info': 'assets/iGame.info',
               'iGame.guide': 'assets/iGame.guide', 'igame.iff': 'assets/igame.iff',
               'LICENSE': 'LICENSE', **catalogs}
-    if not args.previous_release:
+    if not legacy:
         inputs['genres'] = 'assets/genres'
     for name, original in (() if args.archive else inputs.items()):
         if not filecmp.cmp(drawer / name, build / original, shallow=False):
@@ -178,6 +180,14 @@ def verify_package(shared, args):
 def verify_saved_list(shared, args):
     directory = verify_package(shared, args) if args.packaged and args.native else shared
     saved = directory / 'gameslist.csv'
+    if args.workflow == 'legacy-import':
+        for name in LEGACY_FILES:
+            original = args.fixture.with_name(name)
+            imported = directory / name
+            if not imported.is_file() or imported.read_bytes() != original.read_bytes():
+                raise RuntimeError(f'iGame did not preserve the legacy {name} file')
+        print('PASS: ReAction preserved all four legacy files byte for byte')
+        return
     if args.workflow == 'core-suite':
         for check in CORE_CHECKS:
             status = (shared / f'{check}-app-result.txt').read_text(encoding='ascii').strip()
@@ -280,14 +290,15 @@ def verify_saved_list(shared, args):
     if args.workflow == 'real-icon' and not filecmp.cmp(
             SQRXZ / 'Sqrxz.info', shared / 'Sqrxz/Sqrxz.info', shallow=False):
         raise RuntimeError('Game Properties changed the real Sqrxz icon after Cancel')
-    if args.scan or args.mui_scan or args.compare == 'chipset':
+    chipset_scan = (args.compare or args.workflow) == 'chipset'
+    if args.scan or args.mui_scan or chipset_scan:
         expected = saved_rows(original)
         if args.mui:
             # MUI has always stored generated display titles for visible duplicate entries.
             for row in expected:
                 if int(row[0]) > 0 and not row[9] and row[7:9] == ['0', '0']:
                     row[9] = f'{row[1]} [{row[0]}]'[:127]
-        if args.compare == 'chipset':
+        if chipset_scan:
             if not filecmp.cmp(original, shared / 'before-scan.csv', shallow=False):
                 raise RuntimeError('iGame modified the saved game list before the chipset scan')
             for row in expected:
@@ -300,7 +311,12 @@ def verify_saved_list(shared, args):
             raise RuntimeError('Saved scan results did not match the expected game list')
         if (shared / '.igame-save').exists():
             raise RuntimeError('Scan left its temporary save drawer behind')
-    elif not filecmp.cmp(original, saved, shallow=False):
+    else:
+        verify_unchanged_saved_list(original, saved)
+
+
+def verify_unchanged_saved_list(original, saved):
+    if not filecmp.cmp(original, saved, shallow=False):
         raise RuntimeError('iGame modified the saved game list')
 
 
@@ -389,11 +405,19 @@ def remove_old_runs(inputs=()):
         print(f'WARNING: automatic run cleanup could not finish: {exc}', file=sys.stderr)
 
 
+def allocated_run_bytes(work):
+    return sum((Path(directory) / name).lstat().st_blocks * 512
+               for directory, _, names in os.walk(work, followlinks=False)
+               for name in names)
+
+
 def prune_runs(argv):
     parser = argparse.ArgumentParser(prog='smoke.py prune', description='Preview or delete old smoke runs.')
     parser.add_argument('--days', type=int, default=RUN_RETENTION_DAYS,
                         help='minimum age in days (default: %(default)s, 0 for all)')
     parser.add_argument('--delete', action='store_true', help='delete the listed run directories')
+    parser.add_argument('--include-kept', action='store_true',
+                        help='also list runs retained for debugging')
     args = parser.parse_args(argv)
     if args.days < 0:
         parser.error('--days must be zero or greater')
@@ -403,14 +427,19 @@ def prune_runs(argv):
 
     with runner_lock():
         cutoff = time.time() - args.days * 86400
-        runs = sorted(work for created, work in managed_smoke_runs() if created < cutoff)
+        runs = sorted(work for created, work in managed_smoke_runs()
+                      if created < cutoff and (args.include_kept or not (work / KEEP_MARKER).exists()))
         if args.delete and runs and winuae_is_running():
             raise RuntimeError('Close WinUAE before deleting old smoke runs')
+        total = 0
         for work in runs:
+            size = allocated_run_bytes(work)
             if args.delete:
                 shutil.rmtree(work)
-            print(f'{"Removed" if args.delete else "Would remove"} {work}')
-        print(f'{len(runs)} smoke run(s) {"removed" if args.delete else "eligible for removal"}')
+            total += size
+            print(f'{"Removed" if args.delete else "Would remove"} {work} ({size} allocated bytes)')
+        print(f'{len(runs)} smoke run(s) {"removed" if args.delete else "eligible for removal"} '
+              f'({total} allocated bytes)')
 
 
 def disk_tool(disk, *args, read_only=False):
@@ -477,7 +506,10 @@ def build_probe(shared, source):
         'compile-probe', source)
 
 
-def stage_app_script(shared, fault, workbench_start, packaged, desktop_start):
+def stage_app_script(shared, fault, workbench_start=False, packaged=False, desktop_start=False, *, case=None):
+    directory = shared if case is None else shared / case
+    output = 'IGAMETEST:' if case is None else f'IGAMETEST:{case}/'
+    status = output + ('app-result.txt' if case is None else 'app-result.tmp')
     executable = f'IGAMETEST:{PACKAGE_DRAWER}/iGame' if packaged else 'IGAMETEST:iGame'
     launch = f'C:WBLoad {executable}' if workbench_start else executable
     if desktop_start:
@@ -486,21 +518,23 @@ def stage_app_script(shared, fault, workbench_start, packaged, desktop_start):
     on_success = ''
     if fault == 'app-exit':
         # Let the standard app handle its UI, then return an error from the launch command.
-        (shared / 'fail-after-app').write_text('FailAt 21\nIGAMETEST:iGame\nQuit 10\n',
-                                                encoding='ascii')
-        launch = 'Execute IGAMETEST:fail-after-app'
+        (directory / 'fail-after-app').write_text('FailAt 21\nIGAMETEST:iGame\nQuit 10\n',
+                                                 encoding='ascii')
+        launch = f'Execute {output}fail-after-app'
     elif fault == 'changed-fixture':
         on_success = '  C:Echo changed >>IGAMETEST:gameslist.csv\n'
 
-    (shared / 'run-native-app').write_text(
+    publish = '' if case is None else f'C:Rename {status} {output}app-result.txt\n'
+    (directory / 'run-native-app').write_text(
         'FailAt 21\n'
-        f'{launch} >IGAMETEST:igame.log\n'
+        f'{launch} >{output}igame.log\n'
         'IF WARN\n'
-        '  C:Echo FAIL >IGAMETEST:app-result.txt\n'
+        f'  C:Echo FAIL >{status}\n'
         'ELSE\n'
         f'{on_success}'
-        '  C:Echo PASS >IGAMETEST:app-result.txt\n'
-        'ENDIF\n', encoding='ascii')
+        f'  C:Echo PASS >{status}\n'
+        'ENDIF\n'
+        f'{publish}', encoding='ascii')
 
 
 def stage_launch(shared, case, save_on_exit, keep_app_icon=False):
@@ -954,19 +988,72 @@ def solid_ilbm(width, height):
     return b'FORM' + struct.pack('>I', len(form)) + form
 
 
+def app_input_commands(input_mode, capture, app_script='IGAMETEST:run-native-app',
+                       probe_log='>IGAMETEST:probe.log'):
+    return (f'C:Run >NIL: Execute {app_script}\n' + capture +
+            f'IGAMETEST:{input_mode} {probe_log}\n')
+
+
 def core_suite_commands(capture):
     commands = []
     stop_on_error = 'IF WARN\n  C:Echo FAIL >IGAMETEST:result.txt\n  Quit 10\nENDIF\n'
     for check in CORE_CHECKS:
-        mode = '' if check == 'window' else f' {check}'
+        input_mode = 'native-input' if check == 'window' else f'native-input {check}'
         commands.append(
-            f'C:Echo "Core check {check}" >>IGAMETEST:probe.log\n'
-            'C:Run >NIL: Execute IGAMETEST:run-native-app\n' +
-            (capture if check == 'window' else '') +
-            f'IGAMETEST:native-input{mode} >>IGAMETEST:probe.log\n' + stop_on_error +
+            f'C:Echo "Core check {check}" >>IGAMETEST:probe.log\n' +
+            app_input_commands(input_mode, capture if check == 'window' else '',
+                               probe_log='>>IGAMETEST:probe.log') + stop_on_error +
             'C:Wait 1\n'
             f'C:Rename IGAMETEST:app-result.txt IGAMETEST:{check}-app-result.txt\n' +
             stop_on_error)
+    return ''.join(commands)
+
+
+def stage_row_preferences(path, name):
+    path.write_text('save_stats_on_exit=0\nhide_screenshots=1\n'
+                    f'filter_use_enter={int(name != "live-search")}\n', encoding='ascii')
+
+
+def stage_search_suite(shared, args, capture):
+    commands = []
+    for index, check in enumerate(SEARCH_CHECKS):
+        directory = shared / check
+        directory.mkdir()
+        original = directory / 'original.csv'
+        shutil.copyfile(args.fixture, original)
+        stage_row_preferences(directory / 'parity.prefs', check)
+        stage_app_script(shared, args.fault if index == 0 else None, case=check)
+
+        output = f'IGAMETEST:{check}/'
+        fail_case = (f'C:Echo FAIL >{output}result.txt\n'
+                     'C:Echo FAIL >IGAMETEST:result.txt\n'
+                     'Quit 10\n')
+        stop_on_error = 'IF WARN\n' + fail_case + 'ENDIF\n'
+        move_rows = ''.join(
+            f'IF EXISTS IGAMETEST:{name}\n'
+            f'C:Rename IGAMETEST:{name} {output}{name}\n' + stop_on_error +
+            'ENDIF\n' for name in ('parity-rows.tsv', 'parity-window.txt'))
+        # The app wrapper publishes its exit marker after closing the log and saved list.
+        commands.append(
+            f'C:Echo RUNNING >{output}result.txt\n'
+            f'C:Copy {output}original.csv IGAMETEST:gameslist.csv\n' + stop_on_error +
+            f'C:Copy {output}parity.prefs ENVARC:igame.prefs\n' + stop_on_error +
+            app_input_commands(f'native-input native-{check}', capture if index == 0 else '',
+                               output + 'run-native-app', f'>{output}probe.log') +
+            'IF WARN\n'
+            f'  C:Echo FAIL >{output}probe-result.txt\n'
+            f'  Skip collect{index}\n'
+            'ENDIF\n'
+            f'C:Echo PASS >{output}probe-result.txt\n'
+            f'Lab wait{index}\n'
+            f'IF NOT EXISTS {output}app-result.txt\n'
+            '  C:Wait 1\n'
+            f'  Skip wait{index} BACK\n'
+            'ENDIF\n'
+            f'Lab collect{index}\n' + move_rows +
+            f'C:Copy IGAMETEST:gameslist.csv {output}gameslist.csv\n' + stop_on_error +
+            f'IF NOT EXISTS {output}app-result.txt\n' + fail_case + 'ENDIF\n'
+            f'C:Echo PASS >{output}result.txt\n' + stop_on_error)
     return ''.join(commands)
 
 
@@ -1037,6 +1124,7 @@ def stage_test(shared, plan):
     args = plan.options
     if plan.verification != 'probe':
         packaged = args.packaged and args.native
+        legacy_import = args.workflow == 'legacy-import'
         extract = stage_build(shared.parent / 'build', shared, plan)
         setup = ''
         if args.launch:
@@ -1048,35 +1136,35 @@ def stage_test(shared, plan):
             (shared / 'gameslist.csv').touch()
         elif args.previous_release and args.mui:
             stage_previous_release_input(shared / 'gameslist.csv', args.fixture or FIXTURE)
-        elif not packaged or args.previous_release:
+        elif (not packaged or args.previous_release or legacy_import) and plan.verification != 'search-suite':
             shutil.copyfile(args.fixture or FIXTURE, shared / 'gameslist.csv')
         saved = shared / 'gameslist.csv'
         if saved.exists():
             fingerprint = hashlib.sha256(saved.read_bytes()).hexdigest()
             print(f'Staged gameslist.csv SHA-256: {fingerprint}', flush=True)
-        if args.compare:
+        if args.compare or plan.name in PARITY_STEPS:
             (shared / 'fixture.sha256').write_text(f'{fingerprint}\n', encoding='ascii')
-            if args.compare == 'genre':
-                shutil.copyfile(args.fixture.with_name('genres'), shared / 'genres')
-            (shared / 'parity.prefs').write_text(
-                'save_stats_on_exit=0\nhide_screenshots=1\n'
-                f'filter_use_enter={int(args.compare != "live-search")}\n', encoding='ascii')
+            if plan.name == 'genre':
+                genres = args.fixture.with_name('genres') if args.compare else TESTS / 'fixtures/genre-names.txt'
+                shutil.copyfile(genres, shared / 'genres')
+            stage_row_preferences(shared / 'parity.prefs', plan.name)
             setup = 'C:Copy IGAMETEST:parity.prefs ENVARC:igame.prefs\n'
-        if args.scan or args.mui_scan or args.compare == 'chipset':
+        if args.scan or args.mui_scan or plan.name == 'chipset':
             game = shared / SCAN_DRAWER / 'Fixture Game'
             game.mkdir(parents=True)
             (game / 'Space Test.slave').touch()
             if not args.previous_release:
                 (game / 'Space Test.slave.info').touch()
-            metadata = ('title=OCS Pilot\nchipset=CDTV\n' if args.compare == 'chipset'
+            metadata = ('title=OCS Pilot\nchipset=CDTV\n' if plan.name == 'chipset'
                         else 'title=Repository Fixture\n')
             (game / 'igame.data').write_text(metadata, encoding='ascii')
             # A scan of the requester's default drawer would register this extra title.
             (shared / 'Wrong Scope.slave').touch()
-        if args.previous_release:
+        if args.previous_release or legacy_import:
             setup = 'C:Delete ENVARC:igame.prefs QUIET\n' + setup
             if args.native:
-                for name in ('igame.prefs', 'repos.prefs', 'genres') if packaged else ('igame.prefs',):
+                files = LEGACY_FILES[1:] if packaged or legacy_import else ('igame.prefs',)
+                for name in files:
                     shutil.copyfile(args.fixture.with_name(name), shared / name)
             elif args.packaged:
                 (shared / 'genres').write_text('Upgrade fixture genre\n', encoding='ascii')
@@ -1204,10 +1292,9 @@ def stage_test(shared, plan):
         if packaged:
             build_probe(shared, 'package-probe')
             language = {'locale': ' FRENCH', 'locale-de': ' GERMAN'}.get(args.workflow, '')
-            files = ('gameslist.csv', 'igame.prefs', 'repos.prefs', 'genres')
             install_data = ''.join(
                 f'C:Copy IGAMETEST:{name} IGAMETEST:{PACKAGE_DRAWER}/{name}\n'
-                for name in files if (shared / name).is_file())
+                for name in LEGACY_FILES if (shared / name).is_file())
             setup = (f'IGAMETEST:package-probe{language} >IGAMETEST:package.log\n'
                      'IF WARN\n  C:Echo FAIL >IGAMETEST:result.txt\n  Quit 10\nENDIF\n' +
                      extract + install_data +
@@ -1222,13 +1309,14 @@ def stage_test(shared, plan):
         driver, *parameters = plan.driver
         build_probe(shared, driver)
         desktop_start = packaged and args.workbench_start and not args.launch
-        stage_app_script(shared, args.fault, args.workbench_start, packaged, desktop_start)
-        input_mode = ' '.join((driver, *parameters))
-        if plan.verification == 'core-suite':
-            command = setup + core_suite_commands(capture)
+        if plan.verification == 'search-suite':
+            command = setup + stage_search_suite(shared, args, capture)
         else:
-            command = (setup + 'C:Run >NIL: Execute IGAMETEST:run-native-app\n' + capture +
-                       f'IGAMETEST:{input_mode} >IGAMETEST:probe.log\n')
+            stage_app_script(shared, args.fault, args.workbench_start, packaged, desktop_start)
+            if plan.verification == 'core-suite':
+                command = setup + core_suite_commands(capture)
+            else:
+                command = setup + app_input_commands(' '.join((driver, *parameters)), capture)
         if args.workflow in ('game-edit', 'skipped-rows'):
             command += ('IF WARN\n  C:Echo FAIL >IGAMETEST:result.txt\n  Quit 10\nENDIF\n'
                         'IGAMETEST:game-edit-fixture VERIFY >>IGAMETEST:probe.log\n')
@@ -1275,18 +1363,57 @@ def read_parity_rows(shared):
     return rows
 
 
-def compare_rows(steps, mui, native):
+def verify_row_steps(steps, rows, frontend, expected_label='expected'):
     for stage, (genre, chipset, titles) in steps.items():
-        if stage not in mui or stage not in native:
-            raise RuntimeError(f'{stage}: a frontend did not record a row list')
-        if mui[stage][:2] != (genre, chipset) or native[stage][:2] != (genre, chipset):
+        if stage not in rows:
+            raise RuntimeError(f'{stage}: {frontend} did not record a row list')
+        actual_genre, actual_chipset, actual_titles = rows[stage]
+        if (actual_genre, actual_chipset) != (genre, chipset):
             raise RuntimeError(f'{stage}: expected (genre, chipset) {(genre, chipset)}, '
-                               f'MUI selected {mui[stage][:2]}, ReAction requested {native[stage][:2]}')
-        if mui[stage][2] != titles:
-            raise RuntimeError(f'{stage}: expected the MUI fixture to show {titles!r}, got {mui[stage][2]!r}')
-        for row, (expected, observed) in enumerate(zip_longest(titles, native[stage][2]), 1):
+                               f'{frontend} recorded {(actual_genre, actual_chipset)}')
+        for row, (expected, observed) in enumerate(zip_longest(titles, actual_titles), 1):
             if expected != observed:
-                raise RuntimeError(f'{stage}, row {row}: MUI {expected!r}, ReAction {observed!r}')
+                raise RuntimeError(f'{stage}, row {row}: {expected_label} {expected!r}, {frontend} {observed!r}')
+
+
+def verify_native_rows(shared, name):
+    steps = PARITY_STEPS[name]
+    verify_row_steps(steps, read_parity_rows(shared), 'ReAction')
+    print(f'PASS: ReAction matched all {len(steps)} {name} states')
+
+
+def read_guest_status(path):
+    return path.read_text(errors='replace').strip() if path.is_file() else ''
+
+
+def verify_search_suite(shared, completed):
+    failures = []
+    for name in SEARCH_CHECKS:
+        case = shared / name
+        error = None
+        status = read_guest_status(case / 'result.txt')
+        outcome = 'SKIP'
+        if status or completed:
+            try:
+                probe_status = read_guest_status(case / 'probe-result.txt')
+                if probe_status == 'FAIL':
+                    raise RuntimeError('Amiga guest input failed')
+                if status != 'PASS' or probe_status != 'PASS':
+                    raise RuntimeError('Amiga guest did not complete the case')
+                if read_guest_status(case / 'app-result.txt') != 'PASS':
+                    raise RuntimeError('iGame launch command returned a failure status')
+                verify_unchanged_saved_list(case / 'original.csv', case / 'gameslist.csv')
+                verify_native_rows(case, name)
+                outcome = 'PASS'
+            except (OSError, RuntimeError) as exc:
+                outcome = 'FAIL'
+                error = str(exc)
+                failures.append(f'{name}: {error}')
+        (case / 'result.json').write_text(
+            json.dumps({'outcome': outcome, 'error': error}) + '\n', encoding='utf-8')
+
+    if failures:
+        raise RuntimeError('\n'.join(failures))
 
 
 def run_parity_pair(plans, pair, members):
@@ -1330,7 +1457,8 @@ def run_parity_pair(plans, pair, members):
         if scenario == 'genre' and not filecmp.cmp(mui / 'genres', native / 'genres', shallow=False):
             raise RuntimeError('The frontends loaded different genre names')
         mui_rows = read_parity_rows(mui)
-        compare_rows(steps, mui_rows, read_parity_rows(native))
+        verify_row_steps(steps, mui_rows, 'MUI')
+        verify_row_steps(steps, read_parity_rows(native), 'ReAction', expected_label='MUI')
         summary.append(f'PASS: MUI and ReAction matched all {len(steps)} {scenario} states')
         summary.extend(f'{stage}: {", ".join(mui_rows[stage][2]) or "(empty)"}' for stage in steps)
     except (OSError, RuntimeError) as exc:
@@ -1360,6 +1488,8 @@ def parse_options(argv):
                         help='check deferred saving instead of saving before launch')
     parser.add_argument('--workbench-start', action='store_true',
                         help='start iGame from its Workbench tool icon')
+    parser.add_argument('--check-mui-reopen', action='store_true',
+                        help='also reopen the edited games list in MUI after the native game-edit workflow')
     parser.add_argument('--fixture', type=Path, help='override the native gameslist.csv fixture')
     parser.add_argument('--packaged', action='store_true',
                         help='install the native archive in a disposable guest with MUI disabled')
@@ -1375,12 +1505,13 @@ def parse_options(argv):
     scenario.add_argument('--favourites', action='store_true', help='verify Favourites with search and sorting')
     scenario.add_argument('--play-history', action='store_true', help='verify Last, Most and Never Played')
     scenario.add_argument('--hidden', action='store_true', help='verify the native hidden-only menu')
-    scenario.add_argument('--workflow', choices=('core-suite', 'settings', 'title-settings', 'repositories', 'keyboard',
+    scenario.add_argument('--workflow', choices=('core-suite', 'search-suite', 'settings', 'title-settings',
+                                                 'repositories', 'keyboard',
                                                  'game-edit', 'skipped-rows', 'hidden-genres', 'preview',
                                                  'joystick', 'joystick-autosense', 'locale', 'locale-de',
                                                  'scan-repositories', 'title-storage', 'desktop',
-                                                 'game-information',
-                                                 'real-icon', 'real-whdload'),
+                                                 'game-information', 'legacy-import',
+                                                 'real-icon', 'real-whdload', *ROW_FIXTURES),
                           help='verify a native editing or input workflow')
     parser.add_argument('--fault', choices=('app-exit', 'changed-fixture', 'whdload-no-filelog'),
                         help='deliberately trip a native smoke test assertion')
@@ -1396,8 +1527,8 @@ def parse_options(argv):
     if args.packaged and (not (args.native or args.previous_release) or
                           any((args.fixture, args.fault, args.close_gadget, args.scan, args.sort,
                                args.favourites, args.play_history, args.hidden)) or
-                          args.workflow not in (None, 'locale', 'locale-de')):
-        parser.error('--packaged supports native startup, launch, locale and previous-release upgrade')
+                          args.workflow not in (None, 'locale', 'locale-de', 'legacy-import')):
+        parser.error('--packaged supports native startup, launch, locale, legacy import and previous-release upgrade')
     if args.workflow == 'locale-de' and not args.packaged:
         parser.error('--workflow locale-de requires --packaged')
     package_startup = args.native and args.packaged and not (args.launch or args.workflow)
@@ -1414,8 +1545,12 @@ def parse_options(argv):
                             args.launch or args.sort or args.favourites or args.play_history or args.hidden or
                             args.workflow):
         parser.error('native scenarios and fixture or fault overrides require --native')
+    if args.check_mui_reopen and args.workflow != 'game-edit':
+        parser.error('--check-mui-reopen requires --native --workflow game-edit')
     if (args.launch or args.sort or args.favourites or args.play_history) and (args.fixture or args.fault):
         parser.error('--launch, --sort, --favourites and --play-history use their own fixtures')
+    if args.fixture and (args.workflow in ROW_FIXTURES or args.workflow in ('legacy-import', 'search-suite')):
+        parser.error(f'--workflow {args.workflow} uses its own fixture')
     if args.recover_save and not (args.scan or args.mui_scan):
         parser.error('--recover-save requires --scan or --mui-scan')
     args.mui = args.mui_scan or args.mui_launch is not None
@@ -1515,10 +1650,13 @@ def run_group(args, plans, work, members):
                     raise RuntimeError(f'ReAction modified the {PREVIOUS_RELEASE} {name} file')
         print(f'PASS: ReAction loaded and preserved {PREVIOUS_RELEASE} data and preferences')
     elif args.workflow == 'game-edit':
-        _, _, mui = run_plans(plans, members)
-        if read_parity_rows(mui).get('reopen', (0, 0, []))[2] != ['added', 'renamed']:
-            raise RuntimeError('MUI did not reopen the edited games list with the expected visible titles')
-        print('PASS: both frontends reopened the edited CSV without changing its bytes')
+        _, _, *mui = run_plans(plans, members)
+        if mui:
+            if read_parity_rows(mui[0]).get('reopen', (0, 0, []))[2] != ['added', 'renamed']:
+                raise RuntimeError('MUI did not reopen the edited games list with the expected visible titles')
+            print('PASS: both frontends reopened the edited CSV without changing its bytes')
+        else:
+            print('PASS: ReAction reopened the edited CSV without changing its bytes')
 
 
 def run_guest(plan, members=None):
@@ -1547,7 +1685,9 @@ def run_guest(plan, members=None):
     finally:
         cleanup_error = guest.cleanup_error
         try:
-            if not guest.could_be_running and not args.keep_artifacts:
+            if guest.could_be_running:
+                (work / KEEP_MARKER).touch()
+            elif not args.keep_artifacts:
                 discard_run_data(work, args)
         except BaseException as exc:
             cleanup_error = exc
@@ -1558,11 +1698,16 @@ def run_guest(plan, members=None):
         finally:
             if guest.could_be_running:
                 print(f'Kept {work} because WinUAE shutdown could not be confirmed', file=sys.stderr)
-            for name in ('version.txt', 'probe.log', 'igame.log', 'launch-setup.log',
-                         'preview-resolution.txt', 'package.log', 'capture.log', 'unpack.log'):
+            logs = ['version.txt', 'probe.log', 'igame.log', 'launch-setup.log',
+                    'preview-resolution.txt', 'package.log', 'capture.log', 'unpack.log']
+            if plan.verification == 'search-suite':
+                logs.extend(f'{case}/{name}' for case in SEARCH_CHECKS for name in ('probe.log', 'igame.log'))
+            for name in logs:
                 log = shared / name
                 try:
                     if log.is_file():
+                        if '/' in name:
+                            print(name)
                         print(log.read_text(errors='replace').strip())
                 except OSError as exc:
                     print(f'WARNING: could not print {log}: {exc}', file=sys.stderr)
@@ -1603,6 +1748,19 @@ def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_erro
         'cleanup_error': str(cleanup_error) if cleanup_error is not None else None,
     }
     try:
+        if plan.verification == 'search-suite':
+            report['cases'] = {}
+            for name in SEARCH_CHECKS:
+                case = shared / name
+                result = case / 'result.json'
+                guest_status = read_guest_status(case / 'result.txt')
+                if result.is_file():
+                    summary = json.loads(result.read_text(encoding='utf-8'))
+                elif guest_status:
+                    summary = {'outcome': 'INCOMPLETE', 'error': None}
+                else:
+                    summary = {'outcome': 'SKIP', 'error': None}
+                report['cases'][name] = {'artifacts': f'shared/{name}', 'guest_status': guest_status or None, **summary}
         report['guest_version'] = version.read_text(errors='replace').strip() if version.is_file() else None
         report['source_sha256'] = inputs.read_text().strip() if inputs.is_file() else None
         report['archive_sha256'] = hashlib.sha256(archive.read_bytes()).hexdigest() if archive.is_file() else None
@@ -1781,11 +1939,13 @@ def wait_for_guest(plan, shared, guest):
     app_result = shared / 'app-result.txt'
 
     def marker_ready():
-        value = result.read_text(errors='replace').strip() if result.is_file() else ''
+        value = read_guest_status(result)
+        if plan.verification == 'search-suite' and value in ('PASS', 'FAIL'):
+            verify_search_suite(shared, completed=value == 'PASS')
         if value == 'FAIL':
             raise RuntimeError('Amiga guest test failed')
         if plan.verification == 'app' and value == 'PASS':
-            value = app_result.read_text(errors='replace').strip() if app_result.is_file() else ''
+            value = read_guest_status(app_result)
             if value == 'FAIL':
                 raise RuntimeError('iGame launch command returned a failure status')
         if value == 'PASS':
@@ -1793,8 +1953,10 @@ def wait_for_guest(plan, shared, guest):
                 version = (shared / 'version.txt').read_text().strip()
                 if version != 'Kickstart 47.96, Workbench 47.2':
                     raise RuntimeError(f'Wrong base 3.2 guest version: {version}')
-            if plan.verification != 'probe':
+            if plan.verification in ('app', 'core-suite'):
                 verify_saved_list(shared, args)
+            if args.workflow in PARITY_STEPS:
+                verify_native_rows(shared, args.workflow)
             print('Result: PASS')
             return True
         return False

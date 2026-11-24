@@ -14,8 +14,8 @@ from bench import completed_samples, read_phases, render_profile, scan_marker, s
 PROFILE = (
     'use_gui=no\r\nntsc=false\r\ncpu_speed=real\r\ncpu_model=68020\r\ncpu_multiplier=4\r\n'
     'cachesize=0\r\ncycle_exact=true\r\ncpu_cycle_exact=true\r\ncpu_memory_cycle_exact=true\r\n'
-    'hardfile2=rw,@DISK@,0,0,0,512,0,,ide0_mainboard\r\n'
-    'uaehf0=hdf,rw,"@DISK@",0,0,0,512,0,,ide0_mainboard\r\n'
+    'hardfile2=rw,:@DISK@,0,0,0,512,0,,ide0_mainboard\r\n'
+    'uaehf0=hdf,rw,:"@DISK@",0,0,0,512,0,,ide0_mainboard\r\n'
     'filesystem2=rw,CTL:IGAMETEST:@CONTROL@,0\r\n'
     'uaehf1=dir,rw,CTL:IGAMETEST:@CONTROL@,0\r\n'
 )
@@ -155,6 +155,14 @@ class BenchmarkTests(unittest.TestCase):
         rendered = render_profile(PROFILE, r'C:\bench.hdf', r'C:\control')
         restored = rendered.replace(r'C:\\bench.hdf', '@DISK@').replace(r'C:\bench.hdf', '@DISK@')
         self.assertEqual(PROFILE, restored.replace(r'C:\control', '@CONTROL@'))
+
+    def test_profile_restores_empty_device_field_for_unc_disk(self):
+        legacy = PROFILE.replace('rw,:', 'rw,')
+        disk = r'\\wsl.localhost\Ubuntu\igame\bench.hdf'
+        legacy_disk = disk.replace('\\', '\\\\')
+        rendered = render_profile(legacy, disk, r'\\wsl.localhost\Ubuntu\igame\control')
+        self.assertIn(f'hardfile2=rw,:{disk},0,0,0,512,0,,ide0_mainboard', rendered)
+        self.assertIn(f'uaehf0=hdf,rw,:"{legacy_disk}",', rendered)
 
     def test_profile_rejects_uae_controller_and_additional_mount(self):
         with self.assertRaisesRegex(ValueError, 'onboard IDE'):

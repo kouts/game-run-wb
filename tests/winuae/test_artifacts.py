@@ -45,6 +45,10 @@ class ArtifactTests(unittest.TestCase):
         old = self.owned('run-abcdefgh')
         legacy = self.owned('run-ijklmnop', legacy=True)
         recent = self.owned('run-qrstuvwx', age=1)
+        kept = self.owned('run-12345670')
+        (kept / smoke.KEEP_MARKER).touch()
+        bytes_to_remove = ((old / smoke.RUN_MARKER).stat().st_blocks +
+                           (legacy / 'test.uae').stat().st_blocks) * 512
         unknown = self.base / 'run-12345678'
         unknown.mkdir()
         manual = self.base / 'manual'
@@ -60,13 +64,20 @@ class ArtifactTests(unittest.TestCase):
             self.assertIn(str(old), output.getvalue())
             self.assertIn(str(legacy), output.getvalue())
             self.assertNotIn(str(recent), output.getvalue())
+            self.assertNotIn(str(kept), output.getvalue())
+            self.assertIn(f'2 smoke run(s) eligible for removal ({bytes_to_remove} allocated bytes)',
+                          output.getvalue())
             self.assertTrue(old.exists())
             ps.assert_not_called()
+            preview_kept = io.StringIO()
+            with contextlib.redirect_stdout(preview_kept):
+                smoke.prune_runs(['--days', '7', '--include-kept'])
+            self.assertIn(str(kept), preview_kept.getvalue())
             with contextlib.redirect_stdout(io.StringIO()):
                 smoke.prune_runs(['--days', '7', '--delete'])
         self.assertFalse(old.exists())
         self.assertFalse(legacy.exists())
-        for path in (recent, unknown, manual, baseline):
+        for path in (recent, kept, unknown, manual, baseline):
             self.assertTrue(path.exists())
         self.assertTrue(symlink.is_symlink())
 
@@ -220,6 +231,7 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(events, [])
         self.assertTrue((work / 'test.hdf').exists())
         self.assertTrue((work / 'build').exists())
+        self.assertTrue((work / smoke.KEEP_MARKER).is_file())
 
     def test_stop_failure_retains_data(self):
         failure = RuntimeError('stop')
@@ -227,6 +239,7 @@ class ArtifactTests(unittest.TestCase):
         self.assertIs(error, failure)
         self.assertEqual(events, ['stopped'])
         self.assertTrue((work / 'test.hdf').exists())
+        self.assertTrue((work / smoke.KEEP_MARKER).is_file())
         self.assertIn('could not finish cleanup', self.guest_stderr.getvalue())
         self.assertTrue((work / 'build').exists())
 

@@ -416,8 +416,12 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
 static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen)
 {
 	char before[700], after[700];
-	if (!expectTitle(screen, "iGame") || !selectGameEditFirstRow(io, screen, "iGame - alpha") ||
-	    !expectGameEditFileText(before, sizeof(before)) || !editInfoFixture(io, screen, FALSE) ||
+	if (!expectTitle(screen, "iGame"))
+		return FALSE;
+	Delay(30);
+	if (!selectGameEditFirstRow(io, screen, "iGame - alpha"))
+		return FALSE;
+	if (!expectGameEditFileText(before, sizeof(before)) || !editInfoFixture(io, screen, FALSE) ||
 	    !expectGameEditFileText(after, sizeof(after)) || strcmp(before, after) ||
 	    !expectTitle(screen, "iGame - alpha"))
 	{
