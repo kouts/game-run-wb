@@ -29,7 +29,7 @@
 #endif
 
 #ifndef PATCH_VERS
-#define PATCH_VERS 0
+#define PATCH_VERS 1
 #endif
 
 #ifndef RELEASE_DATE
