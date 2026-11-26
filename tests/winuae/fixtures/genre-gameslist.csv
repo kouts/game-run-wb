@@ -1,0 +1,8 @@
+0;"Internal Dune II";"Strategy";"Games:Genre/Dune2.slave";1;0;0;0;0;"Dune II";1992;10;"AGA";
+0;"Dune Trade";"Strategy";"Games:Genre/DuneTrade.slave";0;0;0;0;0;"";1992;4;"AGA";
+1;"Dune";"Strategy";"Games:Genre/Dune.slave";1;0;0;0;0;"";1992;2;"ECS";
+0;"Dune Unknown";"";"Games:Genre/DuneUnknown.slave";1;0;0;0;0;"";1992;3;"AGA";
+0;"Asteroids";"Arcade";"Games:Genre/Asteroids.slave";1;0;0;0;0;"";1981;1;"OCS";
+0;"Dune Tactics";"strategy";"Games:Genre/DuneTactics.slave";1;0;0;0;0;"";1998;5;"AGA";
+0;"Dune Hidden";"Strategy";"Games:Genre/DuneHidden.slave";1;0;0;1;0;
+0;"Dune Deleted";"Strategy";"Games:Genre/DuneDeleted.slave";1;0;0;0;1;

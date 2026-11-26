@@ -1,0 +1,9 @@
+{
+  "name": "gamelaunch",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@semantic-release/git": "11.0.1",
+    "semantic-release": "25.0.9"
+  }
+}

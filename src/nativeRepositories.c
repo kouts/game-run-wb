@@ -1,0 +1,362 @@
+#include <stdio.h>
+#include <string.h>
+
+#include <clib/alib_protos.h>
+#include <devices/inputevent.h>
+#include <intuition/sghooks.h>
+#include <libraries/asl.h>
+#include <proto/asl.h>
+#include <proto/button.h>
+#include <proto/dos.h>
+#include <proto/exec.h>
+#include <proto/intuition.h>
+#include <proto/layout.h>
+#include <proto/listbrowser.h>
+#include <proto/string.h>
+#include <proto/window.h>
+#include <reaction/reaction_macros.h>
+#include <utility/hooks.h>
+
+#define GameLaunch_NUMBERS
+#include "GameLaunch_strings.h"
+#include "nativeRepositories.h"
+#include "strfuncs.h"
+
+enum { REPO_LIST = 1, REPO_DRAWER, REPO_BY_PATH, REPO_REMOVE, REPO_SAVE, REPO_CANCEL,
+	REPO_PATH, REPO_PATH_ADD, REPO_PATH_CANCEL };
+enum { KEY_TAB = 0x42, KEY_ENTER = 0x43, KEY_RETURN = 0x44, KEY_ESCAPE = 0x45 };
+
+static void repositoryMessage(struct Window *window, const char *message)
+{
+	struct EasyStruct requester = {
+		sizeof(requester), 0, GetMBString(MSG_WI_GameRepositories), "%s", GetMBString(MSG_BT_AddGameOK)
+	};
+	ULONG arguments[] = { (ULONG)message };
+	EasyRequestArgs(window, &requester, NULL, arguments);
+}
+
+static void repositoryFault(struct Window *window, LONG error)
+{
+	char message[160];
+	if (Fault(error, DEFAULT_REPOS_FILE, message, sizeof(message)))
+		repositoryMessage(window, message);
+	else
+		repositoryMessage(window, GetMBString(MSG_CouldNotCreateReposFile));
+}
+
+static LONG buildRepositoryRows(struct List *rows, const repos_list *list)
+{
+	LONG count = 0;
+	for (const repos_list *entry = list; entry; entry = entry->next)
+	{
+		struct Node *row = AllocListBrowserNode(1, LBNA_UserData, entry,
+			LBNA_Column, 0, LBNCA_CopyText, TRUE, LBNCA_Text, entry->repo, TAG_DONE);
+		if (!row)
+			return -1;
+		AddTail(rows, row);
+		count++;
+	}
+	return count;
+}
+
+static struct Node *selectedRepositoryRow(Object *browser)
+{
+	ULONG row = 0;
+	GetAttr(LISTBROWSER_SelectedNode, browser, &row);
+	return row == ~0UL ? NULL : (struct Node *)row;
+}
+
+static void updateRepositoryRemove(struct Window *window, Object *browser, Object *remove)
+{
+	SetGadgetAttrs((struct Gadget *)remove, window, NULL,
+		GA_Disabled, selectedRepositoryRow(browser) == NULL, TAG_DONE);
+}
+
+static BOOL refreshRepositoryRows(struct Window *window, Object *browser, Object *remove,
+	struct List *rows, const repos_list *list, BOOL appended)
+{
+	SetGadgetAttrs((struct Gadget *)browser, window, NULL, LISTBROWSER_Labels, ~0UL, TAG_DONE);
+	FreeListBrowserList(rows);
+	LONG count = buildRepositoryRows(rows, list);
+	if (count < 0)
+		return FALSE;
+	SetGadgetAttrs((struct Gadget *)browser, window, NULL, LISTBROWSER_Labels, rows,
+		LISTBROWSER_Selected, -1, appended ? LISTBROWSER_MakeVisible : LISTBROWSER_Top,
+		appended ? count - 1 : 0, TAG_DONE);
+	updateRepositoryRemove(window, browser, remove);
+	return TRUE;
+}
+
+static BOOL removeSelectedRepository(Object *browser, struct RepositoryDraft *draft)
+{
+	struct Node *row = selectedRepositoryRow(browser);
+	if (!row)
+		return FALSE;
+	ULONG selected = 0;
+	GetListBrowserNodeAttrs(row, LBNA_UserData, &selected, TAG_DONE);
+	return removeRepositoryDraftEntry(draft, (const repos_list *)selected);
+}
+
+static const repos_list *addRepositoryPath(struct Window *window, struct RepositoryDraft *draft,
+	const char *path)
+{
+	const repos_list *added = addRepositoryDraftEntry(draft, path);
+	if (!added)
+		repositoryFault(window, IoErr());
+	return added;
+}
+
+static const repos_list *chooseRepository(struct Window *window, struct RepositoryDraft *draft,
+	const char *lastDrawer)
+{
+	struct FileRequester *requester = AllocAslRequest(ASL_FileRequest, NULL);
+	if (!requester)
+	{
+		repositoryMessage(window, GetMBString(MSG_NotEnoughMemory));
+		return NULL;
+	}
+	const char *initial = *lastDrawer && repositoryDrawerAvailable(lastDrawer) ? lastDrawer : "";
+	const repos_list *added = NULL;
+	if (AslRequestTags(requester,
+		ASLFR_Window, window, ASLFR_SleepWindow, TRUE,
+		ASLFR_TitleText, GetMBString(MSG_WI_RepoDrawer),
+		ASLFR_InitialDrawer, initial, ASLFR_InitialShowVolumes, !*initial,
+		ASLFR_DrawersOnly, TRUE, TAG_DONE))
+		added = addRepositoryPath(window, draft, requester->fr_Drawer);
+	FreeAslRequest(requester);
+	return added;
+}
+
+/* Carry raw action keys through the string gadget's GADGETUP code. Tab
+ * retains Intuition's normal focus handling, even if it verifies the field. */
+static ULONG pathEditKey(struct Hook *hook, struct SGWork *work, const ULONG *action)
+{
+	if (*action != SGH_KEY)
+		return 0;
+	if (work->IEvent->ie_Class == IECLASS_RAWKEY)
+	{
+		UWORD key = work->IEvent->ie_Code;
+		switch (key)
+		{
+			case KEY_ESCAPE:
+				/* Let the window receive Escape after the field deactivates. */
+				work->Actions = SGA_END | SGA_REUSE;
+				/* fall through */
+			case KEY_TAB:
+			case KEY_ENTER:
+			case KEY_RETURN:
+				work->Code = key;
+				break;
+		}
+	}
+	return 1;
+}
+
+static struct Hook pathEditHook = {
+	.h_Entry = (HOOKFUNC)HookEntry,
+	.h_SubEntry = (HOOKFUNC)pathEditKey
+};
+
+static const repos_list *runRepositoryPathDialog(Object *dialog, struct Window *window,
+	Object *layout, Object *field, struct RepositoryDraft *draft)
+{
+	ActivateLayoutGadget((struct Gadget *)layout, window, NULL, (ULONG)field);
+	ULONG signals = 0;
+	GetAttr(WINDOW_SigMask, dialog, &signals);
+	while (signals)
+	{
+		Wait(signals);
+		ULONG event;
+		UWORD code;
+		while ((event = RA_HandleInput(dialog, &code)) != WMHI_LASTMSG)
+		{
+			ULONG kind = event & WMHI_CLASSMASK;
+			ULONG id = event & WMHI_GADGETMASK;
+			if (kind == WMHI_CLOSEWINDOW ||
+			    (kind == WMHI_RAWKEY && (event & WMHI_KEYMASK) == KEY_ESCAPE) ||
+			    (kind == WMHI_GADGETUP && (id == REPO_PATH_CANCEL ||
+				(id == REPO_PATH && code == KEY_ESCAPE))))
+				return NULL;
+			if (kind != WMHI_GADGETUP ||
+			    (id != REPO_PATH_ADD && !(id == REPO_PATH && (code == KEY_RETURN || code == KEY_ENTER))))
+				continue;
+
+			ULONG value = 0;
+			GetAttr(STRINGA_TextVal, field, &value);
+			const repos_list *added = addRepositoryPath(window, draft, value ? (const char *)value : "");
+			if (added)
+				return added;
+			ActivateWindow(window);
+			ActivateLayoutGadget((struct Gadget *)layout, window, NULL, (ULONG)field);
+		}
+	}
+	return NULL;
+}
+
+static const repos_list *promptRepositoryPath(struct Window *parent, struct RepositoryDraft *draft)
+{
+	Object *layout = NULL, *field = NULL;
+	struct {
+		char text[MAX_PATH_SIZE], work[MAX_PATH_SIZE], undo[MAX_PATH_SIZE];
+	} buffers = {0};
+	Object *dialog = WindowObject,
+		WA_Title, GetMBString(MSG_WI_RepoPath),
+		WA_InnerWidth, 300, WA_InnerHeight, 54,
+		WA_Activate, TRUE, WA_AutoAdjust, TRUE, WA_CustomScreen, parent->WScreen,
+		WA_DragBar, TRUE, WA_CloseGadget, TRUE,
+		WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_RAWKEY,
+		WINDOW_RefWindow, parent, WINDOW_Position, WPOS_CENTERWINDOW,
+		WINDOW_Layout, layout = VLayoutObject,
+			LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
+			LAYOUT_AddChild, field = StringObject,
+				GA_ID, REPO_PATH, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
+				STRINGA_MaxChars, sizeof(buffers.text), STRINGA_MinVisible, 12,
+				STRINGA_Buffer, buffers.text, STRINGA_WorkBuffer, buffers.work, STRINGA_UndoBuffer, buffers.undo,
+				STRINGA_EditHook, &pathEditHook,
+			End,
+			CHILD_WeightedHeight, 0,
+			LAYOUT_AddChild, HLayoutObject,
+				LAYOUT_AddChild, Button(GetMBString(MSG_BT_AddRepo), REPO_PATH_ADD),
+				LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsCancel), REPO_PATH_CANCEL),
+			End,
+			CHILD_WeightedHeight, 0,
+		End,
+	End;
+
+	struct Requester blocker;
+	InitRequester(&blocker);
+	BOOL blocked = Request(&blocker, parent);
+	struct Window *window = dialog ? RA_OpenWindow(dialog) : NULL;
+	const repos_list *added = NULL;
+	if (window)
+		added = runRepositoryPathDialog(dialog, window, layout, field, draft);
+	else
+		repositoryMessage(parent, GetMBString(MSG_NotEnoughMemory));
+	if (dialog)
+		DisposeObject(dialog);
+	if (blocked)
+		EndRequest(&blocker, parent);
+	ActivateWindow(parent);
+	return added;
+}
+
+static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *browser, Object *remove,
+	struct List *rows, struct RepositoryDraft *draft, repos_list **active)
+{
+	char lastDrawer[MAX_PATH_SIZE] = "";
+	ULONG signal = 0;
+	GetAttr(WINDOW_SigMask, dialog, &signal);
+	while (signal)
+	{
+		Wait(signal);
+		ULONG event;
+		UWORD code;
+		while ((event = RA_HandleInput(dialog, &code)) != WMHI_LASTMSG)
+		{
+			ULONG eventClass = event & WMHI_CLASSMASK;
+			if (eventClass == WMHI_CLOSEWINDOW)
+				return FALSE;
+			if (eventClass != WMHI_GADGETUP)
+				continue;
+
+			const repos_list *added = NULL;
+			BOOL removed = FALSE;
+			switch (event & WMHI_GADGETMASK)
+			{
+				case REPO_CANCEL:
+					return FALSE;
+				case REPO_SAVE:
+					if (saveRepositoryDraft(draft, active))
+						return TRUE;
+					repositoryMessage(window, GetMBString(MSG_CouldNotCreateReposFile));
+					break;
+				case REPO_DRAWER:
+					added = chooseRepository(window, draft, lastDrawer);
+					break;
+				case REPO_BY_PATH:
+					added = promptRepositoryPath(window, draft);
+					break;
+				case REPO_LIST:
+					updateRepositoryRemove(window, browser, remove);
+					break;
+				case REPO_REMOVE:
+					removed = removeSelectedRepository(browser, draft);
+					break;
+			}
+			if (added && repositoryDrawerAvailable(added->repo))
+				strcpy(lastDrawer, added->repo);
+			if ((added || removed) && !refreshRepositoryRows(window, browser, remove, rows,
+				draft->first, added != NULL))
+			{
+				repositoryMessage(window, GetMBString(MSG_NotEnoughMemory));
+				return FALSE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+BOOL editNativeRepositories(struct Window *parent, repos_list **list)
+{
+	struct RepositoryDraft draft = {0};
+	if (!openRepositoryDraft(&draft))
+	{
+		repositoryFault(parent, IoErr());
+		return FALSE;
+	}
+	struct List rows;
+	NewList(&rows);
+	BOOL saved = FALSE;
+	if (buildRepositoryRows(&rows, draft.first) < 0)
+		repositoryMessage(parent, GetMBString(MSG_NotEnoughMemory));
+	else
+	{
+		Object *browser = NULL, *remove = NULL;
+		Object *dialog = WindowObject,
+			WA_Title, GetMBString(MSG_WI_GameRepositories),
+			WA_InnerWidth, 388, WA_InnerHeight, 158,
+			WA_Activate, TRUE, WA_AutoAdjust, TRUE,
+			WA_DragBar, TRUE, WA_DepthGadget, TRUE, WA_CloseGadget, TRUE,
+			WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW,
+			WINDOW_RefWindow, parent, WINDOW_Position, WPOS_CENTERWINDOW,
+			WINDOW_Layout, VLayoutObject,
+				LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
+				LAYOUT_AddChild, browser = ListBrowserObject,
+					GA_ID, REPO_LIST, GA_RelVerify, TRUE, LISTBROWSER_ShowSelected, TRUE,
+					LISTBROWSER_Labels, &rows, LISTBROWSER_Selected, -1,
+				End,
+				LAYOUT_AddChild, HLayoutObject,
+					LAYOUT_AddChild, Button(GetMBString(MSG_BT_RepoAddDrawer), REPO_DRAWER),
+					LAYOUT_AddChild, Button(GetMBString(MSG_BT_RepoAddPath), REPO_BY_PATH),
+					LAYOUT_AddChild, remove = ButtonObject,
+						GA_Text, GetMBString(MSG_BT_RemoveRepo), GA_ID, REPO_REMOVE,
+						GA_RelVerify, TRUE, GA_Disabled, TRUE,
+					End,
+				End,
+				CHILD_WeightedHeight, 0,
+				LAYOUT_AddChild, HLayoutObject,
+					LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsSave), REPO_SAVE),
+					LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsCancel), REPO_CANCEL),
+				End,
+				CHILD_WeightedHeight, 0,
+			End,
+		End;
+		struct Requester blocker;
+		InitRequester(&blocker);
+		BOOL blocked = parent && Request(&blocker, parent);
+		struct Window *window = dialog ? RA_OpenWindow(dialog) : NULL;
+		if (window)
+			saved = runRepositoryEditor(dialog, window, browser, remove, &rows, &draft, list);
+		else
+			repositoryMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		if (dialog)
+			DisposeObject(dialog);
+		if (blocked)
+			EndRequest(&blocker, parent);
+		if (parent)
+			ActivateWindow(parent);
+	}
+	FreeListBrowserList(&rows);
+	discardRepositoryDraft(&draft);
+	return saved;
+}

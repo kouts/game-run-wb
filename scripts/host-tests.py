@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Compile host suites, prepare native headers, or publish a compilation database."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+UNITY = 'tests/host/fetch-unity.py'
+SCAN_BASELINE = ROOT / 'tests/host/scan-csv-sha256.json'
+SAVED_LIST_FIXTURE_SHA256 = 'ed0b165636f0b7c0610ff317b36861cea5777181df6e6abddc58e5338082c310'
+SUITES = {
+    'saved-list': ('src/slavesList.c', 'tests/host/string-stubs.c', 'tests/host/saved-list.c'),
+    'saved-list-file': ('src/savedListFile.c', 'src/slavesList.c', 'src/fileReplacement.c',
+                        'src/fileReplacementDos.c', 'tests/host/string-stubs.c',
+                        'tests/host/saved-list-file.c'),
+    'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/slavesList.c', 'src/textSearch.c',
+                   'src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/string-stubs.c',
+                   'tests/host/repository.c', 'tests/host/scan-scale.c'),
+    'repository-draft': ('src/repositoryDraft.c', 'src/fileReplacement.c', 'src/fileReplacementDos.c',
+                         'src/textSearch.c', 'tests/host/string-stubs.c', 'tests/host/repository-draft.c'),
+    'file-replacement': ('src/fileReplacement.c', 'tests/host/file-replacement.c'),
+    'game-list': ('src/gameList.c', 'src/textSearch.c', 'tests/host/game-list.c'),
+    'session-choices': ('src/sessionChoices.c', 'src/genresList.c', 'src/chipsetList.c',
+                        'src/slavesList.c', 'tests/host/string-stubs.c', 'tests/host/session-choices.c'),
+    'game-launch': ('src/gameLaunch.c', 'src/textSearch.c', 'tests/host/string-stubs.c',
+                    'tests/host/game-launch.c'),
+    'native-settings': ('src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/native-settings.c'),
+}
+FLAGS = ('-std=c99', '-Wall', '-Wextra', '-Werror', '-Itests/host/include', '-Isrc')
+
+
+def env_words(name, default=''):
+    return shlex.split(os.environ.get(name) or default)
+
+
+def recipe(name):
+    command = [*env_words('CC', 'cc'), *FLAGS, *env_words('CFLAGS')]
+    sources = SUITES[name]
+    if name == 'repository':
+        command += ['-D_POSIX_C_SOURCE=200809L', '-include', 'tests/host/include/scan-counters.h']
+    if name == 'file-replacement':
+        command += ['-Dfflush=replacementTestFlush', '-Dfclose=replacementTestClose']
+    if name == 'session-choices':
+        command += ['-Dmalloc=choiceTestMalloc', '-Dcalloc=choiceTestCalloc']
+    if name == 'saved-list-file':
+        command += ['-Wno-unused-parameter', '-Dfopen=savedListTestOpen',
+                    '-Dsetvbuf=savedListTestSetvbuf', '-Dfflush=savedListTestFlush',
+                    '-Dferror=savedListTestError', '-Dmalloc=savedListTestMalloc',
+                    '-Dcalloc=savedListTestCalloc', '-Drealloc=savedListTestRealloc']
+    if name == 'repository-draft':
+        command += ['-Dmalloc=repositoryTestMalloc', '-Dfopen=repositoryTestOpen',
+                    '-Dfprintf=repositoryTestPrint', '-Dfflush=repositoryTestFlush']
+    if name == 'native-settings':
+        unity = subprocess.check_output([sys.executable, UNITY], cwd=ROOT, text=True).strip()
+        command += [f'-I{unity}/src']
+        sources += (f'{unity}/src/unity.c',)
+    return command, sources
+
+
+def verify_scan_snapshots(work, extended):
+    expected = json.loads(SCAN_BASELINE.read_text(encoding='utf-8'))
+    if not extended:
+        expected = {name: digest for name, digest in expected.items()
+                    if not name.endswith(('-1000.csv', '-5000.csv'))}
+    snapshots = {path.name: path for path in work.glob('*.csv')}
+    if snapshots.keys() != expected.keys():
+        missing = sorted(expected.keys() - snapshots.keys())
+        unexpected = sorted(snapshots.keys() - expected.keys())
+        raise SystemExit(f'Scan snapshots differ from baseline set (missing {missing}, unexpected {unexpected})')
+    for name in sorted(snapshots):
+        digest = hashlib.sha256(snapshots[name].read_bytes()).hexdigest()
+        if digest != expected[name]:
+            raise SystemExit(f'{name} changed: expected SHA-256 {expected[name]}, got {digest}')
+        if extended:
+            print(f'{name} SHA-256 {digest}')
+    print(f'PASS: {len(expected)} scan CSV snapshots match the baseline')
+
+
+def run_suite(name, scan_scale=False):
+    command, sources = recipe(name)
+    with tempfile.TemporaryDirectory(prefix=f'gamelaunch-{name}-') as directory:
+        work = Path(directory)
+        binary = work / name
+        subprocess.run([*command, *sources, *env_words('LDFLAGS'), '-o', str(binary)],
+                       cwd=ROOT, check=True)
+        if name == 'repository':
+            (work / 'Repo/Ready').mkdir(parents=True)
+            (work / 'Repo/Offline').mkdir()
+        arguments = ['--scan-scale'] if scan_scale else []
+        subprocess.run([str(binary), *arguments], cwd=work, check=True)
+        if name == 'repository':
+            verify_scan_snapshots(work, scan_scale)
+        if name == 'saved-list-file':
+            digest = hashlib.sha256((work / 'oracle.csv').read_bytes()).hexdigest()
+            if digest != SAVED_LIST_FIXTURE_SHA256:
+                raise SystemExit(f'Saved-list fixture changed: expected {SAVED_LIST_FIXTURE_SHA256}, got {digest}')
+            print(f'PASS: 3,000-row saved-list fixture SHA-256 {digest}')
+
+
+def prepare_native_headers():
+    # Use the pinned NDK with its portable prototypes. VBCC still builds the app.
+    subprocess.run([str(ROOT / 'scripts/run-vbcc.sh'), str(ROOT), 'make', '-f', 'Makefile.docker',
+                    'build/GameLaunch_strings.h'], check=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='clangd-ndk-') as ndk:
+        relative = Path(ndk).relative_to(ROOT)
+        subprocess.run([str(ROOT / 'scripts/run-vbcc.sh'), str(ROOT), 'sh', '-c',
+                        'cp -R "$NDK32_INC"/. "/opt/code/$1"', 'copy-ndk', str(relative)],
+                       check=True)
+        target = ROOT / 'build/clangd-ndk'
+        target.mkdir(exist_ok=True)
+        # Keep the include path stable across database updates.
+        shutil.copytree(ndk, target, dirs_exist_ok=True)
+
+
+def compile_database(include_native):
+    records = {}
+    for suite in SUITES:
+        command, sources = recipe(suite)
+        for source in sources:
+            records.setdefault(source, {
+                'directory': str(ROOT), 'file': source, 'arguments': [*command, '-c', source],
+            })
+    if include_native:
+        prepare_native_headers()
+        for path in sorted((ROOT / 'src').glob('*.c')):
+            source = path.relative_to(ROOT).as_posix()
+            records[source] = {
+                'directory': str(ROOT), 'file': source,
+                'arguments': [
+                    'clang', '-std=c99', '-Ibuild', '-isystem', 'build/clangd-ndk',
+                    # The NDK uses long in HOOKFUNC and 32-bit ULONG in the Hook fields.
+                    '-Wno-error=incompatible-function-pointer-types', '-c', source,
+                ],
+            }
+    destination = ROOT / 'build/compile_commands.json'
+    with tempfile.NamedTemporaryFile(mode='w', dir=destination.parent, delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            json.dump(list(records.values()), output, indent=2)
+            output.write('\n')
+            output.close()
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+    print(f'Wrote {destination}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('operation', choices=(*SUITES, 'compdb', 'native-headers', 'scan-scale'),
+                        help='scan-scale runs the repository fixtures up to 5,000 slaves')
+    parser.add_argument('--native', action='store_true', help='index all application sources with the native NDK')
+    args = parser.parse_args()
+    if args.operation == 'compdb':
+        compile_database(args.native)
+    elif args.operation == 'native-headers':
+        prepare_native_headers()
+    elif args.operation == 'scan-scale':
+        run_suite('repository', scan_scale=True)
+    else:
+        run_suite(args.operation)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode if error.returncode > 0 else 128 - error.returncode)

@@ -1,0 +1,264 @@
+# Contributing to GameLaunch
+
+GameLaunch has to keep working with existing game lists, repositories,
+genres, and preferences. When you change the interface, say what you tested
+and on which AmigaOS version. A small synthetic fixture is welcome when it
+helps reproduce a problem. ROMs, system disks, personal libraries, and guest
+logs stay on your own machine.
+
+## Build and test
+
+You need Git, Make, a C99 compiler, and Python 3.9 or later in a Unix-like
+build environment. The Amiga build runs the VBCC image pinned in
+[`config/vbcc-image`](config/vbcc-image) on a running Docker engine.
+
+The guide, icon, default screenshot, and default genres are in `assets/`.
+Translation sources are in `assets/catalogs/`, and the build and
+development scripts are in `scripts/`.
+
+| Command              | Purpose                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `make doctor`        | Check host prerequisites. Add `DOCTOR_SCOPE=guest` to check the WinUAE setup too.                            |
+| `make test`          | Run the C and Python host tests. The first run fetches a checksum-verified Unity archive into `build/host/`. |
+| `make test-sanitize` | Run the host suites with Clang AddressSanitizer and UndefinedBehaviorSanitizer enabled for C.                |
+| `make lint`          | Check C functions and catalog references locally. Requires Cppcheck and Docker.                              |
+| `make compdb`        | Generate `build/compile_commands.json` from the host test recipes.                                           |
+| `make build`         | Build `build/GameLaunch` for 68020 and `build/GameLaunch.000` for 68000.                                     |
+| `make package`       | Build the distributable `build/GameLaunch.lha`.                                                              |
+
+Cppcheck diagnostics from `make lint` are advisory, but unused catalog
+messages fail the check. To use a different Cppcheck, run
+`make lint CPPCHECK=/path/to/cppcheck`.
+
+For clangd, `make compdb COMPDB_SCOPE=native` indexes every `src/*.c` against
+the pinned AmigaOS 3.2 NDK and the generated catalog header. It needs Docker
+and keeps the host test entries. The Amiga executables are still built with
+VBCC.
+
+For a manual check in a guest, `./scripts/build-workbench-test-drawer.sh`
+stages both executables, the Workbench icon, the default screenshot, and the
+LhA archive in `tmp/`.
+
+## WinUAE tests
+
+The core suite runs from WSL on an interactive Windows desktop. It needs
+Windows interop enabled, WinUAE installed, and Docker reachable from WSL. On
+top of the host tools above, you need an
+[amitools](https://github.com/cnvogelg/amitools) checkout with
+`bin/xdftool`.
+
+If the pinned compiler image is missing, pull it from the repository root.
+
+```sh
+docker pull "$(cat config/vbcc-image)"
+```
+
+Set these paths in WSL. The test directory must be an absolute path that
+Windows can reach, with no spaces in it.
+
+```sh
+export GAMELAUNCH_WINUAE_BASE="$PWD/tmp/winuae"
+export GAMELAUNCH_WINUAE_EXE='C:\path\to\WinUAE\winuae64.exe'
+export GAMELAUNCH_AMITOOLS_DIR=/path/to/amitools
+```
+
+- Save `baseline.uae` in the test directory. Use a PAL A1200 profile with a
+  68020 and a licensed, Windows-accessible Kickstart ROM that matches the
+  guest OS. Mount a single plain hardfile as `DH0:` on the UAE controller.
+  The profile needs exactly one `use_gui=`, one `hardfile2=`, and one
+  `uaehf0=` entry. Leave other disks and shared folders unmounted.
+- Install vanilla AmigaOS 3.2.2.1 for the core suite. Shut it down cleanly
+  and save the disk as `baseline.hdf` in the test directory.
+  `S:Startup-Sequence` must contain exactly one unindented `LoadWB` line, with
+  a line feed before and after it.
+- Use English Workbench, Topaz 8 as the screen font, and the standard
+  palette and layout. Pick a screen mode with room for the 567 × 358
+  initial window, such as PAL High Res Laced at 640 × 512.
+
+Close any other WinUAE sessions first. The runner stages the bundled
+fixtures on `GameLaunchTest:` and edits the startup sequence on a copy of
+the hardfile.
+
+```sh
+make doctor DOCTOR_SCOPE=guest
+make smoke
+python3 tests/winuae/smoke.py --help
+```
+
+Each guest check writes `result.json` and `shared/probe.log` under the
+artifact directory the runner prints. Add `--keep-artifacts` to keep the
+guest disk and staged build for diagnosis.
+
+### Native behavior checks
+
+The search suite runs live and Enter-only search in one guest boot. It
+restarts GameLaunch with fresh data for each case and keeps the results
+under their case names.
+
+```sh
+make smoke SMOKE_ARGS='--native --workflow search-suite'
+```
+
+To run one scenario and check its expected rows, pass `--native --workflow`
+with `enter-search`, `live-search`, `genre`, `chipset`, or `hidden-view`. The
+native `game-edit` workflow saves the edited list and opens it again.
+
+To check scanning against real games, extract 200 WHDLoad archives that you
+own into `$GAMELAUNCH_WINUAE_BASE/whdload-fixtures/games-200`, one drawer
+per archive, with 203 `.slave` files outside their data drawers. The runner
+copies 100 drawers into each of two repositories and checks every saved
+slave path.
+
+```sh
+make smoke SMOKE_ARGS='--native --workflow real-repositories'
+```
+
+### Packaged checks
+
+Optional guest tools go in `$GAMELAUNCH_WINUAE_BASE/guest-tools`, or in
+another Windows-accessible directory without spaces named by
+`GAMELAUNCH_GUEST_TOOLS`. The packaged checks need Amiga LhA at `C/LhA`
+under that directory.
+
+Pass the exact release archive with `--archive`. `--workbench-start` opens
+GameLaunch from the shipped icon on the AmigaOS 3.2.2.1 baseline and checks
+Help and Quit.
+
+```sh
+make package
+make smoke SMOKE_ARGS='--native --packaged --workbench-start --archive build/GameLaunch.lha'
+```
+
+### Run storage and the manual demo
+
+With WinUAE closed, the smoke runner keeps up to five ordinary guest runs
+from the past seven days per test base. It applies that limit before and
+after every smoke invocation, failed ones included. Copy any logs you want
+for longer-term comparisons to `tmp/evidence/`, or use `--keep-artifacts`
+to keep a guest's disk and build for debugging.
+
+`python3 tests/winuae/smoke.py prune --days 0` lists the smoke runs that
+can be removed and the disk space they use. Add `--delete` to remove them
+once WinUAE is closed, and `--include-kept` to list runs kept for
+debugging as well.
+
+With a calibrated real-game IDE profile, its disk, and the matching
+203-row CSV, start a disposable demo from the checkout root.
+
+```sh
+make build
+python3 tests/winuae/demo.py \
+  --profile /path/to/bench.uae \
+  --image /path/to/real-203.hdf \
+  --fixture /path/to/real-203-gameslist.csv \
+  --binary build/GameLaunch
+```
+
+The demo prints the path of the captured window and leaves WinUAE open.
+Closing WinUAE removes the writable copy. Add `--whdload /path/to/WHDLoad`
+to stage WHDLoad in the guest so the games can be played.
+
+## Scan benchmarks
+
+`python3 scripts/host-tests.py scan-scale` runs the host scan fixtures at
+200, 1,000 and 5,000 entries. It reports comparison counts and checks the
+saved CSVs against their baseline SHA-256 values.
+
+Guest timings need a private whole-disk RDB image. The first partition is a
+bootable Workbench, and the second is `BENCH:` with a `Games` drawer.
+Prepare a PAL 68020 A1200 profile with cycle-exact timing, JIT off, onboard
+IDE unit 0, and enough Fast RAM for the fixture.
+Replace the image path with `@DISK@` in both `hardfile2` and `uaehf0`, and
+use `@CONTROL@` in both `filesystem2` and `uaehf1` for the `GameLaunchTest:`
+control directory. Set `use_gui=no`. The ROM, profile, and disk images stay
+outside Git.
+
+```sh
+python3 tests/winuae/bench.py --profile bench.uae --image library.hdf \
+  --expected-paths expected-slaves.txt \
+  --build baseline=/path/to/baseline/GameLaunch \
+  --build candidate=/path/to/candidate/GameLaunch \
+  --same-csv baseline candidate
+```
+
+The expected-paths file lists one `BENCH:Games/...` guest path per line.
+Every sample starts from a fresh image copy, an empty saved list, and the
+same scan preferences. It measures the time from the scan shortcut to the
+first readable, complete CSV, checks the CSV against the expected paths,
+and records timing and memory in `report.json` in the printed directory.
+Each build gets five samples by default.
+
+To pick up an interrupted series, rerun the command from the same runner
+revision with `--resume RUN_DIRECTORY`. The runner checks the input hashes
+and reuses the original driver and the completed samples. A retried sample
+starts from a fresh copy.
+
+To measure sequential reads and writes, use a separate image copy. To see
+where scan time goes, build a GameLaunch phase probe from an isolated source
+copy.
+
+```sh
+python3 tests/winuae/calibrate_disk.py --profile bench.uae --image library.hdf
+python3 tests/winuae/build_scan_probe.py /path/to/probe/GameLaunch
+```
+
+Build the probe again with `--timer-only` to estimate the overhead of the
+detailed probe. Run probes apart from the release binaries, and add
+`--probe BUILD` to require phase records from each probe build. Detailed
+probes report directory calls one by one. Add `--use-metadata` to include
+the `gamelaunch.data` lookup and parsing.
+WinUAE timings describe the saved profile and the host they ran on.
+Hardware figures need the same workload on a physical A1200.
+
+### Earlier ReAction measurements
+
+Paired builds on the same WinUAE profile measured changes to list previews,
+CSV I/O, and startup time.
+
+| Work measured                                         | Before |  After |
+| ----------------------------------------------------- | -----: | -----: |
+| Default-preview work during six live-search refreshes | 14.4 s | 0.12 s |
+| Load the CSV at startup                               | 9.05 s | 7.45 s |
+| Save the CSV                                          | 2.24 s | 1.62 s |
+| Open a usable 3,000-game list                          | 24.6 s | 17.6 s |
+
+The native game record also shrank from 664 to 596 bytes on both CPU
+builds, with the CSV format unchanged.
+
+## Commits and releases
+
+Write commit messages as
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+`feat:` for new features and `fix:` for bug fixes. Mark breaking changes
+with a `BREAKING CHANGE:` footer so the release analyzer picks them up.
+
+Release numbers follow [Semantic Versioning](https://semver.org/)
+(`MAJOR.MINOR.PATCH`). The compatibility promise covers the supported
+AmigaOS versions, the documented launch behavior, and saved game lists,
+repositories, genres, and preferences.
+
+- Increment `MAJOR` for changes that break compatibility.
+- Increment `MINOR` for compatible features or deprecations.
+- Increment `PATCH` for compatible bug fixes.
+
+For GameLaunch 1.0.0, build from the reviewed source revision, verify
+`GameLaunch.lha` in WinUAE, and publish that same file with the matching
+source archive. Tag the revision the build came from. Put a `SOURCE_REVISION` file with
+the commit hash in the source archive, so About can identify builds made
+from an unpacked source tree. Keep the tested LhA and
+its SHA-256 with the release evidence.
+
+For later releases, run the [release workflow](.github/workflows/release.yml)
+by hand on `main`. It runs the host tests, then Semantic Release sets the
+version in [`src/version.h`](src/version.h), builds the archive, and
+publishes the release. Once it is published, download the LhA, run the
+packaged Workbench check from
+[Packaged checks](#packaged-checks) with that file as
+`--archive`, and record its SHA-256. Never change a version once it is published.
+
+If publication fails after the tag is pushed, finish the GitHub Release for
+that tag with an LhA built from the tagged source. If the original CI build
+log shows `-DRELEASE_DATE`, pass the same date with
+`make package RELEASE_DATE=YYYY-MM-DD`. Verify that archive in WinUAE before
+uploading it. On later runs, Semantic Release treats the existing tag as
+already released.

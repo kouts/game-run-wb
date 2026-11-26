@@ -1,0 +1,215 @@
+/* Included after NativeWindow in the instrumented copy of GameLaunchNative.c. */
+#include <exec/memory.h>
+#include "ui-perf-phases.h"
+
+struct Device *TimerBase;
+BOOL uiPerfActive;
+struct UiPerfCount uiPerfCounters[UI_PHASES];
+UWORD uiPerfPicture;
+
+static struct MsgPort *uiPerfPort, *uiPerfTimerPort;
+static struct timerequest *uiPerfTimer;
+static ULONG uiPerfFrequency;
+static ULONG uiPerfStage, uiPerfStarted;
+static struct {
+	BOOL recorded;
+	ULONG chipBefore, chipAfter, fastBefore, fastAfter;
+	struct UiPerfCount counters[UI_PHASES];
+} uiPerfSamples[UI_STAGES];
+
+static BOOL uiPerfBegin(ULONG stage)
+{
+	if (uiPerfActive || stage >= UI_STAGES || uiPerfSamples[stage].recorded)
+		return FALSE;
+	uiPerfStage = stage;
+	memset(uiPerfCounters, 0, sizeof(uiPerfCounters));
+	uiPerfSamples[stage].chipBefore = AvailMem(MEMF_CHIP);
+	uiPerfSamples[stage].fastBefore = AvailMem(MEMF_FAST);
+	uiPerfActive = TRUE;
+	return TRUE;
+}
+
+static BOOL uiPerfEnd(ULONG stage)
+{
+	if (!uiPerfActive || stage != uiPerfStage)
+		return FALSE;
+	uiPerfActive = FALSE;
+	uiPerfSamples[stage].chipAfter = AvailMem(MEMF_CHIP);
+	uiPerfSamples[stage].fastAfter = AvailMem(MEMF_FAST);
+	memcpy(uiPerfSamples[stage].counters, uiPerfCounters, sizeof(uiPerfCounters));
+	uiPerfSamples[stage].recorded = TRUE;
+	return TRUE;
+}
+
+static BOOL uiPerfOpen(void)
+{
+	uiPerfTimerPort = CreateMsgPort();
+	uiPerfPort = CreateMsgPort();
+	if (uiPerfTimerPort)
+		uiPerfTimer = (struct timerequest *)CreateIORequest(uiPerfTimerPort, sizeof(*uiPerfTimer));
+	if (!uiPerfPort || !uiPerfTimer ||
+	    OpenDevice(TIMERNAME, UNIT_ECLOCK, (struct IORequest *)uiPerfTimer, 0))
+		return FALSE;
+	TimerBase = uiPerfTimer->tr_node.io_Device;
+	struct EClockVal time;
+	uiPerfFrequency = ReadEClock(&time);
+	uiPerfPort->mp_Node.ln_Name = (STRPTR)UI_PERF_PORT;
+	AddPort(uiPerfPort);
+	if (!uiPerfFrequency || !uiPerfBegin(UI_STARTUP))
+		return FALSE;
+	uiPerfStarted = uiPerfStamp();
+	return TRUE;
+}
+
+static UWORD uiPerfRowId(const slavesList *game)
+{
+	if (!game)
+		return 0;
+	const size_t offset = sizeof(UI_PERF_PATH) - 1;
+	if (strncmp(game->path, UI_PERF_PATH, offset))
+		return 0;
+	const char *path = game->path + offset;
+	UWORD value = 0;
+	for (unsigned int i = 0; i < 4; i++)
+	{
+		if (path[i] < '0' || path[i] > '9')
+			return 0;
+		value = value * 10 + path[i] - '0';
+	}
+	return value <= UI_PERF_MAX_ROWS && !strcmp(path + 4, "/Run.slave") ? value : 0;
+}
+
+static BOOL uiPerfSnapshot(const struct NativeWindow *ui, struct UiPerfMessage *request)
+{
+	ULONG selected = (ULONG)-1;
+	GetAttr(LISTBROWSER_TotalNodes, ui->list.games, &request->rowCount);
+	GetAttr(LISTBROWSER_Selected, ui->list.games, &selected);
+	request->group = ui->list.groupIndex;
+	request->selectedIndex = (LONG)selected;
+	request->selectedId = uiPerfRowId(nativeListSelection(&ui->list));
+	request->picture = uiPerfPicture;
+	strlcpy(request->query, ui->list.state.query, sizeof(request->query));
+	ULONG pending = 0;
+	GetAttr(STRINGA_TextVal, ui->list.search, &pending);
+	strlcpy(request->pending, pending ? (const char *)pending : "", sizeof(request->pending));
+	request->windowW = ui->window->Width;
+	request->windowH = ui->window->Height;
+	const struct Gadget *search = (const struct Gadget *)ui->list.search;
+	request->searchX = ui->window->LeftEdge + search->LeftEdge + search->Width / 2;
+	request->searchY = ui->window->TopEdge + search->TopEdge + search->Height / 2;
+	request->compact = ui->list.group != NULL;
+	const struct Gadget *group = (const struct Gadget *)(ui->list.group ? ui->list.group : ui->list.library);
+	request->groupX = ui->window->LeftEdge + group->LeftEdge + group->Width / 2;
+	request->groupY = ui->window->TopEdge + group->TopEdge + (ui->list.group ? group->Height / 2 : 0);
+	if (request->command == UI_PERF_LIST_BOX)
+	{
+		const struct Gadget *games = (const struct Gadget *)ui->list.games;
+		request->listX = ui->window->LeftEdge + games->LeftEdge;
+		request->listY = ui->window->TopEdge + games->TopEdge;
+		request->listW = games->Width;
+		request->listH = games->Height;
+		return GetAttr(LISTBROWSER_Top, ui->list.games, &request->listTop) != 0;
+	}
+	if (request->command != UI_PERF_ROWS)
+		return TRUE;
+	ULONG count = 0;
+	for (struct Node *row = ui->list.rows.lh_Head; row->ln_Succ; row = row->ln_Succ)
+	{
+		if (count == UI_PERF_MAX_ROWS)
+			return FALSE;
+		ULONG data = 0;
+		GetListBrowserNodeAttrs(row, LBNA_UserData, &data, TAG_DONE);
+		request->rows[count++] = uiPerfRowId((const slavesList *)data);
+	}
+	return count == request->rowCount;
+}
+
+/* Intuition applies the new box later and reports it as IDCMP_NEWSIZE to the normal event loop. */
+static BOOL uiPerfResize(const struct NativeWindow *ui, const struct UiPerfMessage *request)
+{
+	struct Window *window = ui->window;
+	const struct Screen *screen = window->WScreen;
+	LONG width = request->windowW ? request->windowW : window->MinWidth;
+	LONG height = request->windowH ? request->windowH : window->Height;
+	if (height < window->MinHeight)
+		height = window->MinHeight;
+	if (width < window->MinWidth || window->LeftEdge + width > screen->Width ||
+	    window->TopEdge + height > screen->Height)
+		return FALSE;
+	ChangeWindowBox(window, window->LeftEdge, window->TopEdge, width, height);
+	return TRUE;
+}
+
+static void uiPerfCommands(const struct NativeWindow *ui)
+{
+	struct UiPerfMessage *request;
+	while ((request = (struct UiPerfMessage *)GetMsg(uiPerfPort)))
+	{
+		if (request->message.mn_Length == sizeof(*request))
+		{
+			switch (request->command)
+			{
+				case UI_PERF_STATE:
+				case UI_PERF_ROWS:
+				case UI_PERF_LIST_BOX:
+					request->ok = uiPerfSnapshot(ui, request);
+					break;
+				case UI_PERF_RESIZE:
+					request->ok = uiPerfResize(ui, request);
+					break;
+				case UI_PERF_BEGIN:
+					request->ok = uiPerfBegin(request->stage);
+					break;
+				case UI_PERF_END:
+					request->ok = uiPerfEnd(request->stage);
+					break;
+				default:
+					request->ok = FALSE;
+					break;
+			}
+		}
+		ReplyMsg(&request->message);
+	}
+}
+
+static void uiPerfClose(void)
+{
+	uiPerfActive = FALSE;
+	if (TimerBase && uiPerfPort && uiPerfPort->mp_Node.ln_Name)
+	{
+		RemPort(uiPerfPort);
+		static const char *const stages[] = { "startup", "search-1", "search-2", "groups", "navigation",
+			"first-preview", "layout" };
+		static const char *const phases[] = { "list", "detach-free", "visit-alloc", "attach-sort",
+			"selection", "choices", "row-alloc", "move", "preview", "default-load", "game-load",
+			"default-decode", "game-decode", "icon-attempt", "render",
+			"csv-load", "window-open", "startup-ready", "preview-layout", "layout-mode" };
+		FILE *out = fopen("GameLaunchTest:ui-perf.txt", "w");
+		if (out)
+		{
+			fprintf(out, "frequency %lu\n", uiPerfFrequency);
+			for (ULONG stage = 0; stage < UI_STAGES; stage++)
+			{
+				if (!uiPerfSamples[stage].recorded)
+					continue;
+				fprintf(out, "memory %s %lu %lu %lu %lu\n", stages[stage],
+					uiPerfSamples[stage].chipBefore, uiPerfSamples[stage].chipAfter,
+					uiPerfSamples[stage].fastBefore, uiPerfSamples[stage].fastAfter);
+				for (ULONG phase = 0; phase < UI_PHASES; phase++)
+				{
+					const struct UiPerfCount *count = &uiPerfSamples[stage].counters[phase];
+					fprintf(out, "phase %s %s %lu %lu\n", stages[stage], phases[phase], count->ticks, count->calls);
+				}
+			}
+			fclose(out);
+		}
+	}
+	if (TimerBase)
+		CloseDevice((struct IORequest *)uiPerfTimer);
+	if (uiPerfTimer)
+		DeleteIORequest((struct IORequest *)uiPerfTimer);
+	if (uiPerfTimerPort)
+		DeleteMsgPort(uiPerfTimerPort);
+	if (uiPerfPort)
+		DeleteMsgPort(uiPerfPort);
+}

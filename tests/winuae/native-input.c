@@ -1,0 +1,1810 @@
+/* Drive the normal GameLaunch executable through Intuition on the test guest. */
+#include <devices/input.h>
+#include <devices/inputevent.h>
+#include <dos/dosextens.h>
+#include <graphics/gfxbase.h>
+#include <graphics/text.h>
+#include <intuition/intuitionbase.h>
+#include <proto/dos.h>
+#include <proto/exec.h>
+#include <proto/graphics.h>
+#include <proto/intuition.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct IntuitionBase *IntuitionBase;
+struct GfxBase *GfxBase;
+
+/* VBCC startup reserves this stack for the probe's nested UI and file checks. */
+unsigned long __stack = 65536;
+
+enum { KEY_QUIT = 0x10, KEY_SCAN = 0x13, KEY_RETURN = 0x44 };
+
+struct WindowState
+{
+	WORD left, top, width, height;
+	WORD borderTop, borderBottom, fontHeight, minWidth;
+	BOOL hasUserPort, requesting;
+	UBYTE ownerType;
+	BPTR ownerCli;
+	struct Task *owner;
+	char ownerName[144];
+	char title[144];
+};
+
+struct NativeGeometry
+{
+	int width;
+	int listLeft, listTop, listWidth, listHeight;
+	int searchLeft, searchTop, searchWidth, searchHeight;
+	int compact, groupX, groupTop, groupHeight, genreX, genreTop, genreHeight, chipsetX, chipsetY;
+	int launchX, launchY;
+	int yearWidth, playersWidth;
+};
+
+static BOOL readNativeGeometry(const struct WindowState *state, struct NativeGeometry *geometry)
+{
+	FILE *file = fopen("GameLaunchTest:native-geometry.txt", "r");
+	if (!file)
+		return FALSE;
+	int fields = fscanf(file, "%d %d %d %d %d %d %d %d %d",
+		&geometry->width, &geometry->listLeft, &geometry->listTop,
+		&geometry->listWidth, &geometry->listHeight, &geometry->searchLeft,
+		&geometry->searchTop, &geometry->searchWidth, &geometry->searchHeight);
+	fields += fscanf(file, "%d %d %d %d %d %d %d %d %d",
+		&geometry->compact, &geometry->groupX, &geometry->groupTop, &geometry->groupHeight,
+		&geometry->genreX, &geometry->genreTop, &geometry->genreHeight,
+		&geometry->chipsetX, &geometry->chipsetY);
+	geometry->launchX = geometry->launchY = 0;
+	fscanf(file, "%d %d", &geometry->launchX, &geometry->launchY);
+	geometry->yearWidth = geometry->playersWidth = 0;
+	fscanf(file, "%d %d", &geometry->yearWidth, &geometry->playersWidth);
+	fclose(file);
+	return fields == 18 && geometry->width == state->width &&
+		geometry->listWidth > 0 && geometry->listHeight > 0 &&
+		geometry->searchWidth > 0 && geometry->searchHeight > 0;
+}
+
+/* Exact-archive runs have no observer. Retain the calibrated coordinates for them. */
+static BOOL nativeLayoutCalibrated(const struct WindowState *state)
+{
+	struct NativeGeometry geometry;
+	return readNativeGeometry(state, &geometry) ||
+		(state->width == 567 && ((state->fontHeight == 8 && state->height == 358) ||
+			(state->fontHeight == 11 && state->height == 367)));
+}
+
+static WORD nativeGameX(const struct WindowState *state)
+{
+	struct NativeGeometry geometry;
+	if (readNativeGeometry(state, &geometry))
+		return state->left + geometry.listLeft + geometry.listWidth / 4;
+	return state->left + state->width / 4;
+}
+
+static WORD nativeSearchX(const struct WindowState *state)
+{
+	struct NativeGeometry geometry;
+	if (readNativeGeometry(state, &geometry))
+		return state->left + geometry.searchLeft + geometry.searchWidth / 2;
+	return state->left + state->width / 4;
+}
+
+static WORD nativeSearchY(const struct WindowState *state)
+{
+	struct NativeGeometry geometry;
+	if (readNativeGeometry(state, &geometry))
+		return state->top + geometry.searchTop + geometry.searchHeight / 2;
+	return state->top + state->borderTop + 8;
+}
+
+static WORD nativeFirstRowY(const struct WindowState *state)
+{
+	struct NativeGeometry geometry;
+	if (readNativeGeometry(state, &geometry))
+		return state->top + geometry.listTop + 2 * state->fontHeight + 5;
+	return state->top + state->borderTop + (state->fontHeight == 8 ? 50 : 64);
+}
+
+static WORD nativeRowHeight(const struct WindowState *state)
+{
+	return state->fontHeight == 8 ? 8 : state->fontHeight + 3;
+}
+
+static WORD nativeHeaderY(const struct WindowState *state)
+{
+	struct NativeGeometry geometry;
+	if (readNativeGeometry(state, &geometry))
+		return state->top + geometry.listTop + state->fontHeight;
+	return state->top + state->borderTop + (state->fontHeight == 8 ? 37 : 43);
+}
+
+static WORD nativeChooserY(const struct WindowState *state)
+{
+	return state->top + state->borderTop + (state->fontHeight == 8 ? 23 : 26);
+}
+
+static BOOL snapshotWindow(struct Screen *screen, struct WindowState *state, const char *requester)
+{
+	BOOL found = FALSE;
+	ULONG lock = LockIBase(0);
+	for (struct Window *window = screen->FirstWindow; window; window = window->NextWindow)
+	{
+		if (!window->Title)
+			continue;
+		if (requester ? strcmp(window->Title, requester) :
+		    (strcmp(window->Title, "GameLaunch") && strncmp(window->Title, "GameLaunch - ", 13)))
+			continue;
+
+		state->left = window->LeftEdge;
+		state->top = window->TopEdge;
+		state->width = window->Width;
+		state->height = window->Height;
+		state->minWidth = window->MinWidth;
+		state->borderTop = window->BorderTop;
+		state->borderBottom = window->BorderBottom;
+		state->fontHeight = window->RPort->TxHeight;
+		struct Task *owner = window->UserPort ? window->UserPort->mp_SigTask : NULL;
+		state->hasUserPort = window->UserPort != NULL;
+		state->requesting = window->FirstRequest != NULL;
+		state->owner = owner;
+		state->ownerType = owner ? owner->tc_Node.ln_Type : 0;
+		state->ownerCli = state->ownerType == NT_PROCESS ? ((struct Process *)owner)->pr_CLI : 0;
+		snprintf(state->ownerName, sizeof(state->ownerName), "%s",
+		         owner && owner->tc_Node.ln_Name ? owner->tc_Node.ln_Name : "");
+		snprintf(state->title, sizeof(state->title), "%s", window->Title);
+		found = TRUE;
+		break;
+	}
+	UnlockIBase(lock);
+	return found;
+}
+
+static BOOL snapshot(struct Screen *screen, struct WindowState *state)
+{
+	return snapshotWindow(screen, state, NULL);
+}
+
+static BOOL waitForNativeList(struct Screen *screen, struct WindowState *state)
+{
+	struct NativeGeometry geometry;
+	for (int attempt = 0; attempt < 125; attempt++)
+	{
+		if (snapshot(screen, state) && !state->requesting && readNativeGeometry(state, &geometry))
+			return TRUE;
+		Delay(4);
+	}
+	puts("FAIL: the native list did not become ready");
+	return FALSE;
+}
+
+static BOOL checkLaunchMode(struct Screen *screen, struct WindowState *state, BOOL workbenchStart)
+{
+	/* The window can become visible before its IDCMP port identifies the app process. */
+	BOOL waited = state->ownerType != NT_PROCESS;
+	for (int retry = 0; state->ownerType != NT_PROCESS && retry < 20; retry++)
+	{
+		Delay(5);
+		snapshot(screen, state);
+	}
+	if (state->ownerType == NT_PROCESS && (state->ownerCli == 0) == workbenchStart)
+	{
+		if (waited)
+			puts("Resolved the GameLaunch window's DOS process after it became visible");
+		return TRUE;
+	}
+	printf("FAIL: expected a %s process for '%s', IDCMP port %s, owner '%s', type %u, CLI 0x%lx\n",
+	       workbenchStart ? "Workbench" : "Shell", state->title,
+	       state->hasUserPort ? "present" : "missing", state->ownerName,
+	       (unsigned int)state->ownerType, (unsigned long)state->ownerCli);
+	return FALSE;
+}
+
+static BOOL sendEvent(struct IOStdReq *io, struct InputEvent *event)
+{
+	CurrentTime(&event->ie_TimeStamp.tv_secs, &event->ie_TimeStamp.tv_micro);
+	io->io_Command = IND_WRITEEVENT;
+	io->io_Data = event;
+	io->io_Length = sizeof(*event);
+	return DoIO((struct IORequest *)io) == 0;
+}
+
+static BOOL positionPointer(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y, UWORD qualifier)
+{
+	struct IEPointerPixel position = { screen, { x, y } };
+	struct InputEvent event = { 0 };
+	event.ie_Class = IECLASS_NEWPOINTERPOS;
+	event.ie_SubClass = IESUBCLASS_PIXEL;
+	event.ie_EventAddress = &position;
+	event.ie_Qualifier = qualifier;
+	return sendEvent(io, &event);
+}
+
+static BOOL movePointer(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y)
+{
+	return positionPointer(io, screen, x, y, 0);
+}
+
+static BOOL press(struct IOStdReq *io, UBYTE class, UWORD code, BOOL release)
+{
+	struct InputEvent event = { 0 };
+	event.ie_Class = class;
+	event.ie_Code = release ? code | IECODE_UP_PREFIX : code;
+	return sendEvent(io, &event);
+}
+
+static BOOL click(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y)
+{
+	return movePointer(io, screen, x, y) &&
+	       press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, FALSE) &&
+	       press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, TRUE);
+}
+
+static BOOL doubleClick(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y)
+{
+	if (!click(io, screen, x, y))
+		return FALSE;
+	Delay(3);
+	return click(io, screen, x, y);
+}
+
+static BOOL dragVertically(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y, WORD delta)
+{
+	return movePointer(io, screen, x, y) &&
+	       press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, FALSE) &&
+	       positionPointer(io, screen, x, y + delta, IEQUALIFIER_LEFTBUTTON) &&
+	       press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, TRUE);
+}
+
+static BOOL expectTitle(struct Screen *screen, const char *expected)
+{
+	struct WindowState state = { 0 };
+	for (int retry = 0; retry < 25; retry++)
+	{
+		if (snapshot(screen, &state) && !strcmp(state.title, expected))
+			return TRUE;
+		Delay(4);
+	}
+	printf("FAIL: expected window title '%s', got '%s'\n", expected, state.title);
+	return FALSE;
+}
+
+static BOOL expectStableTitle(struct Screen *screen, const char *expected)
+{
+	for (int retry = 0; retry < 25; retry++)
+	{
+		struct WindowState state = { 0 };
+		if (!snapshot(screen, &state) || strcmp(state.title, expected))
+		{
+			printf("FAIL: window title changed to '%s' after clicking an empty row\n", state.title);
+			return FALSE;
+		}
+		Delay(2);
+	}
+	return TRUE;
+}
+
+static BOOL enterSearch(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y,
+	const UWORD *keys, size_t count)
+{
+	if (!click(io, screen, x, y))
+		return FALSE;
+	Delay(4);
+	for (size_t i = 0; i < count; i++)
+	{
+		if (!press(io, IECLASS_RAWKEY, keys[i], FALSE) ||
+		    !press(io, IECLASS_RAWKEY, keys[i], TRUE))
+			return FALSE;
+	}
+	return expectTitle(screen, "GameLaunch");
+}
+
+static BOOL searchForDune(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y)
+{
+	const UWORD keys[] = { 0x22, 0x16, 0x36, 0x12, 0x44 };
+	return enterSearch(io, screen, x, y, keys, sizeof(keys) / sizeof(keys[0]));
+}
+
+static WORD nativeHeaderX(const struct WindowState *state, WORD percent)
+{
+	struct NativeGeometry geometry;
+	if (readNativeGeometry(state, &geometry))
+	{
+		if (geometry.yearWidth && geometry.playersWidth)
+		{
+			WORD edge = state->left + geometry.listLeft + geometry.listWidth - 15;
+			if (percent >= 85)
+				return edge - geometry.playersWidth / 2;
+			edge -= geometry.playersWidth;
+			if (percent >= 70)
+				return edge - geometry.yearWidth / 2;
+			return state->left + geometry.listLeft + 20;
+		}
+		return state->left + geometry.listLeft + 4 + (geometry.listWidth - 18) * percent / 100;
+	}
+	return state->left + 6 + (state->width / 2 - 14) * percent / 100;
+}
+
+static BOOL scanRepositories(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state);
+
+static BOOL selectRepository(struct IOStdReq *io, struct Screen *screen, const struct WindowState *main,
+	BOOL cancel)
+{
+	static const char requesterTitle[] = "Scan for games";
+	if (!scanRepositories(io, screen, main))
+		return FALSE;
+
+	struct WindowState requester;
+	for (int retry = 0; !snapshotWindow(screen, &requester, requesterTitle); retry++)
+	{
+		if (retry == 50)
+		{
+			puts("FAIL: ASL repository requester didn't open");
+			return FALSE;
+		}
+		Delay(5);
+	}
+
+	Delay(8);
+	if (requester.top > 40)
+	{
+		/* Keep the ASL buttons on screen when the larger GameLaunch window was moved down. */
+		if (!dragVertically(io, screen, requester.left + requester.width / 2,
+		    requester.top + requester.borderTop / 2, 16 - requester.top))
+			return FALSE;
+		Delay(8);
+		if (!snapshotWindow(screen, &requester, requesterTitle) || requester.top > 40)
+		{
+			puts("FAIL: could not position the ASL requester within the guest screen");
+			return FALSE;
+		}
+	}
+	if (!cancel)
+	{
+		/* This fixture has one drawer in the ASL list. Open it before accepting. */
+		WORD drawerX = requester.left + requester.width / 3;
+		WORD drawerY = requester.top + requester.borderTop + 9;
+		if (!click(io, screen, drawerX, drawerY))
+			return FALSE;
+		Delay(3);
+		if (!click(io, screen, drawerX, drawerY))
+			return FALSE;
+		Delay(8);
+	}
+	WORD buttonX = requester.width / 9;
+	if (cancel)
+		buttonX = requester.width - buttonX;
+	if (!click(io, screen, requester.left + buttonX,
+	           requester.top + requester.height - requester.borderBottom - 8))
+		return FALSE;
+
+	for (int retry = 0; retry < 50; retry++)
+	{
+		if (!snapshotWindow(screen, &requester, requesterTitle))
+			return TRUE;
+		Delay(5);
+	}
+	printf("FAIL: %s left ASL requester open at %d,%d (%dx%d, bottom border %d)\n",
+	       cancel ? "Cancel" : "OK", requester.left, requester.top, requester.width,
+	       requester.height, requester.borderBottom);
+	return FALSE;
+}
+
+static BOOL pressMenuKey(struct IOStdReq *io, UWORD key)
+{
+	struct InputEvent event = { 0 };
+	event.ie_Class = IECLASS_RAWKEY;
+	event.ie_Code = key;
+	event.ie_Qualifier = IEQUALIFIER_RCOMMAND;
+	if (!sendEvent(io, &event))
+		return FALSE;
+	event.ie_Code |= IECODE_UP_PREFIX;
+	return sendEvent(io, &event);
+}
+
+static BOOL pressWindowMenuKey(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *state, UWORD key)
+{
+	if (!click(io, screen, state->left + state->width / 2, state->top + state->borderTop / 2))
+		return FALSE;
+	Delay(5);
+	return pressMenuKey(io, key);
+}
+
+static BOOL scanRepositories(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state)
+{
+	return pressWindowMenuKey(io, screen, state, KEY_SCAN);
+}
+
+static BOOL waitForSavedList(const char *text)
+{
+	BOOL found = FALSE;
+	for (int retry = 0; retry < 100 && !found; retry++)
+	{
+		FILE *file = fopen("GameLaunchTest:gameslist.csv", "r");
+		if (file)
+		{
+			char line[700];
+			while (fgets(line, sizeof(line), file))
+			{
+				if (strstr(line, text))
+				{
+					found = TRUE;
+					break;
+				}
+			}
+			fclose(file);
+		}
+		Delay(5);
+	}
+	return found;
+}
+
+static BOOL expectLaunchError(struct IOStdReq *io, struct Screen *screen)
+{
+	struct WindowState error;
+	for (int retry = 0; retry < 50; retry++)
+	{
+		if (snapshotWindow(screen, &error, "GameLaunch error"))
+		{
+			if (!click(io, screen, error.left + error.width / 2,
+			           error.top + error.height - error.borderBottom - 8))
+				return FALSE;
+			Delay(10);
+			puts("PASS: GameLaunch reported the launch error");
+			return TRUE;
+		}
+		Delay(5);
+	}
+	puts("FAIL: GameLaunch did not show a launch error");
+	return FALSE;
+}
+
+static BOOL exercisePackagedGuide(struct IOStdReq *io, struct Screen *screen, const struct WindowState *parent);
+
+static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
+{
+	struct WindowState window;
+	if (!expectTitle(screen, "GameLaunch") || !snapshot(screen, &window))
+		return FALSE;
+	Delay(25);
+	WORD x = nativeGameX(&window);
+	WORD y = nativeFirstRowY(&window);
+	if (!doubleClick(io, screen, x, y))
+		return FALSE;
+
+	/* WHDLoad stops Workbench tasks while the slave has control. */
+	for (int retry = 0; retry < 200; retry++)
+	{
+		struct WindowState error;
+		if (snapshotWindow(screen, &error, "GameLaunch error"))
+		{
+			puts("FAIL: GameLaunch reported a real WHDLoad launch error");
+			return FALSE;
+		}
+		FILE *marker = fopen("GameLaunchTest:whdload-return.txt", "r");
+		if (marker)
+		{
+			BOOL completed = fgetc(marker) != EOF;
+			fclose(marker);
+			if (completed)
+			{
+				Delay(25);
+				if (!expectTitle(screen, "GameLaunch - Sqrxz") ||
+				    snapshotWindow(screen, &error, "GameLaunch error") ||
+				    !pressWindowMenuKey(io, screen, &window, KEY_QUIT))
+					return FALSE;
+				for (int attempt = 0; attempt < 50; attempt++)
+				{
+					if (!snapshot(screen, &window))
+					{
+						puts("PASS: WHDLoad returned to GameLaunch and Quit closed its window");
+						return TRUE;
+					}
+					Delay(5);
+				}
+				puts("FAIL: GameLaunch did not close after WHDLoad returned");
+				return FALSE;
+			}
+		}
+		Delay(5);
+	}
+	puts("FAIL: WHDLoad did not run its cleanup script");
+	return FALSE;
+}
+
+static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const char *mode,
+	const char *scenario, BOOL workbenchStart)
+{
+	struct WindowState main;
+	for (int retry = 0; !snapshot(screen, &main); retry++)
+	{
+		if (retry == 150)
+		{
+			puts("FAIL: GameLaunch window did not open for launch test");
+			return FALSE;
+		}
+		Delay(5);
+	}
+	if (workbenchStart && !checkLaunchMode(screen, &main, TRUE))
+		return FALSE;
+	if (workbenchStart)
+		puts("PASS: GameLaunch started as a Workbench process");
+	Delay(50);
+	if (!strcmp(mode, "packaged-launch") && !exercisePackagedGuide(io, screen, &main))
+		return FALSE;
+	WORD x = nativeGameX(&main);
+	WORD y = nativeFirstRowY(&main);
+	if (!strcmp(scenario, "workbench"))
+	{
+		struct NativeGeometry geometry;
+		if (readNativeGeometry(&main, &geometry) && geometry.launchX > 0)
+		{
+			if (!click(io, screen, x, y) || !expectTitle(screen, "GameLaunch - Launch Fixture") ||
+			    !click(io, screen, main.left + geometry.launchX, main.top + geometry.launchY))
+				return FALSE;
+		}
+		else if (!doubleClick(io, screen, x, y))
+			return FALSE;
+	}
+	else if (!click(io, screen, x, y) || !expectTitle(screen, "GameLaunch - Launch Fixture") ||
+	         !press(io, IECLASS_RAWKEY, KEY_RETURN, FALSE) ||
+	         !press(io, IECLASS_RAWKEY, KEY_RETURN, TRUE))
+		return FALSE;
+
+	if (!strcmp(scenario, "missing") || !strcmp(scenario, "failed") || !strcmp(scenario, "no-icon"))
+	{
+		if (!expectLaunchError(io, screen))
+			return FALSE;
+	}
+	else
+	{
+		BOOL launched = FALSE;
+		for (int retry = 0; retry < 50 && !launched; retry++)
+		{
+			FILE *log = fopen("GameLaunchTest:launch.log", "r");
+			if (log)
+			{
+				launched = fgetc(log) != EOF;
+				fclose(log);
+			}
+			if (!launched)
+				Delay(5);
+		}
+		if (!launched)
+		{
+			printf("FAIL: no launch from the window at %d,%d (%dx%d)\n",
+			       main.left, main.top, main.width, main.height);
+			return FALSE;
+		}
+		puts("PASS: GameLaunch started the fixture launcher");
+	}
+
+	if (!click(io, screen, main.left + 8, main.top + main.borderTop / 2))
+		return FALSE;
+	for (int retry = 0; retry < 50; retry++)
+	{
+		if (!snapshot(screen, &main))
+			return TRUE;
+		Delay(5);
+	}
+	puts("FAIL: GameLaunch did not close after launch");
+	return FALSE;
+}
+
+static BOOL exerciseSort(struct IOStdReq *io, struct Screen *screen, struct WindowState *state,
+	WORD firstRow, WORD rowHeight)
+{
+	static const char *titles[] = {
+		"GameLaunch - Alpha Mission", "GameLaunch - Beta Arcade", "GameLaunch - Dune II",
+		"GameLaunch - Dune [1]", "GameLaunch - alpha Rally"
+	};
+	/* Expected row order after each header click in this sequence. */
+	static const struct { WORD headingX; UBYTE order[5]; const char *label; } steps[] = {
+		{  0, { 0, 1, 2, 3, 4 }, "initial" },
+		{ 35, { 0, 1, 2, 3, 4 }, "title ascending" },
+		{ 35, { 4, 3, 2, 1, 0 }, "title descending" },
+		{ 77, { 1, 0, 3, 2, 4 }, "year ascending" },
+		{ 77, { 4, 3, 2, 0, 1 }, "year descending" },
+		{ 92, { 1, 0, 4, 3, 2 }, "players ascending" },
+		{ 92, { 2, 4, 3, 0, 1 }, "players descending" },
+		{ 77, { 1, 0, 2, 3, 4 }, "year reselected" },
+		{ 35, { 0, 1, 2, 3, 4 }, "title reselected" }
+	};
+	WORD headingY = nativeHeaderY(state);
+	WORD rowX = nativeGameX(state);
+	for (int i = 0; i < sizeof(steps) / sizeof(steps[0]); i++)
+	{
+		if (steps[i].headingX &&
+		    !click(io, screen, nativeHeaderX(state, steps[i].headingX), headingY))
+			return FALSE;
+		Delay(5);
+		for (int row = 0; row < sizeof(titles) / sizeof(titles[0]); row++)
+		{
+			if (!click(io, screen, rowX, firstRow + row * rowHeight))
+				return FALSE;
+			Delay(5);
+			if (!expectTitle(screen, titles[steps[i].order[row]]))
+			{
+				printf("FAIL: %s, row %d\n", steps[i].label, row + 1);
+				return FALSE;
+			}
+		}
+		printf("PASS: %s order\n", steps[i].label);
+	}
+	if (!click(io, screen, nativeHeaderX(state, 92), headingY) ||
+	    !searchForDune(io, screen, nativeSearchX(state), nativeSearchY(state)) ||
+	    !click(io, screen, rowX, firstRow) || !expectTitle(screen, titles[3]) ||
+	    !click(io, screen, rowX, firstRow + rowHeight) || !expectTitle(screen, titles[2]))
+	{
+		puts("FAIL: search did not retain ascending Players order");
+		return FALSE;
+	}
+	puts("PASS: search retained ascending Players order");
+	if (!click(io, screen, state->left + 8, state->top + state->borderTop / 2))
+		return FALSE;
+	Delay(10);
+	if (!snapshot(screen, state))
+		return TRUE;
+	puts("FAIL: GameLaunch did not close after sorting");
+	return FALSE;
+}
+
+enum GroupIndex { GROUP_ALL, GROUP_FAVOURITES, GROUP_LAST_PLAYED, GROUP_MOST_PLAYED, GROUP_NEVER_PLAYED };
+
+static BOOL choosePopup(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y,
+	WORD rowHeight, WORD previous, WORD next)
+{
+	/* Popup rows align the active choice with the control. */
+	WORD itemY = y + (next - previous) * rowHeight;
+	if (!movePointer(io, screen, x, y) || !press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, FALSE))
+		return FALSE;
+	Delay(10);
+	if (!positionPointer(io, screen, x, itemY, IEQUALIFIER_LEFTBUTTON))
+		return FALSE;
+	Delay(5);
+	return press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, TRUE);
+}
+
+static BOOL chooseGroup(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *state, enum GroupIndex previous, enum GroupIndex next)
+{
+	struct NativeGeometry geometry;
+	if (readNativeGeometry(state, &geometry))
+	{
+		WORD x = state->left + geometry.groupX;
+		WORD y = state->top + geometry.groupTop;
+		if (geometry.compact)
+			return choosePopup(io, screen, x, y + geometry.groupHeight / 2,
+				state->fontHeight + 3, previous, next);
+		return click(io, screen, x, y + 2 * state->fontHeight + 5 + next * nativeRowHeight(state));
+	}
+	return choosePopup(io, screen, state->left + state->width / 4,
+		nativeChooserY(state), state->fontHeight + 3, previous, next);
+}
+
+static BOOL moveWindowDown(struct IOStdReq *io, struct Screen *screen, struct WindowState *state)
+{
+	/* Leave room above the chooser when the last option is active. */
+	WORD x = state->left + state->width / 2;
+	WORD y = state->top + state->borderTop / 2;
+	WORD initialTop = state->top;
+	if (!dragVertically(io, screen, x, y, 80))
+		return FALSE;
+	Delay(10);
+	if (!snapshot(screen, state) || state->top < initialTop + 60)
+	{
+		puts("FAIL: could not move window to calibrate the popup");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+static BOOL exerciseFavourites(struct IOStdReq *io, struct Screen *screen, struct WindowState *state,
+	WORD firstRow, WORD rowHeight)
+{
+	WORD x = nativeGameX(state);
+	WORD headingY = nativeHeaderY(state);
+	const char *dune = "GameLaunch - Dune [1]";
+	const char *duneII = "GameLaunch - Dune II";
+	const char *all[] = { "GameLaunch - Alpha Mission", dune, "GameLaunch - Beta Arcade", "GameLaunch - Dune Arcade", duneII };
+	Delay(25);
+	if (!click(io, screen, nativeHeaderX(state, 92), headingY))
+		return FALSE;
+	Delay(5);
+	for (int i = 0; i < sizeof(all) / sizeof(all[0]); i++)
+	{
+		if (!click(io, screen, x, firstRow + i * rowHeight) || !expectTitle(screen, all[i]))
+		{
+			printf("FAIL: initial All list did not sort by Players at row %d\n", i + 1);
+			return FALSE;
+		}
+	}
+	puts("PASS: All showed five visible entries in Players order");
+	if (!chooseGroup(io, screen, state, GROUP_ALL, GROUP_FAVOURITES) || !expectTitle(screen, "GameLaunch") ||
+	    !click(io, screen, x, firstRow) || !expectTitle(screen, "GameLaunch - Alpha Mission") ||
+	    !click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, dune) ||
+	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectTitle(screen, duneII) ||
+	    !click(io, screen, x, firstRow + 3 * rowHeight) || !expectStableTitle(screen, duneII))
+	{
+		puts("FAIL: Favourites did not show exactly the three visible favourites in Players order");
+		return FALSE;
+	}
+	puts("PASS: Favourites filter excluded hidden, deleted, and non-favourite entries");
+
+	if (!searchForDune(io, screen, x, state->top + state->borderTop + 8) ||
+	    !click(io, screen, x, firstRow) || !expectTitle(screen, dune) ||
+	    !click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, duneII) ||
+	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectStableTitle(screen, duneII))
+	{
+		puts("FAIL: search did not intersect Favourites");
+		return FALSE;
+	}
+	puts("PASS: search intersected Favourites and retained Players order");
+
+	if (!chooseGroup(io, screen, state, GROUP_FAVOURITES, GROUP_ALL) || !expectTitle(screen, "GameLaunch") ||
+	    !click(io, screen, x, firstRow) || !expectTitle(screen, dune) ||
+	    !click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, "GameLaunch - Dune Arcade") ||
+	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectTitle(screen, duneII) ||
+	    !click(io, screen, x, firstRow + 3 * rowHeight) || !expectStableTitle(screen, duneII))
+	{
+		puts("FAIL: restoring All did not retain the query and Players order");
+		return FALSE;
+	}
+	puts("PASS: switching to All retained the query and Players order");
+	if (!click(io, screen, state->left + 8, state->top + state->borderTop / 2))
+		return FALSE;
+	Delay(10);
+	if (!snapshot(screen, state))
+		return TRUE;
+	puts("FAIL: GameLaunch did not close after filtering");
+	return FALSE;
+}
+
+static BOOL expectHistoryRows(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *state, WORD rowHeight, const char *const *titles)
+{
+	WORD rowX = nativeGameX(state);
+	WORD rowY = nativeFirstRowY(state);
+	char expected[144] = "GameLaunch";
+	for (; *titles; titles++, rowY += rowHeight)
+	{
+		snprintf(expected, sizeof(expected), "GameLaunch - %s", *titles);
+		if (!click(io, screen, rowX, rowY) || !expectTitle(screen, expected))
+			return FALSE;
+	}
+	return click(io, screen, rowX, rowY) && expectStableTitle(screen, expected);
+}
+
+static BOOL exercisePlayHistory(struct IOStdReq *io, struct Screen *screen, struct WindowState *state,
+	WORD rowHeight)
+{
+	static const char *const last[] = { "Banshee", "Dune B", NULL };
+	static const char *const mostByTitle[] = { "Banshee", "Dune A", "Dune B", "Dune C", "Dune Tie", NULL };
+	static const char *const never[] = { "Arctic", "Dune Zero", NULL };
+	static const char *const mostByYear[] = { "Dune Tie", "Dune C", "Dune A", "Dune B", "Banshee", NULL };
+	static const char *const mostWithQuery[] = { "Dune Tie", "Dune C", "Dune A", "Dune B", NULL };
+	static const char *const neverWithQuery[] = { "Dune Zero", NULL };
+	static const char *const lastWithQuery[] = { "Dune B", NULL };
+	if (!moveWindowDown(io, screen, state))
+		return FALSE;
+
+	static const struct {
+		enum GroupIndex group;
+		const char *const *titles;
+		const char *label;
+	} states[] = {
+		{ GROUP_LAST_PLAYED, last, "Last Played" },
+		{ GROUP_MOST_PLAYED, mostByTitle, "Most Played in default title order" },
+		{ GROUP_NEVER_PLAYED, never, "Never Played includes zero and negative counts" },
+		{ GROUP_MOST_PLAYED, mostByYear, "Most Played in tied Year order" },
+		{ GROUP_MOST_PLAYED, mostWithQuery, "Most Played with the Dune query" },
+		{ GROUP_NEVER_PLAYED, neverWithQuery, "Never Played with the Dune query" },
+		{ GROUP_LAST_PLAYED, lastWithQuery, "Last Played with the Dune query" }
+	};
+	enum GroupIndex group = GROUP_ALL;
+	for (int i = 0; i < sizeof(states) / sizeof(states[0]); i++)
+	{
+		if (i == 3 && !click(io, screen, nativeHeaderX(state, 77),
+		                    nativeHeaderY(state)))
+			return FALSE;
+		if (group != states[i].group && !chooseGroup(io, screen, state, group, states[i].group))
+			return FALSE;
+		group = states[i].group;
+		if (i == 4 && !searchForDune(io, screen, nativeSearchX(state), nativeSearchY(state)))
+			return FALSE;
+		if (!expectTitle(screen, "GameLaunch") || !expectHistoryRows(io, screen, state, rowHeight, states[i].titles))
+		{
+			printf("FAIL: %s did not show the expected rows\n", states[i].label);
+			return FALSE;
+		}
+		printf("PASS: %s showed the expected rows\n", states[i].label);
+	}
+	if (!click(io, screen, state->left + 8, state->top + state->borderTop / 2))
+		return FALSE;
+	Delay(10);
+	if (!snapshot(screen, state))
+		return TRUE;
+	puts("FAIL: GameLaunch did not close after play-history filtering");
+	return FALSE;
+}
+
+static BOOL recordRows(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *window, const char *stage, WORD genre, WORD chipset)
+{
+	char titles[5][128];
+	char previous[144] = "GameLaunch";
+	WORD x = window->left + window->width / 3;
+	WORD y = nativeFirstRowY(window);
+	int count;
+	if (!expectTitle(screen, previous))
+		return FALSE;
+	for (count = 0; count < sizeof(titles) / sizeof(titles[0]); count++, y += nativeRowHeight(window))
+	{
+		if (!click(io, screen, x, y))
+			return FALSE;
+		struct WindowState row;
+		BOOL changed = FALSE;
+		for (int retry = 0; retry < 25; retry++)
+		{
+			Delay(2);
+			if (!snapshot(screen, &row))
+				return FALSE;
+			if (strcmp(previous, row.title))
+			{
+				changed = TRUE;
+				break;
+			}
+		}
+		if (!changed)
+			break;
+		if (strncmp(row.title, "GameLaunch - ", 13))
+			return FALSE;
+		strncpy(titles[count], row.title + 13, sizeof(titles[count]) - 1);
+		titles[count][sizeof(titles[count]) - 1] = '\0';
+		strcpy(previous, row.title);
+	}
+	/* The row fixtures fit in the visible list and always have an empty row. */
+	if (count == sizeof(titles) / sizeof(titles[0]))
+	{
+		printf("FAIL: %s exceeded the visible row limit\n", stage);
+		return FALSE;
+	}
+	FILE *trace = fopen("GameLaunchTest:rows.tsv", "a");
+	if (!trace)
+		return FALSE;
+	fprintf(trace, "%s\t%d\t%d\t%d", stage, genre, chipset, count);
+	for (int i = 0; i < count; i++)
+		fprintf(trace, "\t%s", titles[i]);
+	fputc('\n', trace);
+	return fclose(trace) == 0;
+}
+
+static BOOL scanChipsetFixture(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state)
+{
+	if (SystemTagList("C:Copy GameLaunchTest:gameslist.csv GameLaunchTest:before-scan.csv", NULL) != 0 ||
+	    !selectRepository(io, screen, state, FALSE) ||
+	    !waitForSavedList(";\"CDTV\";"))
+	{
+		puts("FAIL: chipset scan did not save the updated CDTV value");
+		return FALSE;
+	}
+	Delay(20);
+	return TRUE;
+}
+
+static BOOL exerciseFilters(struct IOStdReq *io, struct Screen *screen, BOOL chipsetFilter)
+{
+	struct WindowState state;
+	for (int retry = 0; !snapshot(screen, &state); retry++)
+	{
+		if (retry == 150)
+		{
+			puts("FAIL: GameLaunch did not open for the filter check");
+			return FALSE;
+		}
+		Delay(5);
+	}
+	Delay(50);
+	if (!snapshot(screen, &state))
+		return FALSE;
+	if (chipsetFilter && !moveWindowDown(io, screen, &state))
+		return FALSE;
+	WORD playersX = nativeHeaderX(&state, 92);
+	WORD headerY = nativeHeaderY(&state);
+	WORD genreX = state.left + state.width - 52;
+	WORD chipsetX = genreX;
+	WORD chipsetY = nativeChooserY(&state);
+	WORD firstGenreY = nativeFirstRowY(&state);
+	WORD genreHeight = nativeRowHeight(&state);
+	WORD queryX = nativeSearchX(&state);
+	WORD queryY = nativeSearchY(&state);
+	if (!nativeLayoutCalibrated(&state))
+	{
+		printf("FAIL: filter calibration mismatch: %dx%d, font height %d\n",
+		       state.width, state.height, state.fontHeight);
+		return FALSE;
+	}
+	struct NativeGeometry geometry = { 0 };
+	if (readNativeGeometry(&state, &geometry))
+	{
+		genreX = state.left + geometry.genreX;
+		/* The wide Genre ListBrowser has a column title, like the Library list. */
+		firstGenreY = state.top + geometry.genreTop + 2 * state.fontHeight + 4;
+		chipsetX = state.left + geometry.chipsetX;
+		chipsetY = state.top + geometry.chipsetY;
+	}
+	if (!click(io, screen, playersX, headerY))
+		return FALSE;
+	Delay(10);
+
+	const UWORD query[] = { 0x17, 0x17, 0x44 }; /* ii, Return */
+	const UWORD clear[] = { 0x41, 0x41, 0x44 }; /* Backspace twice, Return */
+	struct FilterStep {
+		const char *name;
+		WORD genre, chipset;
+		BOOL selectFavourites;
+		const UWORD *keys;
+		size_t keyCount;
+	};
+	const struct FilterStep genreSteps[] = {
+		{ "strategy", 2, 0, FALSE, NULL, 0 },
+		{ "favourites", 2, 0, TRUE, NULL, 0 },
+		{ "query", 2, 0, FALSE, query, sizeof(query) / sizeof(query[0]) },
+		{ "unknown", 3, 0, FALSE, clear, sizeof(clear) / sizeof(clear[0]) },
+		{ "unused", 4, 0, FALSE, NULL, 0 },
+		{ "lowercase", 5, 0, FALSE, NULL, 0 },
+		{ "arcade", 1, 0, FALSE, NULL, 0 },
+	};
+	const struct FilterStep chipsetSteps[] = {
+		{ "ecs", 0, 1, FALSE, NULL, 0 },
+		{ "aga", 0, 2, FALSE, NULL, 0 },
+		{ "strategy", 3, 2, FALSE, NULL, 0 },
+		{ "favourites", 3, 2, TRUE, NULL, 0 },
+		{ "query", 3, 2, FALSE, query, sizeof(query) / sizeof(query[0]) },
+		{ "lowercase", 0, 3, FALSE, clear, sizeof(clear) / sizeof(clear[0]) },
+		{ "ocs", 0, 4, FALSE, NULL, 0 },
+		{ "hidden-only", 0, 5, FALSE, NULL, 0 },
+		{ "all", 2, 0, FALSE, NULL, 0 },
+		{ "before-scan", 2, 2, FALSE, NULL, 0 },
+		{ "after-scan", 0, 2, FALSE, NULL, 0 },
+		{ "stale", 0, 4, FALSE, NULL, 0 },
+		{ "scanned", 0, 6, FALSE, NULL, 0 },
+	};
+	const struct FilterStep *steps = chipsetFilter ? chipsetSteps : genreSteps;
+	size_t stepCount = chipsetFilter ? sizeof(chipsetSteps) / sizeof(chipsetSteps[0]) :
+		sizeof(genreSteps) / sizeof(genreSteps[0]);
+	WORD genre = 0, chipset = 0;
+	for (size_t i = 0; i < stepCount; i++)
+	{
+		if (steps[i].selectFavourites &&
+		    !chooseGroup(io, screen, &state, GROUP_ALL, GROUP_FAVOURITES))
+			return FALSE;
+		if (steps[i].keys && !enterSearch(io, screen, queryX, queryY, steps[i].keys, steps[i].keyCount))
+			return FALSE;
+		if (chipsetFilter && !strcmp(steps[i].name, "after-scan"))
+		{
+			if (!scanChipsetFixture(io, screen, &state))
+				return FALSE;
+			/* The scan returns Genre to Show All and retains the chipset index. */
+			genre = 0;
+		}
+		if (genre != steps[i].genre &&
+		    !(!geometry.compact ?
+		      click(io, screen, genreX, firstGenreY + steps[i].genre * genreHeight) :
+		      choosePopup(io, screen, genreX, state.top + geometry.genreTop + geometry.genreHeight / 2,
+			state.fontHeight + 3, genre, steps[i].genre)))
+			return FALSE;
+		if (chipset != steps[i].chipset &&
+		    !choosePopup(io, screen, chipsetX, chipsetY, state.fontHeight + 3, chipset, steps[i].chipset))
+			return FALSE;
+		genre = steps[i].genre;
+		chipset = steps[i].chipset;
+		Delay(20);
+		if (!recordRows(io, screen, &state, steps[i].name, genre, chipset))
+		{
+			printf("FAIL: could not record the %s filter state\n", steps[i].name);
+			return FALSE;
+		}
+	}
+	if (!click(io, screen, state.left + 8, state.top + state.borderTop / 2))
+		return FALSE;
+	Delay(20);
+	return !snapshot(screen, &state);
+}
+
+static BOOL moveGuideInDepth(struct Screen *screen, const char *title, BOOL front)
+{
+	ULONG lock = LockIBase(0);
+	struct Window *guide = screen->FirstWindow;
+	while (guide && (!guide->Title || strcmp(guide->Title, title)))
+		guide = guide->NextWindow;
+	UnlockIBase(lock);
+	if (!guide)
+		return FALSE;
+	if (front)
+		WindowToFront(guide);
+	else
+		WindowToBack(guide);
+	Delay(10);
+	return TRUE;
+}
+
+static BOOL exercisePackagedGuide(struct IOStdReq *io, struct Screen *screen, const struct WindowState *parent)
+{
+	if (!press(io, IECLASS_RAWKEY, 0x5f, FALSE) || !press(io, IECLASS_RAWKEY, 0x5f, TRUE))
+		return FALSE;
+	struct WindowState guide;
+	for (int attempt = 0; attempt < 75; attempt++)
+	{
+		if (snapshotWindow(screen, &guide, "GameLaunch documentation") ||
+		    snapshotWindow(screen, &guide, "GameLaunch.guide"))
+		{
+			puts("PASS: Help opened the packaged guide");
+			if (parent &&
+			    (!moveGuideInDepth(screen, guide.title, FALSE) ||
+			     !doubleClick(io, screen, parent->left + parent->width / 3,
+			      nativeFirstRowY(parent)) ||
+			     !press(io, IECLASS_RAWKEY, 0x4d, FALSE) ||
+			     !press(io, IECLASS_RAWKEY, 0x4d, TRUE) ||
+			     !moveGuideInDepth(screen, guide.title, TRUE)))
+				return FALSE;
+			if (!click(io, screen, guide.left + 6, guide.top + guide.borderTop / 2))
+				return FALSE;
+			Delay(35);
+			struct WindowState state;
+			if (snapshotWindow(screen, &state, guide.title))
+			{
+				puts("FAIL: the guide did not close");
+				return FALSE;
+			}
+			if (parent)
+			{
+				FILE *launch = fopen("GameLaunchTest:launch.log", "r");
+				if (launch)
+				{
+					fclose(launch);
+					puts("FAIL: guide close replayed a queued parent launch");
+					return FALSE;
+				}
+				if (!expectStableTitle(screen, "GameLaunch"))
+				{
+					puts("FAIL: guide close replayed a queued parent selection");
+					return FALSE;
+				}
+				puts("PASS: the guide blocked parent clicks and keyboard navigation");
+			}
+			return TRUE;
+		}
+		Delay(4);
+	}
+	ULONG lock = LockIBase(0);
+	puts("FAIL: Help did not open the packaged guide. Guest windows:");
+	for (const struct Window *window = screen->FirstWindow; window; window = window->NextWindow)
+		if (window->Title)
+			puts(window->Title);
+	UnlockIBase(lock);
+	return FALSE;
+}
+
+static BOOL appTaskRunning(const struct WindowState *state)
+{
+	Forbid();
+	BOOL running = FindTask(state->ownerName) == state->owner;
+	Permit();
+	return running;
+}
+
+static BOOL exerciseAbout(struct IOStdReq *io, struct Screen *screen);
+
+static BOOL checkGameHighlight(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *state, WORD gameX, WORD firstRow)
+{
+	struct RastPort *raster = &screen->RastPort;
+	WORD titleX = state->left + state->width / 2;
+	WORD titleY = state->top + state->borderTop / 2;
+	if (!movePointer(io, screen, titleX, titleY))
+		return FALSE;
+	Delay(10);
+	LONG background = ReadPixel(raster, gameX, firstRow);
+	if (!click(io, screen, gameX, firstRow) || !expectTitle(screen, "GameLaunch - Alpha Mission") ||
+	    !movePointer(io, screen, titleX, titleY))
+		return FALSE;
+	Delay(10);
+	LONG selected = ReadPixel(raster, gameX, firstRow);
+	if (!click(io, screen, nativeSearchX(state), nativeSearchY(state)) ||
+	    !movePointer(io, screen, titleX, titleY))
+		return FALSE;
+	Delay(10);
+	LONG unfocused = ReadPixel(raster, gameX, firstRow);
+	if (background < 0 || selected < 0 || unfocused < 0 ||
+	    background == selected || background == unfocused)
+	{
+		puts("FAIL: the selected game row did not stay highlighted after focus moved");
+		return FALSE;
+	}
+	puts("PASS: the selected game row stayed highlighted after focus moved");
+	return TRUE;
+}
+
+static BOOL captureLayout(const char *path)
+{
+	BPTR helper = Lock("GameLaunchTest:snapshot-frame", ACCESS_READ);
+	if (!helper)
+		return TRUE;
+	UnLock(helper);
+	char command[96];
+	snprintf(command, sizeof(command), "GameLaunchTest:snapshot-frame %s", path);
+	return SystemTags(command, TAG_DONE) == 0;
+}
+
+static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const char *mode)
+{
+	struct WindowState state;
+	BOOL visible = FALSE;
+	for (int retry = 0; ; retry++)
+	{
+		/* A loading requester may follow the first visible frame. */
+		BOOL found = snapshot(screen, &state);
+		if (visible && found && !state.requesting)
+			break;
+		visible = found;
+		if (retry == 150)
+		{
+			puts("FAIL: GameLaunch window did not become ready");
+			return FALSE;
+		}
+		Delay(5);
+	}
+
+	BOOL workbenchStart = !strcmp(mode, "package-empty-workbench");
+	if (workbenchStart || !strcmp(mode, "package-empty"))
+	{
+		if (!checkLaunchMode(screen, &state, workbenchStart))
+			return FALSE;
+		if (workbenchStart && (!state.ownerName[0] || !appTaskRunning(&state)))
+		{
+			puts("FAIL: could not identify the packaged Workbench task");
+			return FALSE;
+		}
+		Delay(25);
+		struct WindowState error;
+		if (!click(io, screen, state.left + state.width / 2, state.top + state.height / 2) ||
+		    !press(io, IECLASS_RAWKEY, 0x44, FALSE) || !press(io, IECLASS_RAWKEY, 0x44, TRUE) ||
+		    !expectStableTitle(screen, "GameLaunch") || snapshotWindow(screen, &error, "GameLaunch error") ||
+		    !exerciseAbout(io, screen) || !exercisePackagedGuide(io, screen, NULL) ||
+		    !pressWindowMenuKey(io, screen, &state, KEY_QUIT))
+			return FALSE;
+		Delay(20);
+		for (int retry = 0; workbenchStart && appTaskRunning(&state); retry++)
+		{
+			if (retry == 100)
+			{
+				puts("FAIL: GameLaunch's Workbench task did not exit after Quit");
+				return FALSE;
+			}
+			Delay(5);
+		}
+		struct WindowState current;
+		if (snapshot(screen, &current))
+		{
+			puts("FAIL: packaged GameLaunch still has an open window after Quit");
+			return FALSE;
+		}
+		printf("PASS: the package opened from %s with an empty game list\n",
+		       workbenchStart ? "Workbench" : "Shell");
+		if (workbenchStart)
+			puts("PASS: GameLaunch's Workbench task exited after Quit");
+		return TRUE;
+	}
+
+	/* The new window can become visible before the observer reaches the playable list. */
+	if (!waitForNativeList(screen, &state))
+		return FALSE;
+	if (!nativeLayoutCalibrated(&state))
+	{
+		printf("FAIL: guest calibration mismatch: %dx%d, font height %d\n",
+		       state.width, state.height, state.fontHeight);
+		return FALSE;
+	}
+
+	WORD x = nativeGameX(&state);
+	WORD searchY = nativeSearchY(&state);
+	WORD firstRow = nativeFirstRowY(&state);
+	WORD rowHeight = nativeRowHeight(&state);
+	if (!click(io, screen, x, state.top + state.borderTop / 2))
+		return FALSE;
+	Delay(5);
+
+	if (!strcmp(mode, "sort"))
+		return exerciseSort(io, screen, &state, firstRow, rowHeight);
+	if (!strcmp(mode, "favourites"))
+		return exerciseFavourites(io, screen, &state, firstRow, rowHeight);
+	if (!strcmp(mode, "play-history"))
+		return exercisePlayHistory(io, screen, &state, rowHeight);
+	if (!strcmp(mode, "hidden"))
+	{
+		if (!click(io, screen, x, state.top + state.borderTop / 2))
+			return FALSE;
+		Delay(10);
+		if (!pressMenuKey(io, 0x25))
+			return FALSE;
+		Delay(10);
+		if (!click(io, screen, x, firstRow) || !expectTitle(screen, "GameLaunch - Dune Hidden") ||
+		    !click(io, screen, x, firstRow + rowHeight) || !expectStableTitle(screen, "GameLaunch - Dune Hidden") ||
+		    !pressMenuKey(io, 0x25) || !expectTitle(screen, "GameLaunch") ||
+		    !click(io, screen, x, firstRow) || !expectTitle(screen, "GameLaunch - Alpha Mission"))
+			return FALSE;
+		puts("PASS: hidden-only view excluded deleted games and restored the normal list");
+		if (!pressMenuKey(io, 0x10))
+			return FALSE;
+		Delay(20);
+		return !snapshot(screen, &state);
+	}
+	if (!strcmp(mode, "keyboard"))
+	{
+		static const UWORD keys[] = { 0x4d, 0x4e, 0x4f, 0x4d, 0x4d, 0x4c };
+		static const char *titles[] = { "Alpha Mission", "Dune II", "Alpha Mission",
+			"Dune II", "Dune [1]", "Dune II" };
+		for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+		{
+			char expected[64];
+			snprintf(expected, sizeof(expected), "GameLaunch - %s", titles[i]);
+			if (!press(io, IECLASS_RAWKEY, keys[i], FALSE) || !press(io, IECLASS_RAWKEY, keys[i], TRUE) ||
+			    !expectTitle(screen, expected))
+				return FALSE;
+		}
+		puts("PASS: cursor keys navigated the list and jumped between initial letters");
+		if (!pressMenuKey(io, 0x10))
+			return FALSE;
+		Delay(20);
+		return !snapshot(screen, &state);
+	}
+	if (!(mode[0] ? click(io, screen, x, firstRow) && expectTitle(screen, "GameLaunch - Alpha Mission") :
+	      checkGameHighlight(io, screen, &state, x, firstRow)))
+		return FALSE;
+	if (!click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, "GameLaunch - Dune II") ||
+	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectTitle(screen, "GameLaunch - Dune [1]"))
+		return FALSE;
+	puts("PASS: loaded the saved game list");
+	if (!mode[0] && !captureLayout("GameLaunchTest:gamelaunch-wide.ppm"))
+		return FALSE;
+
+	if (!strcmp(mode, "scan"))
+	{
+		if (!selectRepository(io, screen, &state, TRUE) ||
+		    !expectStableTitle(screen, "GameLaunch - Dune [1]") ||
+		    !click(io, screen, x, firstRow + 3 * rowHeight) ||
+		    !expectStableTitle(screen, "GameLaunch - Dune [1]"))
+			return FALSE;
+		puts("PASS: cancelling the requester left the saved list unchanged");
+		for (int scans = 0; scans < 2; scans++)
+		{
+			if (!selectRepository(io, screen, &state, FALSE) ||
+			    !expectTitle(screen, "GameLaunch") ||
+			    !click(io, screen, x, firstRow + 4 * rowHeight) ||
+			    !expectStableTitle(screen, "GameLaunch") ||
+			    !click(io, screen, x, firstRow + 3 * rowHeight) ||
+			    !expectTitle(screen, "GameLaunch - Repository Fixture"))
+				return FALSE;
+		}
+		puts("PASS: selected and scanned the games drawer twice with no duplicate or .info row");
+	}
+
+	if (!searchForDune(io, screen, nativeSearchX(&state), searchY) ||
+	    !click(io, screen, x, firstRow + 2 * rowHeight) ||
+	    !expectStableTitle(screen, "GameLaunch"))
+		return FALSE;
+	puts("PASS: hidden and deleted entries excluded");
+	if (!click(io, screen, x, firstRow) || !expectTitle(screen, "GameLaunch - Dune II") ||
+	    !click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, "GameLaunch - Dune [1]"))
+		return FALSE;
+	puts("PASS: search matched the two visible Dune entries and selection identified each title");
+
+	if (!mode[0])
+	{
+		/* Leave "Dune i" pending while the applied "Dune" still selects Dune [1]. */
+		if (!click(io, screen, nativeSearchX(&state), searchY))
+			return FALSE;
+		Delay(5);
+		if (!press(io, IECLASS_RAWKEY, 0x40, FALSE) || !press(io, IECLASS_RAWKEY, 0x40, TRUE) ||
+		    !press(io, IECLASS_RAWKEY, 0x17, FALSE) || !press(io, IECLASS_RAWKEY, 0x17, TRUE))
+			return FALSE;
+		Delay(10);
+	}
+	WORD sizeX = state.left + state.width - 5;
+	WORD sizeY = state.top + state.height - state.borderBottom / 2;
+	WORD shrink = state.width - state.minWidth;
+	if (shrink < 50)
+		shrink = 50;
+	if (!movePointer(io, screen, sizeX, sizeY) ||
+	    !press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, FALSE) ||
+	    !positionPointer(io, screen, sizeX - shrink, sizeY - 28, IEQUALIFIER_LEFTBUTTON))
+		return FALSE;
+	Delay(10);
+	if (!press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, TRUE))
+		return FALSE;
+	Delay(10);
+	struct WindowState resized;
+	if (!snapshot(screen, &resized) || resized.width >= state.width || resized.height >= state.height)
+	{
+		puts("FAIL: dragging the size gadget did not resize the window");
+		return FALSE;
+	}
+	struct NativeGeometry compact;
+	if (!mode[0] && !captureLayout("GameLaunchTest:gamelaunch-compact.ppm"))
+		return FALSE;
+	if (!readNativeGeometry(&resized, &compact) || !compact.compact ||
+	    compact.searchWidth < compact.listWidth / 2 ||
+	    compact.searchTop + compact.searchHeight > compact.groupTop ||
+	    compact.groupTop + compact.groupHeight > compact.listTop)
+	{
+		puts("FAIL: compact search, filters and list did not occupy separate rows");
+		return FALSE;
+	}
+	if (!expectStableTitle(screen, "GameLaunch - Dune [1]"))
+		return FALSE;
+	puts("PASS: resizing preserved the selected search result");
+	if (!mode[0])
+	{
+		/* Without clicking the field, complete and submit "Dune ii". */
+		if (!press(io, IECLASS_RAWKEY, 0x17, FALSE) || !press(io, IECLASS_RAWKEY, 0x17, TRUE) ||
+		    !press(io, IECLASS_RAWKEY, KEY_RETURN, FALSE) || !press(io, IECLASS_RAWKEY, KEY_RETURN, TRUE) ||
+		    !expectTitle(screen, "GameLaunch") ||
+		    !click(io, screen, nativeGameX(&resized), nativeFirstRowY(&resized)) ||
+		    !expectTitle(screen, "GameLaunch - Dune II"))
+		{
+			puts("FAIL: the size-gadget drag did not preserve the active search and pending query");
+			return FALSE;
+		}
+		puts("PASS: typing and submitting the pending query worked after the real size-gadget drag");
+	}
+
+	BOOL closeGadget = !strcmp(mode, "close");
+	const char *action = closeGadget ? "Close gadget" : "Quit";
+	if (!(closeGadget ? click(io, screen, resized.left + 8, resized.top + resized.borderTop / 2) :
+	      pressWindowMenuKey(io, screen, &resized, KEY_QUIT)))
+		return FALSE;
+	for (int retry = 0; retry < 25; retry++)
+	{
+		if (!snapshot(screen, &state))
+		{
+			printf("PASS: %s closed the window\n", action);
+			return TRUE;
+		}
+		Delay(4);
+	}
+	printf("FAIL: %s left the window open\n", action);
+	return FALSE;
+}
+
+#include "settings-input.h"
+#include "game-edit-input.h"
+#include "repositories-input.h"
+#include "preview-input.h"
+#include "search-input.h"
+#include "skipped-rows-input.h"
+
+static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen)
+{
+	if (!pressMenuKey(io, 0x10))
+		return FALSE;
+	struct WindowState state;
+	Delay(20);
+	return !snapshot(screen, &state);
+}
+
+static BOOL exerciseEditedList(struct IOStdReq *io, struct Screen *screen)
+{
+	if (!expectTitle(screen, "GameLaunch"))
+		return FALSE;
+	Delay(50);
+	struct WindowState state;
+	if (!snapshot(screen, &state))
+		return FALSE;
+	WORD x = nativeGameX(&state);
+	WORD y = nativeFirstRowY(&state);
+	if (!click(io, screen, x, y) || !expectTitle(screen, "GameLaunch - added") ||
+	    !click(io, screen, x, y + nativeRowHeight(&state)) || !expectTitle(screen, "GameLaunch - renamed") ||
+	    !pressMenuKey(io, 0x25) || !expectTitle(screen, "GameLaunch") ||
+	    !click(io, screen, x, y) || !expectTitle(screen, "GameLaunch - edited"))
+		return FALSE;
+	puts("PASS: reopened list retained edited title, visibility, and addition");
+	return exitWorkflow(io, screen);
+}
+
+static BOOL exerciseDisplayRestart(struct IOStdReq *io, struct Screen *screen)
+{
+	struct WindowState state;
+	if (!expectTitle(screen, "GameLaunch") || !expectPreview("hidden") || !snapshot(screen, &state))
+		return FALSE;
+	Delay(25);
+	if (!click(io, screen, nativeGameX(&state), nativeFirstRowY(&state)) ||
+	    !expectTitle(screen, "GameLaunch - Slave Header Title"))
+		return FALSE;
+	puts("PASS: after restart the details strip stayed collapsed and game selection still worked");
+	return exitWorkflow(io, screen);
+}
+
+static BOOL exerciseHiddenView(struct IOStdReq *io, struct Screen *screen)
+{
+	struct WindowState state;
+	if (!expectTitle(screen, "GameLaunch") || !snapshot(screen, &state))
+		return FALSE;
+	Delay(50);
+	if (!click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
+		return FALSE;
+	const char *stages[] = { "hidden", "restored" };
+	for (unsigned i = 0; i < sizeof(stages) / sizeof(stages[0]); i++)
+	{
+		if (!pressMenuKey(io, 0x25))
+			return FALSE;
+		Delay(30);
+		if (!recordRows(io, screen, &state, stages[i], 0, 0))
+			return FALSE;
+	}
+	return exitWorkflow(io, screen);
+}
+
+static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
+{
+	if (!pressMenuKey(io, 0x13))
+		return FALSE;
+	struct WindowState error;
+	for (int attempt = 0; !snapshotWindow(screen, &error, "GameLaunch error"); attempt++)
+	{
+		if (attempt == 100)
+		{
+			puts("FAIL: scan did not report the inaccessible saved repository");
+			return FALSE;
+		}
+		Delay(5);
+	}
+	return click(io, screen, error.left + error.width / 2, error.top + error.height - error.borderBottom - 8) &&
+		waitForGameEditClose(screen, "GameLaunch error");
+}
+
+static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen)
+{
+	if (!expectTitle(screen, "GameLaunch") || !dismissOfflineRepository(io, screen) ||
+	    !waitForSavedList("Repository Alpha") || !waitForSavedList("Repository Beta"))
+		return FALSE;
+	puts("PASS: scan reported the missing saved path and saved games from both accessible repositories");
+	return exitWorkflow(io, screen);
+}
+
+static const char titleStorageSnapshot[] = "GameLaunchTest:title-storage.txt";
+
+static BOOL expectRebuiltTitle(const char *expected, ULONG *identity)
+{
+	for (int attempt = 0; attempt < 75; attempt++)
+	{
+		FILE *file = fopen(titleStorageSnapshot, "r");
+		if (file)
+		{
+			ULONG game = 0;
+			char title[128];
+			BOOL read = fscanf(file, "%lx\n", &game) == 1 && fgets(title, sizeof(title), file);
+			fclose(file);
+			if (read)
+			{
+				title[strcspn(title, "\r\n")] = '\0';
+				if (!game || (*identity && game != *identity) || strcmp(title, expected))
+				{
+					printf("FAIL: rebuilt node text '%s', expected '%s', same game %d\n",
+					       title, expected, !*identity || game == *identity);
+					return FALSE;
+				}
+				*identity = game;
+				printf("TITLE_STORAGE %s\n", title);
+				return TRUE;
+			}
+		}
+		Delay(4);
+	}
+	printf("FAIL: no rebuilt node text for '%s'\n", expected);
+	return FALSE;
+}
+
+static BOOL saveRebuiltTitle(struct IOStdReq *io, struct Screen *screen, const char *before, const char *after)
+{
+	int controls[GE_COUNT][2];
+	return openGameEditProbe(io, screen, 0x17, editInfoTitle, controls) &&
+		replaceGameEditField(io, screen, controls, GE_FIRST, before, after) &&
+		remove(titleStorageSnapshot) == 0 &&
+		clickGameEditControl(io, screen, controls, GE_SAVE) &&
+		waitForGameEditClose(screen, editInfoTitle);
+}
+
+static BOOL exerciseTitleStorage(struct IOStdReq *io, struct Screen *screen)
+{
+	ULONG identity = 0;
+	const char *ordinary = "Repository Alpha";
+	const char *custom = "Repository Alias";
+	if (!expectTitle(screen, "GameLaunch") || !dismissOfflineRepository(io, screen) ||
+	    !expectRebuiltTitle(ordinary, &identity) ||
+	    !selectGameEditFirstRow(io, screen, "GameLaunch - Repository Alpha") ||
+	    !saveRebuiltTitle(io, screen, ordinary, custom) || !expectRebuiltTitle(custom, &identity) ||
+	    !saveRebuiltTitle(io, screen, custom, ordinary) || !expectRebuiltTitle(ordinary, &identity))
+		return FALSE;
+	FILE *metadata = fopen("GameLaunchTest:First Repository/gamelaunch.data", "w");
+	if (!metadata)
+		return FALSE;
+	BOOL wrote = fputs("title=Repository Altered\n", metadata) >= 0;
+	if (fclose(metadata) || !wrote || remove(titleStorageSnapshot) != 0 ||
+	    !dismissOfflineRepository(io, screen) || !expectRebuiltTitle("Repository Altered", &identity))
+		return FALSE;
+	puts("PASS: title edit and rescan rebuilt the same game's node after dismissing the offline repository");
+	return exitWorkflow(io, screen);
+}
+
+static BOOL exerciseRealRepositories(struct IOStdReq *io, struct Screen *screen)
+{
+	struct WindowState state;
+	if (!expectTitle(screen, "GameLaunch") || !snapshot(screen, &state))
+		return FALSE;
+	Delay(50);
+	if (!scanRepositories(io, screen, &state) ||
+	    !waitForSavedList("GameLaunchTest:First Repository/") ||
+	    !waitForSavedList("GameLaunchTest:Second Repository/"))
+	{
+		puts("FAIL: real scan did not save games from both repositories");
+		return FALSE;
+	}
+	puts("PASS: scan saved games from both real repositories");
+	return exitWorkflow(io, screen);
+}
+
+static BOOL exerciseAbout(struct IOStdReq *io, struct Screen *screen)
+{
+	static const char title[] = "About GameLaunch";
+	if (!gameEditKey(io, 0x3a, IEQUALIFIER_RCOMMAND | IEQUALIFIER_LSHIFT))
+		return FALSE;
+	struct WindowState about;
+	for (int retry = 0; !snapshotWindow(screen, &about, title); retry++)
+	{
+		if (retry == 50)
+		{
+			puts("FAIL: About did not open its requester");
+			return FALSE;
+		}
+		Delay(4);
+	}
+	return click(io, screen, about.left + about.width / 2,
+		about.top + about.height - about.borderBottom - 8) &&
+		waitForGameEditClose(screen, title);
+}
+
+static BOOL exerciseDesktopActions(struct IOStdReq *io, struct Screen *screen)
+{
+	if (!expectTitle(screen, "GameLaunch") || !selectGameEditFirstRow(io, screen, "GameLaunch - alpha") ||
+	    !pressMenuKey(io, 0x22))
+		return FALSE;
+	struct WindowState drawer;
+	for (int retry = 0; !snapshotWindow(screen, &drawer, "edits"); retry++)
+	{
+		if (retry == 75)
+		{
+			puts("FAIL: Open Game Dir did not open the selected drawer");
+			return FALSE;
+		}
+		Delay(4);
+	}
+	if (!click(io, screen, drawer.left + 5, drawer.top + drawer.borderTop / 2) ||
+	    !waitForGameEditClose(screen, "edits"))
+		return FALSE;
+	struct WindowState app;
+	if (!snapshot(screen, &app) || !click(io, screen, app.left + app.width / 2, app.top + app.borderTop / 2) ||
+	    !exerciseAbout(io, screen))
+		return FALSE;
+	puts("PASS: Open Game Dir opened the selected drawer and About opened and closed");
+	return exitWorkflow(io, screen);
+}
+
+static BOOL pulseWinUAEPort(const char *event)
+{
+	/* On the WinUAE guest, uaelib call 82 delivers named input events to the emulated port. */
+	typedef ULONG (*UAECommand)(ULONG, ULONG, const char *, ULONG, char *, ULONG);
+	const ULONG addresses[] = { 0xF0FF60, 0xEFFF60, 0xDBFF60 };
+	UAECommand command = NULL;
+	for (unsigned i = 0; i < sizeof(addresses) / sizeof(addresses[0]); i++)
+	{
+		const volatile UWORD *entry = (const volatile UWORD *)addresses[i];
+		if (((entry[0] & 0xF000) == 0xA000 && entry[1] == 0x4E75) ||
+		    (entry[0] == 0x4EB9 && entry[3] == 0x4E75))
+		{
+			command = (UAECommand)entry;
+			break;
+		}
+	}
+	if (!command)
+	{
+		puts("FAIL: the WinUAE boot ROM input service is unavailable");
+		return FALSE;
+	}
+	char argument[40];
+	const volatile UWORD *joy1dat = (const volatile UWORD *)0xDFF00C;
+	UWORD idle = *joy1dat;
+	snprintf(argument, sizeof(argument), "%s 1", event);
+	if (command(82, ~0UL, argument, 0, NULL, 0))
+		return FALSE;
+	Delay(14);
+	printf("%s: JOY1DAT %04x -> %04x\n", event, idle, *joy1dat);
+	snprintf(argument, sizeof(argument), "%s 0", event);
+	if (command(82, ~0UL, argument, 0, NULL, 0))
+		return FALSE;
+	Delay(12);
+	return TRUE;
+}
+
+static BOOL exerciseJoystick(struct IOStdReq *io, struct Screen *screen, BOOL digital)
+{
+	if (!expectTitle(screen, "GameLaunch"))
+		return FALSE;
+	if (digital)
+	{
+		/* Lowlevel uses the first movements to distinguish a joystick from a mouse. */
+		if (!pulseWinUAEPort("JOY2_LEFT") || !pulseWinUAEPort("JOY2_RIGHT") ||
+		    !pulseWinUAEPort("JOY2_UP") || !pressMenuKey(io, 0x25))
+			return FALSE;
+		Delay(15);
+		if (!pressMenuKey(io, 0x25) || !expectTitle(screen, "GameLaunch"))
+			return FALSE;
+		Delay(15);
+	}
+	const char *events[] = { "JOY2_DOWN", "JOY2_RIGHT", "JOY2_LEFT", "JOY2_DOWN", "JOY2_DOWN", "JOY2_UP" };
+	const char *titles[] = { "Alpha", "Beta", "Alpha", "Beta", "Gamma", "Beta" };
+	for (int i = 0; i < sizeof(titles) / sizeof(titles[0]); i++)
+	{
+		char expected[32];
+		snprintf(expected, sizeof(expected), "GameLaunch - %s", titles[i]);
+		if (!pulseWinUAEPort(events[i]) || !expectTitle(screen, expected))
+		{
+			printf("FAIL: %s did not select %s\n", events[i], titles[i]);
+			return FALSE;
+		}
+	}
+	if (!pulseWinUAEPort(digital ? "JOY2_FIRE_BUTTON" : "JOY2_CD32_RED"))
+		return FALSE;
+	for (int attempt = 0; attempt < 100; attempt++)
+	{
+		FILE *launch = fopen("GameLaunchTest:joystick-launch.txt", "r");
+		if (launch)
+		{
+			fclose(launch);
+			puts("PASS: port 1 moved between rows and letters and launched with the fire button");
+			return pressMenuKey(io, 0x10);
+		}
+		Delay(4);
+	}
+	puts("FAIL: port 1 fire did not launch the fixture");
+	return FALSE;
+}
+
+static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen, const char *title)
+{
+	struct WindowState state;
+	if (!expectTitle(screen, "GameLaunch") || !snapshot(screen, &state))
+		return FALSE;
+	Delay(25);
+	if (!click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
+		return FALSE;
+	Delay(5);
+	if (!pressMenuKey(io, 0x17))
+		return FALSE;
+	for (int attempt = 0; !snapshotWindow(screen, &state, title); attempt++)
+	{
+		if (attempt == 50)
+		{
+			printf("FAIL: the missing-selection requester did not appear as '%s'\n", title);
+			return FALSE;
+		}
+		Delay(4);
+	}
+	if (!click(io, screen, state.left + state.width / 2,
+	    state.top + state.height - state.borderBottom - 8))
+		return FALSE;
+	Delay(10);
+	if (snapshotWindow(screen, &state, title))
+		return FALSE;
+	printf("PASS: the catalog localized the native missing-selection requester as '%s'\n", title);
+	return pressMenuKey(io, 0x10);
+}
+
+#include "scan-bench-input.h"
+#include "ui-perf-input.h"
+
+int main(int argc, char **argv)
+{
+	const char *mode = argc >= 2 ? argv[1] : "";
+	IntuitionBase = (struct IntuitionBase *)OpenLibrary("intuition.library", 47);
+	if (!IntuitionBase)
+		return 10;
+	GfxBase = (struct GfxBase *)OpenLibrary("graphics.library", 39);
+	if (!GfxBase)
+	{
+		puts("FAIL: unable to open graphics.library");
+		CloseLibrary((struct Library *)IntuitionBase);
+		return 10;
+	}
+
+	int result = 10;
+	struct Screen *screen = LockPubScreen(NULL);
+	struct MsgPort *port = CreateMsgPort();
+	struct IOStdReq *io = port ? (struct IOStdReq *)CreateIORequest(port, sizeof(*io)) : NULL;
+	if (screen && io && OpenDevice("input.device", 0, (struct IORequest *)io, 0) == 0)
+	{
+		BOOL passed;
+		if (argc >= 3 && (!strcmp(mode, "native-launch") || !strcmp(mode, "packaged-launch")))
+			passed = exerciseLaunch(io, screen, mode, argv[2], argc == 4);
+		else if (!strcmp(mode, "settings"))
+			passed = exerciseSettings(io, screen);
+		else if (!strcmp(mode, "title-settings"))
+			passed = exerciseTitleSettings(io, screen) && exerciseDisplaySettings(io, screen) &&
+				exitWorkflow(io, screen);
+		else if (!strcmp(mode, "title-settings-restart"))
+			passed = exerciseDisplayRestart(io, screen);
+		else if (!strcmp(mode, "repositories"))
+			passed = exerciseRepositories(io, screen);
+		else if (!strcmp(mode, "repositories-restart"))
+			passed = exerciseRepositoriesRestart(io, screen);
+		else if (!strcmp(mode, "game-edit"))
+			passed = exerciseGameEdit(io, screen);
+		else if (!strcmp(mode, "hidden-genres"))
+			passed = exerciseHiddenGenres(io, screen);
+		else if (!strcmp(mode, "skipped-rows"))
+			passed = exerciseSkippedRows(io, screen, argc == 3 && !strcmp(argv[2], "save-on-exit"));
+		else if (!strcmp(mode, "game-information"))
+			passed = exerciseGameInformation(io, screen);
+		else if (!strcmp(mode, "real-icon"))
+			passed = exerciseRealIcon(io, screen);
+		else if (!strcmp(mode, "real-whdload"))
+			passed = exerciseRealWHDLoad(io, screen);
+		else if (!strcmp(mode, "edit-reopen"))
+			passed = exerciseEditedList(io, screen);
+		else if (!strcmp(mode, "scan-repositories"))
+			passed = exerciseSavedRepositories(io, screen);
+		else if (!strcmp(mode, "title-storage"))
+			passed = exerciseTitleStorage(io, screen);
+		else if (!strcmp(mode, "real-repositories"))
+			passed = exerciseRealRepositories(io, screen);
+		else if (!strcmp(mode, "scan-bench"))
+			passed = exerciseScanBench(port, io, screen);
+		else if (argc == 3 && (!strcmp(mode, "ui-perf") || !strcmp(mode, "ui-perf-raster")))
+			passed = exerciseUiPerf(io, screen, strtoul(argv[2], NULL, 10), !strcmp(mode, "ui-perf-raster"));
+		else if (!strcmp(mode, "desktop"))
+			passed = exerciseDesktopActions(io, screen);
+		else if (!strcmp(mode, "preview"))
+			passed = exercisePreview(io, screen);
+		else if (!strcmp(mode, "joystick") || !strcmp(mode, "joystick-autosense"))
+			passed = exerciseJoystick(io, screen, !strcmp(mode, "joystick-autosense"));
+		else if (!strcmp(mode, "locale"))
+			passed = exerciseLocale(io, screen, "Erreur GameLaunch");
+		else if (!strcmp(mode, "locale-de"))
+			passed = exerciseLocale(io, screen, "GameLaunch-Fehler");
+		else if (!strcmp(mode, "live-search") || !strcmp(mode, "enter-search"))
+			passed = exerciseSearch(io, screen, !strcmp(mode, "live-search"));
+		else if (!strcmp(mode, "hidden-view"))
+			passed = exerciseHiddenView(io, screen);
+		else if (!strcmp(mode, "genre") || !strcmp(mode, "chipset"))
+			passed = exerciseFilters(io, screen, !strcmp(mode, "chipset"));
+		else
+			passed = exerciseWindow(io, screen, mode);
+		if (passed)
+			result = 0;
+		CloseDevice((struct IORequest *)io);
+	}
+	else
+		puts("FAIL: unable to open Workbench or input.device");
+
+	if (io)
+		DeleteIORequest((struct IORequest *)io);
+	if (port)
+		DeleteMsgPort(port);
+	if (screen)
+		UnlockPubScreen(NULL, screen);
+	CloseLibrary((struct Library *)GfxBase);
+	CloseLibrary((struct Library *)IntuitionBase);
+	return result;
+}

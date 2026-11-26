@@ -1,0 +1,83 @@
+"""Plan disposable WinUAE runs before staging any guest files."""
+
+from __future__ import annotations
+
+from argparse import Namespace
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+TESTS = Path(__file__).resolve().parent
+FIXTURE = TESTS / 'fixtures/native-gameslist.csv'
+
+SEARCH_CHECKS = ('live-search', 'enter-search')
+ROW_FIXTURES = {
+    'live-search': 'search', 'enter-search': 'search', 'hidden-view': 'native',
+    'genre': 'genre', 'chipset': 'chipset',
+}
+FIXTURES = {
+    'sort': 'sort', 'favourites': 'favourites', 'play-history': 'play-history',
+    'game-edit': 'game-edit', 'desktop': 'game-edit', 'game-information': 'game-edit',
+    'hidden-genres': 'game-edit',
+    'skipped-rows': 'skipped-rows',
+    'real-icon': 'real-icon', 'real-whdload': 'real-icon', 'preview': 'preview',
+    'joystick': 'joystick', 'joystick-autosense': 'joystick',
+    **ROW_FIXTURES, 'search-suite': 'search',
+}
+
+
+@dataclass(frozen=True)
+class BuildInput:
+    frontend: str
+    target: str = ''
+    archive: Path | None = None
+
+
+@dataclass(frozen=True)
+class GuestPlan:
+    name: str
+    options: Namespace
+    build: BuildInput
+    driver: tuple[str, ...]
+    verification: str
+    fixture_from: int | None = None
+
+    def with_fixture(self, fixture):
+        return replace(self, options=Namespace(**{**vars(self.options), 'fixture': fixture}))
+
+
+def plan_guest(options, **overrides):
+    args = Namespace(**{**vars(options), **overrides})
+    if not args.native:
+        return GuestPlan('window-probe', args, BuildInput('probe'), ('window-probe',), 'probe')
+
+    if args.launch:
+        mode = ('packaged-launch' if args.packaged else 'native-launch', args.launch)
+        if args.workbench_start:
+            mode += ('workbench-start',)
+    elif args.workflow:
+        mode = (args.workflow,)
+        if args.workflow == 'skipped-rows' and args.save_stats_on_exit:
+            mode += ('save-on-exit',)
+    elif args.packaged:
+        mode = ('package-empty-workbench' if args.workbench_start else 'package-empty',)
+    else:
+        mode = next(((name,) for name, enabled in (
+            ('scan', args.scan), ('close', args.close_gadget), ('sort', args.sort),
+            ('favourites', args.favourites), ('play-history', args.play_history), ('hidden', args.hidden),
+        ) if enabled), ())
+
+    build = BuildInput('native', 'release-native' if args.packaged else 'GameLaunch.native',
+                       args.archive if args.packaged else None)
+    name = args.workflow or args.launch or (mode[0] if mode else 'window')
+    if args.fixture is None or name in FIXTURES:
+        fixture_name = FIXTURES.get(name, 'native')
+        args.fixture = TESTS / f'fixtures/{fixture_name}-gameslist.csv'
+    verification = args.workflow if args.workflow in ('core-suite', 'search-suite') else 'app'
+    driver = ('native-input', *mode) if verification == 'app' else ('native-input',)
+    return GuestPlan(name, args, build, driver, verification)
+
+
+def plan_scenarios(args):
+    if args.workflow == 'game-edit':
+        return (plan_guest(args), replace(plan_guest(args, workflow='edit-reopen'), fixture_from=0))
+    return (plan_guest(args),)
