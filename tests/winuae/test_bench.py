@@ -1,19 +1,24 @@
-from contextlib import ExitStack, redirect_stderr
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
+import json
 import signal
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import bench
+import calibrate_disk
 import smoke
+import ui_bench
 from bench import completed_samples, read_phases, render_profile, scan_marker, scan_preferences, verify_csv
 
 
 PROFILE = (
     'use_gui=no\r\nntsc=false\r\ncpu_speed=real\r\ncpu_model=68020\r\ncpu_multiplier=4\r\n'
     'cachesize=0\r\ncycle_exact=true\r\ncpu_cycle_exact=true\r\ncpu_memory_cycle_exact=true\r\n'
+    'chipset=aga\r\nchipset_compatible=A1200\r\nide=a600/a1200\r\n'
     'hardfile2=rw,:@DISK@,0,0,0,512,0,,ide0_mainboard\r\n'
     'uaehf0=hdf,rw,:"@DISK@",0,0,0,512,0,,ide0_mainboard\r\n'
     'filesystem2=rw,CTL:GameLaunchTest:@CONTROL@,0\r\n'
@@ -114,6 +119,143 @@ class BenchmarkBootTests(unittest.TestCase):
         self.assertEqual(stderr.getvalue().count('shutdown could not be confirmed'), 2)
 
 
+A600_PROFILE = (PROFILE.replace('cpu_model=68020\r\ncpu_multiplier=4', 'cpu_model=68000\r\ncpu_multiplier=2')
+                .replace('chipset=aga', 'chipset=ecs').replace('chipset_compatible=A1200', 'chipset_compatible=A600')) + (
+    'cpu_compatible=true\r\nblitter_cycle_exact=true\r\nimmediate_blits=false\r\n'
+    'bogomem_size=0\r\nchipmem_size=4\r\nfastmem_size=4\r\n'
+    'z3mem_size=0\r\ncpuboard_type=none\r\n'
+)
+CONSTRAINED_PROFILE = (A600_PROFILE.replace('chipmem_size=4', 'chipmem_size=2')
+                       .replace('fastmem_size=4', 'fastmem_size=0'))
+MACHINE_PROFILES = {'a1200-68020': PROFILE, 'a600-68000': A600_PROFILE,
+                    'a600-68000-constrained': CONSTRAINED_PROFILE}
+
+
+class MachineTests(unittest.TestCase):
+    def test_each_machine_accepts_only_its_own_profile(self):
+        for machine in MACHINE_PROFILES:
+            for name, profile in MACHINE_PROFILES.items():
+                with self.subTest(machine=machine, profile=name):
+                    if machine == name:
+                        render_profile(profile, 'disk', 'control', machine)
+                    else:
+                        with self.assertRaisesRegex(ValueError, f'The {machine} benchmark profile must set'):
+                            render_profile(profile, 'disk', 'control', machine)
+
+    def test_default_machine_keeps_the_calibrated_68020_checks(self):
+        extra = PROFILE + 'fastmem_size=8\r\ncpuboard_type=Blizzard1230IV\r\ncpuboardmem1_size=64\r\n'
+        self.assertEqual(render_profile(extra, 'disk', 'control'),
+                         render_profile(extra, 'disk', 'control', 'a1200-68020'))
+        with self.assertRaisesRegex(ValueError, 'cpu_model=68020'):
+            render_profile(A600_PROFILE, 'disk', 'control')
+
+    def test_profiles_cannot_override_the_validated_machine_or_mounts(self):
+        for profile, machine in ((PROFILE, 'a1200-68020'), (A600_PROFILE, 'a600-68000')):
+            for setting, field in ((' CPU_MULTIPLIER = 4', 'cpu_multiplier'),
+                                   (' cpu_multiplier.utf8 = 4', 'cpu_multiplier.utf8'),
+                                   (' config_host_path.utf8 = override.uae', 'config_host_path.utf8'),
+                                   (' quickstart = a1200,0', 'quickstart'),
+                                   (' config_host_path = override.uae', 'config_host_path'),
+                                   (' cpu_frequency = 28000000', 'cpu_frequency'),
+                                   ('  Hardfile3 = another-disk.hdf', 'hardfile3')):
+                with self.subTest(machine=machine, field=field), self.assertRaisesRegex(ValueError, field):
+                    render_profile(profile + setting + '\r\n', 'disk', 'control', machine)
+        with self.assertRaisesRegex(ValueError, 'chipset_compatible=A1200'):
+            render_profile(PROFILE.replace('chipset_compatible=A1200', 'chipset_compatible=A600'),
+                           'disk', 'control')
+
+    def test_a600_rejects_faster_timing_and_extra_hardware(self):
+        for setting in ('fastmem2_size=1', 'fastmem_size_k=512', 'z3mem_size=16', 'gfxcard_size=4',
+                        'cpuboard_type=Blizzard1230IV', 'cpuboardmem1_size=64', 'cpu_throttle=500.0',
+                        'finegrain_cpu_speed=1024', 'addmem1=0xc00000,0x80000', 'cpu_type=68020'):
+            with self.subTest(setting=setting):
+                key = setting.partition('=')[0]
+                profile = A600_PROFILE.replace(f'{key}=0\r\n', '').replace(f'{key}=none\r\n', '')
+                with self.assertRaisesRegex(ValueError, f'must not set {key}='):
+                    render_profile(profile + setting + '\r\n', 'disk', 'control', 'a600-68000')
+        with self.assertRaisesRegex(ValueError, 'cpu_multiplier=2'):
+            render_profile(A600_PROFILE.replace('cpu_multiplier=2', 'cpu_multiplier=4'),
+                           'disk', 'control', 'a600-68000')
+
+    def test_guest_memory_must_match_a_machine_with_fixed_sizes(self):
+        mib = 1024 * 1024
+        bench.verify_guest_memory('a1200-68020', 2 * mib, 64 * mib)
+        bench.verify_guest_memory('a600-68000', mib, 3 * mib)
+        bench.verify_guest_memory('a600-68000-constrained', mib // 2, 0)
+        for machine, chip, fast in (('a600-68000', mib, 0), ('a600-68000', mib, 8 * mib),
+                                    ('a600-68000-constrained', 2 * mib, 0),
+                                    ('a600-68000-constrained', mib // 2, mib)):
+            with self.subTest(machine=machine, chip=chip, fast=fast), \
+                    self.assertRaisesRegex(RuntimeError, 'Guest memory does not match'):
+                bench.verify_guest_memory(machine, chip, fast)
+
+    def test_binary_target_must_run_on_the_machine(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'GameLaunch'
+            binary.write_bytes(b'\0%s 68020\n%s: 9db4892\0')
+            self.assertEqual(bench.check_binary_cpu(binary, 'a1200-68020'), '68020')
+            with self.assertRaisesRegex(ValueError, 'built for the 68020'):
+                bench.check_binary_cpu(binary, 'a600-68000')
+            binary.write_bytes(b'\0%s 68000\n%s: 9db4892\0')
+            for machine in MACHINE_PROFILES:
+                self.assertEqual(bench.check_binary_cpu(binary, machine), '68000')
+            binary.write_bytes(b'unmarked')
+            self.assertIsNone(bench.check_binary_cpu(binary, 'a600-68000'))
+
+    def test_runners_default_to_the_68020_before_creating_artifacts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / 'a600.uae'
+            profile.write_text(A600_PROFILE, encoding='cp1252', newline='')
+            common = ['--profile', str(profile), '--image', 'image.hdf']
+            for runner, extra in ((bench, ['--expected-paths', 'paths', '--build', 'a=binary']),
+                                  (ui_bench, ['--probe', 'probe', '--rows', '1000']),
+                                  (calibrate_disk, [])):
+                with self.subTest(runner=runner.__name__), \
+                        mock.patch.object(sys, 'argv', ['runner', *common, *extra]), \
+                        mock.patch.object(tempfile, 'mkdtemp') as mkdtemp:
+                    with self.assertRaisesRegex(ValueError, 'a1200-68020 .* cpu_model=68020'):
+                        runner.main()
+                    mkdtemp.assert_not_called()
+
+    def test_scan_report_records_the_selected_machine_and_binary_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / 'a600.uae').write_text(A600_PROFILE, encoding='cp1252', newline='')
+            (work / 'image.hdf').touch()
+            (work / 'paths').write_text('BENCH:Games/Demo/Demo.slave\n', encoding='ascii')
+            (work / 'binary').write_bytes(b'%s 68000\n%s: ')
+
+            def boot(_template, _disk, shared, *_args, **kwargs):
+                self.assertEqual(kwargs['machine'], 'a600-68000')
+                (shared / 'scan.log').write_text('SCAN_MARKER 100 0 0 0 50 3 1000 2000 900 1900\n'
+                                                  'SCAN_MEMORY 850 1800 700 1500 4\n')
+                row = '0;"Demo";"Unknown";"BENCH:Games/Demo/Demo.slave";0;0;0;0;0;\n'
+                for name in ('saved.csv', 'at-marker.csv'):
+                    (shared / name).write_text(row, newline='')
+                (shared / 'versions.txt').write_text('Kickstart\n')
+                (shared / 'volumes.txt').write_text('Mounted BENCH\n')
+
+            argv = ['bench', '--profile', str(work / 'a600.uae'), '--image', str(work / 'image.hdf'),
+                    '--expected-paths', str(work / 'paths'), '--build', f'a={work / "binary"}',
+                    '--machine', 'a600-68000', '--repeat', '1']
+            with mock.patch.object(sys, 'argv', argv), mock.patch.object(smoke, 'BASE', work), \
+                    mock.patch.object(smoke, 'runner_lock'), \
+                    mock.patch.object(smoke, 'winuae_is_running', return_value=False), \
+                    mock.patch.object(smoke, 'build_probe',
+                                      side_effect=lambda shared, name: (shared / name).touch()), \
+                    mock.patch.object(bench, 'emulator_hash', return_value='emulator'), \
+                    mock.patch.object(bench, 'prepare_image'), \
+                    mock.patch.object(bench, 'boot_guest', side_effect=boot), \
+                    redirect_stdout(io.StringIO()):
+                bench.main()
+            report, = work.glob('scan-bench-*/report.json')
+            report = json.loads(report.read_text(encoding='ascii'))
+            self.assertEqual(report['machine']['name'], 'a600-68000')
+            self.assertEqual(report['machine']['cpu'], '68000')
+            self.assertEqual(report['machine']['profile_settings']['fastmem_size'], '4')
+            self.assertEqual(report['build_cpus'], {'a': '68000'})
+
+
 class BenchmarkTests(unittest.TestCase):
     def test_metadata_flag_changes_only_the_metadata_preference(self):
         preferences = scan_preferences(False)
@@ -184,6 +326,18 @@ class BenchmarkTests(unittest.TestCase):
         sample = scan_marker('SCAN_MARKER 709379 8 4294967293 9 12 3 100 200 80 150')
         self.assertEqual(sample['ticks'], 15)
         self.assertEqual(sample['fast_after'], 150)
+
+    def test_memory_marks_observed_low_water_and_accepts_chip_only(self):
+        marker = 'SCAN_MARKER 709379 8 4294967293 9 12 3 100 0 80 0\n'
+        sample = scan_marker(marker + 'SCAN_MEMORY 75 0 55 0 5', require_memory=True)
+        self.assertEqual(sample['memory_observed_until'], 'first-shared-access-to-saved-list')
+        self.assertEqual(sample['memory_low_water'],
+                         dict(chip_free_low=75, fast_free_low=0, largest_chip_low=55,
+                              largest_fast_low=0, samples=5))
+        with self.assertRaisesRegex(ValueError, 'memory record'):
+            scan_marker(marker, require_memory=True)
+        with self.assertRaisesRegex(ValueError, 'memory low-water'):
+            scan_marker(marker + 'SCAN_MEMORY 90 0 55 0 5')
 
     def test_resume_reuses_only_samples_from_matching_images_and_binaries(self):
         inputs = {'image_sha256': 'original-image', 'guest_scripts_sha256': 'original-scripts'}

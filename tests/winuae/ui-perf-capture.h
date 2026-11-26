@@ -1,5 +1,5 @@
 /* Included after NativeWindow in the instrumented copy of GameLaunchNative.c. */
-#include <exec/memory.h>
+#include "benchmark-memory-input.h"
 #include "ui-perf-phases.h"
 
 struct Device *TimerBase;
@@ -14,8 +14,14 @@ static ULONG uiPerfStage, uiPerfStarted;
 static struct {
 	BOOL recorded;
 	ULONG chipBefore, chipAfter, fastBefore, fastAfter;
+	struct BenchMemory lowest;
 	struct UiPerfCount counters[UI_PHASES];
 } uiPerfSamples[UI_STAGES];
+
+void uiPerfObserveMemory(void)
+{
+	sampleBenchMemory(&uiPerfSamples[uiPerfStage].lowest, NULL, NULL);
+}
 
 static BOOL uiPerfBegin(ULONG stage)
 {
@@ -23,8 +29,9 @@ static BOOL uiPerfBegin(ULONG stage)
 		return FALSE;
 	uiPerfStage = stage;
 	memset(uiPerfCounters, 0, sizeof(uiPerfCounters));
-	uiPerfSamples[stage].chipBefore = AvailMem(MEMF_CHIP);
-	uiPerfSamples[stage].fastBefore = AvailMem(MEMF_FAST);
+	uiPerfObserveMemory();
+	uiPerfSamples[stage].chipBefore = uiPerfSamples[stage].lowest.chip;
+	uiPerfSamples[stage].fastBefore = uiPerfSamples[stage].lowest.fast;
 	uiPerfActive = TRUE;
 	return TRUE;
 }
@@ -34,8 +41,8 @@ static BOOL uiPerfEnd(ULONG stage)
 	if (!uiPerfActive || stage != uiPerfStage)
 		return FALSE;
 	uiPerfActive = FALSE;
-	uiPerfSamples[stage].chipAfter = AvailMem(MEMF_CHIP);
-	uiPerfSamples[stage].fastAfter = AvailMem(MEMF_FAST);
+	sampleBenchMemory(&uiPerfSamples[stage].lowest, &uiPerfSamples[stage].chipAfter,
+		&uiPerfSamples[stage].fastAfter);
 	memcpy(uiPerfSamples[stage].counters, uiPerfCounters, sizeof(uiPerfCounters));
 	uiPerfSamples[stage].recorded = TRUE;
 	return TRUE;
@@ -195,6 +202,10 @@ static void uiPerfClose(void)
 				fprintf(out, "memory %s %lu %lu %lu %lu\n", stages[stage],
 					uiPerfSamples[stage].chipBefore, uiPerfSamples[stage].chipAfter,
 					uiPerfSamples[stage].fastBefore, uiPerfSamples[stage].fastAfter);
+				const struct BenchMemory *lowest = &uiPerfSamples[stage].lowest;
+				fprintf(out, "low-memory %s %lu %lu %lu %lu %lu\n", stages[stage],
+					lowest->chip, lowest->fast, lowest->largestChip,
+					lowest->largestFast, lowest->samples);
 				for (ULONG phase = 0; phase < UI_PHASES; phase++)
 				{
 					const struct UiPerfCount *count = &uiPerfSamples[stage].counters[phase];

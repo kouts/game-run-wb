@@ -2,13 +2,12 @@
 """Build a UI timing copy without changing the production Amiga sources."""
 
 import argparse
-from pathlib import Path
 import re
 import shutil
-import tempfile
 
-import smoke
 from build_scan_probe import replace_once
+import probe_build
+import smoke
 
 
 def instrument(path, replacements):
@@ -195,22 +194,19 @@ void updateNativePreview(''')) if cached else ()
     ))
 
 
+def instrument_sources(work):
+    for name in ('ui-perf-phases.h', 'ui-perf-capture.h', 'ui-perf-wire-input.h',
+                 'benchmark-memory-input.h'):
+        shutil.copyfile(smoke.TESTS / name, work / 'src' / name)
+    instrument_app(work / 'src/GameLaunchNative.c')
+    instrument_list(work / 'src/nativeListView.c')
+    instrument_preview(work / 'src/nativePreview.c')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('output', type=Path)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix='gamelaunch-ui-probe-') as directory:
-        work = Path(directory)
-        for name in ('src', 'assets'):
-            shutil.copytree(smoke.ROOT / name, work / name)
-        shutil.copyfile(smoke.ROOT / 'Makefile.docker', work / 'Makefile.docker')
-        for name in ('ui-perf-phases.h', 'ui-perf-capture.h', 'ui-perf-wire-input.h'):
-            shutil.copyfile(smoke.TESTS / name, work / 'src' / name)
-        instrument_app(work / 'src/GameLaunchNative.c')
-        instrument_list(work / 'src/nativeListView.c')
-        instrument_preview(work / 'src/nativePreview.c')
-        smoke.run(str(smoke.VBCC), str(work), 'make', '-f', 'Makefile.docker', 'GameLaunch.native')
-        shutil.copyfile(work / 'build/GameLaunch', args.output)
+    probe_build.add_build_arguments(parser)
+    probe_build.build(parser.parse_args(), 'gamelaunch-ui-probe-', instrument_sources)
 
 
 if __name__ == '__main__':

@@ -166,8 +166,27 @@ saved CSVs against their baseline SHA-256 values.
 
 Guest timings need a private whole-disk RDB image. The first partition is a
 bootable Workbench, and the second is `BENCH:` with a `Games` drawer.
-Prepare a PAL 68020 A1200 profile with cycle-exact timing, JIT off, onboard
-IDE unit 0, and enough Fast RAM for the fixture.
+Prepare a PAL profile for the selected machine with cycle-exact timing, JIT
+off, onboard IDE unit 0, and a Kickstart ROM for that model. The scan, UI and
+disk calibration runners take `--machine`.
+
+| `--machine`              | Required hardware                                           | Binary           |
+| ------------------------ | ----------------------------------------------------------- | ---------------- |
+| `a1200-68020` (default)  | A1200 68020, `cpu_multiplier=4`, enough Fast RAM            | `GameLaunch`     |
+| `a600-68000`             | A600 ECS 68000, `cpu_multiplier=2`, 2 MiB Chip, 4 MiB Fast  | `GameLaunch.000` |
+| `a600-68000-constrained` | A600 ECS 68000, `cpu_multiplier=2`, 1 MiB Chip, no Fast     | `GameLaunch.000` |
+
+An A600 profile must also set `cpu_compatible=true`,
+`blitter_cycle_exact=true`, `immediate_blits=false`, `chipset=ecs`,
+`chipset_compatible=A600`, `ide=a600/a1200`, `bogomem_size=0`,
+`chipmem_size=4` (2 MiB) or `2` (1 MiB), and `fastmem_size=4` or `0`. The
+runners reject linked profiles and CPU speed overrides. On an A600 they also
+reject CPU boards and other memory expansions. The guest checks free memory
+bounds and whether Fast RAM is present. Reports record the machine, profile
+settings, and the CPU target when the runner can identify it in a binary.
+The runner rejects a recognized 68020 build on an A600. Boot and calibrate a
+disk copy before relying on its timings or choosing a library size.
+
 Replace the image path with `@DISK@` in both `hardfile2` and `uaehf0`, and
 use `@CONTROL@` in both `filesystem2` and `uaehf1` for the `GameLaunchTest:`
 control directory. Set `use_gui=no`. The ROM, profile, and disk images stay
@@ -184,8 +203,11 @@ python3 tests/winuae/bench.py --profile bench.uae --image library.hdf \
 The expected-paths file lists one `BENCH:Games/...` guest path per line.
 Every sample starts from a fresh image copy, an empty saved list, and the
 same scan preferences. It measures the time from the scan shortcut to the
-first readable, complete CSV, checks the CSV against the expected paths,
-and records timing and memory in `report.json` in the printed directory.
+first readable, complete CSV and checks it against the expected paths.
+The scan runner records the observed free memory lows through first shared
+access to the saved list in `report.json`. The subsequent list refresh can
+allocate more memory. Treat this report as memory evidence for the scan and
+save through that checkpoint.
 Each build gets five samples by default.
 
 To pick up an interrupted series, rerun the command from the same runner
@@ -198,7 +220,8 @@ where scan time goes, build a GameLaunch phase probe from an isolated source
 copy.
 
 ```sh
-python3 tests/winuae/calibrate_disk.py --profile bench.uae --image library.hdf
+python3 tests/winuae/calibrate_disk.py --profile a600.uae --image library.hdf \
+  --machine a600-68000 --timeout 600
 python3 tests/winuae/build_scan_probe.py /path/to/probe/GameLaunch
 ```
 
@@ -208,7 +231,7 @@ detailed probe. Run probes apart from the release binaries, and add
 probes report directory calls one by one. Add `--use-metadata` to include
 the `gamelaunch.data` lookup and parsing.
 WinUAE timings describe the saved profile and the host they ran on.
-Hardware figures need the same workload on a physical A1200.
+Hardware figures need the same workload on the same physical machine.
 
 ### Earlier ReAction measurements
 

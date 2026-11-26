@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure warm ReAction list and preview work on the calibrated IDE guest."""
+"""Measure warm ReAction list and preview work on a calibrated IDE guest."""
 
 import argparse
 import json
@@ -79,7 +79,7 @@ def install_fixture(disk, folder):
     smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
 
 
-def read_measurements(path):
+def read_measurements(path, *, require_memory=False):
     records = path.read_text(encoding='ascii').splitlines()
     if not records or not records[0].startswith('frequency '):
         raise ValueError('Missing UI timer frequency')
@@ -95,6 +95,8 @@ def read_measurements(path):
             sample['memory'] = dict(chip_before=chip_before, chip_after=chip_after,
                                     chip_delta=chip_after - chip_before, fast_before=fast_before,
                                     fast_after=fast_after, fast_delta=fast_after - fast_before)
+        elif kind == 'low-memory' and len(values) == 5 and 'memory_low_water' not in sample:
+            sample['memory_low_water'] = values
         elif kind == 'phase' and len(values) == 3 and values[0] not in sample['phases']:
             phase, ticks, calls = values
             ticks, calls = int(ticks), int(calls)
@@ -106,6 +108,13 @@ def read_measurements(path):
     for name, sample in stages.items():
         if 'memory' not in sample or set(sample['phases']) != set(PHASES):
             raise ValueError(f'Incomplete phase report for {name}')
+        if 'memory_low_water' in sample:
+            memory = sample['memory']
+            sample['memory_low_water'] = bench.memory_low_water(
+                sample['memory_low_water'], memory['chip_before'], memory['fast_before'],
+                memory['chip_after'], memory['fast_after'])
+        elif require_memory:
+            raise ValueError(f'Missing UI memory low-water mark for {name}')
     startup = stages['startup']['phases']
     for phase in ('csv-load', 'window-open', 'startup-ready'):
         if startup[phase]['calls'] != 1:
@@ -138,6 +147,7 @@ def main():
     parser.add_argument('--profile', required=True, type=Path, help='calibrated IDE template')
     parser.add_argument('--image', required=True, type=Path, help='disposable-copy RDB input')
     parser.add_argument('--probe', required=True, type=Path, help='instrumented GameLaunch binary')
+    bench.add_machine_argument(parser)
     parser.add_argument('--driver', type=Path, help='prebuilt native-input')
     parser.add_argument('--rows', required=True, type=int, choices=(1000, 3000))
     parser.add_argument('--fallback', type=Path, default=DEFAULT_FALLBACK,
@@ -148,7 +158,8 @@ def main():
                         help='keep the disposable guest disk after WinUAE exits')
     args = parser.parse_args()
     template = args.profile.read_bytes().decode('cp1252')
-    bench.render_profile(template, 'DUMMY', 'DUMMY')
+    bench.render_profile(template, 'DUMMY', 'DUMMY', args.machine)
+    binary_cpu = bench.check_binary_cpu(args.probe, args.machine)
     image_digest = bench.sha256(args.image)
     output = Path(tempfile.mkdtemp(prefix='ui-bench-', dir=smoke.BASE))
     print(f'UI benchmark artifacts: {output}', flush=True)
@@ -170,7 +181,7 @@ def main():
             if smoke.winuae_is_running():
                 raise RuntimeError('Another process owns WinUAE')
             bench.boot_guest(template, disk, shared, output / 'bench.uae', args.timeout,
-                             expect_app=True, guest=guest)
+                             expect_app=True, guest=guest, machine=args.machine)
     bench.verify_volumes(shared)
     expected = (f'UI_VERIFIED {args.rows} exact row IDs, empty selection after rebuilds, 12 timed moves, '
                 'stable compact crossing')
@@ -183,13 +194,16 @@ def main():
         raise RuntimeError('Warm measurement changed the saved game list')
     if bench.sha256(args.image) != image_digest:
         raise RuntimeError('Source IDE image bytes changed during the run')
-    report = read_measurements(shared / 'ui-perf.txt')
+    report = read_measurements(shared / 'ui-perf.txt', require_memory=True)
+    memory = report['stages']['startup']['memory']
+    bench.verify_guest_memory(args.machine, memory['chip_before'], memory['fast_before'])
     focus = [line.split()[1] for line in driver_log if line.startswith('UI_LAYOUT_FOCUS ')]
     if focus not in (['kept'], ['lost']):
         raise RuntimeError('Guest did not report search focus after the compact crossing')
     assets = ('gameslist.csv', 'gamelaunch.prefs', 'repos.prefs', 'GameLaunch.iff', 'UiLibrary/0002/GameLaunch.iff',
               'UiLibrary/0003/Run.info', 'run', 'launch-app', 'native-input')
-    report.update(rows=args.rows, layout_search_focus=focus[0], binary_sha256=bench.sha256(args.probe), image_sha256=image_digest,
+    report.update(rows=args.rows, layout_search_focus=focus[0], machine=bench.machine_record(template, args.machine),
+                  binary_cpu=binary_cpu, binary_sha256=bench.sha256(args.probe), image_sha256=image_digest,
                   profile_sha256=bench.sha256(args.profile), emulator_sha256=bench.emulator_hash(),
                   fixture_sha256={name: bench.sha256(shared / name) for name in assets},
                   versions=(shared / 'versions.txt').read_text(encoding='latin-1').strip())

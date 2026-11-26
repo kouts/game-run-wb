@@ -22,6 +22,29 @@ PREFERENCES = (
     'use_metadata_title=0\nlast_scan_setup=0\n'
 )
 REPOSITORIES = 'BENCH:Games\n'
+DEFAULT_MACHINE = 'a1200-68020'
+TIMING = {
+    'use_gui': 'no', 'ntsc': 'false', 'cpu_speed': 'real', 'cachesize': '0', 'cycle_exact': 'true',
+    'cpu_cycle_exact': 'true', 'cpu_memory_cycle_exact': 'true',
+}
+A600 = dict(TIMING, cpu_model='68000', cpu_multiplier='2', cpu_compatible='true', blitter_cycle_exact='true',
+            immediate_blits='false', chipset='ecs', chipset_compatible='A600', ide='a600/a1200', bogomem_size='0')
+# Required profile settings. WinUAE counts chipmem_size in 512 KiB units and fastmem_size in MiB.
+MACHINES = {
+    DEFAULT_MACHINE: dict(TIMING, cpu_model='68020', cpu_multiplier='4', chipset='aga',
+                          chipset_compatible='A1200', ide='a600/a1200'),
+    'a600-68000': dict(A600, chipmem_size='4', fastmem_size='4'),
+    'a600-68000-constrained': dict(A600, chipmem_size='2', fastmem_size='0'),
+}
+# A600 profiles may omit these settings. A present value must leave the stock CPU and memory unchanged.
+NEUTRAL_TIMING = {'fpu_model': '0', 'cpu_throttle': '0.0', 'cpu_frequency': '0'}
+A600_FORBIDDEN = ('addmem1', 'addmem2')
+LINKED_CONFIGS = ('config_hardware_path', 'config_host_path', 'config_all_path')
+EXTRA_MEMORY = re.compile(r'fastmem_size_k|(?:fastmem\d+|z3mem\d*|a3000mem|mbresmem|mem25bit|debugmem|'
+                          r'megachipmem|gfxcard\d*|cpuboardmem\d)_size(?:_k)?')
+RECORDED_SETTINGS = ('cpu_model', 'cpu_speed', 'cpu_multiplier', 'cachesize', 'cycle_exact', 'chipset',
+                     'chipset_compatible', 'chipmem_size', 'fastmem_size', 'bogomem_size', 'z3mem_size',
+                     'cpuboard_type')
 STARTUP = b'''
 IF EXISTS GameLaunchTest:run
   Execute GameLaunchTest:run
@@ -67,27 +90,86 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def render_profile(template, disk, shared):
+def profile_settings(template):
+    settings = {}
+    for line in template.splitlines():
+        key, separator, value = line.partition('=')
+        if separator:
+            settings.setdefault(key.strip().lower(), []).append(value.strip())
+    return settings
+
+
+def verify_machine(template, machine):
+    settings = profile_settings(template)
+    for key in settings:
+        if key.endswith('.utf8') or key == 'quickstart':
+            raise ValueError(f'The {machine} benchmark profile must not set {key}')
+    for key, value in MACHINES[machine].items():
+        if settings.get(key) != [value]:
+            raise ValueError(f'The {machine} benchmark profile must set {key}={value}')
+    for key in LINKED_CONFIGS:
+        if any(settings.get(key, ())):
+            raise ValueError(f'The {machine} benchmark profile must not load {key}')
+    expected_cpu = MACHINES[machine]['cpu_model']
+    for key, values in settings.items():
+        neutral = expected_cpu if key == 'cpu_type' else NEUTRAL_TIMING.get(key)
+        forbidden = key == 'finegrain_cpu_speed'
+        if machine != DEFAULT_MACHINE:
+            if EXTRA_MEMORY.fullmatch(key):
+                neutral = '0'
+            elif key == 'cpuboard_type':
+                neutral = 'none'
+            forbidden = forbidden or key in A600_FORBIDDEN
+        if forbidden or (neutral is not None and any(value != neutral for value in values)):
+            raise ValueError(f'The {machine} benchmark profile must not set {key}={values[-1]}')
+
+
+def machine_record(template, machine):
+    settings = profile_settings(template)
+    return {'name': machine, 'cpu': MACHINES[machine]['cpu_model'],
+            'profile_settings': {key: settings[key][-1] for key in RECORDED_SETTINGS if key in settings}}
+
+
+def add_machine_argument(parser):
+    parser.add_argument('--machine', choices=MACHINES, default=DEFAULT_MACHINE,
+                        help='machine the profile must describe (default: %(default)s)')
+
+
+def check_binary_cpu(binary, machine):
+    """Return the CPU target in GameLaunch's About text, if present, after checking the machine can run it."""
+    targets = set(re.findall(rb'%s (680[0-9]0)\n%s: ', binary.read_bytes()))
+    cpu = targets.pop().decode('ascii') if len(targets) == 1 else None
+    if cpu and int(cpu) > int(MACHINES[machine]['cpu_model']):
+        raise ValueError(f'{binary} is built for the {cpu} and cannot run on {machine}')
+    return cpu
+
+
+def verify_guest_memory(machine, chip_free, fast_free):
+    """Check guest free-memory bounds and the presence or absence of Fast RAM."""
+    required = MACHINES[machine]
+    if 'chipmem_size' not in required:
+        return
+    chip = int(required['chipmem_size']) * 512 * 1024
+    fast = int(required['fastmem_size']) * 1024 * 1024
+    if not 0 < chip_free <= chip or not (0 < fast_free <= fast if fast else fast_free == 0):
+        raise RuntimeError(f'Guest memory does not match {machine}: {chip_free} bytes Chip '
+                           f'and {fast_free} bytes Fast were free')
+
+
+def render_profile(template, disk, shared, machine=DEFAULT_MACHINE):
     replacements = {
         'hardfile2': ('@DISK@', disk),
         'uaehf0': ('@DISK@', disk.replace('\\', '\\\\')),
         'filesystem2': ('@CONTROL@', shared),
         'uaehf1': ('@CONTROL@', shared),
     }
-    timing = {
-        'use_gui': 'no', 'ntsc': 'false', 'cpu_model': '68020', 'cpu_speed': 'real',
-        'cpu_multiplier': '4', 'cachesize': '0', 'cycle_exact': 'true', 'cpu_cycle_exact': 'true',
-        'cpu_memory_cycle_exact': 'true',
-    }
-    for key, value in timing.items():
-        if re.findall(f'^{key}=([^\r\n]*)', template, re.MULTILINE) != [value]:
-            raise ValueError(f'The benchmark profile must set {key}={value}')
+    verify_machine(template, machine)
     if any(char in path for path in (disk, shared) for char in ',"\r\n'):
         raise ValueError('The Windows disk and control paths must fit unquoted WinUAE mount entries')
     seen = set()
     rendered = []
     for line in template.splitlines(keepends=True):
-        key = line.partition('=')[0]
+        key = line.partition('=')[0].strip().lower()
         if key in replacements:
             token, path = replacements[key]
             if key in seen or line.count(token) != 1:
@@ -173,8 +255,9 @@ def disposable_disk(disk, keep=False):
                 print(f'WARNING: could not remove {disk}: {exc}', file=sys.stderr)
 
 
-def boot_guest(template, disk, shared, config, timeout, expect_app=False, guest=None):
-    config.write_bytes(render_profile(template, smoke.windows_path(disk), smoke.windows_path(shared)).encode('cp1252'))
+def boot_guest(template, disk, shared, config, timeout, expect_app=False, guest=None, machine=DEFAULT_MACHINE):
+    profile = render_profile(template, smoke.windows_path(disk), smoke.windows_path(shared), machine)
+    config.write_bytes(profile.encode('cp1252'))
     config_win = smoke.windows_path(config)
     if ' ' in config_win:
         raise RuntimeError('The Windows path to the benchmark workspace must be space-free')
@@ -183,7 +266,16 @@ def boot_guest(template, disk, shared, config, timeout, expect_app=False, guest=
         wait_for_result(shared, guest, timeout, expect_app)
 
 
-def scan_marker(log):
+def memory_low_water(values, chip_before, fast_before, chip_after, fast_after):
+    chip, fast, largest_chip, largest_fast, samples = map(int, values)
+    if (samples < 2 or not 0 <= largest_chip <= chip <= min(chip_before, chip_after)
+            or not 0 <= largest_fast <= fast <= min(fast_before, fast_after)):
+        raise ValueError('Invalid observed memory low-water mark')
+    return dict(chip_free_low=chip, fast_free_low=fast, largest_chip_low=largest_chip,
+                largest_fast_low=largest_fast, samples=samples)
+
+
+def scan_marker(log, *, require_memory=False):
     records = [line.split()[1:] for line in log.splitlines() if line.startswith('SCAN_MARKER ')]
     if len(records) != 1:
         raise ValueError('Expected one scan timing record')
@@ -191,8 +283,15 @@ def scan_marker(log):
     start, end = (start_hi << 32) | start_lo, (end_hi << 32) | end_lo
     if frequency <= 0 or end <= start or poll <= 0:
         raise ValueError('Invalid E-clock timing record')
-    return dict(seconds=(end - start) / frequency, ticks=end - start, frequency=frequency,
-                poll_vblanks=poll, chip_before=chip0, fast_before=fast0, chip_after=chip1, fast_after=fast1)
+    sample = dict(seconds=(end - start) / frequency, ticks=end - start, frequency=frequency,
+                  poll_vblanks=poll, chip_before=chip0, fast_before=fast0, chip_after=chip1, fast_after=fast1)
+    memory = [line.split()[1:] for line in log.splitlines() if line.startswith('SCAN_MEMORY ')]
+    if len(memory) > 1 or (require_memory and not memory):
+        raise ValueError('Expected one scan memory record')
+    if memory:
+        sample['memory_low_water'] = memory_low_water(memory[0], chip0, fast0, chip1, fast1)
+        sample['memory_observed_until'] = 'first-shared-access-to-saved-list'
+    return sample
 
 
 def verify_csv(shared, expected_paths):
@@ -250,9 +349,10 @@ def run_guest(args, template, driver, binary, expected_paths, destination, prefe
     with disposable_disk(disk, args.keep_artifacts) as guest:
         prepare_image(args.image, disk, binary, shared, destination / 'startup-sequence')
         boot_guest(template, disk, shared, destination / 'bench.uae', args.timeout,
-                   expect_app=True, guest=guest)
+                   expect_app=True, guest=guest, machine=args.machine)
     verify_volumes(shared)
-    sample = scan_marker((shared / 'scan.log').read_text(encoding='latin-1'))
+    sample = scan_marker((shared / 'scan.log').read_text(encoding='latin-1'), require_memory=True)
+    verify_guest_memory(args.machine, sample['chip_before'], sample['fast_before'])
     sample['csv_sha256'] = verify_csv(shared, expected_paths)
     sample['binary_sha256'] = sha256(binary)
     sample['versions'] = (shared / 'versions.txt').read_text(encoding='latin-1').strip()
@@ -316,6 +416,7 @@ def main():
     parser.add_argument('--image', type=Path, required=True, help='RDB image with boot partition 0 and BENCH:Games')
     parser.add_argument('--expected-paths', type=Path, required=True, help='expected guest paths, one per line')
     parser.add_argument('--build', action='append', type=parse_binary, required=True)
+    add_machine_argument(parser)
     parser.add_argument('--probe', action='append', default=[], metavar='BUILD',
                         help='require phase timing records from this build')
     parser.add_argument('--use-metadata', action='store_true',
@@ -339,7 +440,8 @@ def main():
     if not set(args.probe) <= builds.keys():
         parser.error('--probe needs a build name from --build')
     template = args.profile.read_bytes().decode('cp1252')
-    render_profile(template, 'DUMMY', 'DUMMY')
+    render_profile(template, 'DUMMY', 'DUMMY', args.machine)
+    build_cpus = {name: check_binary_cpu(path, args.machine) for name, path in builds.items()}
     expected_lines = args.expected_paths.read_text(encoding='latin-1').splitlines()
     expected = set(expected_lines)
     if not expected or len(expected) != len(expected_lines) or any(not path.startswith('BENCH:Games/') for path in expected):
@@ -350,7 +452,8 @@ def main():
         'profile_sha256': sha256(args.profile), 'image_sha256': image_digest,
         'expected_paths_sha256': sha256(args.expected_paths), 'emulator_sha256': emulator_hash(),
         'preferences': preferences.splitlines(), 'rows': len(expected),
-        'guest_scripts_sha256': guest_scripts_hash(),
+        'guest_scripts_sha256': guest_scripts_hash(), 'machine': machine_record(template, args.machine),
+        'scan_memory_schema': 1,
     }
     binaries = {name: sha256(path) for name, path in builds.items()}
     output = args.resume.resolve() if args.resume else Path(tempfile.mkdtemp(prefix='scan-bench-', dir=smoke.BASE))
@@ -373,6 +476,7 @@ def main():
             report = dict(inputs, samples=[], driver_sha256=sha256(driver / 'native-input'))
             completed = set()
         report['build_sha256'] = binaries
+        report['build_cpus'] = build_cpus
         report['build_order'] = list(builds)
         report.pop('summary', None)
         write_report(output, report)

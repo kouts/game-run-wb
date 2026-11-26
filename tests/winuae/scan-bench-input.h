@@ -1,6 +1,6 @@
 #include <devices/timer.h>
-#include <exec/memory.h>
 #include <proto/timer.h>
+#include "benchmark-memory-input.h"
 
 struct Device *TimerBase;
 
@@ -71,8 +71,10 @@ static BOOL measureInitialScan(struct IOStdReq *io, struct Screen *screen)
 	if (IoErr() != ERROR_OBJECT_NOT_FOUND)
 		return FALSE;
 
-	const ULONG chipBefore = AvailMem(MEMF_CHIP);
-	const ULONG fastBefore = AvailMem(MEMF_FAST);
+	struct BenchMemory lowest = {0};
+	sampleBenchMemory(&lowest, NULL, NULL);
+	const ULONG chipBefore = lowest.chip;
+	const ULONG fastBefore = lowest.fast;
 	struct EClockVal start, now;
 	const ULONG frequency = ReadEClock(&start);
 	if (!frequency || !pressMenuKey(io, KEY_SCAN))
@@ -84,14 +86,15 @@ static BOOL measureInitialScan(struct IOStdReq *io, struct Screen *screen)
 		ReadEClock(&now);
 		if (saved)
 			break;
+		sampleBenchMemory(&lowest, NULL, NULL);
 	} while (now.ev_lo - start.ev_lo < frequency * DEADLINE_SECONDS);
 	if (!saved)
 	{
 		puts("FAIL: scan did not produce a readable CSV");
 		return FALSE;
 	}
-	const ULONG chipAfter = AvailMem(MEMF_CHIP);
-	const ULONG fastAfter = AvailMem(MEMF_FAST);
+	ULONG chipAfter, fastAfter;
+	sampleBenchMemory(&lowest, &chipAfter, &fastAfter);
 	BOOL captured = captureScanBenchList();
 	UnLock(saved);
 	if (!captured)
@@ -101,6 +104,8 @@ static BOOL measureInitialScan(struct IOStdReq *io, struct Screen *screen)
 	}
 	printf("SCAN_MARKER %lu %lu %lu %lu %lu %u %lu %lu %lu %lu\n", frequency, start.ev_hi,
 		start.ev_lo, now.ev_hi, now.ev_lo, POLL_VBLANKS, chipBefore, fastBefore, chipAfter, fastAfter);
+	printf("SCAN_MEMORY %lu %lu %lu %lu %lu\n", lowest.chip, lowest.fast,
+		lowest.largestChip, lowest.largestFast, lowest.samples);
 	fflush(stdout);
 
 	/* The list may still be refreshing when the save completes. */

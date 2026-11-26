@@ -17,6 +17,7 @@ struct UiPerfCount { ULONG ticks, calls; };
 extern BOOL uiPerfActive;
 extern struct UiPerfCount uiPerfCounters[UI_PHASES];
 extern UWORD uiPerfPicture;
+void uiPerfObserveMemory(void);
 
 static ULONG uiPerfStamp(void)
 {
@@ -33,6 +34,9 @@ static void uiPerfRecord(enum UiPerfPhase phase, ULONG start)
 	{
 		uiPerfCounters[phase].ticks += uiPerfStamp() - start;
 		uiPerfCounters[phase].calls++;
+		if (phase == UI_CSV_LOAD || phase == UI_LIST_VISIT || phase == UI_LIST_ATTACH_SORT ||
+		    phase == UI_PREVIEW || phase == UI_CHOICES)
+			uiPerfObserveMemory();
 	}
 }
 

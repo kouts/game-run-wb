@@ -38,17 +38,22 @@ class UIBenchmarkTests(unittest.TestCase):
         lines = ['frequency 100']
         for stage in STAGES:
             lines.append(f'memory {stage} 101 99 1000 1003')
+            lines.append(f'low-memory {stage} 88 990 52 587 5')
             for phase in PHASES:
                 lines.append(f'phase {stage} {phase} 10 {counts.get((stage, phase), 0)}')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'ui-perf.txt'
             text = '\n'.join(lines) + '\n'
             path.write_text(text, encoding='ascii')
-            result = read_measurements(path)
+            result = read_measurements(path, require_memory=True)
             nav = result['stages']['navigation']
             self.assertEqual(nav['phases']['move'], dict(ticks=10, calls=12, seconds=.1))
             self.assertEqual(nav['memory']['chip_delta'], -2)
             self.assertEqual(nav['memory']['fast_delta'], 3)
+            self.assertEqual(nav['memory_low_water']['largest_fast_low'], 587)
+            path.write_text(text.replace('low-memory startup 88 990 52 587 5\n', ''), encoding='ascii')
+            with self.assertRaisesRegex(ValueError, 'low-water mark for startup'):
+                read_measurements(path, require_memory=True)
             path.write_text(text.replace('navigation move 10 12', 'navigation move 10 11'), encoding='ascii')
             with self.assertRaisesRegex(ValueError, '12 measured keyboard'):
                 read_measurements(path)

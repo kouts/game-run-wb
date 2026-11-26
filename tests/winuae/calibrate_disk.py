@@ -15,10 +15,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', type=Path, required=True)
     parser.add_argument('--image', type=Path, required=True)
+    bench.add_machine_argument(parser)
+    parser.add_argument('--timeout', type=int, default=300)
     parser.add_argument('--keep-artifacts', action='store_true',
                         help='keep the disposable guest disk after WinUAE exits')
     args = parser.parse_args()
+    if args.timeout < 1:
+        parser.error('--timeout must be positive')
     template = args.profile.read_bytes().decode('cp1252')
+    bench.render_profile(template, 'DUMMY', 'DUMMY', args.machine)
     image_digest = bench.sha256(args.image)
     work = Path(tempfile.mkdtemp(prefix='scan-ide-calibration-', dir=smoke.BASE))
     print(f'Calibration artifacts: {work}', flush=True)
@@ -46,7 +51,8 @@ def main():
         with smoke.runner_lock():
             if smoke.winuae_is_running():
                 raise RuntimeError('Another process owns WinUAE')
-            bench.boot_guest(template, disk, shared, work / 'calibration.uae', 300, guest=guest)
+            bench.boot_guest(template, disk, shared, work / 'calibration.uae', args.timeout, guest=guest,
+                             machine=args.machine)
     bench.verify_volumes(shared)
     if bench.sha256(args.image) != image_digest:
         raise RuntimeError('The source IDE image changed during calibration')
@@ -56,7 +62,8 @@ def main():
     ticks, checksum = records['cpu']
     report = dict(profile_sha256=bench.sha256(args.profile), image_sha256=image_digest,
                   emulator_sha256=bench.emulator_hash(), frequency=frequency,
-                  cpu_ticks=ticks, cpu_checksum=checksum)
+                  cpu_ticks=ticks, cpu_checksum=checksum, machine=bench.machine_record(template, args.machine),
+                  versions=(shared / 'versions.txt').read_text(encoding='latin-1').strip())
     print(f'CPU loop {ticks / frequency:.3f}s (checksum {checksum})')
     for direction in ('read', 'write'):
         size, ticks, checksum = records[direction]

@@ -2,10 +2,10 @@
 """Build a GameLaunch timing probe in an isolated checkout copy."""
 
 import argparse
-from pathlib import Path
+from functools import partial
 import shutil
-import tempfile
 
+import probe_build
 import smoke
 
 
@@ -102,23 +102,20 @@ def instrument_repository(path):
     path.write_text(source)
 
 
+def instrument_sources(work, timer_only=False):
+    for header in smoke.TESTS.glob('scan-phases*.h'):
+        shutil.copyfile(header, work / 'src' / header.name)
+    instrument_app(work / 'src/GameLaunchNative.c')
+    if not timer_only:
+        instrument_repository(work / 'src/repository.c')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('output', type=Path)
+    probe_build.add_build_arguments(parser)
     parser.add_argument('--timer-only', action='store_true', help='measure outer scan and save spans only')
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix='gamelaunch-scan-probe-') as temp:
-        work = Path(temp)
-        for directory in ('src', 'assets'):
-            shutil.copytree(smoke.ROOT / directory, work / directory)
-        shutil.copyfile(smoke.ROOT / 'Makefile.docker', work / 'Makefile.docker')
-        for header in smoke.TESTS.glob('scan-phases*.h'):
-            shutil.copyfile(header, work / 'src' / header.name)
-        instrument_app(work / 'src/GameLaunchNative.c')
-        if not args.timer_only:
-            instrument_repository(work / 'src/repository.c')
-        smoke.run(str(smoke.VBCC), str(work), 'make', '-f', 'Makefile.docker', 'GameLaunch.native')
-        shutil.copyfile(work / 'build/GameLaunch', args.output)
+    probe_build.build(args, 'gamelaunch-scan-probe-', partial(instrument_sources, timer_only=args.timer_only))
 
 
 if __name__ == '__main__':

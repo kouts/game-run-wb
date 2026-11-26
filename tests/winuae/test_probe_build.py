@@ -1,0 +1,130 @@
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import build_scan_probe
+import build_ui_probe
+import probe_build
+import smoke
+
+BASELINE = '9db489299b4b826183deb9ec69f00da1d54a6a81'
+HAS_BASELINE = subprocess.run(['git', '-C', str(smoke.ROOT), 'cat-file', '-e', f'{BASELINE}^{{commit}}'],
+                              capture_output=True).returncode == 0
+BUILDERS = (build_scan_probe, build_ui_probe)
+# Stands in for scripts/run-vbcc.sh and records what it was asked to build.
+FAKE_VBCC = '''#!/bin/sh
+cd "$1" || exit
+mkdir build
+case "$5" in
+GameLaunch.native) binary=build/GameLaunch ;;
+build/GameLaunch.000) binary=$5 ;;
+*) exit 2 ;;
+esac
+printf '%s %s\\n' "$5" "${SOURCE_REVISION-unset}" > "$binary"
+'''
+
+
+def commit_sources(repository):
+    def git(*args):
+        return subprocess.run(
+            ['git', '-C', str(repository), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+             '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', *args],
+            check=True, capture_output=True, text=True).stdout.strip()
+
+    for name in ('src/main.c', 'assets/data', 'Makefile.docker'):
+        path = repository / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('committed\n', encoding='ascii')
+    git('init', '--quiet')
+    git('add', '.')
+    git('commit', '--quiet', '-m', 'sources')
+    return git('rev-parse', 'HEAD')
+
+
+class ProbeInstrumentationTests(unittest.TestCase):
+    def assert_probes_instrument(self, revision):
+        cases = (
+            (build_scan_probe.instrument_sources, {},
+             {'GameLaunchNative.c': 'scan-phases-capture.h', 'repository.c': 'scan-phases-dos.h'}),
+            (build_scan_probe.instrument_sources, dict(timer_only=True),
+             {'GameLaunchNative.c': 'scan-phases-capture.h'}),
+            (build_ui_probe.instrument_sources, {},
+             {'GameLaunchNative.c': 'ui-perf-capture.h', 'nativeListView.c': 'ui-perf-phases.h',
+              'nativePreview.c': 'ui-perf-phases.h'}),
+        )
+        for instrument, options, includes in cases:
+            with self.subTest(probe=instrument.__module__, **options), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                probe_build.stage_sources(work, revision)
+                instrument(work, **options)
+                for source, header in includes.items():
+                    self.assertIn(f'#include "{header}"', (work / 'src' / source).read_text())
+                    self.assertEqual((work / 'src' / header).read_bytes(), (smoke.TESTS / header).read_bytes())
+
+    def test_checkout_sources_accept_the_probes(self):
+        self.assert_probes_instrument(None)
+
+    @unittest.skipUnless(HAS_BASELINE, f'baseline commit {BASELINE[:12]} is not in this checkout')
+    def test_baseline_sources_accept_the_probes(self):
+        self.assert_probes_instrument(BASELINE)
+
+
+class ProbeBuildTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.work = Path(directory.name)
+        self.repository = self.work / 'repository'
+        self.repository.mkdir()
+        self.commit = commit_sources(self.repository)
+        root = patch.object(smoke, 'ROOT', self.repository)
+        root.start()
+        self.addCleanup(root.stop)
+
+    def test_revision_excludes_checkout_changes(self):
+        (self.repository / 'src/main.c').write_text('edited\n', encoding='ascii')
+        (self.repository / 'src/generated.h').write_text('generated\n', encoding='ascii')
+        pinned, current = self.work / 'pinned', self.work / 'current'
+        pinned.mkdir()
+        current.mkdir()
+        self.assertEqual(probe_build.stage_sources(pinned, self.commit[:7]), self.commit)
+        self.assertIsNone(probe_build.stage_sources(current))
+        self.assertEqual((pinned / 'src/main.c').read_text(), 'committed\n')
+        self.assertFalse((pinned / 'src/generated.h').exists())
+        for name in ('assets/data', 'Makefile.docker'):
+            self.assertEqual((pinned / name).read_text(), 'committed\n')
+        self.assertEqual((current / 'src/main.c').read_text(), 'edited\n')
+        self.assertEqual((current / 'src/generated.h').read_text(), 'generated\n')
+
+    def test_unknown_revision_is_rejected(self):
+        with self.assertRaisesRegex(RuntimeError, "Unknown source revision 'missing'"):
+            probe_build.stage_sources(self.work, 'missing')
+
+    def test_builders_select_the_cpu_target_and_label_pinned_sources(self):
+        vbcc = self.work / 'vbcc'
+        vbcc.write_text(FAKE_VBCC, encoding='ascii')
+        vbcc.chmod(0o755)
+        output = self.work / 'probe'
+        cases = (
+            ([], 'GameLaunch.native inherited'),
+            (['--cpu', '68020'], 'GameLaunch.native inherited'),
+            (['--cpu', '68000'], 'build/GameLaunch.000 inherited'),
+            (['--cpu', '68000', '--source-rev', 'HEAD'], f'build/GameLaunch.000 {self.commit[:12]}'),
+        )
+        for builder in BUILDERS:
+            for arguments, built in cases:
+                with self.subTest(builder=builder.__name__, arguments=arguments), \
+                        patch.object(smoke, 'VBCC', vbcc), \
+                        patch.object(builder, 'instrument_sources'), \
+                        patch.dict('os.environ', SOURCE_REVISION='inherited'), \
+                        patch.object(sys, 'argv', ['builder', str(output), *arguments]), \
+                        patch('builtins.print'):
+                    builder.main()
+                    self.assertEqual(output.read_text(), f'{built}\n')
+
+
+if __name__ == '__main__':
+    unittest.main()
