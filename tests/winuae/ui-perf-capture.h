@@ -1,6 +1,9 @@
 /* Included after NativeWindow in the instrumented copy of GameLaunchNative.c. */
-#include "benchmark-memory-input.h"
+#include <exec/memory.h>
 #include "ui-perf-phases.h"
+#ifndef UI_PERF_NO_MEMORY_SAMPLING
+#include "benchmark-memory-input.h"
+#endif
 
 struct Device *TimerBase;
 BOOL uiPerfActive;
@@ -11,17 +14,21 @@ static struct MsgPort *uiPerfPort, *uiPerfTimerPort;
 static struct timerequest *uiPerfTimer;
 static ULONG uiPerfFrequency;
 static ULONG uiPerfStage, uiPerfStarted;
+#ifndef UI_PERF_NO_MEMORY_SAMPLING
+static struct BenchMemory uiPerfMemory[UI_STAGES];
+#endif
 static struct {
 	BOOL recorded;
 	ULONG chipBefore, chipAfter, fastBefore, fastAfter;
-	struct BenchMemory lowest;
 	struct UiPerfCount counters[UI_PHASES];
 } uiPerfSamples[UI_STAGES];
 
+#ifndef UI_PERF_NO_MEMORY_SAMPLING
 void uiPerfObserveMemory(void)
 {
-	sampleBenchMemory(&uiPerfSamples[uiPerfStage].lowest, NULL, NULL);
+	sampleBenchMemory(&uiPerfMemory[uiPerfStage], NULL, NULL);
 }
+#endif
 
 static BOOL uiPerfBegin(ULONG stage)
 {
@@ -29,9 +36,14 @@ static BOOL uiPerfBegin(ULONG stage)
 		return FALSE;
 	uiPerfStage = stage;
 	memset(uiPerfCounters, 0, sizeof(uiPerfCounters));
+#ifdef UI_PERF_NO_MEMORY_SAMPLING
+	uiPerfSamples[stage].chipBefore = AvailMem(MEMF_CHIP);
+	uiPerfSamples[stage].fastBefore = AvailMem(MEMF_FAST);
+#else
 	uiPerfObserveMemory();
-	uiPerfSamples[stage].chipBefore = uiPerfSamples[stage].lowest.chip;
-	uiPerfSamples[stage].fastBefore = uiPerfSamples[stage].lowest.fast;
+	uiPerfSamples[stage].chipBefore = uiPerfMemory[stage].chip;
+	uiPerfSamples[stage].fastBefore = uiPerfMemory[stage].fast;
+#endif
 	uiPerfActive = TRUE;
 	return TRUE;
 }
@@ -41,8 +53,13 @@ static BOOL uiPerfEnd(ULONG stage)
 	if (!uiPerfActive || stage != uiPerfStage)
 		return FALSE;
 	uiPerfActive = FALSE;
-	sampleBenchMemory(&uiPerfSamples[stage].lowest, &uiPerfSamples[stage].chipAfter,
+#ifdef UI_PERF_NO_MEMORY_SAMPLING
+	uiPerfSamples[stage].chipAfter = AvailMem(MEMF_CHIP);
+	uiPerfSamples[stage].fastAfter = AvailMem(MEMF_FAST);
+#else
+	sampleBenchMemory(&uiPerfMemory[stage], &uiPerfSamples[stage].chipAfter,
 		&uiPerfSamples[stage].fastAfter);
+#endif
 	memcpy(uiPerfSamples[stage].counters, uiPerfCounters, sizeof(uiPerfCounters));
 	uiPerfSamples[stage].recorded = TRUE;
 	return TRUE;
@@ -131,6 +148,43 @@ static BOOL uiPerfSnapshot(const struct NativeWindow *ui, struct UiPerfMessage *
 	return count == request->rowCount;
 }
 
+static BOOL uiPerfCaptureStartupRows(const struct NativeWindow *ui, struct UiPerfMessage *request)
+{
+	ULONG labels = 0;
+	ULONG selected = 0;
+	if (uiPerfActive || !uiPerfSamples[UI_STARTUP].recorded ||
+	    !GetAttr(LISTBROWSER_TotalNodes, ui->list.games, &request->rowCount) ||
+	    request->rowCount > UI_PERF_MAX_ROWS ||
+	    !GetAttr(LISTBROWSER_Selected, ui->list.games, &selected) || selected != ~0UL ||
+	    !GetAttr(LISTBROWSER_Labels, ui->list.games, &labels) || !labels || labels == ~0UL)
+		return FALSE;
+	FILE *out = fopen("GameLaunchTest:startup-rows.bin", "wb");
+	if (!out)
+		return FALSE;
+	const struct List *rows = (const struct List *)labels;
+	ULONG count = 0;
+	struct Node *row = rows->lh_Head;
+	for (; row->ln_Succ && count < request->rowCount; row = row->ln_Succ)
+	{
+		ULONG data = 0;
+		ULONG text = 0;
+		/* Column zero is the title. Get the text stored on the attached node. */
+		GetListBrowserNodeAttrs(row, LBNA_UserData, &data, LBNA_Column, 0, LBNCA_Text, &text, TAG_DONE);
+		const slavesList *game = (const slavesList *)data;
+		const char *title = (const char *)text;
+		if (!game || !title)
+			break;
+		/* Each row is a pair of NUL-terminated guest byte strings. */
+		size_t pathLength = strlen(game->path) + 1;
+		size_t titleLength = strlen(title) + 1;
+		if (fwrite(game->path, 1, pathLength, out) != pathLength ||
+		    fwrite(title, 1, titleLength, out) != titleLength)
+			break;
+		count++;
+	}
+	return fclose(out) == 0 && count == request->rowCount && !row->ln_Succ;
+}
+
 /* Intuition applies the new box later and reports it as IDCMP_NEWSIZE to the normal event loop. */
 static BOOL uiPerfResize(const struct NativeWindow *ui, const struct UiPerfMessage *request)
 {
@@ -160,6 +214,9 @@ static void uiPerfCommands(const struct NativeWindow *ui)
 				case UI_PERF_ROWS:
 				case UI_PERF_LIST_BOX:
 					request->ok = uiPerfSnapshot(ui, request);
+					break;
+				case UI_PERF_STARTUP_ROWS:
+					request->ok = uiPerfCaptureStartupRows(ui, request);
 					break;
 				case UI_PERF_RESIZE:
 					request->ok = uiPerfResize(ui, request);
@@ -202,10 +259,12 @@ static void uiPerfClose(void)
 				fprintf(out, "memory %s %lu %lu %lu %lu\n", stages[stage],
 					uiPerfSamples[stage].chipBefore, uiPerfSamples[stage].chipAfter,
 					uiPerfSamples[stage].fastBefore, uiPerfSamples[stage].fastAfter);
-				const struct BenchMemory *lowest = &uiPerfSamples[stage].lowest;
+#ifndef UI_PERF_NO_MEMORY_SAMPLING
 				fprintf(out, "low-memory %s %lu %lu %lu %lu %lu\n", stages[stage],
-					lowest->chip, lowest->fast, lowest->largestChip,
-					lowest->largestFast, lowest->samples);
+					uiPerfMemory[stage].chip, uiPerfMemory[stage].fast,
+					uiPerfMemory[stage].largestChip, uiPerfMemory[stage].largestFast,
+					uiPerfMemory[stage].samples);
+#endif
 				for (ULONG phase = 0; phase < UI_PHASES; phase++)
 				{
 					const struct UiPerfCount *count = &uiPerfSamples[stage].counters[phase];

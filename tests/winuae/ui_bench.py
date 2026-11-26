@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Measure warm ReAction list and preview work on a calibrated IDE guest."""
+"""Measure startup or warm ReAction interactions on a calibrated IDE guest."""
 
 import argparse
+import csv
 import json
 from pathlib import Path
 import shutil
 import tempfile
 
 import bench
+import demo
 import smoke
 
 
@@ -23,13 +25,16 @@ ROOT_PATH = 'SYS:ScanBench/UiLibrary'
 PREFERENCES = ('hide_side_panel=0\nhide_screenshots=0\n'
                'screenshot_width=160\nscreenshot_height=128\n'
                'filter_use_enter=0\nstart_with_favorites=0\nsave_stats_on_exit=0\n')
-RUN_SCRIPT = '''FailAt 21
+RUN_SETUP = '''FailAt 21
 Version FULL >GameLaunchTest:versions.txt
 Version scsi.device FULL >>GameLaunchTest:versions.txt
 Info >GameLaunchTest:volumes.txt
-Copy SYS:ScanBench/gamelaunch.prefs ENVARC:gamelaunch.prefs
+'''
+RUN_DRIVER = '''\
 C:Run >NIL: Execute GameLaunchTest:launch-app
 GameLaunchTest:native-input {mode} {rows} >GameLaunchTest:ui-driver.log
+'''
+RUN_SCRIPT = RUN_SETUP + 'Copy SYS:ScanBench/gamelaunch.prefs ENVARC:gamelaunch.prefs\n' + RUN_DRIVER + '''\
 IF WARN
   Echo FAIL >GameLaunchTest:result.txt
 ELSE
@@ -41,6 +46,70 @@ ELSE
   ENDIF
 ENDIF
 '''
+STARTUP_CHECK = 'GameLaunchTest:native-input ui-startup-files {library} {redirect}GameLaunchTest:startup-files.log\n'
+
+
+def expected_startup_rows(path):
+    demo.fixture_rows(path)
+    rows = []
+    with path.open(encoding='latin-1', newline='') as stream:
+        for row in csv.reader(stream, delimiter=';', strict=True):
+            instance = int(row[0])
+            title = row[9] if len(row) > 9 else ''
+            if not title:
+                title = f'{row[1]} [{instance}]' if instance > 0 else row[1]
+            # Saved titles and the instance-suffixed label fit in a 128-byte C buffer.
+            rows.append((row[3].encode('latin-1'), title.encode('latin-1')[:127]))
+    # Startup sorts the displayed titles with strcmp, so compare guest bytes.
+    return sorted(rows, key=lambda row: row[1])
+
+
+def stage_startup(folder, fixture):
+    if fixture is None:
+        expected, library = [], 'empty'
+    else:
+        staged = folder / 'gameslist.csv'
+        shutil.copyfile(fixture, staged)
+        expected, library = expected_startup_rows(staged), 'csv'
+    check_before = STARTUP_CHECK.format(library=library, redirect='>')
+    check_after = STARTUP_CHECK.format(library=library, redirect='>>')
+    app_failed = '''IF WARN
+  Echo 10 >GameLaunchTest:app-rc.txt
+  Quit 10
+ENDIF
+'''
+    run = RUN_SETUP + check_before + '''IF WARN
+  Echo FAIL >GameLaunchTest:result.txt
+  Quit 10
+ENDIF
+''' + RUN_DRIVER.format(mode='ui-startup', rows=len(expected)) + '''IF WARN
+  Echo FAIL >GameLaunchTest:result.txt
+ELSE
+  Echo PASS >GameLaunchTest:result.txt
+ENDIF
+'''
+    launch = bench.LAUNCH_APP.removesuffix('Echo "$RC" >GameLaunchTest:app-rc.txt\n')
+    launch += app_failed + check_after + app_failed
+    if fixture is not None:
+        launch += 'Copy SYS:ScanBench/gameslist.csv GameLaunchTest:saved.csv\n' + app_failed
+    launch += 'Echo 0 >GameLaunchTest:app-rc.txt\n'
+    (folder / 'run').write_text(run, encoding='ascii')
+    (folder / 'launch-app').write_text(launch, encoding='ascii')
+    return expected
+
+
+def prepare_startup_image(source, disk, binary, folder, startup):
+    shutil.copyfile(source, disk)
+    bench.install_startup(disk, startup)
+    commands = [
+        'makedir', 'ScanBench', '+',
+        'write', str(binary), 'ScanBench/GameLaunch', '+',
+        'write', str(smoke.ROOT / 'assets/genres'), 'ScanBench/genres',
+    ]
+    csv = folder / 'gameslist.csv'
+    if csv.is_file():
+        commands.extend(('+', 'write', str(csv), 'ScanBench/gameslist.csv'))
+    smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
 
 
 def write_fixture(folder, rows, fallback=DEFAULT_FALLBACK):
@@ -79,7 +148,7 @@ def install_fixture(disk, folder):
     smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
 
 
-def read_measurements(path, *, require_memory=False):
+def read_measurements(path, *, require_memory=False, startup_only=False):
     records = path.read_text(encoding='ascii').splitlines()
     if not records or not records[0].startswith('frequency '):
         raise ValueError('Missing UI timer frequency')
@@ -103,8 +172,9 @@ def read_measurements(path, *, require_memory=False):
             sample['phases'][phase] = dict(ticks=ticks, calls=calls, seconds=ticks / frequency)
         else:
             raise ValueError(f'Malformed or duplicate UI measurement {line!r}')
-    if set(stages) != set(STAGES):
-        raise ValueError(f'Expected UI stages {STAGES}, got {tuple(stages)}')
+    expected_stages = ('startup',) if startup_only else STAGES
+    if set(stages) != set(expected_stages):
+        raise ValueError(f'Expected UI stages {expected_stages}, got {tuple(stages)}')
     for name, sample in stages.items():
         if 'memory' not in sample or set(sample['phases']) != set(PHASES):
             raise ValueError(f'Incomplete phase report for {name}')
@@ -121,14 +191,16 @@ def read_measurements(path, *, require_memory=False):
             raise ValueError(f'Expected one startup measurement for {phase}')
     if startup['startup-ready']['ticks'] < max(startup['window-open']['ticks'], startup['csv-load']['ticks']):
         raise ValueError('Startup completed before its window or saved list was ready')
+    for phase in (*IMAGE_WORK, 'preview-layout'):
+        if startup[phase]['calls']:
+            raise ValueError(f'Startup ran {phase} before the list accepted input')
+    if startup_only:
+        return dict(frequency=frequency, stages=stages)
     for stage, minimum in (('search-1', 6), ('search-2', 6), ('groups', 4)):
         if stages[stage]['phases']['list']['calls'] < minimum:
             raise ValueError(f'{stage} did not measure {minimum} list rebuilds')
     if stages['navigation']['phases']['move']['calls'] != 12:
         raise ValueError('Expected exactly 12 measured keyboard moves')
-    for phase in (*IMAGE_WORK, 'preview-layout'):
-        if startup[phase]['calls']:
-            raise ValueError(f'Startup ran {phase} before the list accepted input')
     if stages['first-preview']['phases']['default-load']['calls'] != 1:
         raise ValueError('The first selection did not load the fallback exactly once')
     if stages['navigation']['phases']['default-load']['calls']:
@@ -142,21 +214,57 @@ def read_measurements(path, *, require_memory=False):
     return dict(frequency=frequency, stages=stages)
 
 
+def verify_startup(folder, expected):
+    rows = len(expected)
+    driver_log = (folder / 'ui-driver.log').read_text(encoding='ascii').splitlines()
+    if f'UI_STARTUP_VERIFIED {rows} rows, empty selection' not in driver_log:
+        raise RuntimeError('Guest did not verify startup rows and empty selection')
+    library = 'csv' if rows else 'empty'
+    checks = (folder / 'startup-files.log').read_text(encoding='ascii').splitlines()
+    if checks.count(f'UI_STARTUP_FILES_VERIFIED {library}') != 2:
+        raise RuntimeError('Guest did not verify the startup files before launch and after exit')
+    saved = folder / 'saved.csv'
+    if rows and (folder / 'gameslist.csv').read_bytes() != saved.read_bytes():
+        raise RuntimeError('Startup changed the saved game list')
+    if not rows and saved.exists():
+        raise RuntimeError('Empty startup produced a saved game list')
+    capture = folder / 'startup-rows.bin'
+    if not capture.is_file():
+        raise RuntimeError('Guest did not capture the attached startup rows')
+    fields = capture.read_bytes().split(b'\0')
+    if len(fields) != 2 * rows + 1 or fields[-1]:
+        raise RuntimeError(f'Incomplete startup row capture for {rows} rows')
+    for index, want in enumerate(expected):
+        actual = tuple(fields[2 * index:2 * index + 2])
+        if actual != want:
+            raise RuntimeError(f'Startup row {index + 1} (path, title) was {actual!r}, expected {want!r}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True, type=Path, help='calibrated IDE template')
     parser.add_argument('--image', required=True, type=Path, help='disposable-copy RDB input')
     parser.add_argument('--probe', required=True, type=Path, help='instrumented GameLaunch binary')
+    parser.add_argument('--no-memory-sampling', action='store_true',
+                        help='require a probe built with --no-memory-sampling')
     bench.add_machine_argument(parser)
     parser.add_argument('--driver', type=Path, help='prebuilt native-input')
-    parser.add_argument('--rows', required=True, type=int, choices=(1000, 3000))
-    parser.add_argument('--fallback', type=Path, default=DEFAULT_FALLBACK,
+    workloads = parser.add_mutually_exclusive_group(required=True)
+    workloads.add_argument('--rows', type=int, choices=(1000, 3000), help='fixed warm interaction fixture')
+    workloads.add_argument('--startup-empty', action='store_true',
+                           help='measure startup with no saved list or preferences')
+    workloads.add_argument('--startup-csv', type=Path,
+                           help='measure startup with an explicit real 203-game CSV and default preferences')
+    parser.add_argument('--fallback', type=Path,
                         help='fallback preview IFF, such as the baseline bytes for a layout-only comparison')
     parser.add_argument('--check-raster', action='store_true', help='check rendered list states after timing')
     parser.add_argument('--timeout', type=int, default=300)
     parser.add_argument('--keep-artifacts', action='store_true',
                         help='keep the disposable guest disk after WinUAE exits')
     args = parser.parse_args()
+    startup_only = args.rows is None
+    if startup_only and (args.fallback or args.check_raster):
+        parser.error('--fallback and --check-raster require --rows')
     template = args.profile.read_bytes().decode('cp1252')
     bench.render_profile(template, 'DUMMY', 'DUMMY', args.machine)
     binary_cpu = bench.check_binary_cpu(args.probe, args.machine)
@@ -165,50 +273,82 @@ def main():
     print(f'UI benchmark artifacts: {output}', flush=True)
     shared = output / 'control'
     shared.mkdir()
-    write_fixture(shared, args.rows, args.fallback)
-    mode = 'ui-perf-raster' if args.check_raster else 'ui-perf'
-    (shared / 'run').write_text(RUN_SCRIPT.format(rows=args.rows, mode=mode), encoding='ascii')
-    (shared / 'launch-app').write_text(bench.LAUNCH_APP, encoding='ascii')
+    if startup_only:
+        expected = stage_startup(shared, args.startup_csv)
+        rows = len(expected)
+    else:
+        rows = args.rows
+        write_fixture(shared, rows, args.fallback or DEFAULT_FALLBACK)
+        mode = 'ui-perf-raster' if args.check_raster else 'ui-perf'
+        (shared / 'run').write_text(RUN_SCRIPT.format(rows=rows, mode=mode), encoding='ascii')
+        (shared / 'launch-app').write_text(bench.LAUNCH_APP, encoding='ascii')
     if args.driver:
         shutil.copyfile(args.driver, shared / 'native-input')
     else:
         smoke.build_probe(shared, 'native-input')
     disk = output / 'guest.hdf'
     with bench.disposable_disk(disk, args.keep_artifacts) as guest:
-        bench.prepare_image(args.image, disk, args.probe, shared, output / 'startup-sequence')
-        install_fixture(disk, shared)
+        if startup_only:
+            prepare_startup_image(args.image, disk, args.probe, shared, output / 'startup-sequence')
+        else:
+            bench.prepare_image(args.image, disk, args.probe, shared, output / 'startup-sequence')
+            install_fixture(disk, shared)
         with smoke.runner_lock():
             if smoke.winuae_is_running():
                 raise RuntimeError('Another process owns WinUAE')
             bench.boot_guest(template, disk, shared, output / 'bench.uae', args.timeout,
                              expect_app=True, guest=guest, machine=args.machine)
     bench.verify_volumes(shared)
-    expected = (f'UI_VERIFIED {args.rows} exact row IDs, empty selection after rebuilds, 12 timed moves, '
+    assets = ('run', 'launch-app', 'native-input')
+    if startup_only:
+        verify_startup(shared, expected)
+        workload = 'startup-csv' if rows else 'startup-empty'
+        details = dict(workload=workload)
+        if rows:
+            assets += ('gameslist.csv',)
+    else:
+        details = verify_warm(shared, rows, args.check_raster)
+        assets += ('gameslist.csv', 'gamelaunch.prefs', 'repos.prefs', 'GameLaunch.iff',
+                   'UiLibrary/0002/GameLaunch.iff', 'UiLibrary/0003/Run.info')
+    if bench.sha256(args.image) != image_digest:
+        raise RuntimeError('Source IDE image bytes changed during the run')
+    report = read_measurements(shared / 'ui-perf.txt', require_memory=not args.no_memory_sampling,
+                               startup_only=startup_only)
+    if args.no_memory_sampling and any('memory_low_water' in stage for stage in report['stages'].values()):
+        raise RuntimeError('The probe was built with memory sampling enabled')
+    memory = report['stages']['startup']['memory']
+    bench.verify_guest_memory(args.machine, memory['chip_before'], memory['fast_before'])
+    fixture_digests = {name: bench.sha256(shared / name) for name in assets}
+    fixture_digests['genres'] = bench.sha256(smoke.ROOT / 'assets/genres')
+    report.update(rows=rows, memory_sampling=not args.no_memory_sampling,
+                  machine=bench.machine_record(template, args.machine),
+                  binary_cpu=binary_cpu, binary_sha256=bench.sha256(args.probe), image_sha256=image_digest,
+                  profile_sha256=bench.sha256(args.profile), emulator_sha256=bench.emulator_hash(),
+                  fixture_sha256=fixture_digests,
+                  versions=(shared / 'versions.txt').read_text(encoding='latin-1').strip(), **details)
+    (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='ascii')
+    if startup_only:
+        startup = report['stages']['startup']['phases']
+        print(f"PASS: {rows} exact rows, empty selection; first window {startup['window-open']['seconds']:.3f}s, "
+              f"usable list {startup['startup-ready']['seconds']:.3f}s; see report.json")
+    else:
+        print('PASS: exact UI rows, selection, previews and saved CSV; see report.json')
+
+
+def verify_warm(shared, rows, check_raster):
+    expected = (f'UI_VERIFIED {rows} exact row IDs, empty selection after rebuilds, 12 timed moves, '
                 'stable compact crossing')
     driver_log = (shared / 'ui-driver.log').read_text(encoding='ascii').splitlines()
     if expected not in driver_log:
         raise RuntimeError('Guest did not verify the row and selection invariants')
-    if args.check_raster and 'UI_RASTER_VERIFIED zero, one and scrolled-to-filter reset' not in driver_log:
+    if check_raster and 'UI_RASTER_VERIFIED zero, one and scrolled-to-filter reset' not in driver_log:
         raise RuntimeError('Guest did not verify the raster changes')
     if (shared / 'gameslist.csv').read_bytes() != (shared / 'saved.csv').read_bytes():
         raise RuntimeError('Warm measurement changed the saved game list')
-    if bench.sha256(args.image) != image_digest:
-        raise RuntimeError('Source IDE image bytes changed during the run')
-    report = read_measurements(shared / 'ui-perf.txt', require_memory=True)
-    memory = report['stages']['startup']['memory']
-    bench.verify_guest_memory(args.machine, memory['chip_before'], memory['fast_before'])
     focus = [line.split()[1] for line in driver_log if line.startswith('UI_LAYOUT_FOCUS ')]
     if focus not in (['kept'], ['lost']):
         raise RuntimeError('Guest did not report search focus after the compact crossing')
-    assets = ('gameslist.csv', 'gamelaunch.prefs', 'repos.prefs', 'GameLaunch.iff', 'UiLibrary/0002/GameLaunch.iff',
-              'UiLibrary/0003/Run.info', 'run', 'launch-app', 'native-input')
-    report.update(rows=args.rows, layout_search_focus=focus[0], machine=bench.machine_record(template, args.machine),
-                  binary_cpu=binary_cpu, binary_sha256=bench.sha256(args.probe), image_sha256=image_digest,
-                  profile_sha256=bench.sha256(args.profile), emulator_sha256=bench.emulator_hash(),
-                  fixture_sha256={name: bench.sha256(shared / name) for name in assets},
-                  versions=(shared / 'versions.txt').read_text(encoding='latin-1').strip())
-    (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='ascii')
-    print('PASS: exact UI rows, selection, previews and saved CSV; see report.json')
+    return dict(layout_search_focus=focus[0])
 
 
 if __name__ == '__main__':

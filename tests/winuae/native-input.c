@@ -1718,6 +1718,8 @@ static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen, const cha
 int main(int argc, char **argv)
 {
 	const char *mode = argc >= 2 ? argv[1] : "";
+	if (argc == 3 && !strcmp(mode, "ui-startup-files"))
+		return checkUiStartupFiles(argv[2]) ? 0 : 10;
 	IntuitionBase = (struct IntuitionBase *)OpenLibrary("intuition.library", 47);
 	if (!IntuitionBase)
 		return 10;
@@ -1771,6 +1773,13 @@ int main(int argc, char **argv)
 			passed = exerciseRealRepositories(io, screen);
 		else if (!strcmp(mode, "scan-bench"))
 			passed = exerciseScanBench(port, io, screen);
+		else if (argc == 3 && !strcmp(mode, "ui-startup"))
+		{
+			char *end;
+			ULONG rows = strtoul(argv[2], &end, 10);
+			passed = end != argv[2] && !*end && rows <= UI_PERF_MAX_ROWS &&
+				exerciseUiStartup(io, screen, rows);
+		}
 		else if (argc == 3 && (!strcmp(mode, "ui-perf") || !strcmp(mode, "ui-perf-raster")))
 			passed = exerciseUiPerf(io, screen, strtoul(argv[2], NULL, 10), !strcmp(mode, "ui-perf-raster"));
 		else if (!strcmp(mode, "desktop"))

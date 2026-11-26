@@ -2,9 +2,12 @@ import csv
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import demo
 import smoke
-from ui_bench import PHASES, ROOT_PATH, STAGES, read_measurements, write_fixture
+from ui_bench import (PHASES, ROOT_PATH, STAGES, prepare_startup_image, read_measurements,
+                      stage_startup, verify_startup, write_fixture)
 
 
 class UIBenchmarkTests(unittest.TestCase):
@@ -83,3 +86,126 @@ class UIBenchmarkTests(unittest.TestCase):
             fallback.write_bytes(smoke.solid_ilbm(160, 128))
             write_fixture(work, 1000, fallback)
             self.assertEqual((work / 'GameLaunch.iff').read_bytes(), fallback.read_bytes())
+
+    def test_startup_stages_only_the_requested_library(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            fixture = work / 'real.csv'
+            records = ''.join(
+                f'0;"Game {i} é";"Arcade";"BENCH:Games/{i}/Run.slave";0;0;0;0;0;"";0;1;"OCS";\r\n'
+                for i in reversed(range(3, demo.GAME_COUNT)))
+            records += ('4;"Beta";"Arcade";"BENCH:Games/2/Run.slave";0;0;0;0;0;"";0;1;"OCS";\r\n'
+                        '3;"Zulu";"Arcade";"BENCH:Games/1/Run.slave";0;0;0;0;0;"Alpha; é";0;1;"OCS";\r\n'
+                        '0;"alpha";"Arcade";"BENCH:Games/0/Run.slave";0;0;0;0;0;"";0;1;"OCS";\r\n')
+            records = records.encode('latin-1')
+            fixture.write_bytes(records)
+            image, disk, binary, startup = (work / name for name in ('input.hdf', 'guest.hdf', 'probe', 'startup'))
+            image.write_bytes(b'input disk')
+            for kind, source, rows in (('empty', None, 0), ('csv', fixture, demo.GAME_COUNT)):
+                with self.subTest(kind=kind):
+                    folder = work / kind
+                    folder.mkdir()
+                    expected = stage_startup(folder, source)
+                    self.assertEqual(len(expected), rows)
+                    files = {'run', 'launch-app'}
+                    if source:
+                        self.assertEqual(expected[:2], [(b'BENCH:Games/1/Run.slave', b'Alpha; \xe9'),
+                                                        (b'BENCH:Games/2/Run.slave', b'Beta [4]')])
+                        self.assertEqual(expected[-1], (b'BENCH:Games/0/Run.slave', b'alpha'))
+                        files.add('gameslist.csv')
+                        self.assertEqual((folder / 'gameslist.csv').read_bytes(), records)
+                    self.assertEqual({path.name for path in folder.iterdir()}, files)
+                    run, launch = [(folder / name).read_text(encoding='ascii') for name in ('run', 'launch-app')]
+                    self.assertIn(f'ui-startup-files {kind} >GameLaunchTest:startup-files.log', run)
+                    self.assertIn(f'ui-startup {rows} >GameLaunchTest:ui-driver.log', run)
+                    self.assertNotIn('Copy SYS:ScanBench/gamelaunch.prefs', run)
+                    self.assertLess(run.index('ui-startup-files'), run.index('C:Run'))
+                    self.assertLess(launch.index('GameLaunch >'), launch.index('ui-startup-files'))
+                    self.assertLess(launch.index('ui-startup-files'), launch.index('Echo 0 >'))
+                    self.assertEqual('GameLaunchTest:saved.csv' in launch, bool(rows))
+                    with patch('ui_bench.bench.install_startup') as hook, patch('ui_bench.smoke.disk_tool') as tool:
+                        prepare_startup_image(image, disk, binary, folder, startup)
+                    self.assertEqual(image.read_bytes(), disk.read_bytes())
+                    hook.assert_called_once_with(disk, startup)
+                    commands = tool.call_args.args
+                    self.assertEqual('ScanBench/gameslist.csv' in commands, bool(rows))
+                    self.assertNotIn('ScanBench/gamelaunch.prefs', commands)
+                    self.assertNotIn('ScanBench/repos.prefs', commands)
+            fixture.write_bytes(records.splitlines(keepends=True)[0])
+            (work / 'invalid').mkdir()
+            with self.assertRaisesRegex(ValueError, 'expected 203 distinct game rows'):
+                stage_startup(work / 'invalid', fixture)
+
+    def test_startup_requires_native_state_and_verified_saved_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            expected_games = [(b'BENCH:Games/2/Run.slave', b'Alpha; \xe9'),
+                              (b'BENCH:Games/1/Run.slave', b'Beta [4]')]
+            for kind, expected in (('empty', []), ('csv', expected_games)):
+                with self.subTest(kind=kind):
+                    rows = len(expected)
+                    folder = work / kind
+                    folder.mkdir()
+                    driver = folder / 'ui-driver.log'
+                    driver.write_text('UI_STARTUP_VERIFIED 1 rows, empty selection\n', encoding='ascii')
+                    with self.assertRaisesRegex(RuntimeError, 'startup rows and empty selection'):
+                        verify_startup(folder, expected)
+                    driver.write_text(f'UI_STARTUP_VERIFIED {rows} rows, empty selection\n', encoding='ascii')
+                    files = folder / 'startup-files.log'
+                    check = f'UI_STARTUP_FILES_VERIFIED {kind}\n'
+                    files.write_text(check, encoding='ascii')
+                    with self.assertRaisesRegex(RuntimeError, 'before launch and after exit'):
+                        verify_startup(folder, expected)
+                    files.write_text(check * 2, encoding='ascii')
+                    saved = folder / 'saved.csv'
+                    if rows:
+                        (folder / 'gameslist.csv').write_bytes(b'input\r\n')
+                        saved.write_bytes(b'input\n')
+                        with self.assertRaisesRegex(RuntimeError, 'changed the saved game list'):
+                            verify_startup(folder, expected)
+                        saved.write_bytes(b'input\r\n')
+                    else:
+                        saved.touch()
+                        with self.assertRaisesRegex(RuntimeError, 'produced a saved game list'):
+                            verify_startup(folder, expected)
+                        saved.unlink()
+                    capture = folder / 'startup-rows.bin'
+                    with self.assertRaisesRegex(RuntimeError, 'did not capture'):
+                        verify_startup(folder, expected)
+                    # Keep all success markers and CSV bytes while changing the attached rows.
+                    if rows:
+                        alpha, beta = expected
+                        for observed in ([beta, alpha], [alpha, alpha], [alpha, (beta[0], b'Beta')]):
+                            with self.subTest(observed=observed):
+                                capture.write_bytes(b''.join(path + b'\0' + title + b'\0'
+                                                             for path, title in observed))
+                                with self.assertRaisesRegex(RuntimeError, 'Startup row [12]'):
+                                    verify_startup(folder, expected)
+                        capture.write_bytes(alpha[0] + b'\0' + alpha[1])
+                        with self.assertRaisesRegex(RuntimeError, 'Incomplete startup row capture'):
+                            verify_startup(folder, expected)
+                    capture.write_bytes(b''.join(path + b'\0' + title + b'\0' for path, title in expected))
+                    verify_startup(folder, expected)
+
+    def test_startup_report_requires_both_timings_and_only_the_startup_stage(self):
+        counts = {'csv-load': 1, 'window-open': 1, 'startup-ready': 1}
+        ticks = {'csv-load': 0, 'window-open': 10, 'startup-ready': 12}
+        lines = ['frequency 100', 'memory startup 101 99 1000 1003', 'low-memory startup 88 990 52 587 5']
+        lines.extend(f'phase startup {phase} {ticks.get(phase, 0)} {counts.get(phase, 0)}' for phase in PHASES)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'ui-perf.txt'
+            report = '\n'.join(lines) + '\n'
+            path.write_text(report, encoding='ascii')
+            stages = read_measurements(path, startup_only=True, require_memory=True)['stages']
+            self.assertEqual(list(stages), ['startup'])
+            self.assertEqual(stages['startup']['phases']['window-open']['seconds'], .10)
+            self.assertEqual(stages['startup']['phases']['startup-ready']['seconds'], .12)
+            with self.assertRaisesRegex(ValueError, 'Expected UI stages'):
+                read_measurements(path)
+            path.write_text(report + 'memory search-1 101 99 1000 1003\n', encoding='ascii')
+            with self.assertRaisesRegex(ValueError, 'Expected UI stages'):
+                read_measurements(path, startup_only=True)
+            for phase, value in (('window-open', 10), ('startup-ready', 12)):
+                path.write_text(report.replace(f'{phase} {value} 1', f'{phase} {value} 0'), encoding='ascii')
+                with self.assertRaisesRegex(ValueError, f'one startup measurement for {phase}'):
+                    read_measurements(path, startup_only=True)

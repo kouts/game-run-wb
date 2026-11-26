@@ -246,6 +246,60 @@ static BOOL exerciseUiLayout(struct IOStdReq *io, struct Screen *screen, struct 
 
 #include "ui-list-raster-input.h"
 
+static BOOL checkUiStartupPath(const char *path, BOOL expected)
+{
+	BPTR lock = Lock(path, SHARED_LOCK);
+	LONG error = lock ? 0 : IoErr();
+	if (lock)
+		UnLock(lock);
+	if (expected ? lock != 0 : error == ERROR_OBJECT_NOT_FOUND)
+		return TRUE;
+	printf("FAIL: expected %s to be %s (DOS error %ld)\n", path,
+	       expected ? "present" : "absent", error);
+	return FALSE;
+}
+
+static BOOL checkUiStartupFiles(const char *library)
+{
+	static const char *const absent[] = {
+		"ENVARC:gamelaunch.prefs", "ENVARC:gamelaunch.prefs.previous",
+		"ENVARC:gamelaunch.prefs.pending", "ENVARC:gamelaunch.prefs.lock",
+		"SYS:ScanBench/gamelaunch.prefs", "SYS:ScanBench/gamelaunch.prefs.previous",
+		"SYS:ScanBench/gamelaunch.prefs.pending", "SYS:ScanBench/gamelaunch.prefs.lock",
+		"SYS:ScanBench/repos.prefs", "SYS:ScanBench/.gamelaunch-save",
+	};
+	BOOL csv = !strcmp(library, "csv");
+	if (!csv && strcmp(library, "empty"))
+		return FALSE;
+	for (unsigned int i = 0; i < sizeof(absent) / sizeof(absent[0]); i++)
+		if (!checkUiStartupPath(absent[i], FALSE))
+			return FALSE;
+	if (!checkUiStartupPath(scanBenchList, csv))
+		return FALSE;
+	printf("UI_STARTUP_FILES_VERIFIED %s\n", library);
+	return TRUE;
+}
+
+static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG total)
+{
+	struct WindowState window;
+	if (!waitForScanBenchWindow(screen, &window))
+		return FALSE;
+	struct MsgPort *reply = CreateMsgPort();
+	if (!reply)
+		return FALSE;
+	BOOL passed = waitUiState(reply, "", GROUP_ALL, total, 0, UI_NO_PICTURE) &&
+		requestUiPerf(reply, UI_PERF_STARTUP_ROWS, 0) && uiPerfRequest.rowCount == total;
+	DeleteMsgPort(reply);
+	if (!passed)
+	{
+		puts("FAIL: startup did not reach a complete list with empty selection");
+		return FALSE;
+	}
+	printf("UI_STARTUP_VERIFIED %lu rows, empty selection\n", total);
+	return exitWorkflow(io, screen);
+}
+
 static BOOL exerciseUiPerf(struct IOStdReq *io, struct Screen *screen, ULONG total, BOOL raster)
 {
 	struct WindowState window;

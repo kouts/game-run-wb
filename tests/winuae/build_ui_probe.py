@@ -2,6 +2,7 @@
 """Build a UI timing copy without changing the production Amiga sources."""
 
 import argparse
+from functools import partial
 import re
 import shutil
 
@@ -194,10 +195,13 @@ void updateNativePreview(''')) if cached else ()
     ))
 
 
-def instrument_sources(work):
+def instrument_sources(work, memory_sampling=True):
     for name in ('ui-perf-phases.h', 'ui-perf-capture.h', 'ui-perf-wire-input.h',
                  'benchmark-memory-input.h'):
         shutil.copyfile(smoke.TESTS / name, work / 'src' / name)
+    if not memory_sampling:
+        phases = work / 'src/ui-perf-phases.h'
+        phases.write_text('#define UI_PERF_NO_MEMORY_SAMPLING\n' + phases.read_text())
     instrument_app(work / 'src/GameLaunchNative.c')
     instrument_list(work / 'src/nativeListView.c')
     instrument_preview(work / 'src/nativePreview.c')
@@ -206,7 +210,11 @@ def instrument_sources(work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     probe_build.add_build_arguments(parser)
-    probe_build.build(parser.parse_args(), 'gamelaunch-ui-probe-', instrument_sources)
+    parser.add_argument('--no-memory-sampling', action='store_true',
+                        help='measure timing with only the endpoint free-memory reads')
+    args = parser.parse_args()
+    probe_build.build(args, 'gamelaunch-ui-probe-',
+                      partial(instrument_sources, memory_sampling=not args.no_memory_sampling))
 
 
 if __name__ == '__main__':
