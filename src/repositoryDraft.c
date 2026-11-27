@@ -10,7 +10,7 @@
 #include "repositoryDraft.h"
 #include "strfuncs.h"
 
-#define PROGDIR "PROGDIR:"
+static const char programDrawer[] = "PROGDIR:";
 
 static const struct ReplacementPaths paths = {
 	REPOSITORY_PREFS_PATH, REPOSITORY_PREFS_PATH ".previous", REPOSITORY_PREFS_PATH ".next",
@@ -59,7 +59,7 @@ static BOOL repositoryAssign(const char *path, const char *separator)
 	size_t length = separator - path;
 	memcpy(name, path, length);
 	name[length] = '\0';
-	if (length == sizeof(PROGDIR) - 2 && strcasestr(name, "PROGDIR") == name)
+	if (length == sizeof(programDrawer) - 2 && findTextIgnoringCase(name, "PROGDIR") == name)
 		return TRUE;
 
 	struct DosList *list = LockDosList(LDF_READ | LDF_ASSIGNS);
@@ -102,9 +102,9 @@ BOOL repositoryDrawerAvailable(const char *path)
 
 static BOOL anchorRelativeRepository(const char *base, const char *path, char *name)
 {
-	if (path[0] != ':' && !strcmp(base, PROGDIR))
+	if (path[0] != ':' && !strcmp(base, programDrawer))
 	{
-		memcpy(name, PROGDIR, sizeof(PROGDIR));
+		memcpy(name, programDrawer, sizeof(programDrawer));
 		if (strlcat(name, path, GAME_PATH_CAPACITY) < GAME_PATH_CAPACITY)
 			return TRUE;
 		SetIoErr(ERROR_LINE_TOO_LONG);
@@ -148,7 +148,7 @@ static struct RepositoryDirectory *typedRepositoryEntry(const char *input)
 	const char *lookup = path;
 	if (path[0] == '/')
 	{
-		if (!anchorRelativeRepository(PROGDIR, path, anchored))
+		if (!anchorRelativeRepository(programDrawer, path, anchored))
 			return NULL;
 		lookup = anchored;
 	}
@@ -219,7 +219,7 @@ static BOOL readRepositories(FILE *file, struct RepositoryDirectory **list)
 			const char *stored = path;
 			if (!repositoryVolumeSeparator(path))
 			{
-				if (!anchorRelativeRepository(PROGDIR, path, anchored))
+				if (!anchorRelativeRepository(programDrawer, path, anchored))
 					return FALSE;
 				stored = anchored;
 			}

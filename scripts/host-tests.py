@@ -156,6 +156,8 @@ def run_suite(name, scan_scale=False):
         if name == 'repository':
             (work / 'Repo/Ready').mkdir(parents=True)
             (work / 'Repo/Offline').mkdir()
+        if name == 'session-choices':
+            shutil.copyfile(ROOT / 'assets/genres', work / 'PROGDIR:genres')
         arguments = ['--scan-scale'] if scan_scale else []
         subprocess.run([str(binary), *arguments], cwd=work, check=True)
         if name == 'repository':

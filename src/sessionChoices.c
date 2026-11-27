@@ -12,6 +12,7 @@ struct SessionChoiceValue
 	char text[GAME_GENRE_CAPACITY];
 };
 
+static const char genreSuggestionPath[] = "PROGDIR:genres";
 static const char unsetGenre[] = "Unknown";
 
 const char *canonicalGenre(const char *value)
@@ -114,7 +115,7 @@ static BOOL addChoice(struct SessionChoiceList *list, const char *value)
 
 static BOOL readGenreFile(struct SessionChoiceList *genres)
 {
-	FILE *file = fopen(DEFAULT_GENRES_FILE, "r");
+	FILE *file = fopen(genreSuggestionPath, "r");
 	if (!file)
 		return TRUE;
 

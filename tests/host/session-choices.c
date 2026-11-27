@@ -22,6 +22,8 @@ void *realloc(void *, size_t);
 char *fgets(char *, int, FILE *);
 int ferror(FILE *);
 
+static const char genreFixturePath[] = "PROGDIR:genres";
+
 static int allocationsBeforeFailure = -1;
 static int readsBeforeFailure = -1;
 static BOOL failSuggestionAllocation;
@@ -109,7 +111,7 @@ static void expectEditor(const struct GenreChoices *choices, const char *const *
 
 static void writeGenres(const char *contents)
 {
-	FILE *file = fopen(DEFAULT_GENRES_FILE, "wb");
+	FILE *file = fopen(genreFixturePath, "wb");
 	assert(file && fputs(contents, file) >= 0 && fclose(file) == 0);
 }
 
@@ -134,6 +136,37 @@ static void expectFilteredRows(const struct SessionChoices *choices, struct Game
 	assert(!*expected);
 }
 
+static void checkBundledGenreMerge(void)
+{
+	struct SessionChoices choices = {0};
+	struct GameRecord games[] = {
+		{ .title = "Table", .genre = "Pinball" },
+		{ .title = "Cabinet", .genre = "Arcade" },
+		{ .title = "Custom", .genre = "pinball" },
+		{ .title = "Deleted", .genre = "Deleted Only", .deleted = 1 }
+	};
+	linkGames(games, sizeof(games) / sizeof(games[0]));
+	assert(refreshSessionChoices(&choices, games, TRUE, TRUE));
+	expectChoices(&choices.genres, (const char *[]) {
+		"Adventure", "Arcade", "Game demo", "Pinball", "Platformer", "Puzzle", "Racing",
+		"Role-playing", "Shoot 'em up", "Sports", "Strategy", "Unknown", "pinball", NULL
+	});
+
+	selectChoice(&choices.genres, "Arcade");
+	expectFilteredRows(&choices, games, FALSE, (const char *[]) { "Cabinet", NULL });
+	selectChoice(&choices.genres, "Pinball");
+	expectFilteredRows(&choices, games, FALSE, (const char *[]) { "Table", NULL });
+	selectChoice(&choices.genres, "Game demo");
+	expectFilteredRows(&choices, games, FALSE, (const char *[]) { NULL });
+
+	struct GenreChoices editor;
+	assert(loadSessionGenreChoices(&choices, games, &editor, "Game demo", "Unspecified"));
+	assert(editor.selected && !strcmp(sessionGenreEditText(&editor, editor.selected), "Game demo"));
+	free(editor.labels);
+	freeSessionChoices(&choices);
+	assert(remove(genreFixturePath) == 0);
+}
+
 static void checkSourcesAndUnset(void)
 {
 	struct SessionChoices choices = {0};
@@ -151,7 +184,7 @@ static void checkSourcesAndUnset(void)
 	char longest[GAME_GENRE_CAPACITY];
 	memset(longest, 'z', sizeof(longest) - 1);
 	longest[sizeof(longest) - 1] = '\0';
-	FILE *file = fopen(DEFAULT_GENRES_FILE, "wb");
+	FILE *file = fopen(genreFixturePath, "wb");
 	assert(file && fprintf(file, "# Suggestions\n\r\nFile Genre\r\nArcade\nUnknown\n%s\r\n", longest) > 0);
 	for (size_t index = 0; index < GAME_GENRE_CAPACITY; index++)
 		assert(fputc('b', file) != EOF);
@@ -189,7 +222,7 @@ static void checkSourcesAndUnset(void)
 	assert(loadSessionGenreChoices(&choices, games, &editor, "Inconnu", "Unbekannt"));
 	assert(editor.selected == 4 && !strcmp(editor.labels[0], "Unbekannt"));
 	free(editor.labels);
-	assert(remove(DEFAULT_GENRES_FILE) == 0);
+	assert(remove(genreFixturePath) == 0);
 	freeSessionChoices(&choices);
 }
 
@@ -345,7 +378,7 @@ static void checkSelectionAcrossChanges(void)
 	assert(refreshSessionChoices(&choices, after, TRUE, FALSE));
 	expectSelected(&choices.genres, "Strategy");
 	expectFilteredRows(&choices, after, FALSE, (const char *[]) { NULL });
-	assert(remove(DEFAULT_GENRES_FILE) == 0);
+	assert(remove(genreFixturePath) == 0);
 	assert(refreshSessionChoices(&choices, after, TRUE, FALSE));
 	expectChoices(&choices.genres, (const char *[]) { "Puzzle", "Tabletop", "Unknown", NULL });
 	expectSelected(&choices.genres, NULL);
@@ -415,7 +448,7 @@ static void checkDeferredEditor(void)
 	expectFilteredRows(&choices, &game, FALSE, (const char *[]) { game.title, other.title, NULL });
 	assert(activateSessionGenreFilter(&choices, &game));
 	expectFilteredRows(&choices, &game, FALSE, (const char *[]) { game.title, NULL });
-	assert(remove(DEFAULT_GENRES_FILE) == 0);
+	assert(remove(genreFixturePath) == 0);
 	freeSessionChoices(&choices);
 }
 
@@ -449,7 +482,7 @@ static void checkOptionalReadFailure(void)
 	expectSelected(&choices.genres, "Installed");
 	expectSelected(&choices.chipsets, "ECS");
 	expectFilteredRows(&choices, &game, FALSE, (const char *[]) { "Playable", NULL });
-	assert(remove(DEFAULT_GENRES_FILE) == 0);
+	assert(remove(genreFixturePath) == 0);
 	freeSessionChoices(&choices);
 }
 
@@ -506,6 +539,7 @@ static void checkRefreshFailure(void)
 
 int main(void)
 {
+	checkBundledGenreMerge();
 	checkSourcesAndUnset();
 	checkLocalizedRoundTrip();
 	checkAllChipsetCollision();

@@ -202,7 +202,7 @@ static void loadGamePreview(struct NativePreview *preview, struct Window *window
 	if (AddPart(path, GAME_SCREENSHOT_FILE, sizeof(path)) && loadPicture(preview, window, path))
 		return;
 	size_t length = strlcpy(path, game->path, sizeof(path));
-	if (length >= 6 && strcasestr(path + length - 6, ".slave"))
+	if (length >= 6 && findTextIgnoringCase(path + length - 6, ".slave"))
 	{
 		path[length - 6] = '\0';
 		preview->icon = GetDiskObject(path);

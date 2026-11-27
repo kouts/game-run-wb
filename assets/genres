@@ -1,12 +1,12 @@
-# GameLaunch genre suggestions. Add one genre per line.
-# Lines starting with # are comments.
-Action
+# GameLaunch suggestions for installed games and playable demos.
+# One name per line, up to 31 bytes. Library genres are included automatically.
 Adventure
-Arcade
-Demo
-Platform
+Game demo
+Pinball
+Platformer
 Puzzle
 Racing
 Role-playing
+Shoot 'em up
 Sports
 Strategy

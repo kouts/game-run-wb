@@ -66,7 +66,7 @@ static BOOL appendToolType(struct GameLaunch *launch, const char *toolType)
 			return TRUE;
 	}
 
-	if (keyLength == sizeof("SLAVE") - 1 && strcasestr(toolType, "SLAVE") == toolType)
+	if (keyLength == sizeof("SLAVE") - 1 && findTextIgnoringCase(toolType, "SLAVE") == toolType)
 		return TRUE;
 
 	char *end = launch->command + strlen(launch->command);
@@ -117,7 +117,7 @@ static BOOL matchingIconOptions(struct GameLaunch *launch, const char *slaveName
 		{
 			const char *extension = strrchr(info->fib_FileName, '.');
 			if (info->fib_DirEntryType >= 0 || !extension ||
-			    strlen(extension) != sizeof(".info") - 1 || strcasestr(extension, ".info") != extension)
+			    strlen(extension) != sizeof(".info") - 1 || findTextIgnoringCase(extension, ".info") != extension)
 				continue;
 
 			char iconName[sizeof(info->fib_FileName)];

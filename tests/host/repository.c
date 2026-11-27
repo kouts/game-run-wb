@@ -310,6 +310,7 @@ static void checkSmartSpaces(void)
 		{ "A10TankKiller2Disk", "A10 Tank Killer 2 Disk" },
 		{ "XMLParser2D", "XMLParser 2 D" },
 		{ "A1Z", "A1 Z" },
+		{ "X1AB23CD", "X1 AB 23 CD" },
 		{ "12345", "12345" },
 		{ "99RedBalloons", "99 Red Balloons" },
 		{ "Alien Breed2", "Alien Breed2" },
@@ -323,7 +324,7 @@ static void checkSmartSpaces(void)
 	char title[GAME_TITLE_CAPACITY];
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
 	{
-		formatDirectoryTitle(cases[i].input, title, sizeof(title));
+		formatDirectoryTitle(title, sizeof(title), cases[i].input);
 		assert(!strcmp(title, cases[i].title));
 	}
 
@@ -332,20 +333,21 @@ static void checkSmartSpaces(void)
 		longName[i] = i % 2 ? 'a' : 'A';
 	longName[sizeof(longName) - 1] = '\0';
 	memset(title, '#', sizeof(title));
-	formatDirectoryTitle(longName, title, sizeof(title));
+	formatDirectoryTitle(title, sizeof(title), longName);
 	assert(title[sizeof(title) - 1] == '\0');
 	for (size_t i = 0; i < sizeof(title) - 1; i++)
 		assert(title[i] == "Aa "[i % 3]);
 
 	char small[] = "########";
-	formatDirectoryTitle(longName, small, 7);
+	formatDirectoryTitle(small, 7, longName);
 	assert(!strcmp(small, "Aa Aa ") && small[7] == '#');
 	longName[180] = '\t';
-	formatDirectoryTitle(longName, small, 7);
+	formatDirectoryTitle(small, 7, longName);
 	assert(!strcmp(small, "AaAaAa") && small[7] == '#');
-	formatDirectoryTitle("Demo", small, 0);
+	formatDirectoryTitle(small, 0, "Demo");
+	formatDirectoryTitle(small, -1, "Demo");
 	assert(!strcmp(small, "AaAaAa"));
-	formatDirectoryTitle("Demo", small, 1);
+	formatDirectoryTitle(small, 1, "Demo");
 	assert(!small[0] && small[1] == 'a');
 
 	assert(mkdir("A10TankKiller2Disk", 0700) == 0);

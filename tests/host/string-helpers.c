@@ -71,18 +71,24 @@ static void checkSearch(void)
 	const char empty[] = "";
 	const char title[] = "Kick Off and kICK off";
 	const char extension[] = ".SlAvE";
-	assert(strcasestr(empty, "") == empty);
-	assert(strcasestr(title, "") == title);
-	assert(strcasestr(empty, "x") == NULL);
-	assert(strcasestr(title, "oFF") == title + 5);
-	assert(strcasestr(extension, ".slave") == extension);
-	assert(strcasestr(extension, ".slaves") == NULL);
-	assert(strcasestr(title, "on") == NULL);
+	assert(findTextIgnoringCase(empty, "") == empty);
+	assert(findTextIgnoringCase(title, "") == title);
+	assert(findTextIgnoringCase(empty, "x") == NULL);
+	assert(findTextIgnoringCase(title, "oFF") == title + 5);
+	assert(findTextIgnoringCase(extension, ".slave") == extension);
+	assert(findTextIgnoringCase(extension, ".slaves") == NULL);
+	assert(findTextIgnoringCase(title, "on") == NULL);
 	const char overlapping[] = "aABa";
-	assert(strcasestr(overlapping, "AbA") == overlapping + 1);
+	assert(findTextIgnoringCase(overlapping, "AbA") == overlapping + 1);
+	const char repeated[] = "abAcabAbabAB";
+	assert(findTextIgnoringCase(repeated, "AbAb") == repeated + 4);
+	assert(findTextIgnoringCase(repeated, "abABx") == NULL);
 	const char highByte[] = "a\351Z";
-	assert(strcasestr(highByte, "\351z") == highByte + 1);
-	assert(strcasestr(highByte, "\311z") == NULL);
+	assert(findTextIgnoringCase(highByte, "\351z") == highByte + 1);
+	assert(findTextIgnoringCase(highByte, "\311z") == NULL);
+	const char lastByte[] = "\377\376A\377a";
+	assert(findTextIgnoringCase(lastByte, "\377A") == lastByte + 3);
+	assert(findTextIgnoringCase(lastByte, "\376a") == lastByte + 1);
 
 	char fullTitle[GAME_TITLE_CAPACITY];
 	char fullQuery[GAME_TITLE_CAPACITY];
@@ -90,10 +96,10 @@ static void checkSearch(void)
 	memset(fullQuery, 'X', sizeof(fullQuery) - 1);
 	memcpy(fullTitle + sizeof(fullTitle) - 3, "aB", 3);
 	memcpy(fullQuery + sizeof(fullQuery) - 3, "Ab", 3);
-	assert(strcasestr(fullTitle, fullQuery) == fullTitle);
-	assert(strcasestr(fullTitle, "AB") == fullTitle + sizeof(fullTitle) - 3);
+	assert(findTextIgnoringCase(fullTitle, fullQuery) == fullTitle);
+	assert(findTextIgnoringCase(fullTitle, "AB") == fullTitle + sizeof(fullTitle) - 3);
 	fullQuery[sizeof(fullQuery) - 2] = 'C';
-	assert(strcasestr(fullTitle, fullQuery) == NULL);
+	assert(findTextIgnoringCase(fullTitle, fullQuery) == NULL);
 }
 
 static void checkDecimalDigits(void)

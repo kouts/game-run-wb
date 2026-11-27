@@ -208,7 +208,7 @@ static struct GameRecord *allocScanGame(struct ScanIndex *index)
 BOOL isSlaveFile(const char *path)
 {
 	const char *extension = strrchr(path, '.');
-	return extension && strcasestr(extension, ".slave") == extension &&
+	return extension && findTextIgnoringCase(extension, ".slave") == extension &&
 		strlen(extension) == sizeof(".slave") - 1;
 }
 
@@ -252,7 +252,7 @@ static void makeTitle(struct GameRecord *game, char *drawerName, const struct Na
 	if (settings->literalSpacing || !drawerName[0])
 		strlcpy(game->title, drawerName[0] ? drawerName : FilePart(game->path), sizeof(game->title));
 	else
-		formatDirectoryTitle(drawerName, game->title, sizeof(game->title));
+		formatDirectoryTitle(game->title, sizeof(game->title), drawerName);
 	game->title[sizeof(game->title) - 1] = '\0';
 }
 
@@ -336,7 +336,7 @@ static BOOL prefetchMetadataEntries(BPTR lock, struct FileInfoBlock *info, struc
 		strcpy(entry->name, info->fib_FileName);
 		entry->type = info->fib_DirEntryType;
 		if (strlen(entry->name) == sizeof(GAME_METADATA_FILE) - 1 &&
-		    strcasestr(entry->name, GAME_METADATA_FILE) == entry->name)
+		    findTextIgnoringCase(entry->name, GAME_METADATA_FILE) == entry->name)
 			break;
 	}
 	return FALSE;

@@ -86,7 +86,7 @@ struct GameListRows visitGameList(const struct GameListState *state, const struc
 			continue;
 		char buffer[GAME_TITLE_CAPACITY];
 		const char *title = gameListTitle(game, buffer, sizeof(buffer));
-		if (!strcasestr(title, state->query))
+		if (!findTextIgnoringCase(title, state->query))
 			continue;
 
 		/* MUI prepends each new or tied running maximum before sorting the visible columns. */

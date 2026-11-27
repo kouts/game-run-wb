@@ -6,8 +6,6 @@
 
 #include "libraryGames.h"
 
-#define DEFAULT_GENRES_FILE "PROGDIR:genres"
-
 struct SessionChoiceValue;
 
 struct SessionChoiceList
