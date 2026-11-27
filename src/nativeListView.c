@@ -178,16 +178,20 @@ static BOOL refreshChoices(struct NativeListView *view, struct Window *window, B
 	    (view->chipsets && !buildChipsetLabels(view)))
 		return FALSE;
 
+	ULONG genre = choices->genres.selected;
 	if (view->genres)
 		SetGadgetAttrs((struct Gadget *)view->genres, window, NULL,
-			LISTBROWSER_Labels, &view->genreRows, TAG_DONE);
+			LISTBROWSER_Labels, &view->genreRows,
+			LISTBROWSER_Selected, genre, LISTBROWSER_MakeVisible, genre,
+			GA_Disabled, view->state.hiddenOnly, TAG_DONE);
 	if (view->genreChooser)
 		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
-			CHOOSER_Labels, &view->genreLabels, TAG_DONE);
+			CHOOSER_Labels, &view->genreLabels, CHOOSER_Selected, genre,
+			GA_Disabled, view->state.hiddenOnly, TAG_DONE);
 	if (view->chipsets)
 		SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL,
-			CHOOSER_Labels, &view->chipsetLabels, TAG_DONE);
-	showNativeListChoices(view, window);
+			CHOOSER_Labels, &view->chipsetLabels, CHOOSER_Selected, choices->chipsets.selected,
+			TAG_DONE);
 	return TRUE;
 }
 
