@@ -265,7 +265,7 @@ static BOOL checkUiStartupPath(const char *path, BOOL expected)
 	return FALSE;
 }
 
-static BOOL checkUiStartupFiles(const char *library)
+static BOOL checkUiStartupFiles(const char *library, const char *filename)
 {
 	static const char *const absent[] = {
 		"ENVARC:gamelaunch.prefs.previous",
@@ -274,16 +274,19 @@ static BOOL checkUiStartupFiles(const char *library)
 		"SYS:ScanBench/gamelaunch.prefs.pending", "SYS:ScanBench/gamelaunch.prefs.lock",
 		"SYS:ScanBench/repos.prefs", "SYS:ScanBench/.gamelaunch-save",
 	};
-	BOOL launch = !strcmp(library, "launch-csv");
-	BOOL csv = launch || !strcmp(library, "csv");
-	if (!csv && strcmp(library, "empty"))
+	char path[SAVED_LIST_PATH_SIZE];
+	BOOL launchCsv = !strcmp(library, "launch-csv");
+	BOOL launch = launchCsv || !strcmp(library, "launch-present");
+	BOOL present = launch || !strcmp(library, "csv") || !strcmp(library, "present");
+	if ((!present && strcmp(library, "empty")) || !savedListPath(path, filename) ||
+	    (launch && (launchCsv != !strcmp(filename, CSV_LIST_NAME))))
 		return FALSE;
 	if (!checkUiStartupPath("ENVARC:gamelaunch.prefs", launch))
 		return FALSE;
 	for (unsigned int i = 0; i < sizeof(absent) / sizeof(absent[0]); i++)
 		if (!checkUiStartupPath(absent[i], FALSE))
 			return FALSE;
-	if (!checkUiStartupPath(scanBenchList, csv))
+	if (!checkUiStartupPath(path, present))
 		return FALSE;
 	printf("UI_STARTUP_FILES_VERIFIED %s\n", library);
 	return TRUE;
@@ -304,7 +307,7 @@ static BOOL exerciseUiLaunchLibrary(struct IOStdReq *io, struct Screen *screen,
 {
 	const UWORD search[] = { 0x21, 0x14, 0x20 }; /* sta */
 	const UWORD clear[] = { 0x41, 0x41, 0x41 };  /* Backspace */
-	/* The host verifies every captured pair against the staged CSV. */
+	/* The host verifies every captured pair against the ordered control records. */
 	if (!chooseUiGroup(io, screen, window, reply, GROUP_ALL, GROUP_FAVOURITES) ||
 	    !captureUiLaunchRows(reply, "", GROUP_FAVOURITES, ~0UL, UI_CAPTURE_FAVOURITES) ||
 	    !chooseUiGroup(io, screen, window, reply, GROUP_FAVOURITES, GROUP_ALL) ||
@@ -318,6 +321,7 @@ static BOOL exerciseUiLaunchLibrary(struct IOStdReq *io, struct Screen *screen,
 		puts("FAIL: selecting the dispatch row did not draw the fallback preview");
 		return FALSE;
 	}
+	puts("UI_LAUNCH_FALLBACK_RENDERED");
 	if (!requestUiPerf(reply, UI_PERF_STATE, 0) ||
 	    !typeSearchKeys(io, screen, uiPerfRequest.searchX, uiPerfRequest.searchY, clear, sizeof(clear) / sizeof(*clear)) ||
 	    !captureUiLaunchRows(reply, "", GROUP_ALL, total, UI_CAPTURE_RESTORED) ||
@@ -327,7 +331,7 @@ static BOOL exerciseUiLaunchLibrary(struct IOStdReq *io, struct Screen *screen,
 	return TRUE;
 }
 
-static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG total, BOOL launch)
+static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG total, BOOL launch, BOOL records)
 {
 	struct WindowState window;
 	if (!waitForScanBenchWindow(screen, &window))
@@ -340,6 +344,11 @@ static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG 
 	if (passed)
 	{
 		printf("UI_STARTUP_VERIFIED %lu rows, empty selection\n", total);
+		if (records)
+		{
+			passed = requestUiPerf(reply, UI_PERF_LIVE_RECORDS, 0);
+			puts(passed ? "UI_STARTUP_RECORDS_CAPTURED" : "FAIL: could not dump live startup records");
+		}
 		if (launch)
 			passed = exerciseUiLaunchLibrary(io, screen, &window, reply, total);
 	}

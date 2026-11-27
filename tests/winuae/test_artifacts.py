@@ -172,7 +172,8 @@ class ArtifactTests(unittest.TestCase):
             if wait_error:
                 raise wait_error
             if early_exit:
-                wait_for_guest(plan, shared, guest)
+                return wait_for_guest(plan, shared, guest)
+            return 'PASS'
         def stop(identity):
             work = next(self.base.glob('run-*'))
             self.assertTrue((work / 'test.hdf').exists())
@@ -184,6 +185,7 @@ class ArtifactTests(unittest.TestCase):
              mock.patch.object(smoke, 'launch_guest', side_effect=launch), \
              mock.patch.object(smoke, 'wait_for_guest', side_effect=wait), \
              mock.patch.object(smoke, 'stop_guest', side_effect=stop), \
+             mock.patch.object(smoke, 'verify_guest_result'), \
              contextlib.redirect_stdout(self.guest_stdout), contextlib.redirect_stderr(self.guest_stderr):
             try:
                 smoke.run_guest(plan)
@@ -300,10 +302,10 @@ class ArtifactTests(unittest.TestCase):
             ['--native', '--workflow', 'core-suite', '--fixture', str(fixture)]))
         guest = smoke.GuestProcess(self.base)
         with mock.patch.object(smoke, 'powershell') as ps, contextlib.redirect_stdout(io.StringIO()):
-            smoke.wait_for_guest(plan, shared, guest)
+            smoke.verify_guest_result(plan, shared, smoke.wait_for_guest(plan, shared, guest))
             (shared / 'window-app-result.txt').write_text('FAIL\n')
             with self.assertRaisesRegex(RuntimeError, 'failure status during the window check'):
-                smoke.wait_for_guest(plan, shared, guest)
+                smoke.verify_guest_result(plan, shared, smoke.wait_for_guest(plan, shared, guest))
             ps.assert_not_called()
 
 

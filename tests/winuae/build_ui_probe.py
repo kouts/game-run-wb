@@ -204,16 +204,260 @@ void updateNativePreview(''')) if cached else ()
     ))
 
 
-def instrument_sources(work, memory_sampling=True):
+CODEC_PHASES = (
+    'read-codec', 'read-stdio', 'read-frame', 'read-decode', 'read-crc',
+    'read-alloc', 'read-build', 'read-publish',
+    'write-codec', 'write-pool', 'write-encode', 'write-crc', 'write-stdio', 'write-finish',
+)
+CODEC_SNAPSHOT = 'codec-phases-snapshot'
+CODEC_REPORT = 'codec-phases.txt'
+
+CODEC_HEADER = """\
+#ifndef GAMELAUNCH_CODEC_PERF_H
+#define GAMELAUNCH_CODEC_PERF_H
+#include <devices/timer.h>
+#include <proto/timer.h>
+
+enum CodecPhase { %s, CODEC_PHASE_COUNT };
+struct CodecCount { ULONG ticks, calls; };
+extern struct CodecCount codecCounts[CODEC_PHASE_COUNT];
+BOOL codecWriteSample(void);
+
+static inline ULONG codecStamp(void)
+{
+	struct EClockVal now;
+	ReadEClock(&now);
+	return now.ev_lo;
+}
+
+static inline void codecRecord(enum CodecPhase phase, ULONG start)
+{
+	ULONG elapsed = codecStamp() - start;
+	codecCounts[phase].ticks += elapsed;
+	codecCounts[phase].calls++;
+}
+#endif
+"""
+
+# Each wrapper evaluates the original operation once, with the same arguments and return type.
+CODEC_STDIO = {
+    'fgets': ('char *', 'char *line, int size, FILE *file', 'line, size, file', 'READ_STDIO'),
+    'fgetc': ('int ', 'FILE *file', 'file', 'READ_STDIO'),
+    'fread': ('size_t ', 'void *data, size_t size, size_t count, FILE *file', 'data, size, count, file',
+              'READ_STDIO'),
+    'fwrite': ('size_t ', 'const void *data, size_t size, size_t count, FILE *file', 'data, size, count, file',
+               'WRITE_STDIO'),
+}
+
+
+def codec_io(path, **counts):
+    source = path.read_text()
+    helpers = ['#include <stdio.h>\n#include "codec-perf.h"\n']
+    for name, expected in counts.items():
+        wrapper = 'codec_' + name
+        source, found = re.subn(r'\b' + name + r'(?=\()', wrapper, source)
+        if found != expected:
+            raise ValueError(f'{path.name}: expected {expected} {name} boundaries, found {found}')
+        kind, parameters, arguments, phase = CODEC_STDIO[name]
+        helpers.append(f'static {kind}{wrapper}({parameters})\n{{\n'
+                       f'\tULONG started = codecStamp();\n'
+                       f'\t{kind}result = {name}({arguments});\n'
+                       f'\tcodecRecord(CODEC_{phase}, started);\n\treturn result;\n}}\n')
+    path.write_text('\n'.join(helpers) + '\n' + source)
+
+
+def codec_span(before, through, phase, *, label=None):
+    """Start immediately before the first statement and stop after the last one."""
+    indent = re.match(r'\t*', before)[0]
+    stamp = 'started' + (label or phase).title().replace('_', '')
+    return ((before, f'{indent}ULONG {stamp} = codecStamp();\n{before}'),
+            (through, f'{through}\n{indent}codecRecord(CODEC_{phase}, {stamp});'))
+
+
+def instrument_codec_csv(path):
+    compact = 'gameLibraryAppendCopy' in path.read_text()
+    if compact:
+        build = (
+            ('\t\tif (!gameLibraryAppendCopy(gameLibraryActive(), &record))',
+             '\t\tULONG startedBuild = codecStamp();\n'
+             '\t\tBOOL appended = gameLibraryAppendCopy(gameLibraryActive(), &record) != NULL;\n'
+             '\t\tcodecRecord(CODEC_READ_BUILD, startedBuild);\n\t\tif (!appended)'),
+            *codec_span('\t\tconst slavesList record = {', '\t\t};', 'READ_DECODE'),
+        )
+    else:
+        build = codec_span('\t\tslavesList *node = calloc(1, sizeof(*node));',
+                           '\t\tslavesListAddTail(node);', 'READ_BUILD')
+    instrument(path, (
+        *codec_span('\tchar *line = malloc(CSV_LINE_SIZE);', '\tchar *line = malloc(CSV_LINE_SIZE);', 'READ_ALLOC'),
+        *codec_span('\tfree(line);', '\tfree(line);', 'READ_ALLOC', label='free'),
+        ('\t\tsize_t length = strlen(line);', '\t\tULONG startedFrame = codecStamp();\n'
+         '\t\tsize_t length = strlen(line);'),
+        ('\t\t\tint ch;', '\t\t\tcodecRecord(CODEC_READ_FRAME, startedFrame);\n\t\t\tint ch;'),
+        ('\t\tif (!length)', '\t\tcodecRecord(CODEC_READ_FRAME, startedFrame);\n\t\tif (!length)'),
+        *codec_span('\t\tchar *next = line;', '\t\t\tfields[i] = csv_field(&next);', 'READ_DECODE', label='fields'),
+        *build,
+        *codec_span('\t\tchar *p = line;', '\t\tsize_t length = p - line;', 'WRITE_ENCODE'),
+    ))
+    codec_io(path, fgets=1, fgetc=1, fwrite=1)
+    return 'compact-csv' if compact else 'inline-csv'
+
+
+def instrument_codec_tsv(path):
+    instrument(path, (
+        ('\tif (readHeader != headerBytes || memcmp(buffer, header, headerBytes) != 0)',
+         '\tULONG startedHeader = codecStamp();\n'
+         '\tBOOL validHeader = readHeader == headerBytes && memcmp(buffer, header, headerBytes) == 0;\n'
+         '\tcodecRecord(CODEC_READ_FRAME, startedHeader);\n\tif (!validHeader)'),
+        *codec_span("\t\t\tconst unsigned char *lf = memchr(line, '\\n', end - line);",
+                    "\t\t\tconst unsigned char *lf = memchr(line, '\\n', end - line);", 'READ_FRAME'),
+        *codec_span('\t\t\tslavesList row = {0};',
+                    '\t\t\tsize_t textBytes = lf - line < ROW_BYTES ? decodeRow(line, lf, &row) : 0;',
+                    'READ_DECODE'),
+        *codec_span('\t\t\t\tbacking = gameLibraryAllocateBacking(&import, available);',
+                    '\t\t\t\tbacking = gameLibraryAllocateBacking(&import, available);', 'READ_ALLOC'),
+        ('\t\t\tif (!appendRow(&import, &row, backing, line, textBytes))',
+         '\t\t\tULONG startedBuild = codecStamp();\n'
+         '\t\t\tBOOL appended = appendRow(&import, &row, backing, line, textBytes);\n'
+         '\t\t\tcodecRecord(CODEC_READ_BUILD, startedBuild);\n\t\t\tif (!appended)'),
+        *codec_span('\t\tgameLibraryPublish(&import);', '\t\tgameLibraryPublish(&import);', 'READ_PUBLISH'),
+        *codec_span('\t\tchar *out = appendNumber(line, row->instance);',
+                    '\t\tsize_t bytes = out - line;', 'WRITE_ENCODE'),
+    ))
+    codec_io(path, fread=2, fwrite=2)
+    return 'compact-tsv'
+
+
+def instrument_codec_binary(path):
+    # Keep CRC outside the stdio spans on both paths.
+    cs = '\t*crc = updateChecksum(*crc, bytes, size);'
+    instrument(path, (
+        ('\tif (fread(bytes, 1, size, file) != size)\n\t\treturn FALSE;\n' + cs,
+         '\tif (fread(bytes, 1, size, file) != size)\n\t\treturn FALSE;\n'
+         '\tULONG started = codecStamp();\n' + cs + '\n\tcodecRecord(CODEC_READ_CRC, started);'),
+        ('\tif (fwrite(bytes, 1, size, file) != size)\n\t\treturn FALSE;\n' + cs,
+         '\tif (fwrite(bytes, 1, size, file) != size)\n\t\treturn FALSE;\n'
+         '\tULONG started = codecStamp();\n' + cs + '\n\tcodecRecord(CODEC_WRITE_CRC, started);'),
+        *codec_span('\t\tpool = libraryBinaryPool(import, poolBytes);',
+                    '\t\tpool = libraryBinaryPool(import, poolBytes);', 'READ_ALLOC'),
+        ('\t\tif (!readChunk(file, pool, poolBytes, &crc) || pool[poolBytes - 1])',
+         '\t\tif (!readChunk(file, pool, poolBytes, &crc))\n\t\t\treturn EIO;\n'
+         '\t\tULONG started = codecStamp();\n\t\tBOOL terminated = pool[poolBytes - 1] == 0;\n'
+         '\t\tcodecRecord(CODEC_READ_FRAME, started);\n\t\tif (!terminated)'),
+        ('\t\tif (!readChunk(file, bytes, sizeof(bytes), &crc) || !decodeRecord(bytes, pool, poolBytes, &record))',
+         '\t\tif (!readChunk(file, bytes, sizeof(bytes), &crc))\n\t\t\treturn EIO;\n'
+         '\t\tULONG started = codecStamp();\n\t\tBOOL decoded = decodeRecord(bytes, pool, poolBytes, &record);\n'
+         '\t\tcodecRecord(CODEC_READ_DECODE, started);\n\t\tif (!decoded)'),
+        ('\t\tif (!libraryBinaryAppend(import, &record))',
+         '\t\tstarted = codecStamp();\n\t\tBOOL appended = libraryBinaryAppend(import, &record);\n'
+         '\t\tcodecRecord(CODEC_READ_BUILD, started);\n\t\tif (!appended)'),
+        ('\tif (fread(trailer, 1, sizeof(trailer), file) != sizeof(trailer) ||\n'
+         '\t    getWord(trailer) != (crc ^ UINT32_MAX) || fgetc(file) != EOF || ferror(file))',
+         '\tif (fread(trailer, 1, sizeof(trailer), file) != sizeof(trailer))\n\t\treturn EIO;\n'
+         '\tULONG started = codecStamp();\n\tBOOL checksumMatches = getWord(trailer) == (crc ^ UINT32_MAX);\n'
+         '\tcodecRecord(CODEC_READ_FRAME, started);\n'
+         '\tif (!checksumMatches || fgetc(file) != EOF || ferror(file))'),
+        ('\tif (!readChunk(file, header, sizeof(header), &crc) || memcmp(header, signature, sizeof(signature)))'
+         '\n\t\treturn EIO;\n\n\tuint32_t count = getWord(header + 8);',
+         '\tif (!readChunk(file, header, sizeof(header), &crc))\n\t\treturn EIO;\n'
+         '\tULONG started = codecStamp();\n\tuint32_t count = getWord(header + 8);'),
+        ('\tif (count > MAX_RECORDS || poolBytes > count * MAX_POOL_BYTES_PER_RECORD || (count && !poolBytes))',
+         '\tBOOL validHeader = !memcmp(header, signature, sizeof(signature)) && count <= MAX_RECORDS &&\n'
+         '\t\tpoolBytes <= count * MAX_POOL_BYTES_PER_RECORD && (!count || poolBytes);\n'
+         '\tcodecRecord(CODEC_READ_FRAME, started);\n\tif (!validHeader)'),
+        ('\telse\n\t\tlibraryBinaryPublish(&import);',
+         '\telse\n\t{\n\t\tstarted = codecStamp();\n\t\tlibraryBinaryPublish(&import);\n'
+         '\t\tcodecRecord(CODEC_READ_PUBLISH, started);\n\t}'),
+        *codec_span('\t\tencodeRecord(bytes, pool, &record);',
+                    '\t\tencodeRecord(bytes, pool, &record);', 'WRITE_ENCODE'),
+        ('\tBOOL written = collectPool(&pool, &count) && writeSnapshot(file, &pool, count);',
+         '\tULONG started = codecStamp();\n\tBOOL collected = collectPool(&pool, &count);\n'
+         '\tcodecRecord(CODEC_WRITE_POOL, started);\n'
+         '\tBOOL written = collected && writeSnapshot(file, &pool, count);'),
+    ))
+    codec_io(path, fread=2, fgetc=1, fwrite=2)
+    return 'compact-binary'
+
+
+def instrument_codec(work):
+    src = work / 'src'
+    if (src / 'libraryBinaryCodec.c').is_file():
+        codec = instrument_codec_binary(src / 'libraryBinary.c')
+    elif (src / 'libraryTsv.c').is_file():
+        codec = instrument_codec_tsv(src / 'libraryTsv.c')
+    else:
+        codec = instrument_codec_csv(src / 'libraryCsv.c')
+    phases = ', '.join('CODEC_' + phase.replace('-', '_').upper() for phase in CODEC_PHASES)
+    (src / 'codec-perf.h').write_text(CODEC_HEADER % phases)
+    instrument(src / 'savedListFile.c', (
+        ('#include "libraryCodec.h"', '#include "libraryCodec.h"\n#include "codec-perf.h"'),
+        *codec_span('\t\tint error = readLibraryRecords(file, &skippedRows);',
+                    '\t\tint error = readLibraryRecords(file, &skippedRows);', 'READ_CODEC'),
+        ('\treturn writeLibraryRecords(file);', '''\
+	ULONG started = codecStamp();
+	BOOL success = writeLibraryRecords(file);
+	codecRecord(CODEC_WRITE_CODEC, started);
+	return success;'''),
+        ('static BOOL replaceSavedList(void)', f'''\
+BOOL codecWriteSample(void)
+{{
+	FILE *file = fopen("SYS:ScanBench/{CODEC_SNAPSHOT}", "wb");
+	if (!file)
+		return FALSE;
+	BOOL success = writeList(file, NULL);
+	ULONG started = codecStamp();
+	if (success && (fflush(file) != 0 || ferror(file)))
+		success = FALSE;
+	if (fclose(file) != 0)
+		success = FALSE;
+	codecRecord(CODEC_WRITE_FINISH, started);
+	return success;
+}}
+
+static BOOL replaceSavedList(void)'''),
+    ))
+    labels = ', '.join(f'"{phase}"' for phase in CODEC_PHASES)
+    instrument(src / 'ui-perf-capture.h', (
+        ('static void uiPerfClose(void)', f'''\
+#include "codec-perf.h"
+struct CodecCount codecCounts[CODEC_PHASE_COUNT];
+
+static BOOL codecFinish(void)
+{{
+	if (codecCounts[CODEC_READ_CODEC].calls && !codecWriteSample())
+		return FALSE;
+	FILE *out = fopen("GameLaunchTest:{CODEC_REPORT}", "w");
+	if (!out)
+		return FALSE;
+	static const char *const phases[] = {{ {labels} }};
+	fprintf(out, "codec-phases-v1 {codec} %lu\\n", uiPerfFrequency);
+	for (ULONG i = 0; i < CODEC_PHASE_COUNT; i++)
+		fprintf(out, "%s %lu %lu\\n", phases[i], codecCounts[i].ticks, codecCounts[i].calls);
+	BOOL success = fflush(out) == 0 && !ferror(out);
+	return fclose(out) == 0 && success;
+}}
+
+static void uiPerfClose(void)'''),
+    ))
+    instrument(src / 'GameLaunchNative.c', (
+        ('\ncleanup:\n\tuiPerfClose();', '\ncleanup:'),
+        ('\tfreeNativeList(&ui.list);',
+         '\tfreeNativeList(&ui.list);\n\tif (result == 0 && !codecFinish())\n\t\tresult = 10;\n\tuiPerfClose();'),
+    ))
+
+
+def instrument_sources(work, memory_sampling=True, codec_phases=False):
     for name in ('ui-perf-phases.h', 'ui-perf-capture.h', 'ui-perf-wire-input.h',
                  'benchmark-memory-input.h', 'benchmark-rows-capture.h'):
         shutil.copyfile(smoke.TESTS / name, work / 'src' / name)
+    shutil.copyfile(smoke.TESTS.parent / 'library-record-dump.h', work / 'src' / 'library-record-dump.h')
     if not memory_sampling:
         phases = work / 'src/ui-perf-phases.h'
         phases.write_text('#define UI_PERF_NO_MEMORY_SAMPLING\n' + phases.read_text())
     instrument_app(work / 'src/GameLaunchNative.c')
     instrument_list(work / 'src/nativeListView.c')
     instrument_preview(work / 'src/nativePreview.c')
+    if codec_phases:
+        instrument_codec(work)
 
 
 def main():
@@ -221,9 +465,12 @@ def main():
     probe_build.add_build_arguments(parser)
     parser.add_argument('--no-memory-sampling', action='store_true',
                         help='measure timing with only the endpoint free-memory reads')
+    parser.add_argument('--codec-phases', action='store_true',
+                        help='record detailed codec diagnostics and a scratch write on startup runs')
     args = parser.parse_args()
     probe_build.build(args, 'gamelaunch-ui-probe-',
-                      partial(instrument_sources, memory_sampling=not args.no_memory_sampling))
+                      partial(instrument_sources, memory_sampling=not args.no_memory_sampling,
+                              codec_phases=args.codec_phases))
 
 
 if __name__ == '__main__':

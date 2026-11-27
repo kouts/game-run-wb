@@ -118,6 +118,30 @@ def verify_scan_records(work):
         if subprocess.check_output([str(tool), 'dump', str(path)]) != expected_dump:
             raise SystemExit(f'{path.name} does not preserve the canonical field and escape order')
 
+    canonical = work / 'record-tool-canonical'
+    encoded = work / 'record-tool-canonical-output'
+    canonical.write_bytes(expected_dump)
+    subprocess.run([str(tool), 'encode-records', str(canonical), str(encoded)], check=True)
+    if encoded.read_bytes() != output.read_bytes():
+        raise SystemExit('Canonical encoder changed the CSV writer output')
+
+    previous = encoded.read_bytes()
+    invalid_records = {
+        'missing final newline': expected_dump[:-1],
+        'wrong record count': expected_dump.replace(b'count\t1', b'count\t0'),
+        'number overflow': expected_dump.replace(b'2147483647', b'2147483648'),
+        'raw NUL': expected_dump.replace(b'\\xe9', b'\0'),
+        'escaped NUL': expected_dump.replace(b'\\xe9', b'\\x00'),
+        'malformed escape': expected_dump.replace(b'\\xe9', b'\\xg9'),
+        'embedded line feed unsupported by CSV': expected_dump.replace(b'\\xe9', b'\\x0a'),
+    }
+    for reason, records in invalid_records.items():
+        canonical.write_bytes(records)
+        result = subprocess.run([str(tool), 'encode-records', str(canonical), str(encoded)],
+                                capture_output=True)
+        if result.returncode != 1 or result.stdout or encoded.read_bytes() != previous:
+            raise SystemExit(f'Canonical encoder did not safely reject {reason}: {result.stderr!r}')
+
 
 def run_suite(name, scan_scale=False):
     command, sources = recipe(name)

@@ -69,26 +69,10 @@ static BOOL recordSearchRows(struct IOStdReq *io, struct Screen *screen,
 static BOOL exerciseSearch(struct IOStdReq *io, struct Screen *screen, BOOL live)
 {
 	struct WindowState main;
-	for (int attempt = 0; !snapshot(screen, &main); attempt++)
-	{
-		if (attempt == 150)
-		{
-			puts("FAIL: GameLaunch did not open for the search check");
-			return FALSE;
-		}
-		Delay(5);
-	}
-	Delay(50);
-	if (!snapshot(screen, &main))
+	if (!waitForNativeList(screen, &main))
 		return FALSE;
 	WORD queryX = nativeSearchX(&main);
 	WORD queryY = nativeSearchY(&main);
-	if (!nativeLayoutCalibrated(&main))
-	{
-		printf("FAIL: search calibration mismatch: %dx%d, font height %d\n",
-		       main.width, main.height, main.fontHeight);
-		return FALSE;
-	}
 
 	if (!recordSearchRows(io, screen, &main, "initial") ||
 	    !searchClickedKey(io, screen, queryX, queryY, 0x22) || /* d */

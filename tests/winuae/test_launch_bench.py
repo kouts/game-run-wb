@@ -4,9 +4,10 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import bench
 import smoke
@@ -150,6 +151,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
         self.assertFalse(timing.exists())
 
     def test_real_library_rejects_changed_bytes_before_dispatch_or_after_exit(self):
+        record_tool = smoke.build_csv_record_tool(self.shared / 'library-records')
         records = [[str(i % 2), f'Game {i}', 'Arcade', f'BENCH:Games/{i}/Run.slave',
                     '1', '7', '1', '0', '0', f'Custom Game {i} é', '1993', '2', 'AGA']
                    for i in range(smoke.REAL_LAUNCH_ROWS)]
@@ -194,7 +196,8 @@ class LaunchBenchmarkTests(unittest.TestCase):
 
                     startup = shared / 'startup'
                     startup.mkdir()
-                    expected = ui_bench.stage_startup(startup, None, launch_library=source, save_on_exit=deferred)
+                    expected = ui_bench.stage_startup(startup, None, record_tool,
+                                                      launch_library=source, save_on_exit=deferred)
                     self.assertEqual(expected[0], (f'{smoke.LAUNCH_DRAWER}/Space Game.slave'.encode(),
                                                    smoke.REAL_LAUNCH_TITLE.encode()))
                     self.assertEqual((startup / 'gameslist.csv').read_bytes(), before)
@@ -209,12 +212,13 @@ class LaunchBenchmarkTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), original)
 
     def test_matching_startup_requires_each_interaction_and_persisted_bytes(self):
+        record_tool = smoke.build_csv_record_tool(self.shared / 'library-records')
         source = self.shared / 'real.csv'
         rows = [[str(i % 2), f'Game {i}', 'Arcade', f'BENCH:Games/{i}/Run.slave',
                  '0', '0', '0', '0', '0', '', '1993', '2', 'AGA'] for i in range(smoke.REAL_LAUNCH_ROWS)]
         rows[1][1], rows[2][9] = 'Star Pilot', 'Ice Station'
         source.write_bytes(smoke.encode_launch_rows(rows))
-        expected = ui_bench.stage_startup(self.shared, None, launch_library=source, save_on_exit=True)
+        expected = ui_bench.stage_startup(self.shared, None, record_tool, launch_library=source, save_on_exit=True)
         self.assertIn('native-input ui-startup-launch 204', (self.shared / 'run').read_text())
         dispatch, = expected[:1]
         search = [dispatch, (b'BENCH:Games/2/Run.slave', b'Ice Station'),
@@ -239,7 +243,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
         }
         for filename, data in contents.items():
             (self.shared / filename).write_bytes(data)
-        evidence = ui_bench.verify_startup(self.shared, expected)
+        evidence = ui_bench.verify_startup(self.shared, expected, record_tool)['ui_correctness']
         self.assertEqual(evidence['favourites']['rows'], 1)
         self.assertEqual(evidence['quick_search']['rows'], 3)
         self.assertEqual(evidence['quick_search']['query'], 'sta')
@@ -261,8 +265,191 @@ class LaunchBenchmarkTests(unittest.TestCase):
                 path = self.shared / filename
                 path.write_bytes(corrupted)
                 with self.assertRaisesRegex(RuntimeError, error):
-                    ui_bench.verify_startup(self.shared, expected)
+                    ui_bench.verify_startup(self.shared, expected, record_tool)
                 path.write_bytes(contents[filename])
+
+    def test_encoded_real_launch_pairs_with_verified_ui_and_checks_both_save_modes(self):
+        record_tool = smoke.build_csv_record_tool(self.shared / 'library-records')
+        source = self.shared / 'real.csv'
+        rows = [[0, f'Game {i}', 'Arcade', f'BENCH:Games/{i}/Run.slave',
+                 0, 0, 0, 0, 0, '', 1993, 2, 'AGA'] for i in range(smoke.REAL_LAUNCH_ROWS)]
+        rows[0][9] = 'Star Pilot'
+        source.write_bytes(smoke.encode_launch_rows(rows))
+        control = self.shared / 'control.csv'
+        control.write_bytes(smoke.real_launch_csv(source.read_bytes()))
+        reference = smoke.dump_records(record_tool, control)
+        played = reference.replace(b'\t4\t0\t0\t0\t', b'\t5\t1\t0\t0\t', 1)
+        wrong_flag = reference.replace(b'\t4\t0\t0\t0\t', b'\t4\t1\t0\t0\t', 1)
+        self.assertNotEqual(played, reference)
+        fixture = self.shared / 'encoded'
+        before_bytes, after_bytes = b'\0\xffstart', b'\0\xffupdated'
+        fixture.write_bytes(before_bytes)
+        filename = 'Library.bin'
+
+        def capture(rows):
+            return b''.join(path + b'\0' + title + b'\0' for path, title in rows)
+
+        for deferred in (False, True):
+            with self.subTest(deferred=deferred), tempfile.TemporaryDirectory(dir=self.shared) as directory:
+                work = Path(directory)
+                ui_run = work / 'ui-run'
+                startup = ui_run / 'control'
+                startup.mkdir(parents=True)
+                report_path = ui_run / 'report.json'
+                flags = ('--save-stats-on-exit',) if deferred else ()
+                argv = (*self.argv, '--launch-library', str(source), '--storage', filename, str(record_tool),
+                        '--storage-fixture', str(fixture), *flags)
+                with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                    smoke.parse_options(argv)
+                report_path.touch()
+                args = smoke.parse_options((*argv, '--launch-ui-report', str(report_path)))
+                with patch('benchmark_rows.dump_records', return_value=reference):
+                    expected = ui_bench.stage_startup(startup, fixture, record_tool, filename=filename,
+                                                      launch_library=source, save_on_exit=deferred,
+                                                      csv_tool=record_tool)
+                    self.assertIn('ui-startup-files launch-present Library.bin', (startup / 'run').read_text())
+                    self.assertIn('native-input ui-startup-launch 204', (startup / 'run').read_text())
+                    self.assertIn('Copy SYS:ScanBench/Library.bin GameLaunchTest:startup-before.raw',
+                                  (startup / 'run').read_text())
+                    prefs = (startup / 'launch.prefs').read_bytes()
+                    for name, data in {
+                        'GameLaunch': self.binary.read_bytes(), 'result.txt': b'PASS\n', 'app-rc.txt': b'0\n',
+                        'saved.raw': before_bytes, 'startup-before.raw': before_bytes,
+                        'startup-prefs-before': prefs, 'startup-prefs-after': prefs,
+                        'ui-driver.log': (f'UI_STARTUP_VERIFIED 204 rows, empty selection\n'
+                                          f'{ui_bench.RENDERED_FALLBACK_MARKER}\n'
+                                          f'{ui_bench.LAUNCH_UI_MARKER}\n').encode('ascii'),
+                        'startup-files.log': b'UI_STARTUP_FILES_VERIFIED launch-present\n' * 2,
+                        'startup-rows.bin': capture(expected), 'launch-ui-favourites.bin': capture(expected[:1]),
+                        'launch-ui-search.bin': capture([expected[0], (b'BENCH:Games/0/Run.slave', b'Star Pilot')]),
+                        'launch-ui-restored.bin': capture(expected), 'launch-ui-selection.path': expected[0][0],
+                    }.items():
+                        (startup / name).write_bytes(data)
+                    details = ui_bench.verify_startup(startup, expected, record_tool, filename=filename,
+                                                      reference=reference, staged_digest=bench.sha256(fixture))
+                app = smoke.launch_binary_record(self.binary, args.launch_machine)
+                artifacts = ui_bench.launch_ui_artifact_digests(startup)
+                report = dict(details, app_revision=app['revision'], binary_sha256=app['sha256'],
+                              binary_cpu=app['cpu'], machine={'name': args.launch_machine}, rows=len(expected),
+                              launch_workload=smoke.real_launch_workload(startup), save_stats_on_exit=deferred,
+                              source_profile_sha256=bench.sha256(self.profile), image_sha256=bench.sha256(self.image),
+                              emulator_sha256='a' * 64, saved_list_filename=filename,
+                              record_tool_sha256=bench.sha256(record_tool), ui_artifact_sha256=artifacts,
+                              fixture_sha256={name: artifacts[name] for name in (
+                                  *smoke.LAUNCH_BENCH_ASSETS, ui_bench.STARTUP_PREFS, ui_bench.STARTUP_REFERENCE,
+                                  'starting-gameslist.raw')})
+                report_path.write_text(json.dumps(report))
+
+                shared = work / 'control'
+                shared.mkdir()
+                # Reuse the real host CSV tool for the independent launch reference.
+                with patch.object(smoke, 'smoke_record_tool', return_value=record_tool), \
+                     patch('benchmark_rows.dump_records', return_value=reference), \
+                     patch.object(smoke, 'build_probe', side_effect=lambda path, name: (path / name).touch()):
+                    plan, = smoke.plan_scenarios(args)
+                    smoke.stage_test(shared, plan)
+                self.assertIn('LaunchBench/Library.bin GameLaunchTest:launch-before.raw', (shared / 'run').read_text())
+                self.assertIn('LaunchBench/Library.bin GameLaunchTest:launch-after.raw',
+                              (shared / 'run-native-app').read_text())
+                self.assertEqual((shared / smoke.LAUNCH_LIBRARY_NAME).read_bytes(), b'Library.bin\n')
+                with patch.object(bench, 'emulator_hash', return_value='a' * 64), \
+                     patch.object(smoke, 'windows_path', side_effect=str), patch.object(bench, 'install_startup'), \
+                     patch.object(smoke, 'install_launch_fixture'), patch.object(smoke, 'disk_tool') as disk_tool:
+                    def reject_at_setup(change, failure, message):
+                        report_path.write_text(json.dumps(change))
+                        with tempfile.TemporaryDirectory(dir=work) as attempt:
+                            rejected = Path(attempt) / 'shared'
+                            shutil.copytree(shared, rejected)
+                            with self.assertRaisesRegex(failure, message):
+                                smoke.prepare_launch_image(args, Path(attempt), rejected, Path(attempt) / 'guest.hdf')
+                            self.assertFalse((Path(attempt) / 'guest.hdf').exists())
+                        disk_tool.assert_not_called()
+
+                    empty = {**report['ui_correctness'], **dict.fromkeys(
+                        ('startup', 'favourites', 'quick_search', 'restored', 'selection'), {})}
+                    reject_at_setup({**report, 'ui_correctness': empty}, ValueError, 'report observations')
+                    wrong_query = {**report['ui_correctness']['quick_search'], 'query': 'other'}
+                    reject_at_setup({**report, 'ui_correctness': {**report['ui_correctness'],
+                                                                 'quick_search': wrong_query}},
+                                    ValueError, 'report observations')
+                    for name, data, failure, message in (
+                        ('startup-rows.bin', capture(expected).replace(b'Fixture', b'Fiction', 1),
+                         RuntimeError, 'startup-rows.bin row 1'),
+                        ('launch-ui-favourites.bin', b'', RuntimeError, 'Incomplete launch-ui-favourites'),
+                        ('launch-ui-selection.path', b'BENCH:Other/Run.slave', RuntimeError, 'dispatch path'),
+                        ('ui-driver.log', b'UI_STARTUP_VERIFIED 204 rows, empty selection\n'
+                         + ui_bench.LAUNCH_UI_MARKER.encode() + b'\n', RuntimeError, 'rendered launch fallback'),
+                        ('startup-files.log', b'UI_STARTUP_FILES_VERIFIED launch-present\n',
+                         RuntimeError, 'startup files'),
+                        ('app-rc.txt', b'10\n', RuntimeError, 'app-rc.txt'),
+                        *((asset, b'wrong asset', ValueError, asset) for asset in smoke.LAUNCH_BENCH_ASSETS),
+                    ):
+                        with self.subTest(artifact=name):
+                            path = startup / name
+                            original = path.read_bytes()
+                            path.write_bytes(data)
+                            hashes = {**artifacts, name: bench.sha256(path)}
+                            try:
+                                reject_at_setup({**report, 'ui_artifact_sha256': hashes,
+                                                 'fixture_sha256': {**report['fixture_sha256'], name: hashes[name]}},
+                                                failure, message)
+                            finally:
+                                path.write_bytes(original)
+                    report_path.write_text(json.dumps(report))
+                    smoke.prepare_launch_image(args, work, shared, work / 'guest.hdf')
+                written = disk_tool.call_args.args
+                self.assertIn('LaunchBench/Library.bin', written)
+                self.assertNotIn('LaunchBench/gameslist.csv', written)
+                input_path = shared / 'launch-inputs.json'
+                inputs = smoke.read_launch_inputs(input_path, args)
+                retained = shared / smoke.PAIRED_LAUNCH_UI
+                retained_control = shared / smoke.PAIRED_LAUNCH_CONTROL
+                self.assertEqual(inputs['paired_ui_artifacts_sha256'], artifacts)
+                for key in ('binary_sha256', 'source_profile_sha256', 'record_tool_sha256',
+                            'saved_list_filename', 'records_sha256', 'startup_before_sha256', 'save_stats_on_exit'):
+                    with self.subTest(pair_field=key):
+                        retained.write_text(json.dumps({**report, key: 'different'}))
+                        with self.assertRaisesRegex(ValueError, key):
+                            smoke.verify_paired_launch_ui(retained, retained_control, shared, inputs, args)
+                retained.write_bytes(report_path.read_bytes())
+                (startup / 'launch-ui-selection.path').write_bytes(b'changed after pairing')
+                self.assertEqual(smoke.read_launch_inputs(input_path, args), inputs)
+                selection_path = retained_control / 'launch-ui-selection.path'
+                selection_path.write_bytes(b'changed retained selection')
+                with self.assertRaisesRegex(RuntimeError, 'dispatch path'):
+                    smoke.verify_timed_launch(shared, args)
+                metadata = {}
+                smoke.collect_launch_metadata(args, shared, metadata)
+                self.assertIn('dispatch path', metadata['launch_metadata_errors']['inputs'])
+                self.assertFalse((shared / 'launch-timing.json').exists())
+                selection_path.write_bytes(expected[0][0])
+
+                before, dispatch, after = (shared / f'launch-{stage}.raw' for stage in ('before', 'dispatch', 'after'))
+                before.write_bytes(before_bytes)
+                dispatch.write_bytes(before_bytes if deferred else after_bytes)
+                after.write_bytes(after_bytes)
+                for stage in ('before', 'after'):
+                    (shared / f'launch-prefs-{stage}').write_bytes(prefs)
+                (shared / 'launch.log').write_text(f'{smoke.LAUNCH_DRAWER}\nSpace Game.slave\n1\n10\nData Folder\n')
+                (shared / 'probe.log').write_text('LAUNCH_CLOCK 1000 1 4294967290 2 4\n')
+                dumps = {before_bytes: reference, after_bytes: played, b'inconsistent bytes': played}
+                with patch('benchmark_rows.dump_records', side_effect=lambda tool, path: dumps[path.read_bytes()]), \
+                     redirect_stdout(StringIO()):
+                    smoke.verify_timed_launch(shared, args)
+                    timing = smoke.read_launch_timing(shared / 'launch-timing.json', args)
+                    self.assertEqual(timing['ticks'], 10)
+                    peer = 'before' if deferred else 'after'
+                    self.assertEqual(timing['dispatch_sha256'], timing[f'{peer}_sha256'])
+                    self.assertEqual(timing['dispatch_records_sha256'], timing[f'{peer}_records_sha256'])
+                    if deferred:
+                        with patch('benchmark_rows.dump_records',
+                                   side_effect=lambda tool, path: wrong_flag if path == dispatch else reference):
+                            with self.assertRaisesRegex(RuntimeError, 'launch-dispatch.raw, record 1'):
+                                smoke.verify_timed_launch(shared, args)
+                    else:
+                        dispatch.write_bytes(b'inconsistent bytes')
+                        with self.assertRaisesRegex(RuntimeError, 'dispatch bytes'):
+                            smoke.verify_timed_launch(shared, args)
 
     def test_a_corrupt_artifact_prevents_timing_publication(self):
         args = smoke.parse_options(self.argv)
@@ -278,6 +465,23 @@ class LaunchBenchmarkTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     smoke.verify_timed_launch(self.shared, args)
                 self.assertFalse(timing.exists())
+
+    def test_encoded_timed_launch_checks_failures_before_driver_completion(self):
+        args = smoke.parse_options(self.argv)
+        args.storage = ('Library.bin', self.binary)
+        plan, = smoke.plan_scenarios(args)
+        guest = Mock()
+        guest.wait.side_effect = lambda ready, *_args, **_kwargs: ready()
+        app_status = self.shared / 'app-result.txt'
+        app_status.write_text('FAIL\n')
+        self.assertEqual(smoke.wait_for_guest(plan, self.shared, guest), 'APP-FAIL')
+        app_status.write_text('PASS\n')
+        self.assertIsNone(smoke.wait_for_guest(plan, self.shared, guest))
+        (self.shared / 'result.txt').write_text('PASS\n')
+        self.assertEqual(smoke.wait_for_guest(plan, self.shared, guest), 'PASS')
+        (self.shared / 'launch-dispatch-error.txt').write_text('Could not read dispatch configuration\n')
+        with self.assertRaisesRegex(RuntimeError, 'Could not read dispatch configuration'):
+            smoke.wait_for_guest(plan, self.shared, guest)
 
     def run_timed_report(self, *, damaged_record=None, damage=None, staging_failure=None, shutdown_failure=None,
                          changed_binary=None):
@@ -295,9 +499,14 @@ class LaunchBenchmarkTests(unittest.TestCase):
                 raise staging_failure
             return config
 
-        def wait(plan, shared, guest):
+        def wait(_plan, shared, _guest):
             self.stage_result(203, 5, shared)
-            smoke.verify_timed_launch(shared, plan.options)
+            return 'PASS'
+
+        verify_guest_result = smoke.verify_guest_result
+
+        def verify(plan, shared, result):
+            verify_guest_result(plan, shared, result)
             if damaged_record:
                 path = shared / f'launch-{damaged_record}.json'
                 if damage is None:
@@ -315,6 +524,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
              patch.object(smoke, 'install_launch_fixture'), \
              patch.object(smoke, 'launch_guest', return_value='identity') as launch, \
              patch.object(smoke, 'wait_for_guest', side_effect=wait), \
+             patch.object(smoke, 'verify_guest_result', side_effect=verify), \
              patch.object(smoke, 'stop_guest', side_effect=shutdown_failure):
             error = None
             try:
@@ -364,13 +574,13 @@ class LaunchBenchmarkTests(unittest.TestCase):
                 else:
                     self.assertIn('launch_inputs', report)
 
-    def test_shutdown_failure_after_verification_cannot_qualify_a_timed_run(self):
+    def test_shutdown_failure_prevents_verification_and_qualification(self):
         failure = RuntimeError('shutdown failed')
         report, error = self.run_timed_report(shutdown_failure=failure)
         self.assertIs(error, failure)
         self.assertEqual((report['outcome'], report['error'], report['cleanup_error']),
                          ('FAIL', 'shutdown failed', 'shutdown failed'))
-        self.assertNotIn('qualification', report['launch_timing'])
+        self.assertNotIn('launch_timing', report)
 
     def test_wrong_cpu_in_staged_bytes_fails_before_guest_start(self):
         report, error = self.run_timed_report(changed_binary=app_bytes('68000'))

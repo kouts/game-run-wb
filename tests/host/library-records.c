@@ -1,42 +1,158 @@
 /* Host tool for comparing saved libraries after decoding. */
 
+#define _POSIX_C_SOURCE 200809L
+
+#include <errno.h>
+#include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "GameLaunchExtern.h"
 #include "libraryCodec.h"
 #include "slavesList.h"
 
-static void dumpText(const char *value, int separator)
+#include "../library-record-dump.h"
+
+enum {
+	RECORD_FIELDS = 13,
+	/* Four characters per escaped byte, eight signed decimals, and 12 tabs. */
+	RECORD_LINE_SIZE = 4 * (2 * (MAX_SLAVE_TITLE_SIZE - 1) + MAX_GENRE_NAME_SIZE - 1
+	                       + MAX_PATH_SIZE - 1 + MAX_CHIPSET_SIZE - 1) + 8 * 11 + 12 + 1
+};
+
+static BOOL parseNumber(const char *text, int *value)
 {
-	for (const unsigned char *byte = (const unsigned char *)value; *byte; byte++)
-	{
-		if (*byte >= 0x20 && *byte <= 0x7e && *byte != '\\')
-			putchar(*byte);
-		else
-			printf("\\x%02x", (unsigned int)*byte);
-	}
-	putchar(separator);
+	const char *digits = text + (*text == '-');
+	if (!*digits || (*digits == '0' && (*text == '-' || digits[1])))
+		return FALSE;
+	size_t length = strspn(digits, "0123456789");
+	if (!length || length > 10 || digits[length])
+		return FALSE;
+	errno = 0;
+	intmax_t number = strtoimax(text, NULL, 10);
+	if (errno || number < INT32_MIN || number > INT32_MAX || number < INT_MIN || number > INT_MAX)
+		return FALSE;
+	*value = (int)number;
+	return TRUE;
 }
 
-static int dumpRecords(void)
+static int hexDigit(char byte)
 {
-	unsigned long count = 0;
-	for (const slavesList *game = getSlavesListHead(); game; game = game->next)
+	if (byte >= '0' && byte <= '9')
+		return byte - '0';
+	if (byte >= 'a' && byte <= 'f')
+		return byte - 'a' + 10;
+	return -1;
+}
+
+static BOOL parseText(const char *text, char *value, size_t capacity)
+{
+	unsigned char *out = (unsigned char *)value;
+	size_t length = 0;
+	while (*text)
 	{
-		printf("%d\t", game->instance);
-		dumpText(game->title, '\t');
-		dumpText(game->genre, '\t');
-		dumpText(game->path, '\t');
-		printf("%d\t%d\t%d\t%d\t%d\t", game->favourite, game->times_played,
-		       game->last_played, game->hidden, game->deleted);
-		dumpText(game->user_title, '\t');
-		printf("%d\t%d\t", game->year, game->players);
-		dumpText(game->chipset, '\n');
-		count++;
+		unsigned char byte = *text++;
+		if (byte == '\\')
+		{
+			if (text[0] != 'x' || !text[1] || !text[2])
+				return FALSE;
+			int high = hexDigit(text[1]);
+			int low = hexDigit(text[2]);
+			if (high < 0 || low < 0)
+				return FALSE;
+			byte = (unsigned char)(16 * high + low);
+			text += 3;
+		}
+		else if (byte < 0x20 || byte > 0x7e)
+			return FALSE;
+		if (!byte || length == capacity - 1)
+			return FALSE;
+		out[length++] = byte;
 	}
-	printf("count\t%lu\n", count);
-	return fflush(stdout) == 0 && !ferror(stdout) ? 0 : 1;
+	out[length] = '\0';
+	return TRUE;
+}
+
+static BOOL appendNormalizedRecord(char *line)
+{
+	char *fields[RECORD_FIELDS] = {line};
+	for (size_t i = 1; i < RECORD_FIELDS; i++)
+	{
+		char *tab = strchr(fields[i - 1], '\t');
+		if (!tab)
+			return FALSE;
+		*tab = '\0';
+		fields[i] = tab + 1;
+	}
+
+	slavesList record = {0};
+	if (!parseNumber(fields[0], &record.instance) ||
+	    !parseText(fields[1], record.title, sizeof(record.title)) ||
+	    !parseText(fields[2], record.genre, sizeof(record.genre)) ||
+	    !parseText(fields[3], record.path, sizeof(record.path)) ||
+	    !parseNumber(fields[4], &record.favourite) ||
+	    !parseNumber(fields[5], &record.times_played) ||
+	    !parseNumber(fields[6], &record.last_played) ||
+	    !parseNumber(fields[7], &record.hidden) ||
+	    !parseNumber(fields[8], &record.deleted) ||
+	    !parseText(fields[9], record.user_title, sizeof(record.user_title)) ||
+	    !parseNumber(fields[10], &record.year) ||
+	    !parseNumber(fields[11], &record.players) ||
+	    !parseText(fields[12], record.chipset, sizeof(record.chipset)))
+		return FALSE;
+
+	slavesList *node = malloc(sizeof(*node));
+	if (!node)
+		return FALSE;
+	*node = record;
+	slavesListAddTail(node);
+	return TRUE;
+}
+
+static BOOL readNormalizedRecords(FILE *file)
+{
+	char line[RECORD_LINE_SIZE];
+	size_t count = 0;
+	size_t length = 0;
+	int byte;
+	while ((byte = fgetc(file)) != EOF)
+	{
+		if (!byte)
+			return FALSE;
+		if (byte != '\n')
+		{
+			if (length == sizeof(line) - 1)
+				return FALSE;
+			line[length++] = (char)byte;
+			continue;
+		}
+
+		line[length] = '\0';
+		if (strncmp(line, "count\t", 6) == 0)
+		{
+			char footer[sizeof("count\t") + sizeof(count) * CHAR_BIT];
+			snprintf(footer, sizeof(footer), "count\t%zu", count);
+			return strcmp(line, footer) == 0 && fgetc(file) == EOF && !ferror(file);
+		}
+		if (count == SIZE_MAX || !appendNormalizedRecord(line))
+			return FALSE;
+		count++;
+		length = 0;
+	}
+	return FALSE;
+}
+
+static BOOL loadNormalizedRecords(const char *name)
+{
+	FILE *file = fopen(name, "rb");
+	if (!file)
+		return FALSE;
+	BOOL loaded = readNormalizedRecords(file);
+	return fclose(file) == 0 && loaded;
 }
 
 static BOOL loadRecords(const char *name)
@@ -49,30 +165,90 @@ static BOOL loadRecords(const char *name)
 	return fclose(file) == 0 && error == 0 && !skipped;
 }
 
+static BOOL sameRecords(FILE *expected, FILE *actual)
+{
+	if (fseek(expected, 0, SEEK_SET) != 0 || fseek(actual, 0, SEEK_SET) != 0)
+		return FALSE;
+	int byte;
+	do {
+		byte = fgetc(expected);
+		if (fgetc(actual) != byte)
+			return FALSE;
+	} while (byte != EOF);
+	return !ferror(expected) && !ferror(actual);
+}
+
+static BOOL writeCheckedRecords(FILE *encoded)
+{
+	FILE *expected = tmpfile();
+	if (!expected)
+		return FALSE;
+	FILE *actual = tmpfile();
+	BOOL matches = FALSE;
+	if (actual && dumpLibraryRecords(expected) && writeLibraryRecords(encoded)
+	    && fflush(encoded) == 0 && fseek(encoded, 0, SEEK_SET) == 0)
+	{
+		emptySlavesList();
+		BOOL skipped = FALSE;
+		matches = readLibraryRecords(encoded, &skipped) == 0 && !skipped && !ferror(encoded)
+		          && dumpLibraryRecords(actual) && sameRecords(expected, actual);
+	}
+	if (actual && fclose(actual) != 0)
+		matches = FALSE;
+	return fclose(expected) == 0 && matches;
+}
+
 static BOOL encodeRecords(const char *name)
 {
-	FILE *file = fopen(name, "wb");
-	if (!file)
+	struct stat target;
+	if (lstat(name, &target) == 0 ? !S_ISREG(target.st_mode) : errno != ENOENT)
 		return FALSE;
-	BOOL written = writeLibraryRecords(file);
-	return fclose(file) == 0 && written;
+
+	/* Stage beside the destination so rename publishes the complete file atomically. */
+	const char suffix[] = ".library-records-XXXXXX";
+	const char *slash = strrchr(name, '/');
+	size_t prefix = slash ? (size_t)(slash - name) + 1 : 0;
+	char *temporary = malloc(prefix + sizeof(suffix));
+	if (!temporary)
+		return FALSE;
+	memcpy(temporary, name, prefix);
+	memcpy(temporary + prefix, suffix, sizeof(suffix));
+
+	BOOL written = FALSE;
+	int fd = mkstemp(temporary);
+	if (fd >= 0)
+	{
+		FILE *file = fdopen(fd, "w+b");
+		if (file)
+		{
+			written = writeCheckedRecords(file);
+			written = fclose(file) == 0 && written && rename(temporary, name) == 0;
+		}
+		else
+			close(fd);
+		if (!written)
+			unlink(temporary);
+	}
+	free(temporary);
+	return written;
 }
 
 int main(int argc, char **argv)
 {
 	BOOL dump = argc == 3 && !strcmp(argv[1], "dump");
 	BOOL encode = argc == 4 && !strcmp(argv[1], "encode");
-	if (!dump && !encode)
+	BOOL normalized = argc == 4 && !strcmp(argv[1], "encode-records");
+	if (!dump && !encode && !normalized)
 	{
-		fputs("Usage: library-records dump INPUT | encode INPUT OUTPUT\n", stderr);
+		fputs("Usage: library-records dump INPUT | encode INPUT OUTPUT | encode-records CANONICAL OUTPUT\n", stderr);
 		return 2;
 	}
 
 	int result = 1;
-	if (!loadRecords(argv[2]))
-		fprintf(stderr, "Could not decode a complete library from %s\n", argv[2]);
+	if (!(normalized ? loadNormalizedRecords(argv[2]) : loadRecords(argv[2])))
+		fprintf(stderr, "Could not decode a complete %slibrary from %s\n", normalized ? "canonical " : "", argv[2]);
 	else if (dump)
-		result = dumpRecords();
+		result = dumpLibraryRecords(stdout) ? 0 : 1;
 	else if (!encodeRecords(argv[3]))
 		fprintf(stderr, "Could not encode the library to %s\n", argv[3]);
 	else

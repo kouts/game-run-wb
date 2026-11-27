@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "launch-clock.h"
+#include "saved-list-input.h"
 
 struct Library *IconBase;
 struct Device *TimerBase;
@@ -27,13 +28,36 @@ static BOOL markLaunchEntry(void)
 	return marked;
 }
 
-static BOOL captureDispatchCsv(void)
+static BOOL dispatchLibraryName(char name[SAVED_LIST_NAME_LIMIT + 2])
 {
-	FILE *source = fopen("GameLaunchApp:gameslist.csv", "rb");
+	BPTR config = Open("GameLaunchTest:launch-library-name", MODE_OLDFILE);
+	if (!config)
+	{
+		if (IoErr() != ERROR_OBJECT_NOT_FOUND)
+			return FALSE;
+		strcpy(name, CSV_LIST_NAME);
+		return TRUE;
+	}
+
+	LONG length = Read(config, name, SAVED_LIST_NAME_LIMIT + 2);
+	char extra;
+	BOOL complete = length > 0 && Read(config, &extra, 1) == 0;
+	if (!Close(config) || !complete || length < 2 || length > SAVED_LIST_NAME_LIMIT + 1 ||
+	    name[length - 1] != '\n' || memchr(name, '\0', length))
+		return FALSE;
+	name[length - 1] = '\0';
+	return savedListNameValid(name) && strcmp(name, CSV_LIST_NAME);
+}
+
+static BOOL captureDispatchLibrary(const char *name, BOOL encoded)
+{
+	char path[sizeof("GameLaunchApp:") + SAVED_LIST_NAME_LIMIT] = "GameLaunchApp:";
+	strcat(path, name);
+	FILE *source = fopen(path, "rb");
 	if (!source)
 		return FALSE;
 
-	FILE *snapshot = fopen("GameLaunchTest:launch-dispatch.csv", "wb");
+	FILE *snapshot = fopen(encoded ? "GameLaunchTest:launch-dispatch.raw" : "GameLaunchTest:launch-dispatch.csv", "wb");
 	BOOL copied = FALSE;
 	if (snapshot)
 	{
@@ -49,6 +73,18 @@ static BOOL captureDispatchCsv(void)
 	if (fclose(source))
 		copied = FALSE;
 	return copied;
+}
+
+static int dispatchFailure(const char *message)
+{
+	fputs(message, stderr);
+	FILE *log = fopen("GameLaunchTest:launch-dispatch-error.txt", "w");
+	if (log)
+	{
+		fputs(message, log);
+		fclose(log);
+	}
+	return RETURN_ERROR;
 }
 
 static BOOL putTestIcon(const char *path, ULONG type, STRPTR *toolTypes)
@@ -127,7 +163,7 @@ static int workbenchStart(void)
 	return fclose(file) || !written ? 10 : 0;
 }
 
-static int whdloadStart(void)
+static int whdloadStart(BOOL encoded)
 {
 	enum { SLAVE, PRELOAD, CUSTOM1, DATA, ARG_COUNT };
 	LONG values[ARG_COUNT] = { 0 };
@@ -142,9 +178,12 @@ static int whdloadStart(void)
 	BOOL failed = !file || !strcmp(slave, "Failure Game.slave");
 	if (file)
 	{
-		fprintf(file, "%s\n%s\n%d\n%ld\n%s\n%d\n", drawer, slave, values[PRELOAD] != 0,
+		if (fprintf(file, "%s\n%s\n%d\n%ld\n%s\n", drawer, slave, values[PRELOAD] != 0,
 			values[CUSTOM1] ? *(LONG *)values[CUSTOM1] : 0L,
-			values[DATA] ? (const char *)values[DATA] : "", savedPlays());
+			values[DATA] ? (const char *)values[DATA] : "") < 0)
+			failed = TRUE;
+		if (!encoded && fprintf(file, "%d\n", savedPlays()) < 0)
+			failed = TRUE;
 		if (fclose(file))
 			failed = TRUE;
 	}
@@ -155,10 +194,16 @@ static int whdloadStart(void)
 
 int main(int argc, char **argv)
 {
-	if (markLaunchEntry() && !captureDispatchCsv())
+	BOOL encoded = FALSE;
+	if (markLaunchEntry())
 	{
-		fputs("FAIL: could not capture the launch dispatch CSV\n", stderr);
-		return RETURN_ERROR;
+		char name[SAVED_LIST_NAME_LIMIT + 2];
+		if (!dispatchLibraryName(name))
+			return dispatchFailure("Could not read the launch dispatch library configuration\n");
+		encoded = strcmp(name, CSV_LIST_NAME) != 0;
+		if (!captureDispatchLibrary(name, encoded))
+			return dispatchFailure("Could not capture the launch dispatch library\n");
+		return whdloadStart(encoded);
 	}
 	if (argc == 0)
 		return workbenchStart();
@@ -169,5 +214,5 @@ int main(int argc, char **argv)
 		if (!strcmp(argv[1], "SETUP_KEEP_APP_ICON"))
 			return setup(TRUE);
 	}
-	return whdloadStart();
+	return whdloadStart(FALSE);
 }

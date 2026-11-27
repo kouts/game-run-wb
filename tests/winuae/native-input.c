@@ -170,12 +170,17 @@ static BOOL snapshot(struct Screen *screen, struct WindowState *state)
 	return snapshotWindow(screen, state, NULL);
 }
 
+static BOOL windowAcceptsInput(const struct WindowState *state)
+{
+	return state->active && state->hasUserPort && !state->requesting;
+}
+
 static BOOL waitForNativeList(struct Screen *screen, struct WindowState *state)
 {
 	struct NativeGeometry geometry;
 	for (int attempt = 0; attempt < 125; attempt++)
 	{
-		if (snapshot(screen, state) && !state->requesting && readNativeGeometry(state, &geometry))
+		if (snapshot(screen, state) && windowAcceptsInput(state) && readNativeGeometry(state, &geometry))
 			return TRUE;
 		Delay(4);
 	}
@@ -337,6 +342,7 @@ static WORD nativeHeaderX(const struct WindowState *state, WORD percent)
 }
 
 static BOOL scanRepositories(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state);
+static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen);
 
 static BOOL selectRepository(struct IOStdReq *io, struct Screen *screen, const struct WindowState *main,
 	BOOL cancel)
@@ -1238,7 +1244,10 @@ static BOOL captureLayout(const char *path)
 	return SystemTags(command, TAG_DONE) == 0;
 }
 
-static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const char *mode)
+#include "saved-list-input.h"
+#include "smoke-list-input.h"
+
+static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const char *mode, const char *recoveryPath)
 {
 	struct WindowState state;
 	BOOL visible = FALSE;
@@ -1301,6 +1310,11 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 	/* The new window can become visible before the observer reaches the playable list. */
 	if (!waitForNativeList(screen, &state))
 		return FALSE;
+	if (recoveryPath && (!smokeStagingAbsent() || !captureSmokeList(recoveryPath, "startup", 0)))
+	{
+		puts("FAIL: startup did not recover the library and remove staging before input");
+		return FALSE;
+	}
 	if (!nativeLayoutCalibrated(&state))
 	{
 		printf("FAIL: guest calibration mismatch: %dx%d, font height %d\n",
@@ -1372,23 +1386,30 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 
 	if (!strcmp(mode, "scan"))
 	{
-		if (!selectRepository(io, screen, &state, TRUE) ||
-		    !expectStableTitle(screen, "GameLaunch - Dune [1]") ||
-		    !click(io, screen, x, firstRow + 3 * rowHeight) ||
-		    !expectStableTitle(screen, "GameLaunch - Dune [1]"))
-			return FALSE;
-		puts("PASS: cancelling the requester left the saved list unchanged");
+		if (!recoveryPath)
+		{
+			if (!selectRepository(io, screen, &state, TRUE) ||
+			    !expectStableTitle(screen, "GameLaunch - Dune [1]") ||
+			    !click(io, screen, x, firstRow + 3 * rowHeight) ||
+			    !expectStableTitle(screen, "GameLaunch - Dune [1]"))
+				return FALSE;
+			puts("PASS: cancelling the requester left the saved list unchanged");
+		}
 		for (int scans = 0; scans < 2; scans++)
 		{
-			if (!selectRepository(io, screen, &state, FALSE) ||
-			    !expectTitle(screen, "GameLaunch") ||
+			BOOL started = recoveryPath ? scanRepositories(io, screen, &state) :
+				selectRepository(io, screen, &state, FALSE);
+			if (!started || !expectTitle(screen, "GameLaunch") ||
 			    !click(io, screen, x, firstRow + 4 * rowHeight) ||
 			    !expectStableTitle(screen, "GameLaunch") ||
 			    !click(io, screen, x, firstRow + 3 * rowHeight) ||
 			    !expectTitle(screen, "GameLaunch - Repository Fixture"))
 				return FALSE;
 		}
-		puts("PASS: selected and scanned the games drawer twice with no duplicate or .info row");
+		puts(recoveryPath ? "PASS: scanned the configured games drawer twice with no duplicate or .info row" :
+		     "PASS: selected and scanned the games drawer twice with no duplicate or .info row");
+		if (recoveryPath)
+			return captureSmokeList(recoveryPath, "scan-save", 2) && exitWorkflow(io, screen);
 	}
 
 	if (!searchForDune(io, screen, nativeSearchX(&state), searchY) ||
@@ -1496,21 +1517,19 @@ static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen)
 
 static BOOL exerciseEditedList(struct IOStdReq *io, struct Screen *screen)
 {
-	if (!expectTitle(screen, "GameLaunch"))
-		return FALSE;
-	Delay(50);
 	struct WindowState state;
-	if (!snapshot(screen, &state))
+	if (!waitForNativeList(screen, &state) || !waitForGameEditMain(screen, &state, "GameLaunch"))
 		return FALSE;
 	WORD x = nativeGameX(&state);
 	WORD y = nativeFirstRowY(&state);
-	if (!click(io, screen, x, y) || !expectTitle(screen, "GameLaunch - added") ||
-	    !click(io, screen, x, y + nativeRowHeight(&state)) || !expectTitle(screen, "GameLaunch - renamed") ||
-	    !pressMenuKey(io, 0x25) || !expectTitle(screen, "GameLaunch") ||
-	    !click(io, screen, x, y) || !expectTitle(screen, "GameLaunch - edited"))
+	if (!click(io, screen, x, y) || !waitForGameEditMain(screen, &state, "GameLaunch - added") ||
+	    !click(io, screen, x, y + nativeRowHeight(&state)) ||
+	    !waitForGameEditMain(screen, &state, "GameLaunch - renamed") ||
+	    !pressMenuKey(io, 0x25) || !waitForGameEditMain(screen, &state, "GameLaunch") ||
+	    !click(io, screen, x, y) || !waitForGameEditMain(screen, &state, "GameLaunch - edited"))
 		return FALSE;
 	puts("PASS: reopened list retained edited title, visibility, and addition");
-	return exitWorkflow(io, screen);
+	return pressMenuKey(io, KEY_QUIT) && waitForGameEditClose(screen, NULL);
 }
 
 static BOOL exerciseDisplayRestart(struct IOStdReq *io, struct Screen *screen)
@@ -1638,21 +1657,20 @@ static BOOL exerciseTitleStorage(struct IOStdReq *io, struct Screen *screen)
 	return exitWorkflow(io, screen);
 }
 
-static BOOL exerciseRealRepositories(struct IOStdReq *io, struct Screen *screen)
+static BOOL exerciseRealRepositories(struct IOStdReq *io, struct Screen *screen, const char *library)
 {
 	struct WindowState state;
-	if (!expectTitle(screen, "GameLaunch") || !snapshot(screen, &state))
+	if (!waitForNativeList(screen, &state) || !expectTitle(screen, "GameLaunch"))
 		return FALSE;
-	Delay(50);
-	if (!scanRepositories(io, screen, &state) ||
-	    !waitForSavedList("GameLaunchTest:First Repository/") ||
-	    !waitForSavedList("GameLaunchTest:Second Repository/"))
+	/* The matched A600 first scan already takes about 27 guest seconds. */
+	if (!pressMenuKey(io, KEY_SCAN) ||
+	    !captureSmokeListWithin(library, "scan-save", 1, 60))
 	{
 		puts("FAIL: real scan did not save games from both repositories");
 		return FALSE;
 	}
-	puts("PASS: scan saved games from both real repositories");
-	return exitWorkflow(io, screen);
+	puts("PASS: scan completed the native saved-list replacement");
+	return pressMenuKey(io, KEY_QUIT) && waitForGameEditClose(screen, NULL);
 }
 
 static BOOL exerciseAbout(struct IOStdReq *io, struct Screen *screen)
@@ -1814,11 +1832,48 @@ static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen, const cha
 #include "scan-bench-input.h"
 #include "ui-perf-input.h"
 
+#ifdef GAMELAUNCH_WAIT_FOR_SMOKE_WINDOW
+static BOOL waitForSmokeWindow(struct Screen *screen)
+{
+	struct WindowState state;
+	struct NativeGeometry geometry;
+	for (int attempt = 0; attempt < 200; attempt++)
+	{
+		if (snapshot(screen, &state) && state.hasUserPort && !state.requesting &&
+		    readNativeGeometry(&state, &geometry))
+			return TRUE;
+		Delay(5);
+	}
+	return FALSE;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	const char *mode = argc >= 2 ? argv[1] : "";
-	if (argc == 3 && !strcmp(mode, "ui-startup-files"))
-		return checkUiStartupFiles(argv[2]) ? 0 : 10;
+	if (!strcmp(mode, "ui-startup-files"))
+		return (argc == 3 || argc == 4) &&
+			checkUiStartupFiles(argv[2], argc == 4 ? argv[3] : CSV_LIST_NAME) ? 0 : 10;
+	char smokeLibrary[SMOKE_LIST_PATH_SIZE];
+	BOOL rejected = !strcmp(mode, "rejected-snapshot");
+	BOOL skipped = !strcmp(mode, "skipped-rows");
+	BOOL saveOnExit = skipped && argc >= 3 && !strcmp(argv[argc - 1], "save-on-exit");
+	if (rejected || skipped)
+	{
+		int arguments = argc - saveOnExit;
+		if ((rejected && arguments != 3) || arguments > 3 ||
+		    !smokeListPath(smokeLibrary, arguments == 3 ? argv[2] : CSV_LIST_NAME) ||
+		    !smokeListPresent(smokeLibrary))
+			return 10;
+	}
+	BOOL recovering = !strcmp(mode, "scan") && argc >= 3;
+	if (recovering && (argc != 3 || !smokeListPath(smokeLibrary, argv[2])))
+		return 10;
+	if (!strcmp(mode, "game-edit") || !strcmp(mode, "edit-reopen") || !strcmp(mode, "real-repositories") ||
+	    !strcmp(mode, "live-search") || !strcmp(mode, "enter-search"))
+		if (argc > 3 || !smokeListPath(smokeLibrary, argc == 3 ? argv[2] : CSV_LIST_NAME) ||
+		    !smokeListPresent(smokeLibrary))
+			return 10;
 	IntuitionBase = (struct IntuitionBase *)OpenLibrary("intuition.library", 47);
 	if (!IntuitionBase)
 		return 10;
@@ -1836,7 +1891,15 @@ int main(int argc, char **argv)
 	struct IOStdReq *io = port ? (struct IOStdReq *)CreateIORequest(port, sizeof(*io)) : NULL;
 	if (screen && io && OpenDevice("input.device", 0, (struct IORequest *)io, 0) == 0)
 	{
-		BOOL passed;
+		BOOL passed = FALSE;
+		if (rejected)
+			passed = exerciseRejectedSnapshot(io, screen, smokeLibrary);
+		else
+#ifdef GAMELAUNCH_WAIT_FOR_SMOKE_WINDOW
+		if (!waitForSmokeWindow(screen))
+			puts("FAIL: the 68000 native smoke window did not become ready");
+		else
+#endif
 		if (argc >= 3 && (!strcmp(mode, "native-launch") || !strcmp(mode, "packaged-launch") ||
 		                  !strcmp(mode, "native-launch-real")))
 			passed = exerciseLaunch(io, screen, mode, argv[2], argc == 4 && !strcmp(argv[3], "workbench-start"),
@@ -1853,11 +1916,11 @@ int main(int argc, char **argv)
 		else if (!strcmp(mode, "repositories-restart"))
 			passed = exerciseRepositoriesRestart(io, screen);
 		else if (!strcmp(mode, "game-edit"))
-			passed = exerciseGameEdit(io, screen);
+			passed = exerciseGameEdit(io, screen, smokeLibrary);
 		else if (!strcmp(mode, "hidden-genres"))
 			passed = exerciseHiddenGenres(io, screen);
-		else if (!strcmp(mode, "skipped-rows"))
-			passed = exerciseSkippedRows(io, screen, argc == 3 && !strcmp(argv[2], "save-on-exit"));
+		else if (skipped)
+			passed = exerciseSkippedRows(io, screen, smokeLibrary, saveOnExit);
 		else if (!strcmp(mode, "game-information"))
 			passed = exerciseGameInformation(io, screen);
 		else if (!strcmp(mode, "real-icon"))
@@ -1871,15 +1934,17 @@ int main(int argc, char **argv)
 		else if (!strcmp(mode, "title-storage"))
 			passed = exerciseTitleStorage(io, screen);
 		else if (!strcmp(mode, "real-repositories"))
-			passed = exerciseRealRepositories(io, screen);
+			passed = exerciseRealRepositories(io, screen, smokeLibrary);
 		else if (!strcmp(mode, "scan-bench"))
 			passed = exerciseScanBench(port, io, screen, argc, argv);
-		else if (argc == 3 && (!strcmp(mode, "ui-startup") || !strcmp(mode, "ui-startup-launch")))
+		else if (argc == 3 && (!strcmp(mode, "ui-startup") || !strcmp(mode, "ui-startup-launch") ||
+		                      !strcmp(mode, "ui-startup-records")))
 		{
 			char *end;
 			ULONG rows = strtoul(argv[2], &end, 10);
-			passed = end != argv[2] && !*end && rows <= UI_PERF_MAX_ROWS &&
-				exerciseUiStartup(io, screen, rows, !strcmp(mode, "ui-startup-launch"));
+			passed = end != argv[2] && !*end && rows <= UI_STARTUP_MAX_ROWS &&
+				exerciseUiStartup(io, screen, rows, !strcmp(mode, "ui-startup-launch"),
+				                  !strcmp(mode, "ui-startup-records"));
 		}
 		else if (argc == 3 && (!strcmp(mode, "ui-perf") || !strcmp(mode, "ui-perf-raster")))
 			passed = exerciseUiPerf(io, screen, strtoul(argv[2], NULL, 10), !strcmp(mode, "ui-perf-raster"));
@@ -1900,7 +1965,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(mode, "genre") || !strcmp(mode, "chipset"))
 			passed = exerciseFilters(io, screen, !strcmp(mode, "chipset"));
 		else
-			passed = exerciseWindow(io, screen, mode);
+			passed = exerciseWindow(io, screen, mode, recovering ? smokeLibrary : NULL);
 		if (passed)
 			result = 0;
 		CloseDevice((struct IORequest *)io);

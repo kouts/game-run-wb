@@ -5,7 +5,6 @@
 
 struct Device *TimerBase;
 
-static const char scanBenchList[] = "SYS:ScanBench/gameslist.csv";
 enum { SCAN_POLL_VBLANKS = 3, SCAN_REPLY_POLLS = 100 };
 
 static struct ScanBenchStatus scanBenchStatus(void)
@@ -137,7 +136,7 @@ static BOOL waitForScanBenchWindow(struct Screen *screen, struct WindowState *st
 }
 
 /* Open the exact file locked at the timing marker. OpenFromLock consumes it on success. */
-static BOOL captureScanBenchList(BPTR saved)
+static BOOL captureScanBenchList(BPTR saved, const char *snapshotPath)
 {
 	BPTR source = OpenFromLock(saved);
 	if (!source)
@@ -145,7 +144,7 @@ static BOOL captureScanBenchList(BPTR saved)
 		UnLock(saved);
 		return FALSE;
 	}
-	FILE *snapshot = fopen("GameLaunchTest:at-marker.csv", "wb");
+	FILE *snapshot = fopen(snapshotPath, "wb");
 	BOOL success = snapshot != NULL;
 	if (snapshot)
 	{
@@ -163,9 +162,9 @@ static LONG scanBenchFileKey(BPTR file)
 	return ((const struct FileLock *)BADDR(file))->fl_Key;
 }
 
-static BOOL scanBenchInitialFile(BOOL rescan, LONG *originalKey)
+static BOOL scanBenchInitialFile(const char *path, BOOL rescan, LONG *originalKey)
 {
-	BPTR file = Lock(scanBenchList, SHARED_LOCK);
+	BPTR file = Lock(path, SHARED_LOCK);
 	if (!file)
 	{
 		if (!rescan && IoErr() == ERROR_OBJECT_NOT_FOUND)
@@ -188,8 +187,8 @@ static BOOL scanBenchInitialFile(BOOL rescan, LONG *originalKey)
 	UnLock(file);
 	if (*originalKey)
 		return TRUE;
-	puts(rescan ? "FAIL: rescan requires an existing CSV with an AmigaDOS OFS/FFS file key" :
-		"FAIL: initial scan started with an existing CSV");
+	puts(rescan ? "FAIL: rescan requires a saved list with an AmigaDOS OFS/FFS file key" :
+		"FAIL: initial scan started with an existing saved list");
 	return FALSE;
 }
 
@@ -216,7 +215,8 @@ static void reportScanMemory(const char *point, const struct ScanMemoryObservati
 		memory->largestChip, memory->largestFast);
 }
 
-static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, BOOL rescan, BOOL sampleMemory)
+static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, BOOL rescan, BOOL sampleMemory,
+	const char *path, const char *snapshotPath)
 {
 	struct WindowState state;
 	if (rows && !waitForScanBenchStartup(rescan ? rows : 0))
@@ -233,7 +233,7 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 	}
 
 	LONG originalKey = 0;
-	if (!scanBenchInitialFile(rescan, &originalKey))
+	if (!scanBenchInitialFile(path, rescan, &originalKey))
 		return FALSE;
 	if (rows)
 	{
@@ -307,10 +307,10 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 				ready = TRUE;
 			}
 		}
-		/* Extended runs may only lock the CSV once save and backup cleanup succeeded. */
+		/* Extended runs may only lock the saved list once save and backup cleanup succeeded. */
 		if (!saved && (!rows || status.state == SCAN_BENCH_SAVE_COMMITTED || status.state == SCAN_BENCH_READY))
 		{
-			saved = Lock(scanBenchList, SHARED_LOCK);
+			saved = Lock(path, SHARED_LOCK);
 			if (saved && rescan)
 			{
 				LONG key = scanBenchFileKey(saved);
@@ -336,7 +336,7 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 	if (!saved || (rows && !ready))
 	{
 		puts(saved ? "FAIL: scan timed out waiting for list refresh" :
-			"FAIL: scan timed out waiting for the first readable CSV");
+			"FAIL: scan timed out waiting for the first readable saved list");
 		goto failed;
 	}
 
@@ -361,9 +361,9 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 			lowest.largestChip, lowest.largestFast, lowest.samples);
 	fflush(stdout);
 
-	if (!captureScanBenchList(saved))
+	if (!captureScanBenchList(saved, snapshotPath))
 	{
-		puts("FAIL: could not copy the CSV locked at first shared access");
+		puts("FAIL: could not copy the saved list locked at first shared access");
 		return FALSE;
 	}
 	if (rows && !captureScanBenchRows())
@@ -392,9 +392,12 @@ static BOOL exerciseScanBench(struct MsgPort *port, struct IOStdReq *input, stru
 {
 	ULONG rows = 0;
 	BOOL rescan = FALSE, sampleMemory = TRUE;
-	if (argc != 2)
+	const char *filename = CSV_LIST_NAME;
+	if (argc == 3)
+		filename = argv[2];
+	if (argc > 3)
 	{
-		if (argc != 5 || (strcmp(argv[2], "ready") && strcmp(argv[2], "rescan")) ||
+		if ((argc != 5 && argc != 6) || (strcmp(argv[2], "ready") && strcmp(argv[2], "rescan")) ||
 		    (strcmp(argv[4], "memory") && strcmp(argv[4], "timing")))
 			return FALSE;
 		char *end;
@@ -403,13 +406,23 @@ static BOOL exerciseScanBench(struct MsgPort *port, struct IOStdReq *input, stru
 			return FALSE;
 		rescan = !strcmp(argv[2], "rescan");
 		sampleMemory = !strcmp(argv[4], "memory");
+		if (argc == 6)
+			filename = argv[5];
 	}
+	char path[SAVED_LIST_PATH_SIZE];
+	if (!savedListPath(path, filename))
+	{
+		puts("FAIL: invalid saved-list filename");
+		return FALSE;
+	}
+	const char *snapshotPath = !strcmp(filename, CSV_LIST_NAME) ?
+		"GameLaunchTest:at-marker.csv" : "GameLaunchTest:at-marker.raw";
 	struct timerequest *timer = (struct timerequest *)CreateIORequest(port, sizeof(*timer));
 	BOOL success = FALSE;
 	if (timer && !OpenDevice(TIMERNAME, UNIT_ECLOCK, (struct IORequest *)timer, 0))
 	{
 		TimerBase = timer->tr_node.io_Device;
-		success = measureScan(input, screen, rows, rescan, sampleMemory);
+		success = measureScan(input, screen, rows, rescan, sampleMemory, path, snapshotPath);
 		CloseDevice((struct IORequest *)timer);
 	}
 	if (timer)

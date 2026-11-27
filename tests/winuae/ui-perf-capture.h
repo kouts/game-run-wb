@@ -2,6 +2,7 @@
 #include <exec/memory.h>
 #include "ui-perf-phases.h"
 #include "benchmark-rows-capture.h"
+#include "library-record-dump.h"
 #ifndef UI_PERF_NO_MEMORY_SAMPLING
 #include "benchmark-memory-input.h"
 #endif
@@ -159,7 +160,18 @@ static BOOL uiPerfCaptureRows(const struct NativeWindow *ui, struct UiPerfMessag
 	return !uiPerfActive && uiPerfSamples[UI_STARTUP].recorded &&
 		request->stage < sizeof(captures) / sizeof(captures[0]) &&
 		captureBenchmarkRows(ui->list.games, captures[request->stage],
-			UI_PERF_MAX_ROWS, &request->rowCount);
+			UI_STARTUP_MAX_ROWS, &request->rowCount);
+}
+
+static BOOL uiPerfDumpLiveRecords(void)
+{
+	if (uiPerfActive || !uiPerfSamples[UI_STARTUP].recorded)
+		return FALSE;
+	FILE *out = fopen("GameLaunchTest:startup-live.records", "wb");
+	if (!out)
+		return FALSE;
+	BOOL wrote = dumpLibraryRecords(out);
+	return fclose(out) == 0 && wrote;
 }
 
 static BOOL uiPerfCaptureLaunchPreview(const struct NativeWindow *ui)
@@ -214,6 +226,9 @@ static void uiPerfCommands(const struct NativeWindow *ui)
 					break;
 				case UI_PERF_LAUNCH_PREVIEW:
 					request->ok = uiPerfCaptureLaunchPreview(ui);
+					break;
+				case UI_PERF_LIVE_RECORDS:
+					request->ok = uiPerfDumpLiveRecords();
 					break;
 				case UI_PERF_RESIZE:
 					request->ok = uiPerfResize(ui, request);

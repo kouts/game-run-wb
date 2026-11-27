@@ -1,64 +1,108 @@
-"""Saved-list fields and attached ListBrowser path/title captures."""
+"""Canonical saved-library records and attached ListBrowser path/title captures."""
 
+import hashlib
+from pathlib import Path
 import re
+import subprocess
+import sys
 
 
-def saved_list_rows(path, *, complete=True, allow_blank=True):
+CSV_LIST = 'gameslist.csv'
+RECORD_TOOL_TIMEOUT = 30
+# Keep in sync with the guest guard in saved-list-input.h.
+RESERVED_NAMES = {
+    'gamelaunch', 'gamelaunch.iff', 'genres', 'uilibrary',
+    'gamelaunch.prefs', 'gamelaunch.prefs.previous', 'gamelaunch.prefs.pending', 'gamelaunch.prefs.lock',
+    'repos.prefs', 'repos.prefs.previous', 'repos.prefs.next', 'repos.prefs.lock',
+}
+TEXT_FIELDS = (1, 2, 3, 9, 12)
+NUMBER_FIELDS = (0, 4, 5, 6, 7, 8, 10, 11)
+DUMP_TEXT = re.compile(rb'(?:[ -\x5b\x5d-~]|\\x[0-9a-f]{2})*')
+DUMP_ESCAPE = re.compile(rb'\\x([0-9a-f]{2})')
+DUMP_NUMBER = re.compile(rb'0|-?[1-9][0-9]{0,9}')
+
+
+def saved_list_name(name):
+    folded = name.lower()
+    if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,29}', name)
+            or folded in RESERVED_NAMES
+            or (folded == CSV_LIST and name != CSV_LIST)):
+        raise ValueError(f'Invalid saved-list filename: {name!r}')
+    return name
+
+
+def snapshot_name(stage, filename):
+    return stage + ('.csv' if filename == CSV_LIST else '.raw')
+
+
+def build_csv_record_tool(output):
+    script = Path(__file__).resolve().parents[2] / 'scripts/host-tests.py'
+    subprocess.run([sys.executable, str(script), 'build-record-tool', '--output', str(output)], check=True)
+    return output
+
+
+def dump_records(tool, path):
+    try:
+        return subprocess.check_output([str(tool.resolve()), 'dump', str(path.resolve())],
+                                       timeout=RECORD_TOOL_TIMEOUT)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(f'{path}: record tool timed out after {RECORD_TOOL_TIMEOUT} seconds') from error
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f'{path}: record tool could not decode a complete library') from error
+
+
+def verify_csv_framing(path, *, complete=True, allow_blank=False):
     data = path.read_bytes()
     if complete and not data.endswith(b'\n'):
         raise ValueError('Saved CSV ended in an incomplete row')
+    if b'\0' in data:
+        raise ValueError('Invalid saved CSV record')
+    if not allow_blank and any(not line.rstrip(b'\r') for line in data.split(b'\n')[:-1]):
+        raise ValueError('Blank record in generated saved CSV')
+
+
+def record_rows(dump):
+    """Read only the record-tool dump protocol. Text values are guest bytes."""
+    lines = dump.split(b'\n')
+    if len(lines) < 2 or lines[-1] or lines[-2] != b'count\t%d' % (len(lines) - 2):
+        raise ValueError('Invalid record-tool dump count')
     rows = []
-    lines = data.split(b'\n')
-    if not lines[-1]:
-        lines.pop()
-    for line in lines:
-        # Match the native reader's line buffer and legacy quote handling.
-        if len(line) >= 699 or b'\0' in line:
-            raise ValueError('Invalid saved CSV record')
-        line = line.rstrip(b'\r')
-        if not line:
-            if not allow_blank:
-                raise ValueError('Blank record in generated saved CSV')
-            continue
-        fields = []
-        while line is not None and len(fields) < 13:
-            if line.startswith(b'"'):
-                end = re.search(rb'"(?=;|$)', line[1:])
-                if end is None:
-                    field, line = line[1:], None
-                else:
-                    closing = end.start() + 1
-                    field, line = line[1:closing], line[closing + 2:] if closing + 1 < len(line) else None
-            else:
-                field, delimiter, remaining = line.partition(b';')
-                line = remaining if delimiter else None
-            fields.append(field)
-        if len(fields) < 9:
-            raise ValueError('Invalid saved CSV record')
+    for line in lines[:-2]:
+        fields = line.split(b'\t')
+        if (len(fields) != 13 or any(not DUMP_TEXT.fullmatch(fields[i]) for i in TEXT_FIELDS)
+                or any(not DUMP_NUMBER.fullmatch(fields[i]) for i in NUMBER_FIELDS)):
+            raise ValueError('Invalid record-tool dump row')
+        for i in TEXT_FIELDS:
+            fields[i] = DUMP_ESCAPE.sub(lambda match: bytes.fromhex(match[1].decode('ascii')), fields[i])
+        for i in NUMBER_FIELDS:
+            fields[i] = int(fields[i])
+            if not -2147483648 <= fields[i] <= 2147483647:
+                raise ValueError('Record-tool number is outside the signed 32-bit range')
         rows.append(fields)
     return rows
 
 
-def saved_number(field):
-    """Convert the decimal prefix as the native saved-list reader does."""
-    number = re.match(rb'[ \t\r\n\v\f]*[+-]?[0-9]+', field)
-    return int(number[0]) if number else 0
+def normalized_snapshot(tool, path):
+    dump = dump_records(tool, path)
+    try:
+        rows = record_rows(dump)
+    except ValueError as error:
+        raise ValueError(f'{path}: {error}') from error
+    path.with_suffix('.records').write_bytes(dump)
+    return rows, hashlib.sha256(dump).hexdigest()
 
 
 def visible_saved_row(row):
-    return not (saved_number(row[7]) or saved_number(row[8]))
+    return not (row[7] or row[8])
 
 
 def attached_rows(rows):
     expected = []
     for row in rows:
-        title = row[9] if len(row) > 9 else b''
-        if not title:
-            title = row[1][:127]
-            instance = saved_number(row[0])
-            if instance > 0:
-                title += b' [%d]' % instance
-        expected.append((row[3][:255], title[:127]))
+        title = row[9] or row[1]
+        if not row[9] and row[0] > 0:
+            title = (title + b' [%d]' % row[0])[:127]
+        expected.append((row[3], title))
     # The gadget sorts the displayed title using strcmp.
     return sorted(expected, key=lambda row: row[1])
 

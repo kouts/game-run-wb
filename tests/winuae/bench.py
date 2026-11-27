@@ -8,12 +8,13 @@ import json
 from pathlib import Path
 import re
 import shutil
-import subprocess
 from statistics import median
 import sys
 import tempfile
 
-from benchmark_rows import attached_rows, saved_list_rows, verify_attached_rows, visible_saved_row
+from benchmark_rows import (CSV_LIST, attached_rows, build_csv_record_tool, dump_records, normalized_snapshot,
+                            record_rows, saved_list_name, snapshot_name, verify_attached_rows, verify_csv_framing,
+                            visible_saved_row)
 import smoke
 
 
@@ -84,13 +85,20 @@ Echo "$RC" >GameLaunchTest:app-rc.txt
 GUEST_SCRIPTS = {'run': RUN_SCRIPT, 'launch-app': LAUNCH_APP, 'repos.prefs': REPOSITORIES}
 
 
-def scan_guest_scripts(rows, *, rescan, sample_memory):
-    if rows is None:
-        return GUEST_SCRIPTS
+def scan_guest_scripts(rows, *, rescan, sample_memory, filename=CSV_LIST):
+    filename = saved_list_name(filename)
     mode = 'rescan' if rescan else 'ready'
     arm = 'memory' if sample_memory else 'timing'
-    run = RUN_SCRIPT.replace('native-input scan-bench', f'native-input scan-bench {mode} {rows} {arm}')
-    return dict(GUEST_SCRIPTS, run=run, **{'scan-ready-mode': 'enabled\n'})
+    driver = 'native-input scan-bench'
+    invocation = driver if rows is None else f'{driver} {mode} {rows} {arm}'
+    if filename != CSV_LIST:
+        invocation += f' {filename}'
+    run = RUN_SCRIPT.replace(f'SYS:ScanBench/{CSV_LIST}', f'SYS:ScanBench/{filename}').replace(driver, invocation)
+    run = run.replace('GameLaunchTest:saved.csv', 'GameLaunchTest:' + snapshot_name('saved', filename))
+    scripts = dict(GUEST_SCRIPTS, run=run)
+    if rows is not None:
+        scripts['scan-ready-mode'] = 'enabled\n'
+    return scripts
 
 
 def scan_preferences(use_metadata, smart_spaces=False):
@@ -249,7 +257,7 @@ def copy_image(source, disk, expected_digest):
         raise RuntimeError('The copied IDE image does not match the recorded source digest')
 
 
-def prepare_image(source, disk, binary, shared, startup, *, image_digest=None):
+def prepare_image(source, disk, binary, shared, startup, *, image_digest=None, filename=CSV_LIST):
     copy_image(source, disk, image_digest)
     install_startup(disk, startup)
     smoke.disk_tool(disk, 'open', 'part=0', '+', 'makedir', 'ScanBench', '+',
@@ -257,9 +265,9 @@ def prepare_image(source, disk, binary, shared, startup, *, image_digest=None):
                     'write', str(shared / 'repos.prefs'), 'ScanBench/repos.prefs', '+',
                     'write', str(shared / 'gamelaunch.prefs'), 'ScanBench/gamelaunch.prefs', '+',
                     'write', str(smoke.ROOT / 'assets/genres'), 'ScanBench/genres')
-    fixture = shared / 'starting-gameslist.csv'
+    fixture = shared / snapshot_name('starting-gameslist', filename)
     if fixture.is_file():
-        smoke.disk_tool(disk, 'open', 'part=0', '+', 'write', str(fixture), 'ScanBench/gameslist.csv')
+        smoke.disk_tool(disk, 'open', 'part=0', '+', 'write', str(fixture), f'ScanBench/{filename}')
 
 
 def wait_for_result(shared, guest, timeout, expect_app=False):
@@ -267,15 +275,13 @@ def wait_for_result(shared, guest, timeout, expect_app=False):
     app_status = shared / 'app-rc.txt'
 
     def marker_ready():
+        code = app_status.read_text(encoding='ascii').strip() if expect_app and app_status.is_file() else ''
+        if code and code != '0':
+            raise RuntimeError(f'Launcher exited with status {code}. See {shared}')
         if marker.exists():
             status = marker.read_text(encoding='ascii').strip()
-            if status == 'PASS':
-                if not expect_app:
-                    return True
-                if app_status.is_file() and (code := app_status.read_text(encoding='ascii').strip()):
-                    if code != '0':
-                        raise RuntimeError(f'Launcher exited with status {code}. See {shared}')
-                    return True
+            if status == 'PASS' and (not expect_app or code == '0'):
+                return True
             if status == 'FAIL':
                 raise RuntimeError(f'Guest benchmark failed. See {shared}')
         return False
@@ -423,8 +429,7 @@ def scan_marker(log, *, require_memory=False, ready_rows=None, startup_rows=0, s
     return sample
 
 
-def verify_csv_rows(path, expected_paths, *, start_fixture=False):
-    rows = saved_list_rows(path, allow_blank=start_fixture)
+def verify_scan_rows(rows, expected_paths, *, start_fixture=False):
     if start_fixture and not all(map(visible_saved_row, rows)):
         raise ValueError('The rescan fixture must contain visible saved-list records')
     paths = {row[3].decode('latin-1') for row in rows}
@@ -432,18 +437,30 @@ def verify_csv_rows(path, expected_paths, *, start_fixture=False):
         missing, extra = sorted(expected_paths - paths), sorted(paths - expected_paths)
         raise ValueError(f'Expected {len(expected_paths)} rows, got {len(rows)}; '
                          f'first missing {missing[:3]}, first unexpected {extra[:3]}')
-    return rows
 
 
-def verify_csv(shared, expected_paths, expected_digest=None):
-    saved = shared / 'saved.csv'
+def verify_scan_snapshots(shared, expected_paths, tool, *, filename=CSV_LIST, expected_csv_digest=None,
+                          expected_records_digest=None):
+    saved = shared / snapshot_name('saved', filename)
+    marker = shared / snapshot_name('at-marker', filename)
     digest = sha256(saved)
-    if sha256(shared / 'at-marker.csv') != digest:
-        raise ValueError('First shared access did not see the final CSV')
-    if expected_digest is not None and digest != expected_digest:
+    if sha256(marker) != digest:
+        raise ValueError('First shared access did not see the final saved list')
+    if filename == CSV_LIST and expected_csv_digest is not None and digest != expected_csv_digest:
         raise ValueError('The first-access and final CSVs differ from --expected-csv')
-    verify_csv_rows(saved, expected_paths)
-    return digest
+    if filename == CSV_LIST:
+        verify_csv_framing(saved)
+    rows, records_digest = normalized_snapshot(tool, saved)
+    _, marker_records_digest = normalized_snapshot(tool, marker)
+    if marker_records_digest != records_digest:
+        raise ValueError('First shared access did not decode to the final saved records')
+    if expected_records_digest is not None and records_digest != expected_records_digest:
+        raise ValueError('Decoded scan records differ from --expected-csv')
+    verify_scan_rows(rows, expected_paths)
+    hashes = dict(saved_list_sha256=digest, records_sha256=records_digest)
+    if filename == CSV_LIST:
+        hashes['csv_sha256'] = digest
+    return rows, hashes
 
 
 def read_phases(path):
@@ -475,7 +492,7 @@ def verify_volumes(shared):
 
 
 def read_scan_sample(shared, machine, expected_paths, *, ready, rescan, sample_memory,
-                     limits=None, expected_csv_digest=None):
+                     tool, filename=CSV_LIST, limits=None, expected_csv_digest=None, expected_records_digest=None):
     log = (shared / 'scan.log').read_text(encoding='latin-1')
     sample = scan_marker(log, require_memory=sample_memory, ready_rows=len(expected_paths) if ready else None,
                          startup_rows=len(expected_paths) if rescan else 0, sample_memory=sample_memory)
@@ -498,43 +515,45 @@ def read_scan_sample(shared, machine, expected_paths, *, ready, rescan, sample_m
             raise ValueError('Expected verification of refreshed rows with empty selection')
     if phases:
         sample['phases'] = phases
-    sample['csv_sha256'] = verify_csv(shared, expected_paths, expected_csv_digest)
+    rows, hashes = verify_scan_snapshots(shared, expected_paths, tool, filename=filename,
+                                        expected_csv_digest=expected_csv_digest,
+                                        expected_records_digest=expected_records_digest)
+    sample.update(hashes)
     if ready:
         capture = shared / 'scan-rows.bin'
-        verify_attached_rows(capture, attached_rows(saved_list_rows(shared / 'saved.csv')))
+        verify_attached_rows(capture, attached_rows(rows))
         sample['attached_rows'] = dict(rows=len(expected_paths), selected_index=-1, sha256=sha256(capture))
     return sample
 
 
-def record_digest(tool, saved):
-    records = subprocess.check_output([str(tool.resolve()), 'dump', str(saved.resolve())])
-    return hashlib.sha256(records).hexdigest()
-
-
 def run_guest(args, template, driver, binary, expected_paths, destination, preferences, scripts,
-              fixture_digest, expected_csv_digest, limits, *, image_digest):
+              fixture, fixture_digest, fixture_records_digest, expected_csv_digest, expected_records_digest, limits, *,
+              image_digest, filename, tool):
     shared = destination / 'control'
     shared.mkdir(parents=True)
     disk = destination / 'guest.hdf'
     for name, script in scripts.items():
         (shared / name).write_text(script, encoding='ascii')
-    if args.rescan_fixture:
-        fixture = shared / 'starting-gameslist.csv'
-        shutil.copyfile(args.rescan_fixture, fixture)
-        if sha256(fixture) != fixture_digest:
+    if fixture:
+        staged = shared / snapshot_name('starting-gameslist', filename)
+        shutil.copyfile(fixture, staged)
+        if sha256(staged) != fixture_digest:
             raise ValueError('The rescan fixture changed during the benchmark')
+        _, staged_records_digest = normalized_snapshot(tool, staged)
+        if staged_records_digest != fixture_records_digest:
+            raise ValueError(f'{staged}: staged rescan fixture does not decode to the CSV reference records')
     (shared / 'gamelaunch.prefs').write_text(preferences, encoding='ascii')
     shutil.copyfile(driver, shared / 'native-input')
     with disposable_disk(disk, args.keep_artifacts) as guest:
-        prepare_image(args.image, disk, binary, shared, destination / 'startup-sequence', image_digest=image_digest)
+        prepare_image(args.image, disk, binary, shared, destination / 'startup-sequence', image_digest=image_digest,
+                      filename=filename)
         boot_guest(template, disk, shared, destination / 'bench.uae', args.timeout,
                    expect_app=True, guest=guest, machine=args.machine)
     verify_volumes(shared)
     sample = read_scan_sample(shared, args.machine, expected_paths, ready=args.ready,
-                              rescan=args.rescan_fixture is not None, sample_memory=not args.no_memory_sampling,
-                              limits=limits, expected_csv_digest=expected_csv_digest)
-    if args.record_tool:
-        sample['records_sha256'] = record_digest(args.record_tool, shared / 'saved.csv')
+                              rescan=fixture is not None, sample_memory=not args.no_memory_sampling,
+                              limits=limits, expected_csv_digest=expected_csv_digest,
+                              expected_records_digest=expected_records_digest, tool=tool, filename=filename)
     sample['binary_sha256'] = sha256(binary)
     sample['versions'] = (shared / 'versions.txt').read_text(encoding='latin-1').strip()
     return sample
@@ -581,6 +600,7 @@ def completed_samples(report, inputs, builds, repetitions):
     if report.get('build_order', first_round) != list(builds):
         raise ValueError('Cannot resume with a different build order')
     completed = set()
+    expected_records = inputs.get('expected_records_sha256')
     for sample in report['samples']:
         build, repetition = sample['build'], sample['repetition']
         key = (repetition, build)
@@ -588,6 +608,8 @@ def completed_samples(report, inputs, builds, repetitions):
             raise ValueError(f'Cannot resume with a different {build} binary')
         if key in completed or not 1 <= repetition <= repetitions:
             raise ValueError(f'Unexpected completed sample {key}')
+        if expected_records and sample.get('records_sha256') != expected_records:
+            raise ValueError(f'Completed sample {key} differs from --expected-csv')
         completed.add(key)
     check_compared_samples(report['samples'], inputs.get('same_csv'), 'csv_sha256')
     check_compared_samples(report['samples'], inputs.get('same_records'), 'records_sha256')
@@ -603,10 +625,10 @@ def write_report(output, report):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog='The default times the scan shortcut to first readable CSV. With --ready, '
-               'wait for a successful save before polling the CSV and verify native menu dispatch, '
+        epilog='The default times the scan shortcut to the first readable saved list. With --ready, '
+               'wait for a successful save before polling and verify native menu dispatch, '
                'the refreshed list, and empty selection. Memory sampling '
-               'continues until the driver has observed both checkpoints. Rescan stages its CSV '
+               'continues until the driver has observed both checkpoints. Rescan stages its input '
                'on an AmigaDOS OFS/FFS boot partition and times the first readable replacement. '
                'Run the same workload and probes with --no-memory-sampling to measure sampling overhead.',
     )
@@ -614,7 +636,7 @@ def main():
     parser.add_argument('--image', type=Path, required=True, help='RDB image with boot partition 0 and BENCH:Games')
     parser.add_argument('--expected-paths', type=Path, required=True, help='expected guest paths, one per line')
     parser.add_argument('--expected-csv', type=Path, metavar='CSV',
-                        help='require both saved CSV captures to match these reference bytes')
+                        help='require these decoded records for all builds and these exact bytes for CSV builds')
     parser.add_argument('--build', action='append', type=parse_binary, required=True)
     add_machine_argument(parser)
     parser.add_argument('--probe', action='append', default=[], metavar='BUILD',
@@ -633,7 +655,11 @@ def main():
                         help='require byte-identical CSVs between two named builds')
     parser.add_argument('--same-records', nargs=2, metavar=('BASELINE', 'CANDIDATE'),
                         help='require identical decoded records between two named builds')
-    parser.add_argument('--record-tool', type=Path, help='host library-records executable')
+    parser.add_argument('--record-tool', type=Path, help='host CSV library-records executable (built by default)')
+    parser.add_argument('--storage', action='append', nargs=3, default=[], metavar=('BUILD', 'FILENAME', 'TOOL'),
+                        help='use this saved-list filename and host record tool for a candidate build')
+    parser.add_argument('--storage-fixture', action='append', nargs=2, default=[], metavar=('BUILD', 'FILE'),
+                        help='use this encoded equivalent of --rescan-fixture for a candidate build')
     parser.add_argument('--resume', type=Path, metavar='RUN_DIRECTORY',
                         help='reuse completed samples and the original driver in this directory')
     parser.add_argument('--repeat', type=int, default=5)
@@ -648,8 +674,30 @@ def main():
     for option, names in (('--same-csv', args.same_csv), ('--same-records', args.same_records)):
         if names and (len(set(names)) != 2 or not set(names) <= builds.keys()):
             parser.error(f'{option} needs two distinct build names from --build')
-    if bool(args.same_records) != bool(args.record_tool):
-        parser.error('--same-records and --record-tool must be used together')
+    candidate_storage = {}
+    for name, filename, tool in args.storage:
+        if name not in builds or name in candidate_storage:
+            parser.error('--storage needs a distinct build name from --build')
+        try:
+            filename = saved_list_name(filename)
+        except ValueError as error:
+            parser.error(str(error))
+        if filename == CSV_LIST:
+            parser.error('--storage needs a filename distinct from the CSV control')
+        candidate_storage[name] = (filename, Path(tool))
+    if args.same_csv and any(name in candidate_storage for name in args.same_csv):
+        parser.error('--same-csv compares CSV builds')
+    matched_storage = bool(candidate_storage and builds.keys() - candidate_storage.keys())
+    if candidate_storage and args.ready:
+        if not args.expected_csv or not args.expected_csv.is_file():
+            parser.error('An encoded --ready scan requires --expected-csv with the known final records')
+        if matched_storage and sum(name in candidate_storage for name in (args.same_records or ())) != 1:
+            parser.error('An encoded --ready comparison requires --same-records with one CSV and one encoded build')
+    candidate_fixtures = {name: Path(path) for name, path in args.storage_fixture}
+    if len(candidate_fixtures) != len(args.storage_fixture) or (
+        candidate_fixtures.keys() != (candidate_storage.keys() if args.rescan_fixture else set())
+    ):
+        parser.error('A rescan needs --rescan-fixture and one --storage-fixture per candidate build')
     if not set(args.probe) <= builds.keys():
         parser.error('--probe needs a build name from --build')
     template = args.profile.read_bytes().decode('cp1252')
@@ -659,43 +707,81 @@ def main():
         for name, path in builds.items():
             if not build_cpus[name] or SCAN_READY_PROTOCOL + b'\0' not in path.read_bytes():
                 parser.error(f'{name} needs a current scan probe with an identifiable CPU target')
-    expected_lines = args.expected_paths.read_text(encoding='latin-1').splitlines()
+    expected_lines = args.expected_paths.read_text(encoding='latin-1').removesuffix('\n').split('\n')
     expected = set(expected_lines)
     if not expected or len(expected) != len(expected_lines) or any(not path.startswith('BENCH:Games/') for path in expected):
         parser.error('The path manifest must describe a nonempty BENCH:Games tree')
-    fixture_digest = None
+    output = args.resume.resolve() if args.resume else Path(tempfile.mkdtemp(prefix='scan-bench-', dir=smoke.BASE))
+    print(f'Benchmark artifacts: {output}', flush=True)
+    csv_tool = args.record_tool or output / 'library-records'
+    if not args.record_tool and not args.resume:
+        build_csv_record_tool(csv_tool)
+    control_fixture_digest = None
+    fixture_dump = None
+    fixture_records_digest = None
     if args.rescan_fixture:
-        fixture_digest = sha256(args.rescan_fixture)
-        verify_csv_rows(args.rescan_fixture, expected, start_fixture=True)
+        control_fixture_digest = sha256(args.rescan_fixture)
+        verify_csv_framing(args.rescan_fixture, allow_blank=True)
+        fixture_dump = dump_records(csv_tool, args.rescan_fixture)
+        verify_scan_rows(record_rows(fixture_dump), expected, start_fixture=True)
+        fixture_records_digest = hashlib.sha256(fixture_dump).hexdigest()
     expected_csv_digest = None
+    expected_records_digest = None
     if args.expected_csv:
-        verify_csv_rows(args.expected_csv, expected)
         expected_csv_digest = sha256(args.expected_csv)
+        verify_csv_framing(args.expected_csv)
+        reference = dump_records(csv_tool, args.expected_csv)
+        verify_scan_rows(record_rows(reference), expected)
+        expected_records_digest = hashlib.sha256(reference).hexdigest()
+        if sha256(args.expected_csv) != expected_csv_digest:
+            raise ValueError('The expected CSV changed during validation')
     image_digest = sha256(args.image)
     limits = scan_memory_limits(template, args.machine)
     preferences = scan_preferences(args.use_metadata, args.smart_spaces)
-    scripts = scan_guest_scripts(len(expected) if args.ready else None, rescan=args.rescan_fixture is not None,
-                                 sample_memory=not args.no_memory_sampling)
+    storage = {name: candidate_storage.get(name, (CSV_LIST, csv_tool)) for name in builds}
+    fixtures = {name: candidate_fixtures.get(name, args.rescan_fixture) for name in builds}
+    fixture_digests = {name: sha256(candidate_fixtures[name]) if name in candidate_fixtures else control_fixture_digest
+                       for name in builds}
+    if args.rescan_fixture and sha256(args.rescan_fixture) != control_fixture_digest:
+        raise ValueError('The rescan CSV reference changed during validation')
+    for name, path in candidate_fixtures.items():
+        if dump_records(storage[name][1], path) != fixture_dump:
+            raise ValueError(f'{name} rescan fixture does not decode to the CSV reference records')
+    scripts = {name: scan_guest_scripts(len(expected) if args.ready else None,
+                                       rescan=args.rescan_fixture is not None,
+                                       sample_memory=not args.no_memory_sampling, filename=filename)
+               for name, (filename, _) in storage.items()}
+    storage_inputs = {name: dict(filename=filename, record_tool_sha256=sha256(tool),
+                                 start_fixture_sha256=fixture_digests[name],
+                                 guest_scripts_sha256=guest_scripts_hash(scripts[name]))
+                      for name, (filename, tool) in storage.items()}
     inputs = {
         'profile_sha256': sha256(args.profile), 'image_sha256': image_digest,
         'expected_paths_sha256': sha256(args.expected_paths), 'emulator_sha256': emulator_hash(),
         'preferences': preferences.splitlines(), 'rows': len(expected),
-        'guest_scripts_sha256': guest_scripts_hash(scripts), 'machine': machine_record(template, args.machine),
+        'machine': machine_record(template, args.machine),
         'image_copy_verified': True, 'scan_memory_schema': 4 if args.ready else 1,
         'same_csv': args.same_csv, 'same_records': args.same_records,
-        'record_tool_sha256': sha256(args.record_tool) if args.record_tool else None,
+        'record_tool_sha256': sha256(csv_tool), 'build_storage': storage_inputs,
     }
+    if not candidate_storage:
+        inputs['guest_scripts_sha256'] = guest_scripts_hash(scripts[next(iter(builds))])
+    elif not args.ready:
+        inputs['storage_qualification'] = 'diagnostic'
     if expected_csv_digest is not None:
-        inputs['expected_csv_sha256'] = expected_csv_digest
+        inputs.update(expected_csv_sha256=expected_csv_digest, expected_records_sha256=expected_records_digest)
+    if args.rescan_fixture:
+        inputs['start_fixture_records_sha256'] = fixture_records_digest
     if args.ready:
-        inputs.update(workload='rescan' if fixture_digest else 'initial-scan', start_fixture_sha256=fixture_digest,
+        inputs.update(workload='rescan' if args.rescan_fixture else 'initial-scan',
+                      start_fixture_sha256=control_fixture_digest,
                       memory_sampling=not args.no_memory_sampling,
                       timing_start='scan-shortcut-submission',
-                      csv_timing_end='first-shared-access-after-successful-save',
+                      saved_list_timing_end='first-shared-access-after-successful-save',
                       list_timing_end='probe-after-successful-visible-list-refresh')
+        if not candidate_storage:
+            inputs['csv_timing_end'] = inputs['saved_list_timing_end']
     binaries = {name: sha256(path) for name, path in builds.items()}
-    output = args.resume.resolve() if args.resume else Path(tempfile.mkdtemp(prefix='scan-bench-', dir=smoke.BASE))
-    print(f'Benchmark artifacts: {output}', flush=True)
     with smoke.runner_lock():
         if smoke.winuae_is_running():
             raise RuntimeError('Another process owns WinUAE')
@@ -741,13 +827,17 @@ def main():
                 report['active_sample'] = dict(build=name, repetition=repetition + 1,
                                                artifact_directory=destination.name)
                 write_report(output, report)
+                filename, tool = storage[name]
                 sample = run_guest(args, template, driver / 'native-input', builds[name], expected,
-                                   destination, preferences, scripts, fixture_digest, expected_csv_digest, limits,
-                                   image_digest=image_digest)
+                                   destination, preferences, scripts[name], fixtures[name], fixture_digests[name],
+                                   fixture_records_digest, expected_csv_digest, expected_records_digest, limits,
+                                   image_digest=image_digest, filename=filename, tool=tool)
                 if name in args.probe and 'phases' not in sample:
                     raise RuntimeError(f'{name} did not produce the required phase timings')
                 if sample['binary_sha256'] != binaries[name]:
                     raise RuntimeError(f'{name} changed during the benchmark')
+                if sha256(tool) != storage_inputs[name]['record_tool_sha256']:
+                    raise RuntimeError(f'{name} record tool changed during the benchmark')
                 sample.update(build=name, repetition=repetition + 1, artifact_directory=destination.name,
                               resumed=args.resume is not None)
                 report['samples'].append(sample)
@@ -761,8 +851,8 @@ def main():
         report['summary'] = {}
         for name in builds:
             samples = [sample for sample in report['samples'] if sample['build'] == name]
-            if len({sample['csv_sha256'] for sample in samples}) != 1:
-                raise RuntimeError(f'{name} produced different CSVs on the same input')
+            if len({sample['saved_list_sha256'] for sample in samples}) != 1:
+                raise RuntimeError(f'{name} produced different saved-list bytes on the same input')
             values = [sample['seconds'] for sample in samples]
             summary = dict(median_seconds=median(values), min_seconds=min(values), max_seconds=max(values))
             if args.ready:

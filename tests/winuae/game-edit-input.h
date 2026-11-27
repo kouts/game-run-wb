@@ -154,6 +154,28 @@ static BOOL typeGameEditText(struct IOStdReq *io, const char *text)
 	return TRUE;
 }
 
+enum { GAME_EDIT_POLL_ATTEMPTS = 75, GAME_EDIT_POLL_TICKS = 4 };
+
+static BOOL waitForGameEditMain(struct Screen *screen, struct WindowState *main, const char *expected)
+{
+	BOOL found = FALSE;
+	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
+	{
+		found = snapshot(screen, main);
+		if (found && (main->inputEvents & IDCMP_MENUPICK) && windowAcceptsInput(main) &&
+		    (!expected || !strcmp(main->title, expected)))
+			return TRUE;
+		Delay(GAME_EDIT_POLL_TICKS);
+	}
+	if (!found)
+		puts("FAIL: the GameLaunch parent window was unavailable");
+	else
+		printf("FAIL: expected input-ready '%s', got '%s' (active %d, requester %d, IDCMP 0x%lx)\n",
+			expected ? expected : "GameLaunch parent", main->title, main->active,
+			main->requesting, (unsigned long)main->inputEvents);
+	return FALSE;
+}
+
 static BOOL openGameEditProbe(struct IOStdReq *io, struct Screen *screen, UWORD menuKey,
 	const char *title, int positions[GE_COUNT][2])
 {
@@ -162,13 +184,12 @@ static BOOL openGameEditProbe(struct IOStdReq *io, struct Screen *screen, UWORD 
 	if (!snapshot(screen, &main) ||
 	    !click(io, screen, main.left + main.width / 2, main.top + main.borderTop / 2))
 		return FALSE;
-	Delay(5);
-	if (!pressMenuKey(io, menuKey))
+	if (!waitForGameEditMain(screen, &main, NULL) || !pressMenuKey(io, menuKey))
 		return FALSE;
 	struct WindowState dialog;
-	for (int attempt = 0; attempt < 75; attempt++)
+	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
 	{
-		if (snapshotWindow(screen, &dialog, title))
+		if (snapshotWindow(screen, &dialog, title) && windowAcceptsInput(&dialog))
 		{
 			FILE *file = fopen(editGeometryFile, "r");
 			if (file)
@@ -190,7 +211,7 @@ static BOOL openGameEditProbe(struct IOStdReq *io, struct Screen *screen, UWORD 
 				}
 			}
 		}
-		Delay(4);
+		Delay(GAME_EDIT_POLL_TICKS);
 	}
 	printf("FAIL: could not open %s with recorded controls\n", title);
 	return FALSE;
@@ -219,34 +240,28 @@ static BOOL replaceGameEditField(struct IOStdReq *io, struct Screen *screen,
 static BOOL waitForGameEditClose(struct Screen *screen, const char *title)
 {
 	struct WindowState dialog;
-	for (int attempt = 0; attempt < 75; attempt++)
+	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
 	{
 		if (!snapshotWindow(screen, &dialog, title))
 			return TRUE;
-		Delay(4);
+		Delay(GAME_EDIT_POLL_TICKS);
 	}
-	printf("FAIL: %s stayed open\n", title);
+	printf("FAIL: %s stayed open\n", title ? title : "the GameLaunch parent");
 	return FALSE;
 }
 
 static BOOL selectGameEditFirstRow(struct IOStdReq *io, struct Screen *screen, const char *expected)
 {
 	struct WindowState main;
-	return snapshot(screen, &main) &&
-		click(io, screen, main.left + main.width / 3, nativeFirstRowY(&main)) &&
-		expectTitle(screen, expected);
-}
-
-static BOOL expectGameEditFileText(char *contents, size_t size)
-{
-	FILE *file = fopen("GameLaunchTest:gameslist.csv", "r");
-	if (!file)
+	if (!waitForGameEditMain(screen, &main, NULL))
 		return FALSE;
-	size_t length = fread(contents, 1, size - 1, file);
-	BOOL complete = fgetc(file) == EOF && !ferror(file);
-	fclose(file);
-	contents[length] = '\0';
-	return complete;
+	WORD x = main.left + main.width / 3, y = nativeFirstRowY(&main);
+	if (!click(io, screen, x, y) || !waitForGameEditMain(screen, &main, expected))
+	{
+		printf("FAIL: first game row at %d,%d did not select '%s'\n", x, y, expected);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 static BOOL editInfoFixture(struct IOStdReq *io, struct Screen *screen, BOOL save)
@@ -262,24 +277,41 @@ static BOOL editInfoFixture(struct IOStdReq *io, struct Screen *screen, BOOL sav
 	return waitForGameEditClose(screen, editInfoTitle);
 }
 
+static BOOL waitForGameEditWindow(struct Screen *screen, const char *title, struct WindowState *window)
+{
+	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
+	{
+		if (snapshotWindow(screen, window, title) && windowAcceptsInput(window))
+			return TRUE;
+		Delay(GAME_EDIT_POLL_TICKS);
+	}
+	printf("FAIL: '%s' did not become ready for input\n", title);
+	return FALSE;
+}
+
 static BOOL cancelGameEditPicker(struct IOStdReq *io, struct Screen *screen, int positions[GE_COUNT][2])
 {
-	if (!clickGameEditControl(io, screen, positions, GE_THIRD))
-		return FALSE;
 	const char *title = "Select the slave or the executable file";
-	struct WindowState picker;
-	for (int attempt = 0; !snapshotWindow(screen, &picker, title); attempt++)
+	struct WindowState picker, editor;
+	if (!clickGameEditControl(io, screen, positions, GE_THIRD) ||
+	    !waitForGameEditWindow(screen, title, &picker))
+		return FALSE;
+	if (picker.top + picker.height > screen->Height)
 	{
-		if (attempt == 50)
-		{
-			puts("FAIL: file picker did not open from Game Properties");
+		if (!dragVertically(io, screen, picker.left + picker.width / 2,
+		    picker.top + picker.borderTop / 2, 16 - picker.top) ||
+		    !waitForGameEditWindow(screen, title, &picker))
 			return FALSE;
-		}
-		Delay(4);
 	}
-	Delay(8);
+	/* Capture the visible requester before sending the Cancel click. */
+	if (SystemTagList("GameLaunchTest:snapshot-frame GameLaunchTest:asl-picker.ppm ACTIVE "
+	                   "\"Select the slave or the executable file\" >GameLaunchTest:asl-picker.log", NULL) != 0)
+		return FALSE;
+	printf("Picker was %d,%d %dx%d, border bottom %d, input classes %08lx\n",
+	       picker.left, picker.top, picker.width, picker.height, picker.borderBottom, picker.inputEvents);
 	return click(io, screen, picker.left + picker.width * 8 / 9,
-		picker.top + picker.height - picker.borderBottom - 8) && waitForGameEditClose(screen, title);
+	             picker.top + picker.height - picker.borderBottom - 8) &&
+		waitForGameEditClose(screen, title) && waitForGameEditWindow(screen, editPropertiesTitle, &editor);
 }
 
 static BOOL editPropertiesFixture(struct IOStdReq *io, struct Screen *screen, BOOL save)
@@ -374,7 +406,7 @@ static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 		waitForGameEditClose(screen, "GameLaunch - alpha");
 }
 
-static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
+static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, const char *library)
 {
 	struct WindowState main;
 	struct NativeGeometry geometry;
@@ -390,7 +422,7 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
 	WORD rowX = nativeGameX(&main);
 	/* The old Arcade remains selectable after its only game moved to Adventure. */
 	if (!click(io, screen, genreX, firstGenre + 2 * rowHeight) ||
-	    !expectTitle(screen, "GameLaunch") || !click(io, screen, rowX, y) ||
+	    !waitForGameEditMain(screen, &main, "GameLaunch") || !click(io, screen, rowX, y) ||
 	    !expectStableTitle(screen, "GameLaunch"))
 	{
 		puts("FAIL: the unused Arcade genre did not remain selectable with zero games");
@@ -398,14 +430,17 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
 	}
 	if (!click(io, screen, genreX, firstGenre + 3 * rowHeight) ||
 	    !click(io, screen, nativeHeaderX(&main, 78), nativeHeaderY(&main)) ||
-	    !click(io, screen, rowX, y) || !expectTitle(screen, "GameLaunch - beta"))
+	    !click(io, screen, rowX, y) || !waitForGameEditMain(screen, &main, "GameLaunch - beta"))
 		return FALSE;
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x17, editInfoTitle, positions) ||
 	    !replaceGameEditField(io, screen, positions, GE_FIRST, "beta", "renamed") ||
 	    !clickGameEditControl(io, screen, positions, GE_SAVE) ||
-	    !waitForGameEditClose(screen, editInfoTitle) ||
-	    !expectTitle(screen, "GameLaunch - renamed"))
+	    !waitForGameEditClose(screen, editInfoTitle))
+		return FALSE;
+	if (!captureSmokeList(library, "rename-save", 4))
+		return FALSE;
+	if (!waitForGameEditMain(screen, &main, "GameLaunch - renamed"))
 	{
 		puts("FAIL: Game Information did not reselect the edited game under its genre filter");
 		return FALSE;
@@ -417,59 +452,56 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
 	return TRUE;
 }
 
-static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen)
+static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const char *library)
 {
-	char before[700], after[700];
-	if (!expectTitle(screen, "GameLaunch"))
+	struct WindowState main;
+	if (!waitForNativeList(screen, &main) || !waitForGameEditMain(screen, &main, "GameLaunch") ||
+	    !selectGameEditFirstRow(io, screen, "GameLaunch - alpha"))
 		return FALSE;
-	Delay(30);
-	if (!selectGameEditFirstRow(io, screen, "GameLaunch - alpha"))
-		return FALSE;
-	if (!expectGameEditFileText(before, sizeof(before)) || !editInfoFixture(io, screen, FALSE) ||
-	    !expectGameEditFileText(after, sizeof(after)) || strcmp(before, after) ||
-	    !expectTitle(screen, "GameLaunch - alpha"))
+	if (!editInfoFixture(io, screen, FALSE) || !waitForGameEditMain(screen, &main, "GameLaunch - alpha") ||
+	    !captureSmokeList(library, "info-cancel", 0))
 	{
 		puts("FAIL: cancelling Game Information changed the title or saved list");
 		return FALSE;
 	}
-	if (!editInfoFixture(io, screen, TRUE) || !waitForSavedList("\"edited\"") ||
+	/* The save marker precedes the list rebuild. Hiding alpha clears the title after reattachment. */
+	if (!editInfoFixture(io, screen, TRUE) || !captureSmokeList(library, "info-save", 1) ||
+	    !waitForGameEditMain(screen, &main, "GameLaunch") ||
 	    !selectGameEditFirstRow(io, screen, "GameLaunch - beta"))
 	{
 		puts("FAIL: saving Game Information didn't apply the title and hidden change");
 		return FALSE;
 	}
 	puts("PASS: Game Information Cancel preserves the entry and Save updates it");
-	if (!expectGameEditFileText(before, sizeof(before)) || !editPropertiesFixture(io, screen, FALSE) ||
-	    !expectGameEditFileText(after, sizeof(after)) || strcmp(before, after))
+	if (!editPropertiesFixture(io, screen, FALSE) || !captureSmokeList(library, "properties-cancel", 1))
 	{
 		puts("FAIL: cancelling Game Properties changed the saved list");
 		return FALSE;
 	}
-	if (!editPropertiesFixture(io, screen, TRUE) || !waitForSavedList(editNewPath))
+	if (!editPropertiesFixture(io, screen, TRUE) || !captureSmokeList(library, "properties-save", 2))
 	{
 		puts("FAIL: saving Game Properties didn't update the file path");
 		return FALSE;
 	}
 	puts("PASS: Game Properties opens ASL and saves the new path on confirmation");
-	if (!expectGameEditFileText(before, sizeof(before)) || !addGameEditFixture(io, screen, FALSE) ||
-	    !expectGameEditFileText(after, sizeof(after)) || strcmp(before, after))
+	if (!addGameEditFixture(io, screen, FALSE) || !captureSmokeList(library, "add-cancel", 2))
 	{
 		puts("FAIL: cancelling Add a Game changed the saved list");
 		return FALSE;
 	}
-	if (!addGameEditFixture(io, screen, TRUE) || !waitForSavedList("\"added\"") ||
-	    !expectTitle(screen, "GameLaunch - added"))
+	if (!addGameEditFixture(io, screen, TRUE) || !captureSmokeList(library, "add-save", 3) ||
+	    !waitForGameEditMain(screen, &main, "GameLaunch - added"))
 	{
 		puts("FAIL: Add a Game didn't save the executable and list the new title");
 		return FALSE;
 	}
 	puts("PASS: Add a Game saves the title, executable and genre");
-	if (!verifyEditedGameView(io, screen))
+	if (!verifyEditedGameView(io, screen, library))
 		return FALSE;
-	struct WindowState main;
-	if (!snapshot(screen, &main) || !click(io, screen, main.left + 5, main.top + main.borderTop / 2))
+	if (!waitForGameEditMain(screen, &main, "GameLaunch - renamed") ||
+	    !click(io, screen, main.left + 5, main.top + main.borderTop / 2))
 		return FALSE;
-	return waitForGameEditClose(screen, "GameLaunch - renamed");
+	return waitForGameEditClose(screen, NULL);
 }
 
 static BOOL waitForOpenURL(int index, const char *expected)

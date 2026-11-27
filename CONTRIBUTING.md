@@ -234,6 +234,12 @@ to compare all normalized fields in stored order. The tool also accepts
 `dump INPUT` and `encode INPUT OUTPUT` for fixture checks. Keep `--same-csv`
 when both arms must produce identical CSV bytes.
 
+An encoded `--ready` run requires `--expected-csv KNOWN_GOOD.csv` for the
+final output of the selected workload and preferences. A mixed CSV and
+encoded run also requires `--same-records csv candidate`, using the
+corresponding build names. For a rescan, pass the starting CSV separately
+with `--rescan-fixture`. Encoded runs without `--ready` are diagnostic.
+
 Extended memory sampling begins before shortcut submission and continues
 during the wait for native dispatch. The report includes the sample count
 and each checkpoint's E-clock, signed offset from its timing marker, free
@@ -408,6 +414,35 @@ different fixture cannot qualify this sample, even with the same row count.
 Record the actual staged workload and its CSV hash in the baseline evidence.
 The real-library case requires the actual 203-game records and matching UI
 evidence.
+
+For Stage 3.2 encoded startup, pass `--startup-library ENCODED`,
+`--storage FILENAME DECODER` and either `--expected-csv CONTROL.csv` or
+`--expected-records CONTROL.records`. Use a control prepared independently
+of the encoded fixture. The host checks all fields in stored order before
+boot, then compares the mounted pre-startup and exit copies with that
+control and with the staged bytes.
+Add `--check-live-records` to request a full native list dump after the
+startup timing span closes. The host compares `startup-live.records`
+against the same independent control, including hidden and deleted records,
+and records its SHA-256. Use a mixed-visibility fixture to exercise fields
+outside the attached list. The startup checks without this flag cover
+the saved library and visible UI.
+
+For an encoded real-library launch pair, keep the 203-row CSV in
+`--startup-launch-library` and `--launch-library`. Pass the same
+`--storage FILENAME DECODER --storage-fixture ENCODED` to both commands.
+The encoded fixture must include the dispatch row followed by the 203
+source records in stored order. Use the exact same UI probe executable for
+`--probe` and `--launch-binary`, the same profile, image and save mode,
+and pass the startup run's `report.json` as `--launch-ui-report` to the
+timed command. Keep the sibling `control/` directory with the report.
+The timed run verifies the captured rows, selection, rendered-fallback
+marker, successful completion markers, preferences and fixtures before
+boot. It retains the report and checked files with their SHA-256 hashes.
+The WHDLoad stand-in records the entry timestamp
+before copying the active library. The host verifies the three raw
+snapshots, all decoded fields, WHDLoad arguments and the ENVARC readbacks.
+The separate encoded sample uses `encoded-local-fixture` in the report.
 
 ## Commits and releases
 

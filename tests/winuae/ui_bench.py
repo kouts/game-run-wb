@@ -4,12 +4,16 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
 
 import bench
-from benchmark_rows import attached_rows, saved_list_rows, saved_number, verify_attached_rows, visible_saved_row
+from benchmark_rows import (CSV_LIST, attached_rows, build_csv_record_tool, dump_records, normalized_snapshot,
+                            record_rows, saved_list_name, snapshot_name, verify_attached_rows, verify_csv_framing,
+                            visible_saved_row)
+from build_ui_probe import CODEC_PHASES, CODEC_REPORT, CODEC_SNAPSHOT
 import smoke
 
 
@@ -22,7 +26,7 @@ IMAGE_WORK = ('default-load', 'game-load', 'default-decode', 'game-decode', 'ico
 LIST_WORK = ('list', 'detach-free', 'visit-alloc', 'attach-sort', 'row-alloc')
 DEFAULT_FALLBACK = smoke.ROOT / 'assets/GameLaunch.iff'
 ROOT_PATH = 'SYS:ScanBench/UiLibrary'
-UI_PERF_MAX_ROWS = 3000  # Matches ui-perf-wire-input.h.
+UI_STARTUP_MAX_ROWS = 5000  # Matches ui-perf-wire-input.h.
 PREFERENCES = ('hide_side_panel=0\nhide_screenshots=0\n'
                'screenshot_width=160\nscreenshot_height=128\n'
                'filter_use_enter=0\nstart_with_favorites=0\nsave_stats_on_exit=0\n')
@@ -39,7 +43,7 @@ RUN_SCRIPT = RUN_SETUP + 'Copy SYS:ScanBench/gamelaunch.prefs ENVARC:gamelaunch.
 IF WARN
   Echo FAIL >GameLaunchTest:result.txt
 ELSE
-  Copy SYS:ScanBench/gameslist.csv GameLaunchTest:saved.csv
+  Copy SYS:ScanBench/{filename} GameLaunchTest:{snapshot}
   IF WARN
     Echo FAIL >GameLaunchTest:result.txt
   ELSE
@@ -47,27 +51,61 @@ ELSE
   ENDIF
 ENDIF
 '''
-STARTUP_CHECK = 'GameLaunchTest:native-input ui-startup-files {library} {redirect}GameLaunchTest:startup-files.log\n'
+STARTUP_CHECK = 'GameLaunchTest:native-input ui-startup-files {library}{argument} {redirect}GameLaunchTest:startup-files.log\n'
 STARTUP_PREFS = 'launch.prefs'
+STARTUP_REFERENCE = 'startup-expected.records'
+STARTUP_LIVE = 'startup-live.records'
+STARTUP_LIVE_MARKER = 'UI_STARTUP_RECORDS_CAPTURED'
 LAUNCH_SEARCH = 'sta'  # Matches the native driver's live-search input.
 LAUNCH_UI_MARKER = 'UI_LAUNCH_VERIFIED favourites, live search, fallback and restored list'
+RENDERED_FALLBACK_MARKER = 'UI_LAUNCH_FALLBACK_RENDERED'
+LAUNCH_UI_ROWS = {
+    'startup': 'startup-rows.bin', 'favourites': 'launch-ui-favourites.bin',
+    'quick_search': 'launch-ui-search.bin', 'restored': 'launch-ui-restored.bin',
+}
+LAUNCH_UI_ARTIFACTS = (
+    *LAUNCH_UI_ROWS.values(), 'launch-ui-selection.path', 'ui-driver.log', 'startup-files.log',
+    'result.txt', 'app-rc.txt', STARTUP_PREFS, 'startup-prefs-before', 'startup-prefs-after',
+    CSV_LIST, STARTUP_REFERENCE, 'starting-gameslist.raw', 'startup-before.raw', 'saved.raw',
+    'GameLaunch', *smoke.LAUNCH_BENCH_ASSETS,
+)
 
 
-def expected_startup_rows(path):
-    visible = [row for row in saved_list_rows(path, complete=False) if visible_saved_row(row)]
-    if len(visible) > UI_PERF_MAX_ROWS:
-        raise ValueError(f'{path}: expected at most {UI_PERF_MAX_ROWS} visible rows, found {len(visible)}')
+def expected_startup_rows(path, tool, *, reference=None):
+    records = record_rows(dump_records(tool, path)) if reference is None else reference
+    visible = [row for row in records if visible_saved_row(row)]
+    if len(visible) > UI_STARTUP_MAX_ROWS:
+        raise ValueError(f'{path}: expected at most {UI_STARTUP_MAX_ROWS} visible rows, found {len(visible)}')
     return attached_rows(visible)
 
 
-def stage_startup(folder, fixture, *, launch_library=None, save_on_exit=False):
+def staged_library(folder, filename):
+    return folder / (CSV_LIST if filename == CSV_LIST else 'starting-gameslist.raw')
+
+
+def startup_library_kind(folder, filename):
+    if (folder / STARTUP_PREFS).is_file():
+        return 'launch-csv' if filename == CSV_LIST else 'launch-present'
+    if not staged_library(folder, filename).is_file():
+        return 'empty'
+    return 'csv' if filename == CSV_LIST else 'present'
+
+
+def stage_startup(folder, fixture, tool, *, filename=CSV_LIST, launch_library=None, save_on_exit=False,
+                  reference=None, csv_tool=None, check_live_records=False, codec_phases=False):
+    filename = saved_list_name(filename)
+    staged = staged_library(folder, filename)
     setup = RUN_SETUP
     if launch_library:
         smoke.stage_real_launch_csv(folder, launch_library)
         preferences = smoke.launch_preferences(save_on_exit, real_library=True)
         (folder / STARTUP_PREFS).write_text(preferences, encoding='ascii')
         shutil.copyfile(DEFAULT_FALLBACK, folder / 'GameLaunch.iff')
-        expected, library = expected_startup_rows(folder / 'gameslist.csv'), 'launch-csv'
+        if filename != CSV_LIST:
+            if fixture is None or csv_tool is None:
+                raise ValueError('Encoded launch UI requires a fixture and a CSV control decoder')
+            shutil.copyfile(smoke.ROOT / 'assets/genres', folder / 'genres')
+            reference = dump_records(csv_tool, folder / CSV_LIST)
         setup += '''C:Copy GameLaunchTest:launch.prefs ENVARC:gamelaunch.prefs
 IF NOT WARN
   C:Copy ENVARC:gamelaunch.prefs GameLaunchTest:startup-prefs-before
@@ -77,24 +115,41 @@ IF WARN
   Quit 10
 ENDIF
 '''
-    elif fixture is None:
-        expected, library = [], 'empty'
-    else:
-        staged = folder / 'gameslist.csv'
+    if fixture is not None:
         shutil.copyfile(fixture, staged)
-        expected, library = expected_startup_rows(staged), 'csv'
-    check_before = STARTUP_CHECK.format(library=library, redirect='>')
-    check_after = STARTUP_CHECK.format(library=library, redirect='>>')
+    expected = []
+    if staged.is_file():
+        if filename == CSV_LIST:
+            verify_csv_framing(staged, complete=False, allow_blank=True)
+            expected = expected_startup_rows(staged, tool)
+        else:
+            if reference is None:
+                raise ValueError('Encoded startup requires a complete independent CSV or canonical record control')
+            records = record_rows(reference)
+            smoke.expect_smoke_records(normalized_snapshot(tool, staged)[0], records, 'Encoded startup fixture')
+            (folder / STARTUP_REFERENCE).write_bytes(reference)
+            expected = expected_startup_rows(staged, tool, reference=records)
+    library = startup_library_kind(folder, filename)
+    argument = '' if filename == CSV_LIST else f' {filename}'
+    check_before = STARTUP_CHECK.format(library=library, argument=argument, redirect='>')
+    check_after = STARTUP_CHECK.format(library=library, argument=argument, redirect='>>')
     app_failed = '''IF WARN
   Echo 10 >GameLaunchTest:app-rc.txt
   Quit 10
 ENDIF
 '''
+    if fixture is not None and filename != CSV_LIST:
+        check_before += '''IF WARN
+  Echo FAIL >GameLaunchTest:result.txt
+  Quit 10
+ENDIF
+''' + f'Copy SYS:ScanBench/{filename} GameLaunchTest:startup-before.raw\n'
+    mode = 'ui-startup-launch' if launch_library else ('ui-startup-records' if check_live_records else 'ui-startup')
     run = setup + check_before + '''IF WARN
   Echo FAIL >GameLaunchTest:result.txt
   Quit 10
 ENDIF
-''' + RUN_DRIVER.format(mode='ui-startup-launch' if launch_library else 'ui-startup', rows=len(expected)) + '''IF WARN
+''' + RUN_DRIVER.format(mode=mode, rows=len(expected)) + '''IF WARN
   Echo FAIL >GameLaunchTest:result.txt
 ELSE
   Echo PASS >GameLaunchTest:result.txt
@@ -102,8 +157,11 @@ ENDIF
 '''
     launch = bench.LAUNCH_APP.removesuffix('Echo "$RC" >GameLaunchTest:app-rc.txt\n')
     launch += app_failed + check_after + app_failed
-    if (folder / 'gameslist.csv').is_file():
-        launch += 'Copy SYS:ScanBench/gameslist.csv GameLaunchTest:saved.csv\n' + app_failed
+    if staged.is_file():
+        launch += f'Copy SYS:ScanBench/{filename} GameLaunchTest:{snapshot_name("saved", filename)}\n' + app_failed
+    if codec_phases and staged.is_file():
+        launch += (f'C:Copy SYS:ScanBench/{CODEC_SNAPSHOT} GameLaunchTest:{CODEC_SNAPSHOT}\n'
+                   + app_failed)
     if launch_library:
         launch += 'C:Copy ENVARC:gamelaunch.prefs GameLaunchTest:startup-prefs-after\n' + app_failed
     launch += 'Echo 0 >GameLaunchTest:app-rc.txt\n'
@@ -112,25 +170,29 @@ ENDIF
     return expected
 
 
-def prepare_startup_image(source, disk, binary, folder, startup, *, image_digest=None):
+def prepare_startup_image(source, disk, binary, folder, startup, *, image_digest=None, filename=CSV_LIST):
     bench.copy_image(source, disk, image_digest)
     bench.install_startup(disk, startup)
+    genres = folder / 'genres' if startup_library_kind(folder, filename) == 'launch-present' else (
+        smoke.ROOT / 'assets/genres')
     commands = [
         'makedir', 'ScanBench', '+',
         'write', str(binary), 'ScanBench/GameLaunch', '+',
-        'write', str(smoke.ROOT / 'assets/genres'), 'ScanBench/genres',
+        'write', str(genres), 'ScanBench/genres',
     ]
-    for name in ('gameslist.csv', 'GameLaunch.iff'):
-        path = folder / name
-        if path.is_file():
-            commands.extend(('+', 'write', str(path), f'ScanBench/{name}'))
+    staged = staged_library(folder, filename)
+    if staged.is_file():
+        commands.extend(('+', 'write', str(staged), f'ScanBench/{filename}'))
+    fallback = folder / 'GameLaunch.iff'
+    if fallback.is_file():
+        commands.extend(('+', 'write', str(fallback), 'ScanBench/GameLaunch.iff'))
     smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
 
 
 def write_fixture(folder, rows, fallback=DEFAULT_FALLBACK):
     if rows not in (1000, 3000):
         raise ValueError('Expected a fixed 1,000- or 3,000-row fixture')
-    with (folder / 'gameslist.csv').open('w', encoding='ascii', newline='\n') as output:
+    with (folder / CSV_LIST).open('w', encoding='ascii', newline='\n') as output:
         for i in range(1, rows + 1):
             group = 'Alpha' if i <= rows // 4 else 'Alpine' if i <= rows // 2 else 'Zulu'
             title = f'{group} {i:04d}'
@@ -148,10 +210,17 @@ def write_fixture(folder, rows, fallback=DEFAULT_FALLBACK):
     shutil.copyfile(smoke.ROOT / 'assets/GameLaunch.info', folder / 'UiLibrary/0003/Run.info')
 
 
-def install_fixture(disk, folder):
+def stage_warm_library(folder, fixture, tool, csv_tool, *, filename):
+    staged = staged_library(folder, filename)
+    shutil.copyfile(fixture, staged)
+    if dump_records(tool, staged) != dump_records(csv_tool, folder / CSV_LIST):
+        raise ValueError('Warm fixture does not decode to the generated CSV reference records')
+
+
+def install_fixture(disk, folder, *, filename=CSV_LIST):
     guest = 'ScanBench'
     commands = [
-        'write', str(folder / 'gameslist.csv'), f'{guest}/gameslist.csv', '+',
+        'write', str(staged_library(folder, filename)), f'{guest}/{filename}', '+',
         'write', str(folder / 'GameLaunch.iff'), f'{guest}/GameLaunch.iff', '+',
         'makedir', f'{guest}/UiLibrary',
     ]
@@ -229,49 +298,81 @@ def read_measurements(path, *, require_memory=False, startup_only=False):
     return dict(frequency=frequency, stages=stages)
 
 
-def verify_startup(folder, expected):
-    rows = len(expected)
+def verify_ui_snapshots(folder, tool, filename, workload, *, reference=None, staged_digest=None):
+    staged = staged_library(folder, filename)
+    saved = folder / snapshot_name('saved', filename)
+    if not staged.is_file() and reference is None:
+        if saved.exists():
+            raise RuntimeError('Empty startup produced a saved game list')
+        return {}
+    if reference is not None:
+        records = record_rows(reference)
+        for path in (staged, folder / 'startup-before.raw', saved):
+            if not path.is_file() or bench.sha256(path) != staged_digest:
+                raise RuntimeError(f'{workload}: {path.name} changed the staged library bytes')
+            smoke.expect_smoke_records(normalized_snapshot(tool, path)[0], records, path.name)
+        return dict(saved_list_sha256=staged_digest, startup_before_sha256=staged_digest,
+                    records_sha256=hashlib.sha256(reference).hexdigest())
+    if not saved.is_file() or bench.sha256(staged) != bench.sha256(saved):
+        raise RuntimeError(f'{workload} changed the saved game list')
+    _, initial_digest = normalized_snapshot(tool, staged)
+    _, saved_digest = normalized_snapshot(tool, saved)
+    if initial_digest != saved_digest:
+        raise RuntimeError(f'{workload} changed the decoded saved records')
+    return dict(saved_list_sha256=bench.sha256(saved), records_sha256=saved_digest)
+
+
+def verify_startup_markers(folder, rows, library):
     driver_log = (folder / 'ui-driver.log').read_text(encoding='ascii').splitlines()
-    if f'UI_STARTUP_VERIFIED {rows} rows, empty selection' not in driver_log:
+    if driver_log.count(f'UI_STARTUP_VERIFIED {rows} rows, empty selection') != 1:
         raise RuntimeError('Guest did not verify startup rows and empty selection')
-    staged = folder / 'gameslist.csv'
-    has_csv = staged.is_file()
-    prefs = folder / STARTUP_PREFS
-    library = 'launch-csv' if prefs.is_file() else 'csv' if has_csv else 'empty'
     checks = (folder / 'startup-files.log').read_text(encoding='ascii').splitlines()
     if checks.count(f'UI_STARTUP_FILES_VERIFIED {library}') != 2:
         raise RuntimeError('Guest did not verify the startup files before launch and after exit')
-    if library == 'launch-csv':
+    return driver_log
+
+
+def verify_startup(folder, expected, tool, *, filename=CSV_LIST, reference=None, staged_digest=None,
+                   save_on_exit=None, check_live_records=False):
+    library = startup_library_kind(folder, filename)
+    driver_log = verify_startup_markers(folder, len(expected), library)
+    if filename != CSV_LIST and staged_library(folder, filename).is_file() and reference is None:
+        raise ValueError('Missing independent encoded startup reference')
+    hashes = verify_ui_snapshots(folder, tool, filename, 'Startup', reference=reference,
+                                 staged_digest=staged_digest)
+    if library in ('launch-csv', 'launch-present'):
+        prefs = (folder / STARTUP_PREFS).read_bytes()
+        if save_on_exit is not None and prefs != smoke.launch_preferences(save_on_exit, real_library=True).encode('ascii'):
+            raise RuntimeError('The staged launch UI preferences changed during the run')
         for moment in ('before', 'after'):
-            if (folder / f'startup-prefs-{moment}').read_bytes() != prefs.read_bytes():
+            if (folder / f'startup-prefs-{moment}').read_bytes() != prefs:
                 raise RuntimeError(f'Guest startup preferences did not match {moment} the run')
-    saved = folder / 'saved.csv'
-    if has_csv and (not saved.is_file() or staged.read_bytes() != saved.read_bytes()):
-        raise RuntimeError('Startup changed the saved game list')
-    if not has_csv and saved.exists():
-        raise RuntimeError('Empty startup produced a saved game list')
-    if library == 'launch-csv':
-        return verify_launch_ui(folder, expected, driver_log)
+        records = record_rows(reference if reference is not None else (folder / 'gameslist.records').read_bytes())
+        hashes['ui_correctness'] = verify_launch_ui(folder, expected, records, driver_log, filename=filename)
+        return hashes
     verify_attached_rows(folder / 'startup-rows.bin', expected)
+    if check_live_records:
+        live = folder / STARTUP_LIVE
+        if driver_log.count(STARTUP_LIVE_MARKER) != 1 or not live.is_file():
+            raise RuntimeError('Guest did not capture the live startup records')
+        smoke.expect_smoke_records(smoke.read_smoke_records(live), record_rows(reference), live.name)
+        hashes['live_records_sha256'] = bench.sha256(live)
+    return hashes
 
 
-def verify_launch_ui(folder, expected, driver_log):
+def verify_launch_ui(folder, expected, records, driver_log, *, filename=CSV_LIST):
     if driver_log.count(LAUNCH_UI_MARKER) != 1:
         raise RuntimeError('Guest did not verify the real launch library interactions')
-    staged = saved_list_rows(folder / 'gameslist.csv')
-    favourites = attached_rows(row for row in staged if visible_saved_row(row) and saved_number(row[4]))
+    if filename != CSV_LIST and driver_log.count(RENDERED_FALLBACK_MARKER) != 1:
+        raise RuntimeError('Guest did not verify the rendered launch fallback')
+    favourites = attached_rows(row for row in records if visible_saved_row(row) and row[4])
     search = [row for row in expected if LAUNCH_SEARCH.encode('ascii') in row[1].lower()]
     evidence = {}
-    for stage, filename, rows in (
-        ('startup', 'startup-rows.bin', expected),
-        ('favourites', 'launch-ui-favourites.bin', favourites),
-        ('quick_search', 'launch-ui-search.bin', search),
-        ('restored', 'launch-ui-restored.bin', expected),
-    ):
-        path = folder / filename
+    for (stage, capture), rows in zip(LAUNCH_UI_ROWS.items(), (expected, favourites, search, expected)):
+        path = folder / capture
         verify_attached_rows(path, rows)
         evidence[stage] = dict(rows=len(rows), selection='empty', preview='none',
-                               capture=filename, capture_sha256=bench.sha256(path))
+                               capture=capture, capture_sha256=bench.sha256(path))
     evidence['quick_search']['query'] = LAUNCH_SEARCH
     target, title = f'{smoke.LAUNCH_DRAWER}/{smoke.LAUNCH_TARGETS["whdload"]}', smoke.REAL_LAUNCH_TITLE
     selection = folder / 'launch-ui-selection.path'
@@ -279,10 +380,109 @@ def verify_launch_ui(folder, expected, driver_log):
         raise RuntimeError('Guest did not capture the dispatch path with a rendered fallback')
     evidence['selection'] = dict(path=target, title=title, index=0, preview='fallback', rendered=True,
                                  capture=selection.name, capture_sha256=bench.sha256(selection))
-    evidence['persisted'] = dict(csv_sha256=bench.sha256(folder / 'saved.csv'),
-                                 prefs_before_sha256=bench.sha256(folder / 'startup-prefs-before'),
-                                 prefs_after_sha256=bench.sha256(folder / 'startup-prefs-after'))
+    raw_hash_key = 'csv_sha256' if filename == CSV_LIST else 'raw_sha256'
+    evidence['persisted'] = {
+        raw_hash_key: bench.sha256(folder / snapshot_name('saved', filename)),
+        'prefs_before_sha256': bench.sha256(folder / 'startup-prefs-before'),
+        'prefs_after_sha256': bench.sha256(folder / 'startup-prefs-after'),
+    }
     return evidence
+
+
+def launch_ui_artifact_digests(folder):
+    for name in LAUNCH_UI_ARTIFACTS:
+        if not (folder / name).is_file():
+            raise ValueError(f'Paired launch UI is missing {name} in {folder}')
+    return {name: bench.sha256(folder / name) for name in LAUNCH_UI_ARTIFACTS}
+
+
+CODEC_FILENAMES = {
+    'inline-csv': CSV_LIST, 'compact-csv': CSV_LIST,
+    'compact-tsv': 'gameslist.tsv', 'compact-binary': 'gameslist.bin',
+}
+
+
+def verify_codec_phases(shared, codec, filename, tool, report):
+    path = shared / CODEC_REPORT
+    snapshot = shared / CODEC_SNAPSHOT
+    if codec is None:
+        if path.exists() or snapshot.exists():
+            raise ValueError('Codec probe requires --codec-phases')
+        return None
+
+    staged = staged_library(shared, filename)
+    present = staged.is_file()
+    if snapshot.is_file() != present:
+        raise ValueError('Scratch codec snapshot presence differs from the startup fixture')
+    count = 0
+    snapshot_report = None
+    if present:
+        control = record_rows(dump_records(tool, staged))
+        actual = dump_records(tool, snapshot)
+        count = len(control)
+        smoke.expect_smoke_records(record_rows(actual), control, snapshot.name)
+        snapshot_report = dict(bytes=snapshot.stat().st_size, sha256=bench.sha256(snapshot),
+                               records_sha256=hashlib.sha256(actual).hexdigest())
+
+    records = path.read_text(encoding='ascii').splitlines()
+    frequency = report['frequency']
+    if (len(records) != len(CODEC_PHASES) + 1 or
+            records[0].split() != ['codec-phases-v1', codec, str(frequency)]):
+        raise ValueError('Invalid codec phase report, codec variant or EClock frequency')
+    phases = {}
+    for name, line in zip(CODEC_PHASES, records[1:]):
+        fields = line.split()
+        if (len(fields) != 3 or fields[0] != name or
+                any(not value.isdecimal() or len(value) > 10 for value in fields[1:])):
+            raise ValueError(f'Invalid codec phase line {line!r}')
+        ticks, calls = map(int, fields[1:])
+        if max(ticks, calls) > 0xffffffff or (ticks and not calls):
+            raise ValueError(f'Invalid codec phase counts for {name}')
+        phases[name] = dict(ticks=ticks, calls=calls, seconds=ticks / frequency)
+
+    binary = codec == 'compact-binary'
+    tsv = codec == 'compact-tsv'
+    expect = {
+        'read-codec': 1, 'read-build': count, 'read-publish': int(tsv or binary),
+        'read-decode': 2 * count if codec == 'compact-csv' else count,
+        'read-crc': 1 + count + bool(count) if binary else 0,
+        'write-codec': 1, 'write-pool': int(binary), 'write-encode': count, 'write-finish': 1,
+    }
+    if binary:
+        expect.update({'read-stdio': 3 + count + bool(count), 'read-frame': 2 + bool(count),
+                       'read-alloc': int(bool(count)), 'write-crc': phases['write-stdio']['calls'] - 1})
+    else:
+        expect.update({'write-crc': 0, 'write-stdio': count + int(tsv)})
+        if not tsv:
+            expect['read-alloc'] = 2
+    if not present:
+        expect = dict.fromkeys(CODEC_PHASES, 0)
+    for name, calls in expect.items():
+        if phases[name]['calls'] != calls:
+            raise ValueError(f'Expected {calls} {name} calls, saw {phases[name]["calls"]}')
+    if present:
+        minimum = {
+            'read-stdio': 2 if tsv else count + 1,
+            'read-frame': count + int(tsv) if not binary else 2,
+            'read-alloc': int(bool(count)) if tsv else 0,
+            'write-stdio': count + 2 + bool(count) if binary else count,
+        }
+        for name, calls in minimum.items():
+            if phases[name]['calls'] < calls:
+                raise ValueError(f'Expected at least {calls} {name} calls, saw {phases[name]["calls"]}')
+        if tsv and not count and phases['read-alloc']['calls']:
+            raise ValueError('Empty TSV unexpectedly allocated backing')
+
+    for operation in ('read', 'write'):
+        total = phases[f'{operation}-codec']['ticks']
+        subtotal = sum(phases[name]['ticks'] for name in CODEC_PHASES
+                       if name.startswith(operation + '-') and name not in ('read-codec', 'write-codec', 'write-finish'))
+        if subtotal > total:
+            raise ValueError(f'Summed {operation} subphases exceed the codec span')
+    if phases['read-codec']['ticks'] > report['stages']['startup']['phases']['csv-load']['ticks']:
+        raise ValueError('Codec load exceeded the saved-list load span')
+    return dict(codec=codec, frequency=frequency, stored_rows=count, phases=phases, snapshot=snapshot_report,
+                report_sha256=bench.sha256(path))
 
 
 def main():
@@ -292,6 +492,8 @@ def main():
     parser.add_argument('--probe', required=True, type=Path, help='instrumented GameLaunch binary')
     parser.add_argument('--no-memory-sampling', action='store_true',
                         help='require a probe built with --no-memory-sampling')
+    parser.add_argument('--codec-phases', choices=CODEC_FILENAMES,
+                        help='require and verify the named codec diagnostic probe on a startup fixture')
     bench.add_machine_argument(parser)
     parser.add_argument('--driver', type=Path, help='prebuilt native-input')
     workloads = parser.add_mutually_exclusive_group(required=True)
@@ -299,12 +501,25 @@ def main():
     workloads.add_argument('--startup-empty', action='store_true',
                            help='measure startup with no saved list or preferences')
     workloads.add_argument('--startup-csv', type=Path,
-                           help=f'measure startup with a saved CSV of up to {UI_PERF_MAX_ROWS} visible rows '
+                           help=f'measure startup with a saved CSV of up to {UI_STARTUP_MAX_ROWS} visible rows '
                                 'and default preferences')
+    workloads.add_argument('--startup-library', type=Path,
+                           help=f'measure startup with an encoded candidate library up to {UI_STARTUP_MAX_ROWS} visible rows')
     workloads.add_argument('--startup-launch-library', type=Path,
                            help='measure startup and verify UI with the real 203 records and dispatch row')
     parser.add_argument('--save-stats-on-exit', action='store_true',
                         help='use deferred stats preferences for --startup-launch-library')
+    parser.add_argument('--storage', nargs=2, metavar=('FILENAME', 'TOOL'),
+                        help='use this candidate saved-list filename and host record tool')
+    startup_control = parser.add_mutually_exclusive_group()
+    startup_control.add_argument('--expected-csv', type=Path, help='independent CSV control for --startup-library')
+    startup_control.add_argument('--expected-records', type=Path,
+                                 help='independent canonical record dump for --startup-library')
+    parser.add_argument('--storage-fixture', type=Path, help='encoded counterpart of --startup-launch-library')
+    parser.add_argument('--check-live-records', action='store_true',
+                        help='capture and verify the live list after --startup-library reaches ready')
+    parser.add_argument('--warm-fixture', type=Path, help='candidate encoding of the selected --rows fixture')
+    parser.add_argument('--record-tool', type=Path, help='host CSV library-records executable (built by default)')
     parser.add_argument('--fallback', type=Path,
                         help='fallback preview IFF, such as the baseline bytes for a layout-only comparison')
     parser.add_argument('--check-raster', action='store_true', help='check rendered list states after timing')
@@ -315,9 +530,39 @@ def main():
     startup_only = args.rows is None
     if startup_only and (args.fallback or args.check_raster):
         parser.error('--fallback and --check-raster require --rows')
+    filename = CSV_LIST
+    if args.storage:
+        try:
+            filename = saved_list_name(args.storage[0])
+        except ValueError as error:
+            parser.error(str(error))
+        if filename == CSV_LIST or args.startup_csv:
+            parser.error('--storage needs a distinct filename and cannot use a CSV startup workload')
+        decoder = Path(args.storage[1])
+        if not decoder.is_file() or not os.access(decoder, os.X_OK):
+            parser.error('--storage requires an executable host decoder')
+    if args.codec_phases and (not startup_only or args.startup_launch_library or
+                             filename != CODEC_FILENAMES[args.codec_phases]):
+        parser.error('--codec-phases requires --startup-empty or a matching --startup-csv/--startup-library')
+    if args.startup_library and not args.storage:
+        parser.error('--startup-library requires --storage')
+    if args.check_live_records and not args.startup_library:
+        parser.error('--check-live-records requires --startup-library')
+    control = args.expected_records or args.expected_csv
+    if bool(control) != bool(args.startup_library) or (control and not control.is_file()):
+        parser.error('--startup-library requires an existing --expected-csv or --expected-records control')
+    if control and (not args.startup_library.is_file() or control.samefile(args.startup_library)):
+        parser.error('--startup-library and its independent control must be separate existing files')
+    if bool(args.storage_fixture) != bool(args.storage and args.startup_launch_library):
+        parser.error('--storage-fixture is required for encoded --startup-launch-library with --storage')
+    if args.storage_fixture and not args.storage_fixture.is_file():
+        parser.error('--storage-fixture must be an existing encoded library')
+    if bool(args.warm_fixture) != bool(args.storage and not startup_only):
+        parser.error('--warm-fixture is required for candidate warm runs and requires --rows and --storage')
     if args.save_stats_on_exit and not args.startup_launch_library:
         parser.error('--save-stats-on-exit requires --startup-launch-library')
     template_bytes = args.profile.read_bytes()
+    source_profile_digest = hashlib.sha256(template_bytes).hexdigest()
     template = template_bytes.decode('cp1252')
     if args.startup_launch_library:
         template = smoke.render_launch_profile(template, '@DISK@', '@CONTROL@', args.machine)
@@ -335,15 +580,32 @@ def main():
         shutil.copyfile(args.probe, probe)
         binary = smoke.launch_binary_record(probe, args.machine)
         binary_cpu = binary['cpu']
+    csv_tool = args.record_tool or output / 'library-records'
+    if not args.record_tool and (not args.storage or args.warm_fixture or args.expected_csv or args.storage_fixture):
+        build_csv_record_tool(csv_tool)
+    tool = Path(args.storage[1]) if args.storage else csv_tool
+    tool_digest = bench.sha256(tool)
+    startup_fixture = args.startup_library or args.startup_csv or args.storage_fixture
+    reference = staged_digest = None
     if startup_only:
-        expected = stage_startup(shared, args.startup_csv, launch_library=args.startup_launch_library,
-                                 save_on_exit=args.save_stats_on_exit)
+        if control:
+            reference = dump_records(csv_tool, control) if args.expected_csv else control.read_bytes()
+        expected = stage_startup(shared, startup_fixture, tool, filename=filename,
+                                 launch_library=args.startup_launch_library, save_on_exit=args.save_stats_on_exit,
+                                 reference=reference, csv_tool=csv_tool, check_live_records=args.check_live_records,
+                                 codec_phases=bool(args.codec_phases))
+        if args.storage and startup_fixture:
+            reference = (shared / STARTUP_REFERENCE).read_bytes()
+            staged_digest = bench.sha256(staged_library(shared, filename))
         rows = len(expected)
     else:
         rows = args.rows
         write_fixture(shared, rows, args.fallback or DEFAULT_FALLBACK)
+        if args.warm_fixture:
+            stage_warm_library(shared, args.warm_fixture, tool, csv_tool, filename=filename)
         mode = 'ui-perf-raster' if args.check_raster else 'ui-perf'
-        (shared / 'run').write_text(RUN_SCRIPT.format(rows=rows, mode=mode), encoding='ascii')
+        script = RUN_SCRIPT.format(rows=rows, mode=mode, filename=filename, snapshot=snapshot_name('saved', filename))
+        (shared / 'run').write_text(script, encoding='ascii')
         (shared / 'launch-app').write_text(bench.LAUNCH_APP, encoding='ascii')
     if args.driver:
         shutil.copyfile(args.driver, shared / 'native-input')
@@ -353,11 +615,11 @@ def main():
     with bench.disposable_disk(disk, args.keep_artifacts) as guest:
         if startup_only:
             prepare_startup_image(args.image, disk, probe, shared, output / 'startup-sequence',
-                                  image_digest=image_digest)
+                                  image_digest=image_digest, filename=filename)
         else:
             bench.prepare_image(args.image, disk, args.probe, shared, output / 'startup-sequence',
                                 image_digest=image_digest)
-            install_fixture(disk, shared)
+            install_fixture(disk, shared, filename=filename)
         with smoke.runner_lock():
             if smoke.winuae_is_running():
                 raise RuntimeError('Another process owns WinUAE')
@@ -366,35 +628,54 @@ def main():
     bench.verify_volumes(shared)
     assets = ('run', 'launch-app', 'native-input')
     if startup_only:
-        ui_correctness = verify_startup(shared, expected)
-        has_csv = (shared / 'gameslist.csv').is_file()
+        details = verify_startup(shared, expected, tool, filename=filename, reference=reference,
+                                 staged_digest=staged_digest, save_on_exit=args.save_stats_on_exit,
+                                 check_live_records=args.check_live_records)
         if args.startup_launch_library:
+            if bench.sha256(probe) != binary['sha256']:
+                raise RuntimeError('The staged launch UI binary changed during the run')
             workload = smoke.real_launch_workload(shared)
-            details = dict(workload=workload['id'], launch_workload=workload, app_revision=binary['revision'],
-                           save_stats_on_exit=args.save_stats_on_exit, ui_correctness=ui_correctness)
+            details.update(workload=workload['id'], launch_workload=workload, app_revision=binary['revision'],
+                           save_stats_on_exit=args.save_stats_on_exit)
             assets += (STARTUP_PREFS, 'GameLaunch.iff')
+            if args.storage:
+                details['ui_artifact_sha256'] = launch_ui_artifact_digests(shared)
         else:
-            details = dict(workload='startup-csv' if has_csv else 'startup-empty')
-        if has_csv:
-            assets += ('gameslist.csv',)
+            details['workload'] = 'startup-library' if args.startup_library else (
+                'startup-csv' if args.startup_csv else 'startup-empty')
     else:
-        details = verify_warm(shared, rows, args.check_raster)
-        assets += ('gameslist.csv', 'gamelaunch.prefs', 'repos.prefs', 'GameLaunch.iff',
+        details = verify_warm(shared, rows, args.check_raster, tool, filename=filename)
+        assets += (CSV_LIST, 'gamelaunch.prefs', 'repos.prefs', 'GameLaunch.iff',
                    'UiLibrary/0002/GameLaunch.iff', 'UiLibrary/0003/Run.info')
+    staged = staged_library(shared, filename).name
+    if (shared / staged).is_file() and staged not in assets:
+        assets += (staged,)
+    if reference is not None:
+        if (shared / STARTUP_REFERENCE).read_bytes() != reference:
+            raise RuntimeError('The staged startup record control changed during the run')
+        assets += (STARTUP_REFERENCE,)
     if bench.sha256(args.image) != image_digest:
         raise RuntimeError('Source IDE image bytes changed during the run')
+    if bench.sha256(tool) != tool_digest:
+        raise RuntimeError('Record tool changed during the run')
     report = read_measurements(shared / 'ui-perf.txt', require_memory=not args.no_memory_sampling,
                                startup_only=startup_only)
     if args.no_memory_sampling and any('memory_low_water' in stage for stage in report['stages'].values()):
         raise RuntimeError('The probe was built with memory sampling enabled')
+    codec_phases = verify_codec_phases(shared, args.codec_phases, filename, tool, report)
+    if codec_phases is not None:
+        report['codec_phases'] = codec_phases
     memory = report['stages']['startup']['memory']
     bench.verify_guest_memory(args.machine, memory['chip_before'], memory['fast_before'])
     fixture_digests = {name: bench.sha256(shared / name) for name in assets}
-    fixture_digests['genres'] = bench.sha256(smoke.ROOT / 'assets/genres')
+    fixture_digests['genres'] = (details['ui_artifact_sha256']['genres'] if 'ui_artifact_sha256' in details else
+                                 bench.sha256(smoke.ROOT / 'assets/genres'))
     report.update(rows=rows, memory_sampling=not args.no_memory_sampling,
                   machine=bench.machine_record(template, args.machine),
                   binary_cpu=binary_cpu, binary_sha256=bench.sha256(probe), image_sha256=image_digest,
                   profile_sha256=hashlib.sha256(template_bytes).hexdigest(), emulator_sha256=bench.emulator_hash(),
+                  source_profile_sha256=source_profile_digest,
+                  saved_list_filename=filename, record_tool_sha256=tool_digest,
                   fixture_sha256=fixture_digests,
                   versions=(shared / 'versions.txt').read_text(encoding='latin-1').strip(), **details)
     (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='ascii')
@@ -405,10 +686,10 @@ def main():
         if args.startup_launch_library:
             print('PASS: real library Favourites, live search, dispatch fallback, restored rows and saved bytes')
     else:
-        print('PASS: exact UI rows, selection, previews and saved CSV; see report.json')
+        print('PASS: exact UI rows, selection, previews and saved library; see report.json')
 
 
-def verify_warm(shared, rows, check_raster):
+def verify_warm(shared, rows, check_raster, tool, *, filename=CSV_LIST):
     expected = (f'UI_VERIFIED {rows} exact row IDs, empty selection after rebuilds, 12 timed moves, '
                 'stable compact crossing')
     driver_log = (shared / 'ui-driver.log').read_text(encoding='ascii').splitlines()
@@ -416,12 +697,13 @@ def verify_warm(shared, rows, check_raster):
         raise RuntimeError('Guest did not verify the row and selection invariants')
     if check_raster and 'UI_RASTER_VERIFIED zero, one and scrolled-to-filter reset' not in driver_log:
         raise RuntimeError('Guest did not verify the raster changes')
-    if (shared / 'gameslist.csv').read_bytes() != (shared / 'saved.csv').read_bytes():
-        raise RuntimeError('Warm measurement changed the saved game list')
+    if not staged_library(shared, filename).is_file():
+        raise RuntimeError('Missing the staged warm fixture')
+    hashes = verify_ui_snapshots(shared, tool, filename, 'Warm measurement')
     focus = [line.split()[1] for line in driver_log if line.startswith('UI_LAYOUT_FOCUS ')]
     if focus not in (['kept'], ['lost']):
         raise RuntimeError('Guest did not report search focus after the compact crossing')
-    return dict(layout_search_focus=focus[0])
+    return dict(layout_search_focus=focus[0], **hashes)
 
 
 if __name__ == '__main__':

@@ -18,7 +18,7 @@ FIXTURES = {
     'sort': 'sort', 'favourites': 'favourites', 'play-history': 'play-history',
     'game-edit': 'game-edit', 'desktop': 'game-edit', 'game-information': 'game-edit',
     'hidden-genres': 'game-edit',
-    'skipped-rows': 'skipped-rows',
+    'skipped-rows': 'skipped-rows', 'rejected-snapshot': 'game-edit',
     'real-icon': 'real-icon', 'real-whdload': 'real-icon', 'preview': 'preview',
     'joystick': 'joystick', 'joystick-autosense': 'joystick',
     **ROW_FIXTURES, 'search-suite': 'search',
@@ -42,8 +42,9 @@ class GuestPlan:
     verification: str
     fixture_from: int | None = None
 
-    def with_fixture(self, fixture):
-        return replace(self, options=Namespace(**{**vars(self.options), 'fixture': fixture}))
+    def with_fixture(self, fixture, records):
+        key = 'storage_fixture' if getattr(self.options, 'storage', None) else 'fixture'
+        return replace(self, options=Namespace(**{**vars(self.options), key: fixture, 'fixture_records': records}))
 
 
 def plan_guest(options, **overrides):
@@ -59,6 +60,9 @@ def plan_guest(options, **overrides):
             mode += ('workbench-start',)
     elif args.workflow:
         mode = (args.workflow,)
+        if getattr(args, 'storage', None) and args.workflow in (
+                'game-edit', 'edit-reopen', 'real-repositories', 'skipped-rows', 'rejected-snapshot'):
+            mode += (args.storage[0],)
         if args.workflow == 'skipped-rows' and args.save_stats_on_exit:
             mode += ('save-on-exit',)
     elif args.packaged:
@@ -68,9 +72,13 @@ def plan_guest(options, **overrides):
             ('scan', args.scan), ('close', args.close_gadget), ('sort', args.sort),
             ('favourites', args.favourites), ('play-history', args.play_history), ('hidden', args.hidden),
         ) if enabled), ())
+        if args.recover_save:
+            mode += (args.storage[0] if args.storage else 'gameslist.csv',)
 
-    build = BuildInput('native', 'release-native' if args.packaged else 'GameLaunch.native',
-                       args.archive if args.packaged else None)
+    target = 'release-native' if args.packaged else 'GameLaunch.native'
+    if getattr(args, 'native_cpu', None) == '68000':
+        target = 'build/GameLaunch.000'
+    build = BuildInput('native', target, args.archive if args.packaged else None)
     if args.time_launch:
         build = BuildInput('native', binary=args.launch_binary)
     name = args.workflow or args.launch or (mode[0] if mode else 'window')

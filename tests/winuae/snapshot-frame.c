@@ -36,6 +36,7 @@ static BOOL writeSnapshot(struct Screen *screen, const char *title, const char *
 	LONG bottom = top + windowHeight;
 	LONG pitch, width, height, depth, colors;
 	UBYTE *pixels = NULL;
+	UBYTE *rgbRow = NULL;
 	ULONG *palette = NULL;
 	struct RastPort temporary;
 	BOOL hasTemporary = FALSE;
@@ -82,20 +83,27 @@ static BOOL writeSnapshot(struct Screen *screen, const char *title, const char *
 		screen->Font ? (int)screen->Font->ta_YSize : 0, width, height) < 0)
 		goto done;
 
+	size_t rowSize = (size_t)width * 3;
+	rgbRow = AllocVec(rowSize, MEMF_PUBLIC);
+	if (!rgbRow)
+		goto done;
+
 	for (LONG y = 0; y < height; y++)
 	{
+		const UBYTE *indices = pixels + y * pitch;
+		UBYTE *rgb = rgbRow;
 		for (LONG x = 0; x < width; x++)
 		{
-			ULONG pen = pixels[y * pitch + x];
-			UBYTE rgb[3];
+			ULONG pen = indices[x];
 			if (pen >= (ULONG)colors)
 				goto done;
-			rgb[0] = (UBYTE)(palette[pen * 3] >> 24);
-			rgb[1] = (UBYTE)(palette[pen * 3 + 1] >> 24);
-			rgb[2] = (UBYTE)(palette[pen * 3 + 2] >> 24);
-			if (fwrite(rgb, sizeof(rgb), 1, output) != 1)
-				goto done;
+			const ULONG *entry = palette + pen * 3;
+			*rgb++ = (UBYTE)(entry[0] >> 24);
+			*rgb++ = (UBYTE)(entry[1] >> 24);
+			*rgb++ = (UBYTE)(entry[2] >> 24);
 		}
+		if (fwrite(rgbRow, 1, rowSize, output) != rowSize)
+			goto done;
 	}
 	success = TRUE;
 
@@ -107,6 +115,7 @@ done:
 		WaitBlit();
 		FreeBitMap(temporary.BitMap);
 	}
+	if (rgbRow) FreeVec(rgbRow);
 	if (palette) FreeVec(palette);
 	if (pixels) FreeVec(pixels);
 	return success;
@@ -115,9 +124,12 @@ done:
 int main(int argc, char **argv)
 {
 	const char *output = argc > 1 ? argv[1] : "GameLaunchTest:gamelaunch-window.ppm";
+	BOOL active = argc >= 3 && !strcmp(argv[2], "ACTIVE");
+	const char *expectedTitle = active && argc == 4 ? argv[3] : NULL;
 	struct Screen *screen = NULL;
 	struct Window *window = NULL;
-	char title[256];
+	char title[256], fontName[128] = "";
+	UWORD fontSize = 0;
 	LONG left = 0, top = 0, width = 0, height = 0;
 	int result = 10;
 
@@ -139,7 +151,10 @@ int main(int argc, char **argv)
 	for (int attempt = 0; attempt < 240; attempt++)
 	{
 		ULONG lock = LockIBase(0);
-		window = findLauncherWindow(screen);
+		window = active ? IntuitionBase->ActiveWindow : findLauncherWindow(screen);
+		if (window && (window->WScreen != screen || !window->Title ||
+		    (expectedTitle && strcmp(window->Title, expectedTitle))))
+			window = NULL;
 		if (window)
 		{
 			strncpy(title, window->Title, sizeof(title) - 1);
@@ -148,6 +163,13 @@ int main(int argc, char **argv)
 			top = window->TopEdge;
 			width = window->Width;
 			height = window->Height;
+			const struct TextFont *font = window->RPort->Font;
+			if (font)
+			{
+				fontSize = font->tf_YSize;
+				if (font->tf_Message.mn_Node.ln_Name)
+					snprintf(fontName, sizeof(fontName), "%s", font->tf_Message.mn_Node.ln_Name);
+			}
 		}
 		UnlockIBase(lock);
 		if (window)
@@ -156,7 +178,8 @@ int main(int argc, char **argv)
 	}
 	if (!window)
 	{
-		puts("FAIL: no public Workbench launcher window found");
+		printf("FAIL: no matching Workbench window found%s%s\n",
+		       expectedTitle ? ": " : "", expectedTitle ? expectedTitle : "");
 		goto done;
 	}
 
@@ -168,6 +191,7 @@ int main(int argc, char **argv)
 	printf("PASS: captured %s at %ld,%ld %ldx%ld, Workbench font height %d\n",
 		title, left, top, width, height,
 		screen->Font ? (int)screen->Font->ta_YSize : 0);
+	printf("Capture raster font: %s %u\n", fontName, (unsigned)fontSize);
 	result = 0;
 
 done:
