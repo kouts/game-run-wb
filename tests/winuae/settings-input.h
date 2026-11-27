@@ -28,6 +28,24 @@ static int settingsControlState(Object *object)
 	return (((struct Gadget *)object)->Flags & GFLG_SELECTED) != 0;
 }
 
+#ifdef GAMELAUNCH_PREVIEW_PRESET_CONTROL
+static void recordPreviewPresetControl(const struct Window *window, Object *checkbox, Object *chooser)
+{
+	const struct Gadget *check = (const struct Gadget *)checkbox;
+	const struct Gadget *preset = (const struct Gadget *)chooser;
+	FILE *file = fopen("GameLaunchTest:preview-preset-control.txt", "w");
+	if (file)
+	{
+		/* The default right-hand label can leave the centre outside the checkbox glyph. */
+		fprintf(file, "%d %d %d %d\n",
+			window->LeftEdge + check->LeftEdge + (check->Width < check->Height ? check->Width : check->Height) / 2,
+			window->TopEdge + check->TopEdge + check->Height / 2,
+			settingsControlState(checkbox), (preset->Flags & GFLG_DISABLED) != 0);
+		fclose(file);
+	}
+}
+#endif
+
 static struct Window *observedSettingsWindow;
 static Object *const *observedSettingsFields;
 static size_t observedSettingsCount;
@@ -567,6 +585,52 @@ static BOOL expectUsableLayout(struct Screen *screen, const char *context)
 	return TRUE;
 }
 
+static const char previewPresetControlFile[] = "GameLaunchTest:preview-preset-control.txt";
+
+static BOOL readPreviewPresetControl(int *x, int *y, int *shown, int *disabled)
+{
+	FILE *file = fopen(previewPresetControlFile, "r");
+	if (!file)
+		return FALSE;
+	BOOL complete = fscanf(file, "%d %d %d %d", x, y, shown, disabled) == 4;
+	fclose(file);
+	return complete;
+}
+
+static BOOL openPreviewSettingsProbe(struct IOStdReq *io, struct Screen *screen,
+	int controls[PREF_COUNT][PREF_FIELDS])
+{
+	remove(previewPresetControlFile);
+	return openSettingsProbe(io, screen, controls);
+}
+
+static BOOL setPreviewVisibility(struct IOStdReq *io, struct Screen *screen, BOOL show)
+{
+	int x = 0, y = 0, shown = -1, disabled = -1;
+	if (!readPreviewPresetControl(&x, &y, &shown, &disabled) || shown != !show || disabled != show ||
+	    x < 0 || x >= screen->Width || y < 0 || y >= screen->Height)
+	{
+		printf("FAIL: unexpected preview controls before click at %d,%d (shown %d, preset disabled %d)\n",
+			x, y, shown, disabled);
+		return FALSE;
+	}
+	if (!click(io, screen, x, y))
+		return FALSE;
+	for (int attempt = 0; attempt < 50; attempt++)
+	{
+		Delay(4);
+		if (readPreviewPresetControl(&x, &y, &shown, &disabled) && shown == show && disabled == !show)
+		{
+			printf("PASS: screenshots %s and the Preview size chooser was %s\n",
+				show ? "shown" : "hidden", show ? "enabled" : "disabled");
+			return TRUE;
+		}
+	}
+	printf("FAIL: the screenshot checkbox did not set visibility to %d (shown %d, preset disabled %d)\n",
+		show, shown, disabled);
+	return FALSE;
+}
+
 static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 {
 	int controls[PREF_COUNT][PREF_FIELDS];
@@ -578,14 +642,13 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 		{ PREF_FILTER, 1 }, { PREF_TITLE_SOURCE, 0 }, { PREF_SMART, 0 }, { PREF_METADATA, 0 },
 		{ PREF_SCREENSHOTS, 0 }, { PREF_SCREENSHOT_SIZE, 0 }, { PREF_DETAILS, 1 },
 	};
-	if (!openSettingsProbe(io, screen, controls) ||
+	if (!openPreviewSettingsProbe(io, screen, controls) ||
 	    !expectSettingsStates(controls, session, sizeof(session) / sizeof(session[0]),
 		"Settings after the title changes"))
 		return FALSE;
 	puts("PASS: positive settings controls reflected the session title and display values");
-	if (!clickSettingsControl(io, screen, controls, PREF_SCREENSHOTS))
+	if (!setPreviewVisibility(io, screen, TRUE))
 		return FALSE;
-	Delay(10);
 	if (!chooseSettingsOption(io, screen, controls, PREF_SCREENSHOT_SIZE, 1, 3) ||
 	    remove("GameLaunchTest:preview-state.txt") != 0 ||
 	    !clickSettingsControl(io, screen, controls, PREF_SAVE) ||
@@ -602,7 +665,7 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	puts("PASS: Settings showed the selected game's preview at the large preset, fitted, and saved it");
 
 	static const struct SettingsState saved[] = { { PREF_SCREENSHOTS, 1 }, { PREF_SCREENSHOT_SIZE, 1 } };
-	if (!openSettingsProbe(io, screen, controls) ||
+	if (!openPreviewSettingsProbe(io, screen, controls) ||
 	    !expectSettingsStates(controls, saved, sizeof(saved) / sizeof(saved[0]), "Settings after Save") ||
 	    !chooseSettingsOption(io, screen, controls, PREF_SCREENSHOT_SIZE, 0, 3) ||
 	    remove("GameLaunchTest:preview-state.txt") != 0 ||
@@ -620,10 +683,9 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	}
 	puts("PASS: switching to the small preset resized the preview immediately");
 
-	if (!openSettingsProbe(io, screen, controls) ||
-	    !clickSettingsControl(io, screen, controls, PREF_SCREENSHOTS))
+	if (!openPreviewSettingsProbe(io, screen, controls) ||
+	    !setPreviewVisibility(io, screen, FALSE))
 		return FALSE;
-	Delay(10);
 	if (remove("GameLaunchTest:preview-state.txt") != 0 ||
 	    !clickSettingsControl(io, screen, controls, PREF_USE) || !waitForSettingsClose(screen) ||
 	    !expectPreview("hidden"))
@@ -632,9 +694,9 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	puts("PREVIEW_PIXELS settings-hidden hidden");
 
 	static const struct SettingsState hidden[] = { { PREF_SCREENSHOTS, 0 }, { PREF_DETAILS, 1 } };
-	if (!openSettingsProbe(io, screen, controls) ||
+	if (!openPreviewSettingsProbe(io, screen, controls) ||
 	    !expectSettingsStates(controls, hidden, sizeof(hidden) / sizeof(hidden[0]), "Settings after Use") ||
-	    !clickSettingsControl(io, screen, controls, PREF_SCREENSHOTS) ||
+	    !setPreviewVisibility(io, screen, TRUE) ||
 	    !clickSettingsControl(io, screen, controls, PREF_DETAILS) ||
 	    !clickSettingsControl(io, screen, controls, PREF_SAVE) ||
 	    !waitForSettingsClose(screen) || !expectPreview("default"))

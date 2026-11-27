@@ -1065,13 +1065,22 @@ def verify_real_whdload(shared, saved, fixture):
     print(f'PASS: {version} recorded {reads} Sqrxz disk reads, returned and kept the play count')
 
 
-def instrument_settings(build):
+def instrument_settings(build, preview_preset=False):
     source = build / 'src/nativeSettingsDialog.c'
     shutil.copyfile(TESTS / 'settings-input.h', source.with_name('settings-input.h'))
     text = source.read_text(encoding='utf-8')
+    defines = '#define GAMELAUNCH_SETTINGS_GEOMETRY\n'
+    if preview_preset:
+        defines += '#define GAMELAUNCH_PREVIEW_PRESET_CONTROL\n'
+        end_update = ('\tSetGadgetAttrs((struct Gadget *)gadgets->smartSpaces, window, NULL, '
+                      'GA_Disabled, !controls.smartSpacesEnabled, TAG_DONE);\n')
+        if text.count(end_update) != 1:
+            raise RuntimeError('Cannot attach the preview preset observer')
+        text = text.replace(end_update, end_update +
+                            '\trecordPreviewPresetControl(window, gadgets->showScreenshots, gadgets->shotSize);\n')
     for anchor, replacement in (
         ('struct SettingsGadgets\n',
-         '#define GAMELAUNCH_SETTINGS_GEOMETRY\n#include "settings-input.h"\n\nstruct SettingsGadgets\n'),
+         defines + '#include "settings-input.h"\n\nstruct SettingsGadgets\n'),
         ('\tupdateControls(window, &gadgets);\n\tULONG signals',
          '\tupdateControls(window, &gadgets);\n'
          '\tObject *controls[] = { gadgets.filter, (Object *)settingsButtons[SETTINGS_SAVE],\n'
@@ -1700,7 +1709,7 @@ def stage_build(build, shared, plan):
     (build / 'scripts').mkdir()
     shutil.copyfile(ROOT / 'scripts/build-catalog.py', build / 'scripts/build-catalog.py')
     if args.workflow in ('settings', 'title-settings'):
-        instrument_settings(build)
+        instrument_settings(build, preview_preset=args.workflow == 'title-settings')
     if args.workflow == 'repositories':
         instrument_repositories(build)
     choice_producer = args.workflow in CHOICE_LOCALES and not CHOICE_LOCALES[args.workflow][1]
