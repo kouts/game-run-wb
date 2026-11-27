@@ -39,6 +39,31 @@ For a manual check in a guest, `./scripts/build-workbench-test-drawer.sh`
 stages both executables, the Workbench icon, the default screenshot, and the
 LhA archive in `tmp/`.
 
+### Testing strategy
+
+Write regression checks at the lowest layer that can reproduce the
+behavior. A change to product logic should carry the relevant host
+coverage in the same change. Reuse the existing suites and fixtures.
+
+| Layer | Coverage and cadence |
+| --- | --- |
+| Host unit tests | Exercise rules for choices, filtering, strings, settings and catalog validation. Run the affected suite while editing. For example, `python3 scripts/host-tests.py session-choices` covers choice values, order and selection. |
+| Host integration and harness tests | Check codec round trips, repository scanning, saved-data recovery, fault injection, and WinUAE fixture staging. Run `make test` before the first guest check on a changed candidate. Pull request CI also runs it. Run `make test-sanitize` at implementation milestones and `python3 scripts/host-tests.py scan-scale` when record layout, storage or scanning changes. The Python staging tests under `tests/winuae/` run on the host. |
+| Native build and package | Compile both CPU targets with pinned VBCC. Check release members and catalog encodings on the host before using a guest boot to test the installed package. |
+| WinUAE end-to-end tests | Use one targeted full-speed canary during implementation when a change needs native input, rendering, Workbench, ASL, WHDLoad, or save and reopen through the UI. Run the affected A600 and A1200 workflows on the integrated candidate. Use one representative translated locale plus English fallback. Render each translation selected for shipping in its intended Workbench locale. |
+| Calibrated WinUAE benchmarks | Measure performance on pinned profiles after functional qualification. Use calibrated boots for timing-sensitive reproductions. |
+
+The catalog-builder tests that invoke FlexCat require the tool from the
+pinned VBCC image or a local installation.
+
+Keep one WinUAE guest active at a time. Group compatible cases in a single
+boot when each gets fresh app state and an independent result. Keep the
+first failure artifacts and record the failed step, profile, app and fixture
+identity before retrying. Wait for observable readiness and state changes
+in guest input checks. Preserve the expected result when fixing a fixture.
+Rerun changed paths and keep passing evidence for cases whose inputs and
+assertions still apply.
+
 ## WinUAE tests
 
 The core suite runs from WSL on an interactive Windows desktop. It needs
