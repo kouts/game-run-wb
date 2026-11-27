@@ -22,46 +22,19 @@
 #ifndef GAMELAUNCH_EXTERN_H
 #define GAMELAUNCH_EXTERN_H
 
-#define Dtpic_Classname "Dtpic.mui"
-// #define MUIA_Dtpic_Name 0x80423d72
 #define PROGDIR "PROGDIR:"
 #define DEFAULT_GAMESLIST_FILE "PROGDIR:gameslist"
 #define DEFAULT_REPOS_FILE "PROGDIR:repos.prefs"
 #define DEFAULT_GENRES_FILE "PROGDIR:genres"
 #define GAME_SCREENSHOT_FILE "GameLaunch.iff"
 #define DEFAULT_SCREENSHOT_FILE "PROGDIR:" GAME_SCREENSHOT_FILE
-#define DEFAULT_LOGO_FILE "PROGDIR:logo.iff"
 #define GAME_METADATA_FILE "gamelaunch.data"
-#define DEFAULT_LOCALHOST_URL "http://localhost"
 #define DEFAULT_LEMONAMIGA_URL "https://www.lemonamiga.com/games/details.php?id=%s"
 #define DEFAULT_HOL_URL "https://amiga.abime.net/games/view/game/id/%s"
 #define DEFAULT_POUET_URL "https://www.pouet.net/prod.php?which=%s"
-// #define SLAVE_STRING "slave"
-// #define WB_PUBSCREEN_NAME "Workbench"
-
-// #define FILENAME_HOTKEY 'f'
-// #define QUALITY_HOTKEY 'q'
-// #define QUALITY_DEFAULT MUIV_Guigfx_Quality_Low
-// #define SCALEUP_HOTKEY 'u'
-// #define SCALEUP_DEFAULT FALSE
-// #define SCALEDOWN_HOTKEY 'd'
-// #define SCALEDOWN_DEFAULT TRUE
-// #define TRANSMASK_HOTKEY 'm'
-// #define TRANSMASK_DEFAULT FALSE
-// #define TRANSCOLOR_HOTKEY 'c'
-// #define TRANSCOLOR_DEFAULT FALSE
-// #define TRANSRGB_HOTKEY 'r'
-// #define TRANSRGB_DEFAULT (0x0)
-// #define PICASPECT_DEFAULT TRUE
-// #define PICASPECT_HOTKEY 'a'
-// #define SCREENASPECT_DEFAULT TRUE
-// #define SCREENASPECT_HOTKEY 's'
-// #define SCALEMODEMASK(u,d,p,s) (((u)?GGSMF_SCALEUP:0)|((d)?GGSMF_SCALEDOWN:0)|((p)?GGSMF_KEEPASPECT_PICTURE:0)|((s)?GGSMF_KEEPASPECT_SCREEN:0))
 
 #define MENU_SCANREPOS_HOTKEY "R"
 #define MENU_ADDNONWHDLOADGAME_HOTKEY "A"
-#define MENU_OPENLIST_HOTKEY "O"
-#define MENU_SAVELIST_HOTKEY "S"
 #define MENU_ABOUT_HOTKEY "?"
 #define MENU_QUIT_HOTKEY "Q"
 #define MENU_PROPERTIES_HOTKEY "P"
@@ -71,13 +44,7 @@
 #define MAX_SLAVE_TITLE_SIZE 128
 #define MAX_GENRE_NAME_SIZE 32
 #define MAX_PATH_SIZE 256
-#define MAX_EXEC_SIZE 256
-#define MAX_TOOLTYPE_SIZE 64
 #define MAX_CHIPSET_SIZE 16
-
-#ifndef MAKE_ID
-#define MAKE_ID(a,b,c,d) ((ULONG) (a)<<24 | (ULONG) (b)<<16 | (ULONG) (c)<<8 | (ULONG) (d))
-#endif
 
 typedef struct genresList
 {
