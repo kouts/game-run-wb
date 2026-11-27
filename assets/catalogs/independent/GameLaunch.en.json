@@ -412,7 +412,7 @@
     },
     "library.search.label": {
       "id": 10064,
-      "text": "Find Titles",
+      "text": "Find Titles:",
       "printf": [],
       "context": "Label for the title search entry in both main-window layouts."
     },

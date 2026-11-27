@@ -730,29 +730,41 @@ static BOOL addLayoutControls(struct NativeWindow *ui, BOOL compact)
 {
 	if (!prepareNativeListChoices(&ui->list, compact, ui->window != NULL))
 		return FALSE;
+	/* Separate text gadgets let each caption use its own width in the horizontal row. */
+	Object *searchCaption = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_SEARCH_LABEL), FALSE);
+	Object *chipsetCaption = compact ? NULL : newTextLine(gameLaunchMessage(GLMSG_GAME_CHIPSET), FALSE);
+	if (!searchCaption || (!compact && !chipsetCaption))
+	{
+		Object *captions[] = { searchCaption, chipsetCaption };
+		disposeObjects(captions, sizeof(captions) / sizeof(captions[0]));
+		return FALSE;
+	}
 	ui->compact = compact;
 	if (compact)
 	{
 		ui->headerRows[0] = HLayoutObject,
+			LAYOUT_AddChild, searchCaption,
+			CHILD_WeightedWidth, 0,
 			LAYOUT_AddChild, ui->list.search,
 			CHILD_NoDispose, TRUE,
 			CHILD_MinWidth, ui->searchWidth,
-			Label(gameLaunchMessage(GLMSG_LIBRARY_SEARCH_LABEL)),
 		End;
 		ui->headerRows[1] = ui->headerRows[0] ? newCompactChoices(ui) : NULL;
 	}
 	else
 	{
 		ui->headerRows[0] = HLayoutObject,
+			LAYOUT_AddChild, searchCaption,
+			CHILD_WeightedWidth, 0,
 			LAYOUT_AddChild, ui->list.search,
 			CHILD_NoDispose, TRUE,
 			CHILD_MinWidth, ui->searchWidth,
-			Label(gameLaunchMessage(GLMSG_LIBRARY_SEARCH_LABEL)),
+			LAYOUT_AddChild, chipsetCaption,
+			CHILD_WeightedWidth, 0,
 			LAYOUT_AddChild, ui->list.chipsets,
 			CHILD_NoDispose, TRUE,
 			CHILD_WeightedWidth, 0,
 			CHILD_MinWidth, ui->chipsetWidth,
-			Label(gameLaunchMessage(GLMSG_GAME_CHIPSET)),
 		End;
 		ui->sidebar = ui->headerRows[0] ? newSidebar(ui) : NULL;
 	}
