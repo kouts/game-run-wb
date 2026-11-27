@@ -586,6 +586,21 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 
 static const char realLaunchWindowTitle[] = "GameLaunch - ! Stage 2 Launch Fixture";
 
+static BOOL pressPackagedLaunchDown(struct IOStdReq *io, struct Screen *screen, struct WindowState *main)
+{
+	enum { KEY_DOWN = 0x4d };
+	/* Exact archives have no layout observer. Down selects the first visible row. */
+	for (int attempt = 0; attempt < 75; attempt++)
+	{
+		if (snapshot(screen, main) && windowAcceptsInput(main) &&
+		    (main->inputEvents & IDCMP_RAWKEY) && !strcmp(main->title, "GameLaunch"))
+			return press(io, IECLASS_RAWKEY, KEY_DOWN, FALSE) && press(io, IECLASS_RAWKEY, KEY_DOWN, TRUE);
+		Delay(4);
+	}
+	puts("FAIL: GameLaunch did not regain keyboard input after Help");
+	return FALSE;
+}
+
 static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const char *mode,
 	const char *scenario, BOOL workbenchStart, BOOL timed)
 {
@@ -604,7 +619,9 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	if (workbenchStart)
 		puts("PASS: GameLaunch started as a Workbench process");
 	Delay(50);
-	if (!strcmp(mode, "packaged-launch") && !exercisePackagedGuide(io, screen, &main))
+	BOOL packaged = !strcmp(mode, "packaged-launch");
+	BOOL packagedWHDLoad = packaged && !strcmp(scenario, "whdload");
+	if (packaged && !exercisePackagedGuide(io, screen, &main))
 		return FALSE;
 	if (timed)
 	{
@@ -668,7 +685,8 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 		else if (!doubleClick(io, screen, x, y))
 			return FALSE;
 	}
-	else if (!click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)) ||
+	else if (!(packagedWHDLoad ? pressPackagedLaunchDown(io, screen, &main) :
+	             click(io, screen, nativeGameX(&main), nativeFirstRowY(&main))) ||
 	         !expectTitle(screen, "GameLaunch - Launch Fixture") ||
 	         !press(io, IECLASS_RAWKEY, KEY_RETURN, FALSE) ||
 	         !press(io, IECLASS_RAWKEY, KEY_RETURN, TRUE))
