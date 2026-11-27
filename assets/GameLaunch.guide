@@ -68,6 +68,8 @@ Type in the Search titles field to find a game. Live search ignores case and sta
 
 The Library choice switches between All games, Favourites, Last played, Most played, and Never played. In a narrow window the same choice is called View. Genre and Chipset narrow any of these views. Choose All genres or All chipsets to remove that filter.
 
+After an edit or scan, a filter keeps its selected value if it is still available. If the value disappears, that filter switches to All. Leave a game's genre field empty to mark it as Unknown.
+
 Click the Title, Year, or Players column to sort by it. When the details area is open, selecting a row shows the game's information and screenshot. GameLaunch looks for GameLaunch.iff in the game's drawer, then tries the game's icon, then uses the GameLaunch.iff supplied with the program. Choose @{b}Launch@{ub} to start the selected title.
 
 With the list active, the cursor keys move between rows. A joystick or joypad in port 2 also moves the selection, and its fire button starts the selected title.
@@ -202,7 +204,7 @@ GameLaunch keeps these files in its own drawer.
 @{lindent 6}
 * gameslist.csv holds the saved game list.
 * repos.prefs lists the game drawers to scan.
-* genres holds the genre names.
+* genres holds the supplied genre suggestions. Add your own suggestions with one name per line, up to 31 bytes each. Lines starting with # are comments. Genres already assigned to games also appear in the editor and the filter. Chipset choices come from the games in the library.
 * gamelaunch.prefs holds the settings. It can be in ENVARC: instead.
 * GameLaunch.iff is the default screenshot.
 @{lindent 3}

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "gameList.h"
+#include "sessionChoices.h"
 #include "strfuncs.h"
 
 enum { MIN_TITLE_FILTER_CHARS = 3 };
@@ -23,6 +24,8 @@ struct GameListTransition changeGameList(struct GameListState *state, enum GameL
 {
 	switch (event)
 	{
+		case GAME_LIST_ATTACH_GENRE:
+			return (struct GameListTransition) { .refresh = TRUE };
 		case GAME_LIST_TOGGLE_HIDDEN:
 			state->hiddenOnly = !state->hiddenOnly;
 			return (struct GameListTransition) { .refresh = TRUE };
@@ -30,7 +33,6 @@ struct GameListTransition changeGameList(struct GameListState *state, enum GameL
 		case GAME_LIST_RELOAD:
 			return (struct GameListTransition) {
 				.refresh = TRUE, .reloadChoices = TRUE,
-				.keepGenre = event == GAME_LIST_EDIT,
 				.reselect = event == GAME_LIST_EDIT ? edited : NULL
 			};
 		case GAME_LIST_TICK:
@@ -77,7 +79,7 @@ struct GameListRows visitGameList(const struct GameListState *state, const struc
 		if ((game->hidden != 0) != state->hiddenOnly || game->deleted ||
 		    !matchesGroup(game, filters->group))
 			continue;
-		if (filters->genre && strcmp(game->genre, filters->genre))
+		if (filters->genre && strcmp(canonicalGenre(game->genre), filters->genre))
 			continue;
 		if (filters->chipset && strcmp(game->chipset, filters->chipset))
 			continue;

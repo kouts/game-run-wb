@@ -214,6 +214,13 @@ static BOOL openGameEditProbe(struct IOStdReq *io, struct Screen *screen, UWORD 
 		Delay(GAME_EDIT_POLL_TICKS);
 	}
 	printf("FAIL: could not open %s with recorded controls\n", title);
+	ULONG lock = LockIBase(0);
+	for (const struct Window *window = screen->FirstWindow; window; window = window->NextWindow)
+		if (window->Title)
+			printf("  %s, bounds %d,%d %dx%d, active %d\n", window->Title,
+			       window->LeftEdge, window->TopEdge, window->Width, window->Height,
+			       window == IntuitionBase->ActiveWindow);
+	UnlockIBase(lock);
 	return FALSE;
 }
 
@@ -420,15 +427,8 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, con
 	WORD genreX = main.left + geometry.genreX;
 	WORD firstGenre = main.top + geometry.genreTop + 2 * main.fontHeight + 4;
 	WORD rowX = nativeGameX(&main);
-	/* The old Arcade remains selectable after its only game moved to Adventure. */
+	/* Adventure replaces the last Arcade record. Other follows Adventure. */
 	if (!click(io, screen, genreX, firstGenre + 2 * rowHeight) ||
-	    !waitForGameEditMain(screen, &main, "GameLaunch") || !click(io, screen, rowX, y) ||
-	    !expectStableTitle(screen, "GameLaunch"))
-	{
-		puts("FAIL: the unused Arcade genre did not remain selectable with zero games");
-		return FALSE;
-	}
-	if (!click(io, screen, genreX, firstGenre + 3 * rowHeight) ||
 	    !click(io, screen, nativeHeaderX(&main, 78), nativeHeaderY(&main)) ||
 	    !click(io, screen, rowX, y) || !waitForGameEditMain(screen, &main, "GameLaunch - beta"))
 		return FALSE;
@@ -448,7 +448,7 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, con
 	/* If Genre reset, the added game would now precede beta in Year order. */
 	if (!gameEditKey(io, 0x4c, 0) || !expectStableTitle(screen, "GameLaunch - renamed"))
 		return FALSE;
-	puts("PASS: filtered and sorted edits retained the selected game and the unused genre");
+	puts("PASS: filtered and sorted edits retained the selected game and its genre filter");
 	return TRUE;
 }
 

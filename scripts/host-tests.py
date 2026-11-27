@@ -29,9 +29,10 @@ SUITES = {
     'repository-draft': ('src/repositoryDraft.c', 'src/fileReplacement.c', 'src/fileReplacementDos.c',
                          'src/textSearch.c', 'tests/host/string-stubs.c', 'tests/host/repository-draft.c'),
     'file-replacement': ('src/fileReplacement.c', 'tests/host/file-replacement.c'),
-    'game-list': ('src/gameList.c', 'src/textSearch.c', 'tests/host/game-list.c'),
-    'session-choices': ('src/sessionChoices.c', 'src/genresList.c', 'src/chipsetList.c',
-                        'src/slavesList.c', 'tests/host/string-stubs.c', 'tests/host/session-choices.c'),
+    'game-list': ('src/gameList.c', 'src/sessionChoices.c', 'src/textSearch.c', 'tests/host/game-list.c'),
+    'session-choices': ('src/sessionChoices.c', 'src/gameList.c', 'src/textSearch.c',
+                        'src/slavesList.c', 'src/libraryCsv.c', 'tests/host/string-stubs.c',
+                        'tests/host/session-choices.c'),
     'game-launch': ('src/gameLaunch.c', 'src/textSearch.c', 'tests/host/string-stubs.c',
                     'tests/host/game-launch.c'),
     'native-settings': ('src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/native-settings.c'),
@@ -51,7 +52,8 @@ def recipe(name):
     if name == 'file-replacement':
         command += ['-Dfflush=replacementTestFlush', '-Dfclose=replacementTestClose']
     if name == 'session-choices':
-        command += ['-Dmalloc=choiceTestMalloc', '-Dcalloc=choiceTestCalloc']
+        command += ['-Drealloc=choiceTestRealloc', '-Dcalloc=choiceTestCalloc',
+                    '-Dfgets=choiceTestGets', '-Dferror=choiceTestReadError']
     if name == 'saved-list-file':
         command += ['-Wno-unused-parameter', '-Dfopen=savedListTestOpen',
                     '-Dsetvbuf=savedListTestSetvbuf', '-Dfflush=savedListTestFlush',

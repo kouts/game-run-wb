@@ -56,7 +56,6 @@ struct PathBuffers
 	char undo[MAX_PATH_SIZE];
 };
 
-static const char unknownGenre[] = "Unknown";
 static const char *const linkNames[] = { "Lemon Amiga", "Hall of Light", "Pou\xebt" };
 static const char *const linkFormats[] = { DEFAULT_LEMONAMIGA_URL, DEFAULT_HOL_URL, DEFAULT_POUET_URL };
 
@@ -174,17 +173,12 @@ static const char *splitGamePath(const char *path, char *drawer)
 	return filename;
 }
 
-static BOOL loadEditorGenres(struct GenreChoices *choices, const char *current, BOOL sidePanelHidden)
-{
-	return (!sidePanelHidden || ensureHiddenSessionGenres(GetMBString(MSG_UnknownGenre))) &&
-		loadSessionGenreChoices(choices, current, unknownGenre);
-}
-
 static void pickGenre(struct Window *window, Object *chooser, Object *field, const struct GenreChoices *choices)
 {
 	ULONG selected = 0;
 	if (GetAttr(CHOOSER_Selected, chooser, &selected) && selected < choices->count)
-		SetGadgetAttrs((struct Gadget *)field, window, NULL, STRINGA_TextVal, choices->labels[selected], TAG_DONE);
+		SetGadgetAttrs((struct Gadget *)field, window, NULL, STRINGA_TextVal,
+			sessionGenreEditText(choices, selected), TAG_DONE);
 }
 
 static void readInfoForGame(const slavesList *game, struct GameInfoMetadata *details)
@@ -205,7 +199,7 @@ static void followGameLink(struct Window *window, struct Library *browser, const
 		editMessage(window, url);
 }
 
-BOOL editNativeGameInfo(struct Window *parent, slavesList *game, BOOL sidePanelHidden)
+BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionChoices *sessionChoices)
 {
 	if (!game)
 	{
@@ -214,7 +208,8 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, BOOL sidePanelH
 	}
 	struct Library *checkbox = OpenLibrary("gadgets/checkbox.gadget", 47);
 	struct GenreChoices choices = { 0 };
-	if (!checkbox || !loadEditorGenres(&choices, game->genre, sidePanelHidden))
+	if (!checkbox || !loadSessionGenreChoices(sessionChoices, getSlavesListHead(), &choices,
+		game->genre, GetMBString(MSG_UnknownGenre)))
 	{
 		editMessage(parent, GetMBString(MSG_NotEnoughMemory));
 		if (checkbox)
@@ -248,7 +243,8 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, BOOL sidePanelH
 		Label(GetMBString(MSG_STR_PropertiesGameTitleTitle)),
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, genre = StringObject,
-				GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_GENRE_NAME_SIZE, STRINGA_TextVal, game->genre, End,
+				GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_GENRE_NAME_SIZE, STRINGA_TextVal,
+				genreLabel(game->genre, ""), End,
 			Label(GetMBString(MSG_LA_PropertiesGenre)),
 			LAYOUT_AddChild, genreChoice = ChooserObject,
 				GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
@@ -299,7 +295,7 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, BOOL sidePanelH
 					continue;
 				if (strcmp(name, original))
 					strlcpy(game->user_title, strcmp(name, game->title) ? name : "", sizeof(game->user_title));
-				strlcpy(game->genre, category[0] ? category : unknownGenre, sizeof(game->genre));
+				strlcpy(game->genre, canonicalGenre(category), sizeof(game->genre));
 				ULONG checked = 0;
 				if (!GetAttr(CHECKBOX_Checked, favourite, &checked))
 					checked = ((struct Gadget *)favourite)->Flags & GFLG_SELECTED;
@@ -589,10 +585,11 @@ BOOL editNativeGameProperties(struct Window *parent, slavesList *game)
 	return saved;
 }
 
-slavesList *addNativeGame(struct Window *parent, BOOL sidePanelHidden)
+slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionChoices)
 {
 	struct GenreChoices choices = { 0 };
-	if (!loadEditorGenres(&choices, unknownGenre, sidePanelHidden))
+	if (!loadSessionGenreChoices(sessionChoices, getSlavesListHead(), &choices, "",
+		GetMBString(MSG_UnknownGenre)))
 	{
 		editMessage(parent, GetMBString(MSG_NotEnoughMemory));
 		return NULL;
@@ -609,7 +606,7 @@ slavesList *addNativeGame(struct Window *parent, BOOL sidePanelHidden)
 		End,
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, genre = StringObject,
-				GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_GENRE_NAME_SIZE, STRINGA_TextVal, unknownGenre, End,
+				GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_GENRE_NAME_SIZE, End,
 			Label(GetMBString(MSG_LA_AddGameGenre)),
 			LAYOUT_AddChild, genreChoice = ChooserObject,
 				GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
@@ -652,7 +649,7 @@ slavesList *addNativeGame(struct Window *parent, BOOL sidePanelHidden)
 					continue;
 				}
 				strlcpy(game->title, name, sizeof(game->title));
-				strlcpy(game->genre, category[0] ? category : unknownGenre, sizeof(game->genre));
+				strlcpy(game->genre, canonicalGenre(category), sizeof(game->genre));
 				strcpy(game->path, resolved);
 				slavesListAddTail(game);
 				added = game;

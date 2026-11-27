@@ -7,6 +7,7 @@
 #include <intuition/classusr.h>
 
 #include "gameList.h"
+#include "sessionChoices.h"
 
 struct ColumnInfo;
 struct Window;
@@ -16,7 +17,7 @@ struct Window;
  * gadgets from columns, rows, genreRows, genreLabels, libraryRows and chipsetLabels and
  * stores them here.
  *
- * groupIndex, genre and chipsetIndex are the canonical filters. The wide layout shows them
+ * groupIndex and the selected choice values are the canonical filters. The wide layout shows them
  * in the library and genres ListBrowsers, and the compact layout in the group and
  * genreChooser choosers. The choice gadgets of the inactive layout are NULL. Showing a
  * layout pushes the canonical filters into its gadgets without rebuilding the rows.
@@ -31,9 +32,11 @@ struct NativeListView
 	Object *group, *genreChooser; /* Compact choosers. */
 	struct ColumnInfo *columns;
 	struct List rows, genreRows, genreLabels, libraryRows, chipsetLabels;
+	char unsetGenreCaption[CHOICE_CAPTION_SIZE], allGenreCaption[CHOICE_CAPTION_SIZE];
+	char allChipsetCaption[CHOICE_CAPTION_SIZE];
 	ULONG sortColumn, sortDirection;
-	ULONG groupIndex, chipsetIndex;
-	const char *genre;
+	ULONG groupIndex;
+	struct SessionChoices choices;
 	struct GameListState state;
 };
 
@@ -61,11 +64,12 @@ void initNativeList(struct NativeListView *view, ULONG groupIndex);
  * Year and Players get fixed pixel widths, and Title takes the remaining width.
  */
 BOOL allocateNativeListColumns(struct NativeListView *view, WORD yearWidth, WORD playersWidth);
-/* Build the genre labels the wide or compact gadgets need. Call while no gadget shows them. */
-BOOL prepareNativeListChoices(struct NativeListView *view, BOOL compact);
+/* Prepare and, once loaded, activate the incoming genre control before attaching it. */
+BOOL prepareNativeListChoices(struct NativeListView *view, BOOL compact, BOOL libraryLoaded);
+const char *nativeGenreLabel(const struct NativeListView *view, const char *value);
 /* Push the canonical filters into the visible choice gadgets. No rows are rebuilt. */
 void showNativeListChoices(struct NativeListView *view, struct Window *window);
-/* After the window is disposed. The genre and chipset models stay with the caller. */
+/* After the window and its gadgets are disposed. */
 void freeNativeList(struct NativeListView *view);
 
 slavesList *nativeListSelection(const struct NativeListView *view);

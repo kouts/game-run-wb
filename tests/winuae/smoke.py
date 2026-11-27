@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build and run native AmigaOS smoke tests on an isolated WinUAE disk."""
 import argparse
+from collections import Counter
 from contextlib import contextmanager
 import csv
 import fcntl
@@ -50,6 +51,8 @@ SMOKE_STORAGE_WORKFLOWS = ('game-edit', 'search-suite', 'real-repositories', *DA
 LIBRARY_SNAPSHOTS = 'library-snapshots'
 SMOKE_LIBRARY_RESERVED = {
     LIBRARY_SNAPSHOTS, 'gamelaunch.lha', 'run', 'run-native-app', 'fail-after-app', 'native-input', 'native-input.c',
+    'choice-request.txt', 'choice-response.txt', 'choice-states.tsv',
+    'before-scan.csv', 'scan-reordered.csv', 'scan-updated.csv',
     'launch-clock.h', 'snapshot-frame', 'snapshot-frame.c', 'asl-picker.ppm', 'asl-picker.log',
     'game-edit-fixture', 'game-edit-fixture.c', 'edits', 'screenshots', 'expected-slaves.txt', 'rows.prefs',
     'game-edit-controls.txt', 'game-edit-setup.log', 'native-geometry.txt', 'rows.tsv', 'probe.log',
@@ -61,11 +64,16 @@ PACKAGE_CATALOGS = {
     'french': 'français', 'german': 'deutsch', 'greek': 'greek',
     'italiano': 'italiano', 'portuguese': 'português', 'turkish': 'türkçe',
 }
+CHOICE_WORKFLOWS = ('genre', 'chipset')
 ROW_STEPS = {
     # Genre and chipset indices followed by the titles in Players order.
     'genre': {
         'strategy': (2, 0, ['Dune [1]', 'Dune Trade', 'Dune II']),
         'favourites': (2, 0, ['Dune [1]', 'Dune II']),
+        'compact-favourites': (2, 0, ['Dune [1]', 'Dune II']),
+        'compact-unknown': (3, 0, ['Dune Unknown']),
+        'compact-strategy': (2, 0, ['Dune [1]', 'Dune II']),
+        'wide-strategy': (2, 0, ['Dune [1]', 'Dune II']),
         'query': (2, 0, ['Dune II']),
         'unknown': (3, 0, ['Dune Unknown']),
         'unused': (4, 0, []),
@@ -73,19 +81,32 @@ ROW_STEPS = {
         'arcade': (1, 0, ['Asteroids']),
     },
     'chipset': {
-        'ecs': (0, 1, ['ECS Pilot [1]', 'ECS Runner']),
-        'aga': (0, 2, ['Rally Pro', 'Dune Trade', 'Sky Chase', 'Dune II']),
-        'strategy': (3, 2, ['Rally Pro', 'Dune Trade', 'Dune II']),
-        'favourites': (3, 2, ['Rally Pro', 'Dune II']),
-        'query': (3, 2, ['Dune II']),
-        'lowercase': (0, 3, ['lowercase aga decoy']),
-        'ocs': (0, 4, ['OCS Pilot']),
-        'hidden-only': (0, 5, []),
-        'all': (2, 0, ['OCS Pilot', 'ECS Runner', 'Empty Chipset decoy', 'Sky Chase']),
-        'before-scan': (2, 2, ['Sky Chase']),
-        'after-scan': (0, 2, ['Rally Pro', 'Sky Chase', 'Dune II']),
-        'stale': (0, 4, []),
-        'scanned': (0, 6, ['OCS Pilot']),
+        'wide': (2, 2, ['Dune Extra', 'Sky Chase', 'Dune Arcade']),
+        'wide-selected': (2, 2, ['Dune Extra', 'Sky Chase', 'Dune Arcade']),
+        'compact-selected': (2, 2, ['Dune Extra', 'Sky Chase', 'Dune Arcade']),
+        'compact-repeated': (2, 2, ['Dune Extra', 'Sky Chase', 'Dune Arcade']),
+        'compact-search': (2, 2, ['Dune Extra', 'Dune Arcade']),
+        'compact-cleared': (2, 2, ['Dune Extra', 'Sky Chase', 'Dune Arcade']),
+        'compact-rename': (2, 2, ['Dune Extra', 'Dune Arcade', 'Dune Arcade']),
+        'wide-restored': (2, 2, ['Dune Extra', 'Dune Arcade', 'Dune Arcade']),
+        'hidden-aga': (2, 2, []),
+        'hidden-cd32': (2, 5, ['Arcade Hidden']),
+        'hidden-selected': (2, 5, ['Arcade Hidden']),
+        'hidden-compact-cd32': (2, 5, ['Arcade Hidden']),
+        'hidden-compact-aga': (2, 2, []),
+        'hidden-reset': (2, 2, []),
+        'visible-restored': (2, 2, ['Dune Extra', 'Dune Arcade', 'Dune Arcade']),
+        'scan-reordered': (2, 1, ['Dune Extra', 'Dune Arcade', 'Dune Arcade']),
+        'before-scan': (2, 3, ['OCS Pilot']),
+        'after-scan': (2, 0, ['Dune Extra', 'Dune Arcade', 'Dune Arcade',
+                               'Empty Chipset decoy', 'ECS Runner', 'OCS Pilot']),
+        'scanned': (2, 3, ['OCS Pilot']),
+        'file-genre': (3, 1, ['File Solo']),
+        'file-genre-edited': (3, 1, []),
+        'compact-file-genre': (3, 1, []),
+        'record-genre': (5, 1, ['Record Solo']),
+        'record-genre-edited': (0, 1, ['Dune II', 'Dune Extra', 'Dune Arcade', 'Dune Arcade',
+                                       'File Solo', 'Record Solo', 'Rally Pro', 'ECS Pilot [1]']),
     },
 }
 LAUNCH_TARGETS = {
@@ -120,6 +141,7 @@ LAUNCH_HOST_HOOKS = ('win32.exec_before', 'win32.exec_after')
 SCAN_DRAWER = 'Repository With Spaces'
 SCAN_REPOSITORY = f'GameLaunchTest:{SCAN_DRAWER}'
 SCAN_GAME_PATH = f'{SCAN_REPOSITORY}/Fixture Game/Space Test.slave'
+CHOICE_REORDER_PATH = f'{SCAN_REPOSITORY}/Other Game/Reorder.slave'
 REAL_REPOSITORIES = ('First Repository', 'Second Repository')
 SQRXZ = BASE / 'whdload-fixtures/games/Sqrxz'
 SEARCH_TITLES = ['Alpha Mission', 'Dune', 'Dune II']
@@ -482,15 +504,15 @@ def verify_saved_list(shared, args):
         if saved_rows(saved) != expected:
             raise RuntimeError('The hidden-panel genre edit or scan saved unexpected records')
         initial = ['Unknown', 'Arcade', 'Other', 'Strategy', 'Unused']
-        edited = ['Unknown', 'Arcade', 'Edited Genre', 'Fresh File', 'Other', 'Strategy', 'Unused']
-        scanned = [*edited[:5], 'Scanned Genre', *edited[5:]]
+        edited = ['Unknown', 'Edited Genre', 'Fresh File', 'Other', 'Strategy', 'Unused']
+        scanned = [*edited[:4], 'Scanned Genre', *edited[4:]]
         expected = [['Add a Game', '0', *initial], ['Item information', '1', *initial],
-                    ['Add a Game', '0', *edited], ['Item information', '2', *scanned]]
+                    ['Add a Game', '0', *edited], ['Item information', '1', *scanned]]
         choices = (shared / 'editor-genres.tsv').read_text(encoding='ascii').splitlines()
         observed = [line.split('\t') for line in choices]
         if observed != expected:
             raise RuntimeError(f'Hidden-panel editor choices: expected {expected!r}, got {observed!r}')
-        print('PASS: both hidden-panel editors offered record, file, edited, retained and scanned genres')
+        print('PASS: both hidden-panel editors offered current record and file genres')
         return
     if args.workflow in ('joystick', 'joystick-autosense'):
         expected = saved_rows(original)
@@ -530,24 +552,41 @@ def verify_saved_list(shared, args):
     if args.workflow == 'real-icon' and not filecmp.cmp(
             SQRXZ / 'Sqrxz.info', shared / 'Sqrxz/Sqrxz.info', shallow=False):
         raise RuntimeError('Game Properties changed the real Sqrxz icon after Cancel')
-    chipset_scan = args.workflow == 'chipset'
-    if args.scan or chipset_scan:
+    if args.workflow == 'chipset':
+        verify_chipset_library(shared, original, saved)
+        return
+    if args.scan:
         expected = saved_rows(original)
-        if chipset_scan:
-            if not filecmp.cmp(original, shared / 'before-scan.csv', shallow=False):
-                raise RuntimeError('Launcher modified the saved game list before the chipset scan')
-            for row in expected:
-                if row[3] == SCAN_GAME_PATH:
-                    row[12] = 'CDTV'
-        else:
-            expected.append(['0', 'Repository Fixture', 'Unknown', SCAN_GAME_PATH,
-                             '0', '0', '0', '0', '0', '', '0', '0', ''])
+        expected.append(['0', 'Repository Fixture', 'Unknown', SCAN_GAME_PATH,
+                         '0', '0', '0', '0', '0', '', '0', '0', ''])
         if saved_rows(saved) != expected:
             raise RuntimeError('Saved scan results did not match the expected game list')
         if (shared / SAVED_LIST_UPDATE_DRAWER).exists():
             raise RuntimeError('Scan left its temporary save drawer behind')
     else:
         verify_unchanged_saved_list(original, saved)
+
+
+def verify_chipset_library(shared, original, saved):
+    tool = smoke_record_tool(shared)
+    expected = record_rows(dump_records(tool, original))
+    by_path = {row[3]: row for row in expected}
+
+    def check(path, stage):
+        expect_smoke_records(decode_smoke_snapshot(tool, path, CSV_LIST),
+                             expected, stage)
+
+    by_path[b'Games:Chipset/SkyChase.slave'][9] = b'Dune Arcade'
+    check(shared / 'before-scan.csv', 'Before scoped scan')
+    by_path[CHOICE_REORDER_PATH.encode('ascii')][12] = b'AGA'
+    check(shared / 'scan-reordered.csv', 'After first scoped scan')
+    by_path[SCAN_GAME_PATH.encode('ascii')][12] = b'CDTV'
+    check(shared / 'scan-updated.csv', 'After scoped rescan')
+    for path in (b'Games:Chipset/FileSolo.slave', b'Games:Chipset/RecordSolo.slave'):
+        by_path[path][2] = b'Arcade'
+    check(saved, 'After choice edits')
+    if (shared / SAVED_LIST_UPDATE_DRAWER).exists():
+        raise RuntimeError('Scan or edit left its temporary save drawer behind')
 
 
 def verify_unchanged_saved_list(original, saved):
@@ -1462,6 +1501,23 @@ def instrument_native_geometry(build):
     source.write_text(text, encoding='utf-8')
 
 
+def instrument_native_choices(build):
+    source = build / 'src/GameLaunchNative.c'
+    shutil.copyfile(TESTS / 'choice-observer.h', source.with_name('choice-observer.h'))
+    text = source.read_text(encoding='utf-8')
+    for anchor, extra in (
+        ('static BOOL refreshList(', '#include "choice-observer.h"\n\n'),
+        ('\t\tshowGameCount(ui);\n\t\tshowGame(ui, nativeListSelection(&ui->list));',
+         '\t\tchoiceRefreshSerial++;\n'),
+        ('\t\tif (Wait(windowSignal | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)',
+         '\t\tobserveNativeChoices(ui);\n'),
+    ):
+        if text.count(anchor) != 1:
+            raise RuntimeError(f'Cannot attach the native choice observer at {anchor!r}')
+        text = text.replace(anchor, extra + anchor, 1)
+    source.write_text(text, encoding='utf-8')
+
+
 def stage_build(build, shared, plan):
     args, source = plan.options, plan.build
     if source.binary:
@@ -1481,7 +1537,8 @@ def stage_build(build, shared, plan):
         instrument_settings(build)
     if args.workflow == 'repositories':
         instrument_repositories(build)
-    if args.workflow in ('game-edit', 'game-information', 'real-icon', 'title-storage', 'skipped-rows', 'hidden-genres'):
+    if args.workflow in ('game-edit', 'game-information', 'real-icon', 'title-storage', 'skipped-rows', 'hidden-genres',
+                         'chipset'):
         instrument_game_edit(build, args.workflow)
     if args.recover_save or args.workflow in ('game-edit', 'real-repositories'):
         instrument_smoke_saves(build, capture_scan=args.workflow == 'real-repositories')
@@ -1498,6 +1555,8 @@ def stage_build(build, shared, plan):
         instrument_french_catalog(build)
     if not args.packaged:
         instrument_native_geometry(build)
+    if args.workflow in CHOICE_WORKFLOWS:
+        instrument_native_choices(build)
     (shared / 'source.sha256').write_text(source_fingerprint(build) + '\n', encoding='ascii')
     if args.workflow == 'locale' and not args.packaged:
         stage_french_catalog(shared, build)
@@ -1560,19 +1619,30 @@ def stage_test(shared, plan):
         if plan.name in ROW_STEPS or plan.name == 'real-repositories':
             if plan.name == 'genre':
                 shutil.copyfile(TESTS / 'fixtures/genre-names.txt', shared / 'genres')
+            if plan.name == 'chipset':
+                (shared / 'genres').write_text('File Solo\n', encoding='ascii')
             stage_row_preferences(shared / 'rows.prefs', plan.name)
             setup = f'C:Copy GameLaunchTest:rows.prefs ENVARC:{PREFERENCES_FILE}\n'
+        if plan.name == 'chipset':
+            # Game Information reads metadata beside the library row's path.
+            (shared / SCAN_DRAWER / 'Chipset').mkdir(parents=True)
+            setup += f'C:Assign Games: "GameLaunchTest:{SCAN_DRAWER}"\n'
         if args.scan or plan.name == 'chipset':
             game = shared / SCAN_DRAWER / 'Fixture Game'
             game.mkdir(parents=True)
             (game / 'Space Test.slave').touch()
             (game / 'Space Test.slave.info').touch()
-            metadata = ('title=OCS Pilot\nchipset=CDTV\n' if plan.name == 'chipset'
+            metadata = ('title=OCS Pilot\nchipset=OCS\n' if plan.name == 'chipset'
                         else 'title=Repository Fixture\n')
             (game / METADATA_FILE).write_text(metadata, encoding='ascii')
+            if plan.name == 'chipset':
+                reorder = shared / SCAN_DRAWER / 'Other Game'
+                reorder.mkdir()
+                (reorder / 'Reorder.slave').touch()
+                (reorder / METADATA_FILE).write_text('title=ECS Pilot\nchipset=AGA\n', encoding='ascii')
             # A scan of the volume root would register this extra title.
             (shared / 'Wrong Scope.slave').touch()
-            if args.recover_save:
+            if args.recover_save or plan.name == 'chipset':
                 (shared / 'repos.prefs').write_text(f'{SCAN_REPOSITORY}\n', encoding='ascii')
         if args.workflow == 'settings':
             (shared / 'settings.prefs').write_text('filter_use_enter=1\n', encoding='ascii')
@@ -1774,6 +1844,9 @@ def read_rows(shared):
 
 
 def verify_rows(shared, name):
+    if name in CHOICE_WORKFLOWS:
+        verify_choice_states(shared, name)
+        return
     steps = ROW_STEPS[name]
     rows = read_rows(shared)
     for stage, (genre, chipset, titles) in steps.items():
@@ -1787,6 +1860,125 @@ def verify_rows(shared, name):
             if expected != observed:
                 raise RuntimeError(f'{stage}, row {row}: expected {expected!r}, GameLaunch {observed!r}')
     print(f'PASS: GameLaunch matched all {len(steps)} {name} states')
+
+
+def read_choice_states(path):
+    stages = {}
+    state = None
+    for line in path.read_text(encoding='latin-1').splitlines():
+        kind, *fields = line.split('\t')
+        try:
+            if kind == 'H':
+                stage, *header = fields
+                if stage in stages or len(header) != 8:
+                    raise ValueError('invalid stage header')
+                state = stages[stage] = {'header': tuple(map(int, header)), 'rows': []}
+            elif state is None or kind in state:
+                raise ValueError('unexpected or duplicate observation')
+            elif kind == 'R':
+                path_name, instance, title, year, players = fields
+                state['rows'].append((path_name, int(instance), title, int(year), int(players)))
+            elif kind in ('L', 'G', 'C'):
+                index, disabled, value, *labels = fields
+                state[kind] = (int(index), int(disabled), value, labels)
+            elif kind == 'S':
+                index, launch_disabled, selected_path, instance = fields
+                state[kind] = (int(index), int(launch_disabled), selected_path, int(instance))
+            elif kind == 'D' and len(fields) == 1:
+                state[kind] = fields[0]
+            else:
+                raise ValueError('unknown observation')
+        except ValueError as exc:
+            raise RuntimeError(f'Invalid gadget trace in {path}: {line!r}') from exc
+    return stages
+
+
+def verify_choice_states(shared, name):
+    steps = ROW_STEPS[name]
+    states = read_choice_states(shared / 'choice-states.tsv')
+    if list(states) != list(steps):
+        raise RuntimeError(f'{name}: expected captured stages {list(steps)}, got {list(states)}')
+    fixture = saved_rows(TESTS / f'fixtures/{ROW_FIXTURES[name]}-gameslist.csv')
+    groups = ['All games', 'Favourites', 'Last played', 'Most played', 'Never played']
+    sky = 'Games:Chipset/SkyChase.slave'
+    selected_games = dict.fromkeys(
+        ('wide-selected', 'compact-selected', 'compact-repeated', 'compact-rename', 'wide-restored'), sky)
+    selected_games['record-genre-edited'] = 'Games:Chipset/RecordSolo.slave'
+    selected_games.update(dict.fromkeys(('hidden-selected', 'hidden-compact-cd32'),
+                                        'Games:Chipset/ArcadeHidden.slave'))
+    unchanged = ('wide-selected', 'compact-selected', 'compact-repeated', 'wide-restored',
+                 'compact-file-genre', 'hidden-selected', 'hidden-compact-cd32', 'hidden-reset',
+                 'compact-favourites', 'wide-strategy')
+    is_chipset = name == 'chipset'
+    positions = {stage: index for index, stage in enumerate(steps)}
+    previous = None
+    for stage, (genre, chipset, titles) in steps.items():
+        state = states[stage]
+
+        def require(condition, description, observed):
+            if not condition:
+                raise RuntimeError(f'{stage}: expected {description}, got {observed!r}')
+
+        require(set(state) == {'header', 'rows', 'L', 'G', 'C', 'S', 'D'}, 'complete gadget data', state)
+        serial, compact, hidden, column, direction, width, minimum, genre_width = state['header']
+        require(compact == stage.startswith(('compact-', 'record-genre', 'hidden-compact-')),
+                'the intended wide or compact layout', state['header'])
+        require(hidden == stage.startswith('hidden-'), 'the intended hidden view', hidden)
+        require((column, direction) == (2, int(is_chipset)), 'the Players sort and direction', (column, direction))
+        require(width >= minimum > 0 and genre_width > 0, 'laid-out controls', state['header'])
+        group = int(is_chipset or stage != 'strategy')
+        require(state['L'] == (group, 0, '', groups), f'Library choices at index {group}', state['L'])
+
+        if is_chipset:
+            genres = ['All genres', 'Adventure', 'Arcade', 'File Solo', 'Hidden Genre',
+                      'Record Solo', 'Strategy', 'Unknown']
+            if stage == 'record-genre-edited':
+                genres.remove('Record Solo')
+            chipsets = ['All chipsets', 'ECS', 'AGA', 'aga', 'OCS', 'CD32']
+            if positions[stage] >= positions['scan-reordered']:
+                chipsets = ['All chipsets', 'AGA', 'aga', 'OCS', 'ECS', 'CD32']
+            if positions[stage] >= positions['after-scan']:
+                chipsets[3] = 'CDTV'
+        else:
+            genres = ['All genres', 'Arcade', 'Strategy', 'Unknown', 'Unused', 'strategy']
+            chipsets = ['All chipsets', 'AGA', 'ECS', 'OCS']
+        require(state['G'] == (genre, int(hidden), genres[genre] if genre else '', genres),
+                f'Genre index {genre}, raw value, full order and disabled state', state['G'])
+        require(state['C'] == (chipset, 0, chipsets[chipset] if chipset else '', chipsets),
+                f'Chipset index {chipset}, raw value, full order and enabled state', state['C'])
+
+        rows = state['rows']
+        expected_rows = []
+        for row in fixture:
+            instance, title, _, path, *_, user_title, year, players, _ = row
+            title = user_title or (f'{title} [{instance}]' if int(instance) else title)
+            if path == sky and positions[stage] >= positions['compact-rename']:
+                title = 'Dune Arcade'
+            if title in titles and not int(row[8]):
+                expected_rows.append((path, int(instance), title, int(year or 0), int(players or 0)))
+        require(Counter(rows) == Counter(expected_rows) and Counter(row[2] for row in rows) == Counter(titles),
+                f'attached game identities {expected_rows!r}', rows)
+        require([row[4] for row in rows] == sorted((row[4] for row in rows), reverse=is_chipset),
+                'attached rows sorted numerically by Players', rows)
+        if not is_chipset:
+            require([row[2] for row in rows] == titles, f'ordered titles {titles!r}', rows)
+        if stage in selected_games:
+            selected = selected_games[stage]
+            index = next((i for i, row in enumerate(rows) if row[0] == selected), -1)
+            require(index >= 0 and state['S'] == (index, 0, selected, 0),
+                    f'the same selected record {selected} and enabled Launch', state['S'])
+        else:
+            require(state['S'] == (-1, 1, '', -1), 'no selected game and disabled Launch', state['S'])
+        if stage in unchanged:
+            require(previous is not None and serial == previous['header'][0] and rows == previous['rows'],
+                    'the same refresh generation and attached order', (serial, rows))
+        previous = state
+    transitions = (('wide-selected', 'compact-selected', 'wide-restored') if is_chipset else
+                   ('favourites', 'compact-favourites', 'wide-strategy'))
+    wide, compact, restored = (states[stage]['header'][5] for stage in transitions)
+    if not compact < wide or restored != wide:
+        raise RuntimeError(f'Expected a wide to compact to wide geometry round trip, got {wide, compact, restored}')
+    print(f'PASS: observed all {len(steps)} {name} gadget and attached-row states')
 
 
 def read_guest_status(path):

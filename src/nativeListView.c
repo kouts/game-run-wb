@@ -15,8 +15,6 @@
 #include "GameLaunch_strings.h"
 
 #include "GameLaunchExtern.h"
-#include "chipsetList.h"
-#include "genresList.h"
 #include "nativeListView.h"
 #include "sessionChoices.h"
 #include "slavesList.h"
@@ -85,29 +83,43 @@ static LONG rowIndexForData(const struct List *rows, const void *data)
 	return -1;
 }
 
-static BOOL addGenreRow(struct List *rows, const char *label, const char *genre)
+static BOOL addChoiceRow(struct List *rows, const char *label)
 {
-	struct Node *row = AllocListBrowserNode(1, LBNA_UserData, genre,
-		LBNCA_CopyText, TRUE, LBNCA_Text, label, TAG_DONE);
+	struct Node *row = AllocListBrowserNode(1, LBNCA_CopyText, TRUE, LBNCA_Text, label, TAG_DONE);
 	if (!row)
 		return FALSE;
 	AddTail(rows, row);
 	return TRUE;
 }
 
-static BOOL buildGenreRows(struct List *rows)
+const char *nativeGenreLabel(const struct NativeListView *view, const char *value)
 {
-	if (!addGenreRow(rows, GetMBString(MSG_NativeAllGenres), NULL))
+	const char *unset = view->unsetGenreCaption[0] ? view->unsetGenreCaption : GetMBString(MSG_UnknownGenre);
+	return genreLabel(value, unset);
+}
+
+static const char *prepareGenreCaptions(struct NativeListView *view)
+{
+	const struct SessionChoiceList *genres = &view->choices.genres;
+	view->unsetGenreCaption[0] = '\0';
+	const char *unset = sessionUnsetGenreLabel(genres, GetMBString(MSG_UnknownGenre), view->unsetGenreCaption);
+	return sessionAllChoiceLabel(genres, GetMBString(MSG_NativeAllGenres), unset, view->allGenreCaption);
+}
+
+static BOOL buildGenreRows(struct NativeListView *view, const char *all)
+{
+	const struct SessionChoiceList *genres = &view->choices.genres;
+	if (!addChoiceRow(&view->genreRows, all))
 		return FALSE;
-	for (const genresList *genre = getGenresListHead(); genre; genre = genre->next)
-		if (!addGenreRow(rows, genre->title, genre->title))
+	for (size_t index = 1; index <= genres->count; index++)
+		if (!addChoiceRow(&view->genreRows, nativeGenreLabel(view, sessionChoiceValue(genres, index))))
 			return FALSE;
 	return TRUE;
 }
 
-static BOOL addChooserLabel(struct List *labels, const char *name, const char *data)
+static BOOL addChooserLabel(struct List *labels, const char *name)
 {
-	struct Node *label = AllocChooserNode(CNA_Text, name, CNA_UserData, data, TAG_DONE);
+	struct Node *label = AllocChooserNode(CNA_Text, name, TAG_DONE);
 	if (!label)
 		return FALSE;
 	AddTail(labels, label);
@@ -121,106 +133,64 @@ static void freeChooserLabels(struct List *labels)
 		FreeChooserNode(label);
 }
 
-static BOOL buildGenreLabels(struct List *labels)
+static BOOL buildGenreLabels(struct NativeListView *view, const char *all)
 {
-	if (!addChooserLabel(labels, GetMBString(MSG_NativeAllGenres), NULL))
+	const struct SessionChoiceList *genres = &view->choices.genres;
+	if (!addChooserLabel(&view->genreLabels, all))
 		return FALSE;
-	for (const genresList *genre = getGenresListHead(); genre; genre = genre->next)
-		if (!addChooserLabel(labels, genre->title, genre->title))
+	for (size_t index = 1; index <= genres->count; index++)
+		if (!addChooserLabel(&view->genreLabels, nativeGenreLabel(view, sessionChoiceValue(genres, index))))
 			return FALSE;
 	return TRUE;
 }
 
-static LONG labelIndexForData(const struct List *labels, const void *data)
+static BOOL buildChipsetLabels(struct NativeListView *view)
 {
-	LONG index = 0;
-	for (struct Node *label = labels->lh_Head; label->ln_Succ; label = label->ln_Succ, index++)
-	{
-		ULONG value = 0;
-		GetChooserNodeAttrs(label, CNA_UserData, &value, TAG_DONE);
-		if ((const void *)value == data)
-			return index;
-	}
-	return -1;
+	const struct SessionChoiceList *chipsets = &view->choices.chipsets;
+	struct List *labels = &view->chipsetLabels;
+	const char *all = sessionAllChoiceLabel(chipsets, GetMBString(MSG_NativeAllChipsets),
+		NULL, view->allChipsetCaption);
+	if (!addChooserLabel(labels, all))
+		return FALSE;
+	for (size_t index = 1; index <= chipsets->count; index++)
+		if (!addChooserLabel(labels, sessionChoiceValue(chipsets, index)))
+			return FALSE;
+	return TRUE;
 }
 
-static const void *labelData(const struct List *labels, ULONG index)
+static BOOL refreshChoices(struct NativeListView *view, struct Window *window, BOOL reloaded)
 {
-	struct Node *label = labels->lh_Head;
-	while (label->ln_Succ && index)
-	{
-		label = label->ln_Succ;
-		index--;
-	}
-	ULONG data = 0;
-	if (label->ln_Succ)
-		GetChooserNodeAttrs(label, CNA_UserData, &data, TAG_DONE);
-	return (const void *)data;
-}
-
-/* Rebuild the genre labels of the visible layout from the retained session genres. */
-static BOOL buildVisibleGenres(struct NativeListView *view, struct Window *window)
-{
+	/* Chooser labels can borrow text from the model. Release them before replacing it. */
 	if (view->genres)
 		SetGadgetAttrs((struct Gadget *)view->genres, window, NULL, LISTBROWSER_Labels, ~0UL, TAG_DONE);
 	if (view->genreChooser)
 		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
+	if (view->chipsets)
+		SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
 	FreeListBrowserList(&view->genreRows);
 	freeChooserLabels(&view->genreLabels);
-	if (view->genres && !buildGenreRows(&view->genreRows))
+	freeChooserLabels(&view->chipsetLabels);
+
+	struct SessionChoices *choices = &view->choices;
+	if (!refreshSessionChoices(choices, getSlavesListHead(), view->genres || view->genreChooser, reloaded))
 		return FALSE;
-	if (view->genreChooser && !buildGenreLabels(&view->genreLabels))
+	const char *all = prepareGenreCaptions(view);
+	if ((view->genres && !buildGenreRows(view, all)) ||
+	    (view->genreChooser && !buildGenreLabels(view, all)) ||
+	    (view->chipsets && !buildChipsetLabels(view)))
 		return FALSE;
+
 	if (view->genres)
 		SetGadgetAttrs((struct Gadget *)view->genres, window, NULL,
 			LISTBROWSER_Labels, &view->genreRows, TAG_DONE);
 	if (view->genreChooser)
 		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
 			CHOOSER_Labels, &view->genreLabels, TAG_DONE);
-	return TRUE;
-}
-
-static BOOL refreshGenres(struct NativeListView *view, struct Window *window, BOOL keepSelection,
-	const slavesList *edited)
-{
-	if (!keepSelection)
-		view->genre = NULL;
-	/* As in MUI, choices stay available until restart even when their games change genre. */
-	if (!learnSessionGenres(edited, GetMBString(MSG_UnknownGenre)) || !buildVisibleGenres(view, window))
-		return FALSE;
+	if (view->chipsets)
+		SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL,
+			CHOOSER_Labels, &view->chipsetLabels, TAG_DONE);
 	showNativeListChoices(view, window);
 	return TRUE;
-}
-
-static BOOL buildChipsetLabels(struct List *labels, const slavesList *edited)
-{
-	if (!learnSessionChipsets(edited))
-		return FALSE;
-	if (!addChooserLabel(labels, GetMBString(MSG_NativeAllChipsets), NULL))
-		return FALSE;
-	for (const chipsetList *chipset = getChipsetListHead(); chipset; chipset = chipset->next)
-		if (!addChooserLabel(labels, chipset->title, chipset->title))
-			return FALSE;
-	return TRUE;
-}
-
-static BOOL refreshChipsets(struct NativeListView *view, struct Window *window, const slavesList *edited)
-{
-	if (!view->chipsets)
-		return TRUE;
-	SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
-	freeChooserLabels(&view->chipsetLabels);
-	/* MUI retains known chipset choices in first-seen order until restart, so the index stays valid. */
-	if (!buildChipsetLabels(&view->chipsetLabels, edited))
-		return FALSE;
-	SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL,
-		CHOOSER_Labels, &view->chipsetLabels, CHOOSER_Selected, view->chipsetIndex, TAG_DONE);
-	return TRUE;
-}
-
-static const char *selectedChipset(const struct NativeListView *view)
-{
-	return labelData(&view->chipsetLabels, view->chipsetIndex);
 }
 
 static void sortNativeList(struct NativeListView *view, struct Window *window)
@@ -271,16 +241,19 @@ BOOL allocateNativeListColumns(struct NativeListView *view, WORD yearWidth, WORD
 		[GROUP_NEVER_PLAYED] = MSG_FilterNeverPlayed
 	};
 	for (size_t group = 0; group < sizeof(groups) / sizeof(groups[0]); group++)
-		if (!addGenreRow(&view->libraryRows, GetMBString(groups[group]), NULL))
+		if (!addChoiceRow(&view->libraryRows, GetMBString(groups[group])))
 			return FALSE;
 	return TRUE;
 }
 
-BOOL prepareNativeListChoices(struct NativeListView *view, BOOL compact)
+BOOL prepareNativeListChoices(struct NativeListView *view, BOOL compact, BOOL libraryLoaded)
 {
 	FreeListBrowserList(&view->genreRows);
 	freeChooserLabels(&view->genreLabels);
-	return compact ? buildGenreLabels(&view->genreLabels) : buildGenreRows(&view->genreRows);
+	if (libraryLoaded && !activateSessionGenreFilter(&view->choices, getSlavesListHead()))
+		return FALSE;
+	const char *all = prepareGenreCaptions(view);
+	return compact ? buildGenreLabels(view, all) : buildGenreRows(view, all);
 }
 
 static void setGenreDisabled(struct NativeListView *view, struct Window *window)
@@ -300,23 +273,16 @@ void showNativeListChoices(struct NativeListView *view, struct Window *window)
 			LISTBROWSER_Selected, view->groupIndex, LISTBROWSER_MakeVisible, view->groupIndex, TAG_DONE);
 	if (view->group)
 		SetGadgetAttrs((struct Gadget *)view->group, window, NULL, CHOOSER_Selected, view->groupIndex, TAG_DONE);
+	ULONG genre = view->choices.genres.selected;
 	if (view->genres)
-	{
-		LONG selected = rowIndexForData(&view->genreRows, view->genre);
-		if (selected < 0)
-			selected = 0;
 		SetGadgetAttrs((struct Gadget *)view->genres, window, NULL,
-			LISTBROWSER_Selected, selected, LISTBROWSER_MakeVisible, selected, TAG_DONE);
-	}
+			LISTBROWSER_Selected, genre, LISTBROWSER_MakeVisible, genre, TAG_DONE);
 	if (view->genreChooser)
-	{
-		LONG selected = labelIndexForData(&view->genreLabels, view->genre);
 		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
-			CHOOSER_Selected, selected < 0 ? 0 : selected, TAG_DONE);
-	}
+			CHOOSER_Selected, genre, TAG_DONE);
 	if (view->chipsets)
 		SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL,
-			CHOOSER_Selected, view->chipsetIndex, TAG_DONE);
+			CHOOSER_Selected, view->choices.chipsets.selected, TAG_DONE);
 	setGenreDisabled(view, window);
 }
 
@@ -338,32 +304,13 @@ BOOL chooseNativeListFilter(struct NativeListView *view, enum NativeListChoice c
 	{
 		if (view->chipsets)
 			GetAttr(CHOOSER_Selected, view->chipsets, &selected);
-		if (selected == ~0UL || selected == view->chipsetIndex)
-			return FALSE;
-		view->chipsetIndex = selected;
-		return TRUE;
+		return chooseSessionValue(&view->choices.chipsets, selected);
 	}
-	const char *genre;
 	if (view->genres)
-	{
 		GetAttr(LISTBROWSER_Selected, view->genres, &selected);
-		if (selected == ~0UL)
-			return FALSE;
-		genre = selectedRowData(view->genres);
-	}
 	else if (view->genreChooser)
-	{
 		GetAttr(CHOOSER_Selected, view->genreChooser, &selected);
-		if (selected == ~0UL)
-			return FALSE;
-		genre = labelData(&view->genreLabels, selected);
-	}
-	else
-		return FALSE;
-	if (genre == view->genre)
-		return FALSE;
-	view->genre = genre;
-	return TRUE;
+	return chooseSessionValue(&view->choices.genres, selected);
 }
 
 void freeNativeList(struct NativeListView *view)
@@ -381,6 +328,7 @@ void freeNativeList(struct NativeListView *view)
 		freeChooserLabels(&view->genreLabels);
 		freeChooserLabels(&view->chipsetLabels);
 	}
+	freeSessionChoices(&view->choices);
 }
 
 slavesList *nativeListSelection(const struct NativeListView *view)
@@ -406,15 +354,12 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 		return NATIVE_LIST_UNCHANGED;
 	if (event == GAME_LIST_TOGGLE_HIDDEN)
 		setGenreDisabled(view, window);
-	/* Every changed genre or chipset must be learned here from its edited row or a full scan. */
-	const slavesList *choiceGame = event == GAME_LIST_EDIT ? edited : NULL;
-	if (change.reloadChoices &&
-	    (!refreshGenres(view, window, change.keepGenre, choiceGame) || !refreshChipsets(view, window, choiceGame)))
+	if (change.reloadChoices && !refreshChoices(view, window, event == GAME_LIST_RELOAD))
 		return NATIVE_LIST_ERROR;
 
 	const struct GameListFilters filters = {
-		.genre = view->genre,
-		.chipset = selectedChipset(view),
+		.genre = selectedSessionGenre(&view->choices),
+		.chipset = sessionChoiceValue(&view->choices.chipsets, view->choices.chipsets.selected),
 		.group = view->groupIndex
 	};
 	SetGadgetAttrs((struct Gadget *)view->games, window, NULL,

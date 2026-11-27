@@ -37,9 +37,7 @@
 #include "GameLaunch_strings.h"
 
 #include "GameLaunchExtern.h"
-#include "chipsetList.h"
 #include "gameLaunch.h"
-#include "genresList.h"
 #include "nativeGameEdit.h"
 #include "nativeListView.h"
 #include "nativePreview.h"
@@ -434,7 +432,7 @@ static void showDetailsText(struct NativeWindow *ui, const slavesList *game)
 		strlcpy(ui->detailTitleText, gameListTitle(game, buffer, sizeof(buffer)), sizeof(ui->detailTitleText));
 		int line = 0;
 		snprintf(ui->detailText[line++], DETAIL_LINE_SIZE, GetMBString(MSG_NativeGenreSelected),
-			game->genre[0] ? game->genre : GetMBString(MSG_UnknownGenre));
+			nativeGenreLabel(&ui->list, game->genre));
 		if (game->chipset[0])
 			snprintf(ui->detailText[line++], DETAIL_LINE_SIZE, GetMBString(MSG_NativeDetailChipset),
 				game->chipset);
@@ -723,7 +721,7 @@ static void removeLayoutControls(struct NativeWindow *ui)
 /* Build the controls of one layout around the persistent gadgets. No game rows are touched. */
 static BOOL addLayoutControls(struct NativeWindow *ui, BOOL compact)
 {
-	if (!prepareNativeListChoices(&ui->list, compact))
+	if (!prepareNativeListChoices(&ui->list, compact, ui->window != NULL))
 		return FALSE;
 	ui->compact = compact;
 	if (compact)
@@ -800,10 +798,14 @@ static BOOL applyLayoutMode(struct NativeWindow *ui)
 	BOOL compact = wantCompactLayout(ui, width, height);
 	if (compact != ui->compact)
 	{
+		BOOL genreFilterWasActive = ui->list.choices.genreFilterActive;
 		if (!switchLayout(ui, compact))
 			return FALSE;
 		rethinkLayout(ui);
 		showNativeListChoices(&ui->list, window);
+		if (!genreFilterWasActive && selectedSessionGenre(&ui->list.choices) &&
+		    !refreshList(ui, GAME_LIST_ATTACH_GENRE, NULL))
+			return FALSE;
 		/* The wide controls may have drawn over the border before the switch. */
 		RefreshWindowFrame(window);
 	}
@@ -1291,14 +1293,13 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 						break;
 					}
 					BOOL changed;
-					/* Both layouts learn the session genres when the list loads. */
 					if (action == MENU_COMMAND + MENU_ADDGAME)
 					{
-						game = addNativeGame(window, FALSE);
+						game = addNativeGame(window, &list->choices);
 						changed = game != NULL;
 					}
 					else if (action == MENU_COMMAND + MENU_ITEMINFO)
-						changed = editNativeGameInfo(window, game, FALSE);
+						changed = editNativeGameInfo(window, game, &list->choices);
 					else
 						changed = editNativeGameProperties(window, game);
 					if (changed)
@@ -1547,8 +1548,6 @@ cleanup:
 	closeNativePreview(&ui.preview);
 	freeNativeRepositories(session.repositories);
 	freeNativeList(&ui.list);
-	emptyGenresList();
-	emptyChipsetList();
 	emptySlavesList();
 	if (Catalog)
 		CloseCatalog(Catalog);

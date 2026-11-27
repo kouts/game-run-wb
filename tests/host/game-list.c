@@ -64,7 +64,7 @@ static void checkMembership(void)
 		games[i].next = &games[i + 1];
 
 	struct GameListTransition transition = changeGameList(&state, GAME_LIST_EDIT, "other", &games[1]);
-	assert(transition.refresh && transition.keepGenre && transition.reloadChoices);
+	assert(transition.refresh && transition.reloadChoices);
 	struct Rows rows = {0};
 	struct GameListRows result = visitGameList(&state, &filters, games, transition.reselect, addRow, &rows);
 	assert(result.complete && result.selected == &games[1]);
@@ -78,7 +78,7 @@ static void checkMembership(void)
 	assert(!strcmp(state.query, "DU"));
 
 	transition = changeGameList(&state, GAME_LIST_RELOAD, "", &games[1]);
-	assert(transition.refresh && transition.reloadChoices && !transition.keepGenre && !transition.reselect);
+	assert(transition.refresh && transition.reloadChoices && !transition.reselect);
 	assert(!strcmp(state.query, "DU"));
 }
 

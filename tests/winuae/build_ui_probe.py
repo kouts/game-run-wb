@@ -77,7 +77,8 @@ def instrument_app(path):
 def instrument_list(path):
     startup_visit = ('\tstruct GameListRows built = visitGameList(&view->state, &initial, getSlavesListHead(),\n'
                      '\t\tNULL, addGameRow, &view->rows);')
-    edit_choices = 'const slavesList *choiceGame =' in path.read_text()
+    source = path.read_text()
+    edit_choices = 'const slavesList *choiceGame =' in source
     full_arg = ', NULL' if edit_choices else ''
     edit_arg = ', choiceGame' if edit_choices else ''
     build_genres = f'buildGenreRows(&view->genreRows{full_arg})'
@@ -86,9 +87,14 @@ def instrument_list(path):
     refresh_chipsets = f'refreshChipsets(view, window{edit_arg})'
     choices = ('\tif (!built.complete ||\n'
                f'\t    (sidePanel && (!{build_genres} || !{build_chipsets})))')
-    refresh_choices = ('\tif (change.reloadChoices &&\n'
-                       f'\t    (!{refresh_genres} || !{refresh_chipsets}))\n'
-                       '\t\treturn NATIVE_LIST_ERROR;')
+    if 'static BOOL refreshChoices(' in source:
+        refresh_condition = 'refreshChoices(view, window, event == GAME_LIST_RELOAD)'
+        refresh_choices = f'\tif (change.reloadChoices && !{refresh_condition})\n\t\treturn NATIVE_LIST_ERROR;'
+    else:
+        refresh_condition = f'{refresh_genres} && {refresh_chipsets}'
+        refresh_choices = ('\tif (change.reloadChoices &&\n'
+                           f'\t    (!{refresh_genres} || !{refresh_chipsets}))\n'
+                           '\t\treturn NATIVE_LIST_ERROR;')
     detach = ('\tSetGadgetAttrs((struct Gadget *)view->games, window, NULL,\n'
               '\t\tLISTBROWSER_Labels, ~0UL, TAG_DONE);\n\tFreeListBrowserList(&view->rows);')
     refresh_visit = ('\tstruct GameListRows built = visitGameList(&view->state, &filters, getSlavesListHead(),\n'
@@ -96,7 +102,7 @@ def instrument_list(path):
     attach = ('\tSetGadgetAttrs((struct Gadget *)view->games, window, NULL,\n'
               '\t\tLISTBROWSER_Labels, &view->rows, LISTBROWSER_Selected, -1, LISTBROWSER_Top, 0,\n'
               '\t\tTAG_DONE);\n\tsortNativeList(view, window);')
-    if attach not in path.read_text():
+    if attach not in source:
         attach = attach.replace('window, NULL', 'NULL, NULL', 1)
     selection = ('\tSetGadgetAttrs((struct Gadget *)view->games, window, NULL,\n'
                  '\t\tLISTBROWSER_Selected, index, LISTBROWSER_MakeVisible, index, TAG_DONE);')
@@ -107,7 +113,7 @@ def instrument_list(path):
          '\t\tstarted = uiPerfStamp();\n'
          f'\t\tready = {build_genres} && {build_chipsets};\n'
          '\t\tuiPerfRecord(UI_CHOICES, started);\n\t}\n\tif (!built.complete || !ready)'),
-    ) if startup_visit in path.read_text() else ()
+    ) if startup_visit in source else ()
     instrument(path, (
         ('#include "strfuncs.h"', '#include "strfuncs.h"\n#include "ui-perf-phases.h"'),
         ('\tstruct Node *row = AllocListBrowserNode(COLUMN_COUNT,',
@@ -117,7 +123,7 @@ def instrument_list(path):
          '\t\treturn NATIVE_LIST_UNCHANGED;\n\tULONG totalStart = uiPerfStamp();\n'
          '\tULONG started;\n\tif (event'),
         (refresh_choices, '\tif (change.reloadChoices)\n\t{\n\t\tstarted = uiPerfStamp();\n'
-         f'\t\tBOOL ready = {refresh_genres} && {refresh_chipsets};\n'
+         f'\t\tBOOL ready = {refresh_condition};\n'
          '\t\tuiPerfRecord(UI_CHOICES, started);\n\t\tif (!ready)\n\t\t\treturn NATIVE_LIST_ERROR;\n\t}'),
         (detach, '\tstarted = uiPerfStamp();\n' + detach + '\n\tuiPerfRecord(UI_LIST_CLEAR, started);'),
         (refresh_visit, '\tstarted = uiPerfStamp();\n' + refresh_visit + '\n\tuiPerfRecord(UI_LIST_VISIT, started);'),

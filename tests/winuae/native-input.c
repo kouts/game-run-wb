@@ -986,139 +986,6 @@ static BOOL recordRows(struct IOStdReq *io, struct Screen *screen,
 	return fclose(trace) == 0;
 }
 
-static BOOL scanChipsetFixture(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state)
-{
-	if (SystemTagList("C:Copy GameLaunchTest:gameslist.csv GameLaunchTest:before-scan.csv", NULL) != 0 ||
-	    !selectRepository(io, screen, state, FALSE) ||
-	    !waitForSavedList(";\"CDTV\";"))
-	{
-		puts("FAIL: chipset scan did not save the updated CDTV value");
-		return FALSE;
-	}
-	Delay(20);
-	return TRUE;
-}
-
-static BOOL exerciseFilters(struct IOStdReq *io, struct Screen *screen, BOOL chipsetFilter)
-{
-	struct WindowState state;
-	for (int retry = 0; !snapshot(screen, &state); retry++)
-	{
-		if (retry == 150)
-		{
-			puts("FAIL: GameLaunch did not open for the filter check");
-			return FALSE;
-		}
-		Delay(5);
-	}
-	Delay(50);
-	if (!snapshot(screen, &state))
-		return FALSE;
-	if (chipsetFilter && !moveWindowDown(io, screen, &state))
-		return FALSE;
-	WORD playersX = nativeHeaderX(&state, 92);
-	WORD headerY = nativeHeaderY(&state);
-	WORD genreX = state.left + state.width - 52;
-	WORD chipsetX = genreX;
-	WORD chipsetY = nativeChooserY(&state);
-	WORD firstGenreY = nativeFirstRowY(&state);
-	WORD genreHeight = nativeRowHeight(&state);
-	WORD queryX = nativeSearchX(&state);
-	WORD queryY = nativeSearchY(&state);
-	if (!nativeLayoutCalibrated(&state))
-	{
-		printf("FAIL: filter calibration mismatch: %dx%d, font height %d\n",
-		       state.width, state.height, state.fontHeight);
-		return FALSE;
-	}
-	struct NativeGeometry geometry = { 0 };
-	if (readNativeGeometry(&state, &geometry))
-	{
-		genreX = state.left + geometry.genreX;
-		/* The wide Genre ListBrowser has a column title, like the Library list. */
-		firstGenreY = state.top + geometry.genreTop + 2 * state.fontHeight + 4;
-		chipsetX = state.left + geometry.chipsetX;
-		chipsetY = state.top + geometry.chipsetY;
-	}
-	if (!click(io, screen, playersX, headerY))
-		return FALSE;
-	Delay(10);
-
-	const UWORD query[] = { 0x17, 0x17, 0x44 }; /* ii, Return */
-	const UWORD clear[] = { 0x41, 0x41, 0x44 }; /* Backspace twice, Return */
-	struct FilterStep {
-		const char *name;
-		WORD genre, chipset;
-		BOOL selectFavourites;
-		const UWORD *keys;
-		size_t keyCount;
-	};
-	const struct FilterStep genreSteps[] = {
-		{ "strategy", 2, 0, FALSE, NULL, 0 },
-		{ "favourites", 2, 0, TRUE, NULL, 0 },
-		{ "query", 2, 0, FALSE, query, sizeof(query) / sizeof(query[0]) },
-		{ "unknown", 3, 0, FALSE, clear, sizeof(clear) / sizeof(clear[0]) },
-		{ "unused", 4, 0, FALSE, NULL, 0 },
-		{ "lowercase", 5, 0, FALSE, NULL, 0 },
-		{ "arcade", 1, 0, FALSE, NULL, 0 },
-	};
-	const struct FilterStep chipsetSteps[] = {
-		{ "ecs", 0, 1, FALSE, NULL, 0 },
-		{ "aga", 0, 2, FALSE, NULL, 0 },
-		{ "strategy", 3, 2, FALSE, NULL, 0 },
-		{ "favourites", 3, 2, TRUE, NULL, 0 },
-		{ "query", 3, 2, FALSE, query, sizeof(query) / sizeof(query[0]) },
-		{ "lowercase", 0, 3, FALSE, clear, sizeof(clear) / sizeof(clear[0]) },
-		{ "ocs", 0, 4, FALSE, NULL, 0 },
-		{ "hidden-only", 0, 5, FALSE, NULL, 0 },
-		{ "all", 2, 0, FALSE, NULL, 0 },
-		{ "before-scan", 2, 2, FALSE, NULL, 0 },
-		{ "after-scan", 0, 2, FALSE, NULL, 0 },
-		{ "stale", 0, 4, FALSE, NULL, 0 },
-		{ "scanned", 0, 6, FALSE, NULL, 0 },
-	};
-	const struct FilterStep *steps = chipsetFilter ? chipsetSteps : genreSteps;
-	size_t stepCount = chipsetFilter ? sizeof(chipsetSteps) / sizeof(chipsetSteps[0]) :
-		sizeof(genreSteps) / sizeof(genreSteps[0]);
-	WORD genre = 0, chipset = 0;
-	for (size_t i = 0; i < stepCount; i++)
-	{
-		if (steps[i].selectFavourites &&
-		    !chooseGroup(io, screen, &state, GROUP_ALL, GROUP_FAVOURITES))
-			return FALSE;
-		if (steps[i].keys && !enterSearch(io, screen, queryX, queryY, steps[i].keys, steps[i].keyCount))
-			return FALSE;
-		if (chipsetFilter && !strcmp(steps[i].name, "after-scan"))
-		{
-			if (!scanChipsetFixture(io, screen, &state))
-				return FALSE;
-			/* The scan returns Genre to Show All and retains the chipset index. */
-			genre = 0;
-		}
-		if (genre != steps[i].genre &&
-		    !(!geometry.compact ?
-		      click(io, screen, genreX, firstGenreY + steps[i].genre * genreHeight) :
-		      choosePopup(io, screen, genreX, state.top + geometry.genreTop + geometry.genreHeight / 2,
-			state.fontHeight + 3, genre, steps[i].genre)))
-			return FALSE;
-		if (chipset != steps[i].chipset &&
-		    !choosePopup(io, screen, chipsetX, chipsetY, state.fontHeight + 3, chipset, steps[i].chipset))
-			return FALSE;
-		genre = steps[i].genre;
-		chipset = steps[i].chipset;
-		Delay(20);
-		if (!recordRows(io, screen, &state, steps[i].name, genre, chipset))
-		{
-			printf("FAIL: could not record the %s filter state\n", steps[i].name);
-			return FALSE;
-		}
-	}
-	if (!click(io, screen, state.left + 8, state.top + state.borderTop / 2))
-		return FALSE;
-	Delay(20);
-	return !snapshot(screen, &state);
-}
-
 static BOOL moveGuideInDepth(struct Screen *screen, const char *title, BOOL front)
 {
 	ULONG lock = LockIBase(0);
@@ -1501,6 +1368,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 
 #include "settings-input.h"
 #include "game-edit-input.h"
+#include "choice-input.h"
 #include "repositories-input.h"
 #include "preview-input.h"
 #include "search-input.h"

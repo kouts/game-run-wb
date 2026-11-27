@@ -25,7 +25,6 @@
 #define PROGDIR "PROGDIR:"
 #define DEFAULT_GAMESLIST_FILE "PROGDIR:gameslist"
 #define DEFAULT_REPOS_FILE "PROGDIR:repos.prefs"
-#define DEFAULT_GENRES_FILE "PROGDIR:genres"
 #define GAME_SCREENSHOT_FILE "GameLaunch.iff"
 #define DEFAULT_SCREENSHOT_FILE "PROGDIR:" GAME_SCREENSHOT_FILE
 #define GAME_METADATA_FILE "gamelaunch.data"
@@ -45,18 +44,6 @@
 #define MAX_GENRE_NAME_SIZE 32
 #define MAX_PATH_SIZE 256
 #define MAX_CHIPSET_SIZE 16
-
-typedef struct genresList
-{
-	char title[MAX_GENRE_NAME_SIZE];
-	struct genresList *next;
-} genresList;
-
-typedef struct chipsetList
-{
-	char title[MAX_CHIPSET_SIZE];
-	struct chipsetList *next;
-} chipsetList;
 
 typedef struct repos
 {

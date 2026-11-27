@@ -25,6 +25,7 @@ enum GameListEvent {
 	GAME_LIST_SEARCH,
 	GAME_LIST_SEARCH_TAB,
 	GAME_LIST_FILTER,
+	GAME_LIST_ATTACH_GENRE,
 	GAME_LIST_TOGGLE_HIDDEN,
 	GAME_LIST_RELOAD,
 	GAME_LIST_EDIT
@@ -32,7 +33,7 @@ enum GameListEvent {
 
 struct GameListTransition
 {
-	BOOL refresh, reloadChoices, keepGenre;
+	BOOL refresh, reloadChoices;
 	const slavesList *reselect;
 };
 

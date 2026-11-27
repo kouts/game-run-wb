@@ -190,8 +190,16 @@ class ScenarioTests(unittest.TestCase):
                 if name == 'chipset':
                     game = shared / smoke.SCAN_DRAWER / 'Fixture Game'
                     self.assertTrue((game / 'Space Test.slave').is_file())
-                    self.assertEqual((game / 'gamelaunch.data').read_text(), 'title=OCS Pilot\nchipset=CDTV\n')
-                    self.assertFalse((shared / 'repos.prefs').exists())
+                    self.assertEqual((game / 'gamelaunch.data').read_text(), 'title=OCS Pilot\nchipset=OCS\n')
+                    reorder = shared / smoke.SCAN_DRAWER / 'Other Game'
+                    self.assertTrue((reorder / 'Reorder.slave').is_file())
+                    self.assertEqual((reorder / 'gamelaunch.data').read_text(), 'title=ECS Pilot\nchipset=AGA\n')
+                    self.assertEqual((shared / 'genres').read_text(), 'File Solo\n')
+                    self.assertTrue((shared / 'Wrong Scope.slave').is_file())
+                    self.assertEqual((shared / 'repos.prefs').read_text(), f'{smoke.SCAN_REPOSITORY}\n')
+                    self.assertTrue((shared / smoke.SCAN_DRAWER / 'Chipset').is_dir())
+                    self.assertIn(f'C:Assign Games: "GameLaunchTest:{smoke.SCAN_DRAWER}"',
+                                  (shared / 'run').read_text())
 
     def test_search_suite_stages_one_build_and_preserves_each_case_before_reset(self):
         plan, = self.plans('--native', '--workflow', 'search-suite', '--fault', 'changed-fixture')
@@ -412,24 +420,84 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(output.getvalue().splitlines(),
                          ['PASS: GameLaunch matched all 2 hidden-view states', 'Result: PASS'])
 
+    def test_observed_genre_rows_preserve_identity_across_layouts(self):
+        steps = {
+            'strategy': (2, 0, ['Dune [1]', 'Dune Trade', 'Dune II']),
+            'favourites': (2, 0, ['Dune [1]', 'Dune II']),
+            'compact-favourites': (2, 0, ['Dune [1]', 'Dune II']),
+            'wide-strategy': (2, 0, ['Dune [1]', 'Dune II']),
+        }
+        trace = self.shared / 'choice-states.tsv'
+        lines = []
+        for stage, (genre, chipset, _titles) in steps.items():
+            strategy = stage == 'strategy'
+            compact = stage.startswith('compact')
+            lines.extend([
+                f'H\t{stage}\t{1 if strategy else 2}\t{int(compact)}\t0\t2\t0\t'
+                f'{440 if compact else 620}\t440\t90',
+                f'L\t{int(not strategy)}\t0\t\tAll games\tFavourites\tLast played\tMost played\tNever played',
+                f'G\t{genre}\t0\tStrategy\tAll genres\tArcade\tStrategy\tUnknown\tUnused\tstrategy',
+                f'C\t{chipset}\t0\t\tAll chipsets\tAGA\tECS\tOCS',
+                'S\t-1\t1\t\t-1',
+                'D\t',
+                'R\tGames:Genre/Dune.slave\t1\tDune [1]\t1992\t2',
+            ])
+            if strategy:
+                lines.append('R\tGames:Genre/DuneTrade.slave\t0\tDune Trade\t1992\t4')
+            lines.append('R\tGames:Genre/Dune2.slave\t0\tDune II\t1992\t10')
+        observed = '\n'.join(lines) + '\n'
+        with mock.patch.dict(smoke.ROW_STEPS, {'genre': steps}), contextlib.redirect_stdout(io.StringIO()):
+            trace.write_text(observed)
+            smoke.verify_rows(self.shared, 'genre')
+            trace.write_text(observed.replace('H\tcompact-favourites\t2\t1', 'H\tcompact-favourites\t2\t0'))
+            with self.assertRaisesRegex(RuntimeError, 'intended wide or compact layout'):
+                smoke.verify_rows(self.shared, 'genre')
+            trace.write_text(observed.replace('Games:Genre/Dune.slave', 'Games:Genre/Wrong.slave'))
+            with self.assertRaisesRegex(RuntimeError, 'attached game identities'):
+                smoke.verify_rows(self.shared, 'genre')
+            trace.write_text(observed.replace('G\t2\t0\tStrategy', 'G\t2\t0\tstrategy'))
+            with self.assertRaisesRegex(RuntimeError, 'Genre index 2, raw value'):
+                smoke.verify_rows(self.shared, 'genre')
+
     def test_native_chipset_scan_checks_the_saved_list_and_staging(self):
         plan, = self.plans('--native', '--workflow', 'chipset')
         original = plan.options.fixture.read_bytes()
         before = self.shared / 'before-scan.csv'
+        reordered = self.shared / 'scan-reordered.csv'
+        updated = self.shared / 'scan-updated.csv'
         saved = self.shared / 'gameslist.csv'
-        before.write_bytes(original)
-        saved.write_bytes(original.replace(b';"OCS";', b';"CDTV";'))
+        renamed = original.replace(
+            b'"Sky Chase";"Arcade";"Games:Chipset/SkyChase.slave";1;0;0;0;0;"";',
+            b'"Sky Chase";"Arcade";"Games:Chipset/SkyChase.slave";1;0;0;0;0;"Dune Arcade";')
+        rescanned = renamed.replace(b';1988;1;"ECS";', b';1988;1;"AGA";')
+        cd = rescanned.replace(b';"OCS";', b';"CDTV";')
+        final = cd.replace(b'"File Solo";"File Solo";', b'"File Solo";"Arcade";')
+        final = final.replace(b'"Record Solo";"Record Solo";', b'"Record Solo";"Arcade";')
+        before.write_bytes(renamed)
+        reordered.write_bytes(rescanned)
+        updated.write_bytes(cd)
+        saved.write_bytes(final)
         smoke.verify_saved_list(self.shared, plan.options)
+
         staging = self.shared / smoke.SAVED_LIST_UPDATE_DRAWER
         staging.mkdir()
         with self.assertRaisesRegex(RuntimeError, 'left its temporary save drawer'):
             smoke.verify_saved_list(self.shared, plan.options)
         staging.rmdir()
-        saved.write_bytes(original)
-        with self.assertRaisesRegex(RuntimeError, 'Saved scan results did not match'):
+
+        saved.write_bytes(final.replace(b';1995;3;', b';1995;4;'))
+        with self.assertRaisesRegex(RuntimeError, 'After choice edits, record'):
             smoke.verify_saved_list(self.shared, plan.options)
-        before.write_bytes(original + b'changed')
-        with self.assertRaisesRegex(RuntimeError, 'modified the saved game list before the chipset scan'):
+        saved.write_bytes(final)
+        row = cd.splitlines(keepends=True)[0].replace(
+            b'GameLaunchTest:Repository With Spaces/Other Game/Reorder.slave',
+            b'GameLaunchTest:Wrong Scope.slave')
+        updated.write_bytes(cd + row)
+        with self.assertRaisesRegex(RuntimeError, 'After scoped rescan, record'):
+            smoke.verify_saved_list(self.shared, plan.options)
+        updated.write_bytes(cd)
+        reordered.write_bytes(renamed)
+        with self.assertRaisesRegex(RuntimeError, 'After first scoped scan, record'):
             smoke.verify_saved_list(self.shared, plan.options)
 
     def test_real_repositories_scan_requires_every_slave_path(self):
