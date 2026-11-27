@@ -7,6 +7,8 @@ reordering entries. Give new keys unused IDs and reserve retired IDs. Change
 The native binary requires that exact version. Keep English display text in
 printable ASCII for Workbench fonts.
 
+ID 10087 is reserved for the retired standalone Settings menu heading.
+
 Start with `translation.example.json` and use the keys and context in the
 English source. Save translations as UTF-8 JSON, with the language key from
 `languages.json`. Enter translator and reviewer credits before adding a

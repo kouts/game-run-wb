@@ -20,13 +20,13 @@ the `WHDLoad` command in `C:`. [WHDLoad installation guide](https://whdload.de/d
 
 ## Add your games
 
-1. Choose **Manage Library > Scan Drawers...**, use **Choose Drawer...** to pick
+1. Choose **Library > Scan Drawers...**, use **Choose Drawer...** to pick
    where your WHDLoad games are installed, then choose **Save**.
-2. Choose **Manage Library > Scan for WHDLoad Games**. Select a title and choose
-   **Play > Play Selected Game**, or double-click it.
+2. Choose **Library > Scan for WHDLoad Games**. Select a title and choose
+   **Game > Play**, or double-click it.
 
 To add a single program from outside your game drawers, use
-**Manage Library > Add Game...**.
+**Library > Add Game...**.
 
 Choose **GameLaunch > Open Guide** or press **Help** in the game list
 for more details. [AmigaGuide](assets/GameLaunch.guide)
@@ -64,7 +64,7 @@ GameLaunch reads `ENVARC:gamelaunch.prefs` before the copy in its own drawer.
 The **Use the title from metadata when available** setting is saved in
 `gamelaunch.prefs` as `use_metadata_title=1` for on or `use_metadata_title=0`
 for off. A preferences file without this line leaves the setting on. To turn
-it off, clear it in **Settings > GameLaunch Settings...** and choose **Save**.
+it off, clear it in **GameLaunch > Settings...** and choose **Save**.
 
 ## Credits and license
 

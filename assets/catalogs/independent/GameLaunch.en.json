@@ -520,7 +520,7 @@
     },
     "menu.manage_library.title": {
       "id": 10081,
-      "text": "Manage Library",
+      "text": "Library",
       "printf": [],
       "context": "Menu heading for changing what is in the game library and how it is viewed."
     },
@@ -538,27 +538,21 @@
     },
     "menu.play.start": {
       "id": 10084,
-      "text": "Play Selected Game",
+      "text": "Play",
       "printf": [],
-      "context": "Starts the selected game from the Play menu. The same launch action is available from the button, row double-click, keyboard and joystick."
+      "context": "Starts the selected game from the Game menu. The same launch action is available from the button, row double-click, keyboard and joystick."
     },
     "menu.play.title": {
       "id": 10085,
-      "text": "Play",
+      "text": "Game",
       "printf": [],
-      "context": "Menu heading for actions concerning starting and accessing the selected game."
+      "context": "Menu heading for actions on the selected game. Translate as a noun."
     },
     "menu.settings.open": {
       "id": 10086,
-      "text": "GameLaunch Settings...",
+      "text": "Settings...",
       "printf": [],
-      "context": "Open the GameLaunch settings dialog. Existing shortcut is right Amiga + T."
-    },
-    "menu.settings.title": {
-      "id": 10087,
-      "text": "Settings",
-      "printf": [],
-      "context": "Top-level heading for GameLaunch preferences."
+      "context": "Item in the GameLaunch menu that opens the settings dialog. Existing shortcut is right Amiga + T."
     },
     "menu.workbench.about": {
       "id": 10088,

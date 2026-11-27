@@ -112,7 +112,7 @@ static BOOL repositoriesShortcutReady(struct Screen *screen)
 	{
 		for (const struct Menu *menu = window->MenuStrip; menu; menu = menu->NextMenu)
 		{
-			if (!(menu->Flags & MENUENABLED) || strcmp(menu->MenuName, "Manage Library"))
+			if (!(menu->Flags & MENUENABLED) || strcmp(menu->MenuName, "Library"))
 				continue;
 			for (const struct MenuItem *item = menu->FirstItem; item; item = item->NextItem)
 			{
@@ -144,7 +144,7 @@ static BOOL openRepositoriesEditor(struct IOStdReq *io, struct Screen *screen)
 	{
 		if (retry == GAME_EDIT_POLL_ATTEMPTS)
 		{
-			puts("FAIL: Manage Library did not enable the Scan Drawers shortcut");
+			puts("FAIL: Library did not enable the Scan Drawers shortcut");
 			return FALSE;
 		}
 		Delay(GAME_EDIT_POLL_TICKS);

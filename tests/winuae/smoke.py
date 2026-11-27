@@ -1662,6 +1662,7 @@ def instrument_native_geometry(build):
 	const struct Gadget *genre = (const struct Gadget *)(ui->compact ? ui->list.genreChooser : ui->list.genres);
 	const struct Gadget *chipset = (const struct Gadget *)ui->list.chipsets;
 	const struct Gadget *launch = (const struct Gadget *)ui->launch;
+	const struct Gadget *details = (const struct Gadget *)ui->detailsToggle;
 	FILE *file = fopen("GameLaunchTest:native-geometry.txt", "w");
 	if (file)
 	{
@@ -1679,6 +1680,8 @@ def instrument_native_geometry(build):
 		fprintf(file, "%d %d\\n",
 			ui->list.columns[1].ci_Flags & CIF_FIXED ? ui->list.columns[1].ci_Width : 0,
 			ui->list.columns[2].ci_Flags & CIF_FIXED ? ui->list.columns[2].ci_Width : 0);
+		fprintf(file, "%d %d %d\\n", details->LeftEdge + details->Width / 2,
+			details->TopEdge + details->Height / 2, ui->detailsShown);
 		fclose(file);
 	}
 }
@@ -1688,11 +1691,14 @@ def instrument_native_geometry(build):
     wait = '\t\tif (Wait(windowSignal | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)'
     if text.count(anchor) != 1 or text.count(wait) != 1:
         raise RuntimeError('Cannot attach the native layout observer')
-    text = text.replace(anchor, recorder + anchor + '\n\tWORD observedWidth = -1, observedListHeight = -1;')
+    text = text.replace(anchor, recorder + anchor + '\n\tWORD observedWidth = -1, observedListHeight = -1;'
+                        '\n\tBOOL observedDetails = FALSE;')
     text = text.replace(wait,
         '\t\tWORD listHeight = ((const struct Gadget *)ui->list.games)->Height;\n'
-        '\t\tif (observedWidth != ui->window->Width || observedListHeight != listHeight)\n\t\t{\n'
+        '\t\tif (observedWidth != ui->window->Width || observedListHeight != listHeight ||\n'
+        '\t\t    observedDetails != ui->detailsShown)\n\t\t{\n'
         '\t\t\tobservedWidth = ui->window->Width;\n\t\t\tobservedListHeight = listHeight;\n'
+        '\t\t\tobservedDetails = ui->detailsShown;\n'
         '\t\t\trecordNativeGeometry(ui);\n\t\t}\n' + wait)
     source.write_text(text, encoding='utf-8')
 

@@ -45,6 +45,7 @@ struct NativeGeometry
 	int compact, groupX, groupTop, groupHeight, genreX, genreTop, genreHeight, chipsetX, chipsetY;
 	int launchX, launchY;
 	int yearWidth, playersWidth;
+	int detailsX, detailsY, detailsShown;
 };
 
 static BOOL readNativeGeometry(const struct WindowState *state, struct NativeGeometry *geometry)
@@ -64,6 +65,9 @@ static BOOL readNativeGeometry(const struct WindowState *state, struct NativeGeo
 	fscanf(file, "%d %d", &geometry->launchX, &geometry->launchY);
 	geometry->yearWidth = geometry->playersWidth = 0;
 	fscanf(file, "%d %d", &geometry->yearWidth, &geometry->playersWidth);
+	geometry->detailsX = geometry->detailsY = 0;
+	geometry->detailsShown = -1;
+	fscanf(file, "%d %d %d", &geometry->detailsX, &geometry->detailsY, &geometry->detailsShown);
 	fclose(file);
 	return fields == 18 && geometry->width == state->width &&
 		geometry->listWidth > 0 && geometry->listHeight > 0 &&
@@ -1204,6 +1208,94 @@ static BOOL captureLayout(const char *path)
 #include "saved-list-input.h"
 #include "smoke-list-input.h"
 
+static BOOL expectMainMenus(struct Screen *screen)
+{
+	static const char *const labels[][5] = {
+		{ "GameLaunch", "About GameLaunch...", "Open Guide", "Settings...", "Quit" },
+		{ "Game", "Play", "Edit Game Information...", "Launch Options...", "Open Game Drawer" },
+		{ "Library", "Scan for WHDLoad Games", "Scan Drawers...", "Add Game...", "Show Hidden Games Only" },
+	};
+	ULONG lock = LockIBase(0);
+	const struct Window *window = IntuitionBase->ActiveWindow;
+	const struct Menu *menu = window && window->WScreen == screen ? window->MenuStrip : NULL;
+	BOOL matches = TRUE;
+	for (size_t group = 0; matches && group < sizeof(labels) / sizeof(labels[0]); group++)
+	{
+		if (!menu || strcmp(menu->MenuName, labels[group][0]))
+		{
+			matches = FALSE;
+			break;
+		}
+		const struct MenuItem *item = menu->FirstItem;
+		for (size_t i = 1; matches && i < sizeof(labels[0]) / sizeof(labels[0][0]); i++)
+		{
+			matches = item && (item->Flags & ITEMTEXT) && item->ItemFill &&
+				!strcmp(((const struct IntuiText *)item->ItemFill)->IText, labels[group][i]);
+			if (matches)
+				item = item->NextItem;
+		}
+		matches = matches && !item;
+		menu = menu->NextMenu;
+	}
+	UnlockIBase(lock);
+	matches = matches && !menu;
+	puts(matches ? "PASS: GameLaunch, Game and Library menus have the expected commands" :
+		"FAIL: main menu headings or commands differ from the expected order");
+	return matches;
+}
+
+static BOOL waitForDetailsState(struct Screen *screen, const struct WindowState *window,
+	int shown, struct NativeGeometry *geometry)
+{
+	for (int retry = 0; retry < 50; retry++)
+	{
+		struct WindowState current;
+		if (snapshot(screen, &current) && current.width == window->width &&
+		    readNativeGeometry(&current, geometry) && geometry->detailsShown == shown)
+			return TRUE;
+		Delay(2);
+	}
+	printf("FAIL: details toggle at %d,%d did not set pane state to %d (observed %d)\n",
+		window->left + geometry->detailsX, window->top + geometry->detailsY, shown, geometry->detailsShown);
+	return FALSE;
+}
+
+static BOOL exerciseFooterDetails(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *window, const struct NativeGeometry *opened)
+{
+	if (opened->detailsShown < 0 || opened->detailsX <= 0 || opened->detailsX >= opened->launchX ||
+	    abs(opened->detailsY - opened->launchY) > 1)
+	{
+		puts("FAIL: the details toggle was not immediately left of Play in the footer");
+		return FALSE;
+	}
+	WORD x = window->left + opened->detailsX;
+	WORD y = window->top + opened->detailsY;
+	struct NativeGeometry current = *opened;
+	for (int i = 0; i < 2; i++)
+	{
+		const struct NativeGeometry before = current;
+		if (!movePointer(io, screen, x, y))
+			return FALSE;
+		Delay(2);
+		if (!press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, FALSE))
+			return FALSE;
+		Delay(2);
+		if (!press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, TRUE) ||
+		    !waitForDetailsState(screen, window, !before.detailsShown, &current))
+			return FALSE;
+		if (current.detailsX != opened->detailsX || current.detailsY != opened->detailsY ||
+		    (current.detailsShown ? current.listHeight >= before.listHeight :
+		     current.listHeight <= before.listHeight))
+		{
+			puts("FAIL: toggling details moved the footer or did not give space to the game list");
+			return FALSE;
+		}
+	}
+	puts("PASS: footer toggle hid and reopened details without moving or losing game list space");
+	return TRUE;
+}
+
 static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const char *mode, const char *recoveryPath)
 {
 	struct WindowState state;
@@ -1340,6 +1432,8 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 	puts("PASS: loaded the saved game list");
 	if (!mode[0] && !captureLayout("GameLaunchTest:gamelaunch-wide.ppm"))
 		return FALSE;
+	if (!mode[0] && !expectMainMenus(screen))
+		return FALSE;
 
 	if (!strcmp(mode, "scan"))
 	{
@@ -1436,6 +1530,9 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 			return FALSE;
 		}
 		puts("PASS: typing and submitting the pending query worked after the real size-gadget drag");
+		if (!exerciseFooterDetails(io, screen, &resized, &compact) ||
+		    !expectStableTitle(screen, "GameLaunch - Dune II"))
+			return FALSE;
 	}
 
 	BOOL closeGadget = !strcmp(mode, "close");
@@ -1551,9 +1648,9 @@ static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen
 {
 	struct WindowState main;
 	if (!expectTitle(screen, "GameLaunch") || !waitForGameEditMain(screen, &main, "GameLaunch") ||
-	    !pickFirstMenuItem(io, screen, "Manage Library", "Scan for WHDLoad Games", GL_SHORTCUT_SCAN[0]))
+	    !pickFirstMenuItem(io, screen, "Library", "Scan for WHDLoad Games", GL_SHORTCUT_SCAN[0]))
 		return FALSE;
-	puts("PASS: picked Scan for WHDLoad Games from Manage Library");
+	puts("PASS: picked Scan for WHDLoad Games from Library");
 	if (!dismissOfflineRepositoryWarning(io, screen) ||
 	    !waitForSavedList("Repository Alpha") || !waitForSavedList("Repository Beta"))
 		return FALSE;
@@ -1872,9 +1969,9 @@ struct LocaleFixture
 };
 
 static const struct LocaleFixture localeFixtures[] = {
-	{ "GameLaunch Error", "Play", "Play Selected Game" },
-	{ "Erreur GameLaunch", "Jouer", "Lancer le jeu s\351lectionn\351" },
-	{ "GameLaunch-Fehler", "Spielen", "Gew\344hltes Spiel starten" },
+	{ "GameLaunch Error", "Game", "Play" },
+	{ "Erreur GameLaunch", "Jeu", "Lancer le jeu s\351lectionn\351" },
+	{ "GameLaunch-Fehler", "Spiel", "Gew\344hltes Spiel starten" },
 };
 
 static BOOL dismissSelectionAlert(struct IOStdReq *io, struct Screen *screen, const char *title)
