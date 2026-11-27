@@ -55,9 +55,9 @@ inside the pinned VBCC image. Keep its `GameLaunch.lha.manifest.json` alongside
 the archive for exact package checks. Move sources to `translations/` after
 native locale checks and maintainer approval.
 
-## Historical iGame catalog credits
+## Historical catalog credits
 
-The v2.6.1 guide credits Amiguy (French), Martin Cornelius (German),
+The original catalog credits name Amiguy (French), Martin Cornelius (German),
 George Sokianos (Greek), Samir Hawamdeh (Italian), Pedro Cotter (Portuguese),
 and Serkan Dursun (Turkish). Jens Maus authored the former catalog converter.
 See [HISTORICAL-NOTICES](../../../HISTORICAL-NOTICES) for the notices from the

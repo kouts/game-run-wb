@@ -227,15 +227,15 @@ The Use the title from metadata when available setting is saved in gamelaunch.pr
 
 @NODE "CREDITS" "Credits and license"
 @{lindent 3}
-GameLaunch is by Giannis Koutsaftakis. It began as a fork of iGame v2.6.1 by Emmanuel Vasilakis, Walkero and contributors. GameLaunch preserves the original copyright notices and translator credits.
+GameLaunch is by Giannis Koutsaftakis. See HISTORICAL-NOTICES in the GameLaunch drawer for the project's origins and original copyright notices.
 
 Copyright 2005-2025 Emmanuel Vasilakis and contributors.
 Copyright 2026 Giannis Koutsaftakis and contributors.
 
-The original iGame contributor credits also name Dimitris Panokostas, Chris Charabaruk, Javier R. Santurde (tolkien), and Willem Drijver.
+Historical contributors include Walkero, Dimitris Panokostas, Chris Charabaruk, Javier R. Santurde (tolkien), and Willem Drijver.
 
-@{b}Historical iGame catalog credits@{ub}
-Amiguy (French), Martin Cornelius (German), George Sokianos (Greek), Samir Hawamdeh (Italian), Pedro Cotter (Portuguese), and Serkan Dursun (Turkish). Jens Maus authored the historical catalog conversion script. See HISTORICAL-NOTICES in the GameLaunch drawer for notices from retired source files.
+@{b}Historical catalog credits@{ub}
+Amiguy (French), Martin Cornelius (German), George Sokianos (Greek), Samir Hawamdeh (Italian), Pedro Cotter (Portuguese), and Serkan Dursun (Turkish). Jens Maus authored the historical catalog conversion script.
 
 @{b}GameLaunch translation drafts@{ub}
 Codex (OpenAI), Facade agent #a929, translated the French and German drafts. Codex (OpenAI), Facade agent #a932, reviewed the wording for native validation.

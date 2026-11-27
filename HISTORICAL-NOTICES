@@ -376,3 +376,10 @@ src/version.h
   You should have received a copy of the GNU General Public License
   along with iGame. If not, see <http://www.gnu.org/licenses/>.
 */
+
+Project origins
+
+GameLaunch is by Giannis Koutsaftakis. It began as a fork of iGame v2.6.1
+by Emmanuel Vasilakis, Walkero and contributors. The original upstream
+contributor credits also name Dimitris Panokostas, Chris Charabaruk,
+Javier R. Santurde (tolkien), and Willem Drijver.
