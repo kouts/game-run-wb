@@ -1,4 +1,5 @@
 /* Drive the normal GameLaunch executable through Intuition on the test guest. */
+#include <ctype.h>
 #include <devices/input.h>
 #include <devices/inputevent.h>
 #include <dos/dosextens.h>
@@ -1519,10 +1520,8 @@ static BOOL exerciseHiddenView(struct IOStdReq *io, struct Screen *screen)
 	return exitWorkflow(io, screen);
 }
 
-static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
+static BOOL dismissOfflineRepositoryWarning(struct IOStdReq *io, struct Screen *screen)
 {
-	if (!pressMenuKey(io, 0x13))
-		return FALSE;
 	struct WindowState error;
 	for (int attempt = 0; !snapshotWindow(screen, &error, "GameLaunch Error"); attempt++)
 	{
@@ -1537,9 +1536,22 @@ static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
 		waitForGameEditClose(screen, "GameLaunch Error");
 }
 
+static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
+{
+	return pressMenuKey(io, KEY_SCAN) && dismissOfflineRepositoryWarning(io, screen);
+}
+
+static BOOL pickFirstMenuItem(struct IOStdReq *io, struct Screen *screen,
+	const char *menuTitle, const char *itemLabel, char shortcut);
+
 static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen)
 {
-	if (!expectTitle(screen, "GameLaunch") || !dismissOfflineRepository(io, screen) ||
+	struct WindowState main;
+	if (!expectTitle(screen, "GameLaunch") || !waitForGameEditMain(screen, &main, "GameLaunch") ||
+	    !pickFirstMenuItem(io, screen, "Manage Library", "Scan for WHDLoad Games", GL_SHORTCUT_SCAN[0]))
+		return FALSE;
+	puts("PASS: picked Scan for WHDLoad Games from Manage Library");
+	if (!dismissOfflineRepositoryWarning(io, screen) ||
 	    !waitForSavedList("Repository Alpha") || !waitForSavedList("Repository Beta"))
 		return FALSE;
 	puts("PASS: scan reported the missing saved path and saved games from both accessible repositories");
@@ -1753,7 +1765,7 @@ static BOOL exerciseJoystick(struct IOStdReq *io, struct Screen *screen, BOOL di
 	return FALSE;
 }
 
-struct PlayMenuTarget
+struct FirstMenuTarget
 {
 	const struct Window *window;
 	const struct Menu *menu;
@@ -1761,8 +1773,8 @@ struct PlayMenuTarget
 	WORD menuX, itemX, itemY;
 };
 
-static BOOL findPlayMenuTarget(struct Screen *screen, const char *menuTitle,
-	const char *itemLabel, struct PlayMenuTarget *target)
+static BOOL findFirstMenuTarget(struct Screen *screen, const char *menuTitle,
+	const char *itemLabel, char shortcut, struct FirstMenuTarget *target)
 {
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
@@ -1775,8 +1787,10 @@ static BOOL findPlayMenuTarget(struct Screen *screen, const char *menuTitle,
 			if (strcmp(menu->MenuName, menuTitle))
 				continue;
 			const struct MenuItem *first = menu->FirstItem;
+			UWORD expectedFlags = ITEMENABLED | ITEMTEXT | (shortcut ? COMMSEQ : 0);
 			if ((menu->Flags & MENUENABLED) && first && first->ItemFill &&
-			    (first->Flags & (ITEMENABLED | ITEMTEXT | COMMSEQ)) == (ITEMENABLED | ITEMTEXT) &&
+			    (first->Flags & (ITEMENABLED | ITEMTEXT | COMMSEQ)) == expectedFlags &&
+			    (!shortcut || toupper((unsigned char)first->Command) == shortcut) &&
 			    !strcmp(((const struct IntuiText *)first->ItemFill)->IText, itemLabel))
 			{
 				target->window = window;
@@ -1793,12 +1807,12 @@ static BOOL findPlayMenuTarget(struct Screen *screen, const char *menuTitle,
 	return target->item != NULL;
 }
 
-static BOOL waitForPlayMenuTarget(struct Screen *screen, const char *menuTitle,
-	const char *itemLabel, struct PlayMenuTarget *target)
+static BOOL waitForFirstMenuTarget(struct Screen *screen, const char *menuTitle,
+	const char *itemLabel, char shortcut, struct FirstMenuTarget *target)
 {
 	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
 	{
-		if (findPlayMenuTarget(screen, menuTitle, itemLabel, target))
+		if (findFirstMenuTarget(screen, menuTitle, itemLabel, shortcut, target))
 			return TRUE;
 		Delay(GAME_EDIT_POLL_TICKS);
 	}
@@ -1806,7 +1820,7 @@ static BOOL waitForPlayMenuTarget(struct Screen *screen, const char *menuTitle,
 	return FALSE;
 }
 
-static BOOL waitForMenuDraw(const struct PlayMenuTarget *target, BOOL itemSelected)
+static BOOL waitForMenuDraw(const struct FirstMenuTarget *target, BOOL itemSelected)
 {
 	for (int attempt = 0; attempt < 50; attempt++)
 	{
@@ -1821,11 +1835,11 @@ static BOOL waitForMenuDraw(const struct PlayMenuTarget *target, BOOL itemSelect
 	return FALSE;
 }
 
-static BOOL pickPlayMenuItem(struct IOStdReq *io, struct Screen *screen,
-	const char *menuTitle, const char *itemLabel)
+static BOOL pickFirstMenuItem(struct IOStdReq *io, struct Screen *screen,
+	const char *menuTitle, const char *itemLabel, char shortcut)
 {
-	struct PlayMenuTarget target;
-	if (!waitForPlayMenuTarget(screen, menuTitle, itemLabel, &target))
+	struct FirstMenuTarget target;
+	if (!waitForFirstMenuTarget(screen, menuTitle, itemLabel, shortcut, &target))
 		return FALSE;
 	if (!movePointer(io, screen, target.menuX, screen->BarHeight / 2) ||
 	    !press(io, IECLASS_RAWMOUSE, IECODE_RBUTTON, FALSE))
@@ -1889,13 +1903,13 @@ static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen,
 	    !checkLaunchMode(screen, &state, workbenchStart) ||
 	    !click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 		return FALSE;
-	if (!pickPlayMenuItem(io, screen, fixture->menu, fixture->play) ||
+	if (!pickFirstMenuItem(io, screen, fixture->menu, fixture->play, 0) ||
 	    !dismissSelectionAlert(io, screen, fixture->alert))
 		return FALSE;
 	printf("PASS: Play menu pick opened '%s'\n", fixture->alert);
-	struct PlayMenuTarget target;
+	struct FirstMenuTarget target;
 	if (!waitForGameEditMain(screen, &state, "GameLaunch") ||
-	    !waitForPlayMenuTarget(screen, fixture->menu, fixture->play, &target) ||
+	    !waitForFirstMenuTarget(screen, fixture->menu, fixture->play, 0, &target) ||
 	    !pressWindowMenuKey(io, screen, &state, GL_KEY_EDIT_INFO) ||
 	    !dismissSelectionAlert(io, screen, fixture->alert))
 		return FALSE;
