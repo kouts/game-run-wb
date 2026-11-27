@@ -510,6 +510,22 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'After first scoped scan, record'):
             smoke.verify_saved_list(self.shared, plan.options)
 
+    def test_repositories_restart_discards_the_first_windows_geometry(self):
+        plan, = self.plans('--native', '--workflow', 'repositories')
+        with mock.patch.object(smoke, 'stage_build', return_value=''), \
+             mock.patch.object(smoke, 'build_probe'):
+            smoke.stage_test(self.shared, plan)
+        command = (self.shared / 'run').read_text(encoding='ascii')
+        self.assertIn(
+            'C:Rename GameLaunchTest:app-result.txt GameLaunchTest:first-app-result.txt\n'
+            'IF EXISTS GameLaunchTest:native-geometry.txt\n'
+            '  C:Delete GameLaunchTest:native-geometry.txt\n'
+            'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+            'ENDIF\n'
+            'C:Run >NIL: Execute GameLaunchTest:run-native-app\n'
+            'GameLaunchTest:native-input repositories-restart ',
+            command)
+
     def test_real_repositories_scan_requires_every_slave_path(self):
         plan, = self.plans('--native', '--workflow', 'real-repositories')
         self.assertEqual(plan.driver, ('native-input', 'real-repositories'))

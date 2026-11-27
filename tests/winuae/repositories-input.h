@@ -102,19 +102,76 @@ struct RepositoryState
 static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen);
 static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen);
 
+static BOOL repositoriesShortcutReady(struct Screen *screen)
+{
+	BOOL ready = FALSE;
+	ULONG lock = LockIBase(0);
+	const struct Window *window = IntuitionBase->ActiveWindow;
+	if (window && window->WScreen == screen && window->UserPort && !window->FirstRequest &&
+	    (window->IDCMPFlags & IDCMP_MENUPICK) && window->Title && !strcmp(window->Title, "GameLaunch"))
+	{
+		for (const struct Menu *menu = window->MenuStrip; menu; menu = menu->NextMenu)
+		{
+			if (!(menu->Flags & MENUENABLED) || strcmp(menu->MenuName, "Manage Library"))
+				continue;
+			for (const struct MenuItem *item = menu->FirstItem; item; item = item->NextItem)
+			{
+				const UWORD flags = ITEMENABLED | ITEMTEXT | COMMSEQ;
+				if ((item->Flags & flags) == flags && item->ItemFill &&
+				    (item->Command == GL_SHORTCUT_SCAN_DRAWERS[0] || item->Command == 'e') &&
+				    !strcmp(((const struct IntuiText *)item->ItemFill)->IText, "Scan Drawers..."))
+				{
+					ready = TRUE;
+					break;
+				}
+			}
+			break;
+		}
+	}
+	UnlockIBase(lock);
+	return ready;
+}
+
 static BOOL openRepositoriesEditor(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState main;
-	for (int retry = 0; retry < 150; retry++)
+	if (!waitForNativeList(screen, &main) ||
+	    !click(io, screen, main.left + main.width / 2, main.top + main.borderTop / 2))
+		return FALSE;
+
+	/* A visible main window can precede the live menu strip on full-speed startup. */
+	for (int retry = 0; !repositoriesShortcutReady(screen); retry++)
 	{
-		if (snapshot(screen, &main))
+		if (retry == GAME_EDIT_POLL_ATTEMPTS)
 		{
-			remove(repositoryGeometryFile);
-			return pressWindowMenuKey(io, screen, &main, 0x12); /* Right Amiga+E */
+			puts("FAIL: Manage Library did not enable the Scan Drawers shortcut");
+			return FALSE;
 		}
-		Delay(5);
+		Delay(GAME_EDIT_POLL_TICKS);
 	}
-	puts("FAIL: GameLaunch did not open for the repository editor test");
+	remove(repositoryGeometryFile);
+	if (!pressMenuKey(io, GL_KEY_SCAN_DRAWERS))
+	{
+		puts("FAIL: could not send the Scan Drawers shortcut");
+		return FALSE;
+	}
+
+	for (int retry = 0; retry < GAME_EDIT_POLL_ATTEMPTS; retry++)
+	{
+		struct WindowState dialog;
+		if (snapshotWindow(screen, &dialog, repositoriesTitle) && windowAcceptsInput(&dialog))
+		{
+			puts("PASS: Right Amiga+E opened Drawers to Scan");
+			return TRUE;
+		}
+		if (snapshotWindow(screen, &dialog, "GameLaunch Error"))
+		{
+			puts("FAIL: the active Scan Drawers shortcut opened GameLaunch Error");
+			return FALSE;
+		}
+		Delay(GAME_EDIT_POLL_TICKS);
+	}
+	puts("FAIL: the active Scan Drawers shortcut did not open Drawers to Scan");
 	return FALSE;
 }
 
@@ -277,46 +334,64 @@ static BOOL snapshotDrawerField(struct Screen *screen, char *drawer, size_t size
 	return found;
 }
 
-static BOOL openFirstPickerRow(struct IOStdReq *io, struct Screen *screen, const struct WindowState *picker)
+/* An expected string selects an exact Drawer value. NULL waits for a volume root. */
+static BOOL waitForPickerDrawer(struct Screen *screen, struct WindowState *picker, const char *expected,
+	char *drawer, size_t size, WORD *x, WORD *y)
 {
-	if (!doubleClick(io, screen, picker->left + picker->width / 3, picker->top + picker->borderTop + 9))
-		return FALSE;
-	Delay(8);
-	return TRUE;
+	for (int retry = 0; retry < GAME_EDIT_POLL_ATTEMPTS; retry++)
+	{
+		if (snapshotWindow(screen, picker, drawerPickerTitle) && windowAcceptsInput(picker) &&
+		    snapshotDrawerField(screen, drawer, size, x, y))
+		{
+			size_t length = strlen(drawer);
+			BOOL volumeRoot = length > 1 && drawer[length - 1] == ':' &&
+				strchr(drawer, ':') == drawer + length - 1 && !strchr(drawer, '/');
+			if (expected ? !strcmp(drawer, expected) : volumeRoot)
+				return TRUE;
+		}
+		Delay(GAME_EDIT_POLL_TICKS);
+	}
+	return FALSE;
 }
 
-static BOOL chooseFixtureVolume(struct IOStdReq *io, struct Screen *screen, const struct WindowState *picker)
+static BOOL enterPickerDrawer(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y,
+	const char *current, const char *target)
 {
-	char drawer[256];
-	WORD x, y;
-	/* The volume list opens a volume on one click. Drawer rows need two. */
-	if (!click(io, screen, picker->left + picker->width / 3, picker->top + picker->borderTop + 9))
-		return FALSE;
-	Delay(8);
-	if (!snapshotDrawerField(screen, drawer, sizeof(drawer), &x, &y))
-		return FALSE;
-	size_t length = strlen(drawer);
-	if (!length || drawer[length - 1] != ':')
-	{
-		printf("FAIL: opening the first volume-list row reached '%s' instead of a volume root\n", drawer);
-		return FALSE;
-	}
-	if (!strcmp(drawer, "GameLaunchTest:"))
-		return TRUE;
-
-	/* The volume order can vary with the guest. Navigate to the fixture volume by name. */
 	if (!click(io, screen, x, y))
 		return FALSE;
+	size_t length = strlen(current);
 	for (size_t i = 0; i < length; i++)
 		if (!gameEditKey(io, 0x4e, 0)) /* Cursor Right */
 			return FALSE;
 	for (size_t i = 0; i < length; i++)
 		if (!gameEditKey(io, 0x41, 0)) /* Backspace */
 			return FALSE;
-	if (!typeGameEditText(io, "GameLaunchTest:") || !gameEditKey(io, KEY_RETURN, 0))
+	return typeGameEditText(io, target) && gameEditKey(io, KEY_RETURN, 0);
+}
+
+static BOOL chooseFixtureVolume(struct IOStdReq *io, struct Screen *screen, struct WindowState *picker)
+{
+	char drawer[256] = "";
+	WORD x, y;
+	if (!waitForPickerDrawer(screen, picker, "", drawer, sizeof(drawer), &x, &y))
+	{
+		printf("FAIL: the ASL volume list did not become input-ready (Drawer '%s')\n", drawer);
 		return FALSE;
-	Delay(8);
-	return TRUE;
+	}
+	/* The volume list opens a volume on one click. Drawer rows need two. */
+	if (!click(io, screen, picker->left + picker->width / 3, picker->top + picker->borderTop + 9))
+		return FALSE;
+	if (!waitForPickerDrawer(screen, picker, NULL, drawer, sizeof(drawer), &x, &y))
+	{
+		printf("FAIL: opening the first volume-list row did not settle at a volume root (Drawer '%s')\n", drawer);
+		return FALSE;
+	}
+	printf("PASS: the first ASL volume-list row opened '%s'\n", drawer);
+	if (!strcmp(drawer, "GameLaunchTest:"))
+		return TRUE;
+
+	/* The volume order can vary with the guest. Navigate to the fixture volume by name. */
+	return enterPickerDrawer(io, screen, x, y, drawer, "GameLaunchTest:");
 }
 
 enum RepositoryPickerAction { PICK_CANCEL, PICK_FIXTURE_DRAWER, PICK_CURRENT_DRAWER };
@@ -348,13 +423,21 @@ static BOOL useRepositoryPicker(struct IOStdReq *io, struct Screen *screen,
 	}
 	if (action == PICK_FIXTURE_DRAWER)
 	{
-		if (!chooseFixtureVolume(io, screen, &picker) || !openFirstPickerRow(io, screen, &picker))
+		if (!chooseFixtureVolume(io, screen, &picker))
 			return FALSE;
-		if (!snapshotDrawerField(screen, drawer, sizeof(drawer), &x, &y) || strcmp(drawer, "GameLaunchTest:Added"))
+		if (!waitForPickerDrawer(screen, &picker, "GameLaunchTest:", drawer, sizeof(drawer), &x, &y))
 		{
-			puts("FAIL: volume-first navigation did not reach the fixture drawer");
+			printf("FAIL: the fixture volume did not settle at GameLaunchTest: (Drawer '%s')\n", drawer);
 			return FALSE;
 		}
+		if (!enterPickerDrawer(io, screen, x, y, drawer, "GameLaunchTest:Added"))
+			return FALSE;
+		if (!waitForPickerDrawer(screen, &picker, "GameLaunchTest:Added", drawer, sizeof(drawer), &x, &y))
+		{
+			printf("FAIL: ASL Drawer did not settle at GameLaunchTest:Added (Drawer '%s')\n", drawer);
+			return FALSE;
+		}
+		puts("PASS: ASL Drawer reached GameLaunchTest:Added after keyboard input");
 	}
 	int buttonX = action == PICK_CANCEL ? picker.width * 8 / 9 : picker.width / 9;
 	return click(io, screen, picker.left + buttonX, picker.top + picker.height - picker.borderBottom - 8) &&

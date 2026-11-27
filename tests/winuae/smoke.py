@@ -2003,9 +2003,13 @@ def stage_test(shared, plan):
             command += ('IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
                         'GameLaunchTest:game-edit-fixture VERIFY-SQRXZ >>GameLaunchTest:probe.log\n')
         if args.workflow == 'repositories':
-            command += ('IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+            stop_on_error = 'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+            command += (stop_on_error +
                         'C:Wait 1\n'
                         'C:Rename GameLaunchTest:app-result.txt GameLaunchTest:first-app-result.txt\n'
+                        'IF EXISTS GameLaunchTest:native-geometry.txt\n'
+                        '  C:Delete GameLaunchTest:native-geometry.txt\n' + stop_on_error +
+                        'ENDIF\n'
                         'C:Run >NIL: Execute GameLaunchTest:run-native-app\n'
                         'GameLaunchTest:native-input repositories-restart >>GameLaunchTest:probe.log\n')
         if args.workflow == 'title-settings':
