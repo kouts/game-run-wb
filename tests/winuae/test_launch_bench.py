@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import bench
 import smoke
+import ui_bench
 
 
 REVISION = '9db489299b4b826183deb9ec69f00da1d54a6a81'
@@ -44,6 +45,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
     def test_timed_options_preserve_the_ordinary_fixture_and_enforce_matching_cpu(self):
         ordinary = smoke.parse_options(('--native', '--launch', 'whdload'))
         self.assertEqual(ordinary.launch_rows, 2)
+        self.assertEqual(smoke.launch_preferences(False), 'save_stats_on_exit=0\n')
         plan, = smoke.plan_scenarios(ordinary)
         self.assertEqual(plan.driver, ('native-input', 'native-launch', 'whdload'))
 
@@ -146,6 +148,121 @@ class LaunchBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'dispatch IDE library'):
             smoke.verify_timed_launch(self.shared, args)
         self.assertFalse(timing.exists())
+
+    def test_real_library_rejects_changed_bytes_before_dispatch_or_after_exit(self):
+        records = [[str(i % 2), f'Game {i}', 'Arcade', f'BENCH:Games/{i}/Run.slave',
+                    '1', '7', '1', '0', '0', f'Custom Game {i} é', '1993', '2', 'AGA']
+                   for i in range(smoke.REAL_LAUNCH_ROWS)]
+        source = self.shared / 'real.csv'
+        original = smoke.encode_launch_rows(records)
+        source.write_bytes(original)
+        for cpu, machine in (('68000', 'a600-68000'), ('68020', 'a1200-68020')):
+            self.write_profile(machine)
+            self.binary.write_bytes(app_bytes(cpu))
+            for deferred in (False, True):
+                with self.subTest(cpu=cpu, deferred=deferred), tempfile.TemporaryDirectory() as directory, \
+                     redirect_stdout(StringIO()), patch.object(smoke, 'build_probe',
+                                                                side_effect=lambda path, name: (path / name).touch()):
+                    shared = Path(directory)
+                    flags = ('--save-stats-on-exit',) if deferred else ()
+                    argv = (*self.argv, '--launch-library', str(source), '--launch-machine', machine, *flags)
+                    args = smoke.parse_options(argv)
+                    plan, = smoke.plan_scenarios(args)
+                    self.assertEqual(plan.driver, ('native-input', 'native-launch-real', 'whdload', 'timed'))
+                    self.assertEqual(args.launch_rows, 204)
+                    smoke.stage_launch(shared, 'whdload', deferred, total=args.launch_rows, timed=True, library=source)
+                    before = (shared / 'gameslist.csv').read_bytes()
+                    self.assertEqual(before.partition(b'\n')[2], original)
+                    self.assertEqual(smoke.saved_rows(shared / 'gameslist.csv')[1:], records)
+                    after = before.replace(b';1;4;0;0;0;', b';1;5;1;0;0;', 1)
+                    self.stage_result(args.launch_rows, 4 if deferred else 5, shared)
+                    dispatch = before if deferred else after
+                    snapshots = {'before': before, 'dispatch': dispatch, 'after': after}
+                    for name, expected in snapshots.items():
+                        (shared / f'launch-{name}.csv').write_bytes(expected)
+                    smoke.verify_timed_launch(shared, args)
+                    timing = shared / 'launch-timing.json'
+                    self.assertEqual(json.loads(timing.read_bytes())['rows'], 204)
+                    for name, expected in snapshots.items():
+                        snapshot = shared / f'launch-{name}.csv'
+                        snapshot.write_bytes(expected.replace(b'1993', b'1994', 1))
+                        timing.unlink(missing_ok=True)
+                        with self.assertRaisesRegex(RuntimeError, 'library|CSV bytes'):
+                            smoke.verify_timed_launch(shared, args)
+                        self.assertFalse(timing.exists())
+                        snapshot.write_bytes(expected)
+
+                    startup = shared / 'startup'
+                    startup.mkdir()
+                    expected = ui_bench.stage_startup(startup, None, launch_library=source, save_on_exit=deferred)
+                    self.assertEqual(expected[0], (f'{smoke.LAUNCH_DRAWER}/Space Game.slave'.encode(),
+                                                   smoke.REAL_LAUNCH_TITLE.encode()))
+                    self.assertEqual((startup / 'gameslist.csv').read_bytes(), before)
+                    flags = (f'save_stats_on_exit={int(deferred)}\nfilter_use_enter=0\nhide_screenshots=0\n'
+                             'hide_side_panel=0\nstart_with_favorites=0\n').encode('ascii')
+                    self.assertEqual((startup / 'launch.prefs').read_bytes(), flags)
+                    self.assertEqual((shared / 'launch.prefs').read_bytes(), flags)
+                    self.assertEqual(smoke.real_launch_workload(startup), smoke.real_launch_workload(shared))
+        unsafe = original.replace(b'Custom Game 0 \xe9', smoke.REAL_LAUNCH_TITLE.encode(), 1)
+        with self.assertRaisesRegex(ValueError, 'sorts before or ties'):
+            smoke.real_launch_csv(unsafe)
+        self.assertEqual(source.read_bytes(), original)
+
+    def test_matching_startup_requires_each_interaction_and_persisted_bytes(self):
+        source = self.shared / 'real.csv'
+        rows = [[str(i % 2), f'Game {i}', 'Arcade', f'BENCH:Games/{i}/Run.slave',
+                 '0', '0', '0', '0', '0', '', '1993', '2', 'AGA'] for i in range(smoke.REAL_LAUNCH_ROWS)]
+        rows[1][1], rows[2][9] = 'Star Pilot', 'Ice Station'
+        source.write_bytes(smoke.encode_launch_rows(rows))
+        expected = ui_bench.stage_startup(self.shared, None, launch_library=source, save_on_exit=True)
+        self.assertIn('native-input ui-startup-launch 204', (self.shared / 'run').read_text())
+        dispatch, = expected[:1]
+        search = [dispatch, (b'BENCH:Games/2/Run.slave', b'Ice Station'),
+                  (b'BENCH:Games/1/Run.slave', b'Star Pilot [1]')]
+
+        def capture(rows):
+            return b''.join(path + b'\0' + title + b'\0' for path, title in rows)
+
+        prefs = (self.shared / 'launch.prefs').read_bytes()
+        startup_log = b'UI_STARTUP_VERIFIED 204 rows, empty selection\n'
+        contents = {
+            'saved.csv': (self.shared / 'gameslist.csv').read_bytes(),
+            'startup-prefs-before': prefs,
+            'startup-prefs-after': prefs,
+            'ui-driver.log': startup_log + ui_bench.LAUNCH_UI_MARKER.encode('ascii') + b'\n',
+            'startup-files.log': b'UI_STARTUP_FILES_VERIFIED launch-csv\n' * 2,
+            'startup-rows.bin': capture(expected),
+            'launch-ui-favourites.bin': capture([dispatch]),
+            'launch-ui-search.bin': capture(search),
+            'launch-ui-restored.bin': capture(expected),
+            'launch-ui-selection.path': dispatch[0],
+        }
+        for filename, data in contents.items():
+            (self.shared / filename).write_bytes(data)
+        evidence = ui_bench.verify_startup(self.shared, expected)
+        self.assertEqual(evidence['favourites']['rows'], 1)
+        self.assertEqual(evidence['quick_search']['rows'], 3)
+        self.assertEqual(evidence['quick_search']['query'], 'sta')
+        self.assertEqual(evidence['restored']['capture_sha256'], evidence['startup']['capture_sha256'])
+        self.assertEqual(evidence['selection']['path'], dispatch[0].decode('ascii'))
+        self.assertTrue(evidence['selection']['rendered'])
+        self.assertEqual(evidence['persisted']['csv_sha256'], bench.sha256(self.shared / 'gameslist.csv'))
+        for filename, corrupted, error in (
+            ('ui-driver.log', startup_log, 'verify the real launch library interactions'),
+            ('launch-ui-favourites.bin', capture([search[1]]), r'launch-ui-favourites\.bin row 1'),
+            ('launch-ui-search.bin', capture([search[0], search[2], search[1]]), r'launch-ui-search\.bin row 2'),
+            ('launch-ui-restored.bin', capture(expected[::-1]), r'launch-ui-restored\.bin row 1'),
+            ('launch-ui-selection.path', search[1][0], 'dispatch path with a rendered fallback'),
+            ('saved.csv', contents['saved.csv'][:-1], 'changed the saved game list'),
+            ('startup-prefs-before', b'wrong', 'preferences did not match before'),
+            ('startup-prefs-after', b'wrong', 'preferences did not match after'),
+        ):
+            with self.subTest(filename=filename):
+                path = self.shared / filename
+                path.write_bytes(corrupted)
+                with self.assertRaisesRegex(RuntimeError, error):
+                    ui_bench.verify_startup(self.shared, expected)
+                path.write_bytes(contents[filename])
 
     def test_a_corrupt_artifact_prevents_timing_publication(self):
         args = smoke.parse_options(self.argv)

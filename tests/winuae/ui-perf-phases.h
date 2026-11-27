@@ -17,6 +17,7 @@ struct UiPerfCount { ULONG ticks, calls; };
 extern BOOL uiPerfActive;
 extern struct UiPerfCount uiPerfCounters[UI_PHASES];
 extern UWORD uiPerfPicture;
+extern BOOL uiPerfFallbackDrawn;
 #ifndef UI_PERF_NO_MEMORY_SAMPLING
 void uiPerfObserveMemory(void);
 #endif

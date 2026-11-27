@@ -84,6 +84,10 @@ LAUNCH_DRAWER = 'GameLaunchTest:Launch Drawer'
 LAUNCH_BENCH_DRAWER = 'SYS:LaunchBench'
 LAUNCH_BENCH_ROWS = (203, 3000)
 LAUNCH_BENCH_WORKLOAD = 'synthetic-whdload-padded-v1'
+REAL_LAUNCH_WORKLOAD = 'real-203-plus-dispatch-v1'
+REAL_LAUNCH_ROWS = 203
+REAL_LAUNCH_TITLE = '! Stage 2 Launch Fixture'
+REAL_LAUNCH_SOURCE = 'launch-library.csv'
 LAUNCH_BENCH_ASSETS = ('genres', 'GameLaunch.iff')
 LAUNCH_BENCH_FILES = ('gameslist.csv', 'launch.prefs', 'run', 'run-native-app', 'native-input', 'launch-fixture',
                       *LAUNCH_BENCH_ASSETS)
@@ -128,15 +132,71 @@ def launch_rows(case, played=False, total=2):
 
 
 def launch_csv(case, played=False, total=2):
+    return encode_launch_rows(launch_rows(case, played, total))
+
+
+def encode_launch_rows(rows):
     stream = StringIO(newline='')
     writer = csv.writer(stream, delimiter=';', quoting=csv.QUOTE_NONNUMERIC, lineterminator=';\n')
     numeric = {0, 4, 5, 6, 7, 8, 10, 11}
-    for row in launch_rows(case, played, total):
+    for row in rows:
         writer.writerow(int(value) if index in numeric else value for index, value in enumerate(row))
-    return stream.getvalue().encode('ascii')
+    return stream.getvalue().encode('latin-1')
 
 
-def verify_launch(shared, saved, case, save_on_exit, total=2):
+def real_launch_csv(source, played=False):
+    """Prepend a dispatch record to the original, canonical 203-game CSV bytes."""
+    try:
+        records = list(csv.reader(StringIO(source.decode('latin-1'), newline=''), delimiter=';', strict=True))
+    except csv.Error as exc:
+        raise ValueError(f'Invalid real launch CSV: {exc}') from exc
+    if len(records) != REAL_LAUNCH_ROWS:
+        raise ValueError(f'Expected {REAL_LAUNCH_ROWS} real launch records, found {len(records)}')
+    paths = set()
+    fields = []
+    for index, record in enumerate(records, 1):
+        if len(record) != 14 or record[-1] or record[7:9] != ['0', '0']:
+            raise ValueError(f'Real launch record {index} must have 13 fields and be visible')
+        row = record[:-1]
+        path = row[3].lower()
+        if not path.startswith('bench:games/') or not path.endswith('.slave') or path in paths:
+            raise ValueError(f'Real launch record {index} must have a distinct BENCH:Games slave path')
+        paths.add(path)
+        # The native reader copies fixed-size fields and does not unescape doubled quotes.
+        for column, limit in ((1, 128), (2, 32), (3, 256), (9, 128), (12, 16)):
+            value = row[column]
+            if len(value) >= limit or any(char in value for char in '"\r\n\0'):
+                raise ValueError(f'Real launch record {index} cannot round-trip field {column + 1}')
+        if not row[2] or any(not re.fullmatch(r'-?[0-9]{1,10}', row[column]) or
+                             not -2**31 <= int(row[column]) < 2**31 for column in (0, 4, 5, 6, 10, 11)):
+            raise ValueError(f'Real launch record {index} cannot round-trip its genre or numeric fields')
+        instance = int(row[0])
+        title = row[9] or (f'{row[1]} [{instance}]' if instance > 0 else row[1])
+        if title[:127] <= REAL_LAUNCH_TITLE:
+            raise ValueError(f'Real launch record {index} sorts before or ties the dispatch row')
+        fields.append(row)
+    if encode_launch_rows(fields) != source:
+        raise ValueError('The real launch CSV must already match the native writer byte for byte')
+    dispatch = launch_rows('whdload', played)[0]
+    dispatch[1] = REAL_LAUNCH_TITLE
+    return encode_launch_rows([dispatch]) + source
+
+
+def stage_real_launch_csv(shared, library):
+    source = library.read_bytes()
+    (shared / 'gameslist.csv').write_bytes(real_launch_csv(source))
+    (shared / REAL_LAUNCH_SOURCE).write_bytes(source)
+
+
+def launch_preferences(save_on_exit, *, real_library=False):
+    preferences = f'save_stats_on_exit={int(save_on_exit)}\n'
+    if real_library:
+        preferences += ('filter_use_enter=0\nhide_screenshots=0\n'
+                        'hide_side_panel=0\nstart_with_favorites=0\n')
+    return preferences
+
+
+def verify_launch_log(shared, case, save_on_exit):
     log = shared / 'launch.log'
     dispatched = case not in ('missing', 'no-icon')
     if not dispatched:
@@ -153,7 +213,10 @@ def verify_launch(shared, saved, case, save_on_exit, total=2):
         if not log.is_file() or log.read_text(encoding='ascii') != expected:
             raise RuntimeError('Launcher arguments or play count at dispatch did not match')
 
-    if saved_rows(saved) != launch_rows(case, played=dispatched, total=total):
+
+def verify_launch(shared, saved, case, save_on_exit, total=2):
+    verify_launch_log(shared, case, save_on_exit)
+    if saved_rows(saved) != launch_rows(case, played=case not in ('missing', 'no-icon'), total=total):
         raise RuntimeError('Launch play count or other saved records did not match')
     print('PASS: launcher output and persisted stats match', flush=True)
 
@@ -162,15 +225,24 @@ def verify_timed_launch(shared, args):
     before = shared / 'launch-before.csv'
     dispatch = shared / 'launch-dispatch.csv'
     after = shared / 'launch-after.csv'
-    initial_csv = launch_csv(args.launch, total=args.launch_rows)
-    played_csv = launch_csv(args.launch, played=True, total=args.launch_rows)
+    if args.launch_library:
+        source = (shared / REAL_LAUNCH_SOURCE).read_bytes()
+        initial_csv = real_launch_csv(source)
+        played_csv = real_launch_csv(source, played=True)
+    else:
+        initial_csv = launch_csv(args.launch, total=args.launch_rows)
+        played_csv = launch_csv(args.launch, played=True, total=args.launch_rows)
     if before.read_bytes() != initial_csv:
         raise RuntimeError('The pre-launch IDE library did not match the staged fixture')
     if dispatch.read_bytes() != (initial_csv if args.save_stats_on_exit else played_csv):
         raise RuntimeError('The dispatch IDE library did not match the selected stats save mode')
     if after.read_bytes() != played_csv:
         raise RuntimeError('The saved launch CSV bytes did not match the expected stats update')
-    verify_launch(shared, after, args.launch, args.save_stats_on_exit, args.launch_rows)
+    if args.launch_library:
+        verify_launch_log(shared, args.launch, args.save_stats_on_exit)
+        print('PASS: launcher arguments and complete CSV bytes match', flush=True)
+    else:
+        verify_launch(shared, after, args.launch, args.save_stats_on_exit, args.launch_rows)
 
     clock = re.findall(r'^LAUNCH_CLOCK (\d+) (\d+) (\d+) (\d+) (\d+)$',
                        (shared / 'probe.log').read_text(encoding='ascii'), re.MULTILINE)
@@ -559,8 +631,11 @@ def stage_app_script(shared, fault, workbench_start=False, packaged=False, deskt
         f'{publish}', encoding='ascii')
 
 
-def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, timed=False):
-    (shared / 'gameslist.csv').write_bytes(launch_csv(case, total=total))
+def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, timed=False, library=None):
+    if library is None:
+        (shared / 'gameslist.csv').write_bytes(launch_csv(case, total=total))
+    else:
+        stage_real_launch_csv(shared, library)
     drawer = shared / 'Launch Drawer'
     drawer.mkdir()
     (drawer / 'Space Game.slave').touch()
@@ -569,7 +644,8 @@ def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, ti
     (drawer / 'No Icon.slave').touch()
     build_probe(shared, 'launch-fixture')
     shutil.copyfile(shared / 'launch-fixture', drawer / 'Workbench Game')
-    (shared / 'launch.prefs').write_text(f'save_stats_on_exit={int(save_on_exit)}\n', encoding='ascii')
+    preferences = launch_preferences(save_on_exit, real_library=library is not None)
+    (shared / 'launch.prefs').write_text(preferences, encoding='ascii')
     fixture_mode = 'SETUP_KEEP_APP_ICON' if keep_app_icon else 'SETUP'
     stop_on_error = 'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
     return (
@@ -1094,7 +1170,7 @@ def stage_test(shared, plan):
         setup = ''
         if args.launch:
             setup = stage_launch(shared, args.launch, args.save_stats_on_exit, packaged, args.launch_rows,
-                                 timed=args.time_launch)
+                                 timed=args.time_launch, library=args.launch_library)
         elif args.workflow == 'real-repositories':
             (shared / 'gameslist.csv').touch()
             stage_real_repositories(shared)
@@ -1373,8 +1449,11 @@ def parse_options(argv):
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument('--launch', choices=LAUNCH_TARGETS, help='launch a fixture with GameLaunch')
     parser.add_argument('--time-launch', action='store_true', help='measure Return to WHDLoad fixture entry')
-    parser.add_argument('--launch-rows', type=int, choices=LAUNCH_BENCH_ROWS,
-                        help='timed launch library size (default: 203)')
+    launch_workload = parser.add_mutually_exclusive_group()
+    launch_workload.add_argument('--launch-rows', type=int, choices=LAUNCH_BENCH_ROWS,
+                                 help='synthetic timed launch library size (default: 203)')
+    launch_workload.add_argument('--launch-library', type=Path,
+                                 help='real 203-game CSV to stage with one dispatch record')
     parser.add_argument('--launch-profile', type=Path, help='trusted local timed launch IDE profile template')
     parser.add_argument('--launch-image', type=Path, help='timed launch IDE image')
     parser.add_argument('--launch-binary', type=Path, help='timed launch CPU-specific GameLaunch executable')
@@ -1458,11 +1537,14 @@ def parse_options(argv):
             render_launch_profile(args.launch_profile.read_bytes().decode('cp1252'), 'disk', 'control',
                                   args.launch_machine)
             launch_binary_record(args.launch_binary, args.launch_machine)
+            if args.launch_library:
+                real_launch_csv(args.launch_library.read_bytes())
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
-        args.launch_rows = args.launch_rows or LAUNCH_BENCH_ROWS[0]
-    elif any((*launch_inputs, args.launch_machine, args.launch_rows)):
-        parser.error('--launch-profile, --launch-image, --launch-binary, --launch-machine and --launch-rows require --time-launch')
+        args.launch_rows = REAL_LAUNCH_ROWS + 1 if args.launch_library else args.launch_rows or LAUNCH_BENCH_ROWS[0]
+    elif any((*launch_inputs, args.launch_machine, args.launch_rows, args.launch_library)):
+        parser.error('--launch-profile, --launch-image, --launch-binary, --launch-machine, --launch-rows '
+                     'and --launch-library require --time-launch')
     else:
         args.launch_rows = 2
     args.baseline = args.base_32 or BASE
@@ -1480,7 +1562,8 @@ def main():
         if not path.is_file():
             raise RuntimeError(f'Missing prerequisite: {path}; see CONTRIBUTING.md#winuae-tests')
     check_guest_tools(plans, args.launch_image if args.time_launch else baseline_inputs[0])
-    inputs = (args.fixture, args.baseline, args.archive, args.launch_image, args.launch_profile, args.launch_binary)
+    inputs = (args.fixture, args.baseline, args.archive, args.launch_image, args.launch_profile, args.launch_binary,
+              args.launch_library)
     with runner_lock():
         remove_old_runs(inputs)
         try:
@@ -1651,6 +1734,22 @@ def require_launch_fields(record, **fields):
             raise ValueError(f'missing or invalid {key}')
 
 
+def real_launch_workload(shared):
+    source = (shared / REAL_LAUNCH_SOURCE).read_bytes()
+    if (shared / 'gameslist.csv').read_bytes() != real_launch_csv(source):
+        raise ValueError('Staged real launch CSV does not match the original records and dispatch fixture')
+    return {'id': REAL_LAUNCH_WORKLOAD, 'rows': REAL_LAUNCH_ROWS + 1, 'fixture_rows': 1,
+            'padding_rows': 0, 'real_rows': REAL_LAUNCH_ROWS,
+            'source_csv_sha256': hashlib.sha256(source).hexdigest(), 'dispatch_title': REAL_LAUNCH_TITLE}
+
+
+def launch_workload(args, shared):
+    if args.launch_library:
+        return real_launch_workload(shared)
+    return {'id': LAUNCH_BENCH_WORKLOAD, 'rows': args.launch_rows,
+            'fixture_rows': 2, 'padding_rows': args.launch_rows - 2}
+
+
 def read_launch_inputs(path, args):
     from bench import MACHINES, RECORDED_SETTINGS
 
@@ -1670,9 +1769,12 @@ def read_launch_inputs(path, args):
         raise ValueError('machine and binary metadata must match the timed launch profile')
     if not recorded_launch_revision(binary['revision']):
         raise ValueError('binary metadata must include a recorded GameLaunch source revision')
-    if (workload['id'] != LAUNCH_BENCH_WORKLOAD or workload['rows'] != args.launch_rows or
-            workload['fixture_rows'] != 2 or workload['padding_rows'] != args.launch_rows - 2):
+    expected_workload = launch_workload(args, path.parent)
+    if any(workload.get(key) != value for key, value in expected_workload.items()):
         raise ValueError('workload metadata must match the timed launch workload')
+    if args.launch_library and inputs['fixtures_sha256']['gameslist.csv'] != hashlib.sha256(
+            path.with_name('gameslist.csv').read_bytes()).hexdigest():
+        raise ValueError('CSV metadata must match the staged real launch fixture')
     return inputs
 
 
@@ -1822,8 +1924,7 @@ def prepare_launch_image(args, work, shared, disk):
                                         if key in settings})
     inputs = {'machine': machine, 'binary': binary, 'image_sha256': sha256(args.launch_image),
               'profile_sha256': hashlib.sha256(template_bytes).hexdigest(), 'emulator_sha256': emulator_hash(),
-              'workload': {'id': LAUNCH_BENCH_WORKLOAD, 'rows': args.launch_rows,
-                           'fixture_rows': 2, 'padding_rows': args.launch_rows - 2},
+              'workload': launch_workload(args, shared),
               'fixtures_sha256': {name: sha256(shared / name) for name in LAUNCH_BENCH_FILES}}
 
     copy_image(args.launch_image, disk, inputs['image_sha256'])

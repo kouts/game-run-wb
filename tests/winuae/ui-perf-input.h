@@ -33,7 +33,7 @@ static BOOL waitUiState(struct MsgPort *reply, const char *query, ULONG group, U
 	{
 		if (requestUiPerf(reply, UI_PERF_STATE, 0) &&
 		    !strcmp(uiPerfRequest.query, query) && uiPerfRequest.group == group &&
-		    uiPerfRequest.rowCount == rows && uiPerfRequest.selectedId == selection &&
+		    (rows == ~0UL || uiPerfRequest.rowCount == rows) && uiPerfRequest.selectedId == selection &&
 		    uiPerfRequest.selectedIndex == (selection ? (LONG)selection - 1 : -1) &&
 		    uiPerfRequest.picture == picture)
 			return TRUE;
@@ -130,15 +130,21 @@ static BOOL exerciseUiMoves(struct IOStdReq *io, struct Screen *screen, struct M
 	return TRUE;
 }
 
-static BOOL selectUiFirstRow(struct IOStdReq *io, struct Screen *screen,
-	const struct WindowState *window, struct MsgPort *reply, ULONG total)
+static BOOL clickUiFirstRow(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *window, struct MsgPort *reply)
 {
 	if (!requestUiPerf(reply, UI_PERF_LIST_BOX, 0))
 		return FALSE;
 	const WORD x = uiPerfRequest.listX + uiPerfRequest.listW / 4;
 	/* One column header and half a row below the list border. */
 	const WORD y = uiPerfRequest.listY + 2 + (window->fontHeight + 3) * 3 / 2;
-	return click(io, screen, x, y) &&
+	return click(io, screen, x, y);
+}
+
+static BOOL selectUiFirstRow(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *window, struct MsgPort *reply, ULONG total)
+{
+	return clickUiFirstRow(io, screen, window, reply) &&
 		waitUiState(reply, "", GROUP_ALL, total, 1, UI_DEFAULT_PICTURE);
 }
 
@@ -262,14 +268,17 @@ static BOOL checkUiStartupPath(const char *path, BOOL expected)
 static BOOL checkUiStartupFiles(const char *library)
 {
 	static const char *const absent[] = {
-		"ENVARC:gamelaunch.prefs", "ENVARC:gamelaunch.prefs.previous",
+		"ENVARC:gamelaunch.prefs.previous",
 		"ENVARC:gamelaunch.prefs.pending", "ENVARC:gamelaunch.prefs.lock",
 		"SYS:ScanBench/gamelaunch.prefs", "SYS:ScanBench/gamelaunch.prefs.previous",
 		"SYS:ScanBench/gamelaunch.prefs.pending", "SYS:ScanBench/gamelaunch.prefs.lock",
 		"SYS:ScanBench/repos.prefs", "SYS:ScanBench/.gamelaunch-save",
 	};
-	BOOL csv = !strcmp(library, "csv");
+	BOOL launch = !strcmp(library, "launch-csv");
+	BOOL csv = launch || !strcmp(library, "csv");
 	if (!csv && strcmp(library, "empty"))
+		return FALSE;
+	if (!checkUiStartupPath("ENVARC:gamelaunch.prefs", launch))
 		return FALSE;
 	for (unsigned int i = 0; i < sizeof(absent) / sizeof(absent[0]); i++)
 		if (!checkUiStartupPath(absent[i], FALSE))
@@ -280,7 +289,45 @@ static BOOL checkUiStartupFiles(const char *library)
 	return TRUE;
 }
 
-static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG total)
+static BOOL captureUiLaunchRows(struct MsgPort *reply, const char *query, ULONG group, ULONG total,
+	enum UiPerfRowCapture capture)
+{
+	if (waitUiState(reply, query, group, total, 0, UI_NO_PICTURE) &&
+	    !strcmp(uiPerfRequest.pending, query) && requestUiPerf(reply, UI_PERF_ATTACHED_ROWS, capture))
+		return TRUE;
+	printf("FAIL: could not capture attached launch library rows for group %lu and query '%s'\n", group, query);
+	return FALSE;
+}
+
+static BOOL exerciseUiLaunchLibrary(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *window, struct MsgPort *reply, ULONG total)
+{
+	const UWORD search[] = { 0x21, 0x14, 0x20 }; /* sta */
+	const UWORD clear[] = { 0x41, 0x41, 0x41 };  /* Backspace */
+	/* The host verifies every captured pair against the staged CSV. */
+	if (!chooseUiGroup(io, screen, window, reply, GROUP_ALL, GROUP_FAVOURITES) ||
+	    !captureUiLaunchRows(reply, "", GROUP_FAVOURITES, ~0UL, UI_CAPTURE_FAVOURITES) ||
+	    !chooseUiGroup(io, screen, window, reply, GROUP_FAVOURITES, GROUP_ALL) ||
+	    !waitUiState(reply, "", GROUP_ALL, total, 0, UI_NO_PICTURE) ||
+	    !typeSearchKeys(io, screen, uiPerfRequest.searchX, uiPerfRequest.searchY, search, sizeof(search) / sizeof(*search)) ||
+	    !captureUiLaunchRows(reply, "sta", GROUP_ALL, ~0UL, UI_CAPTURE_SEARCH))
+		return FALSE;
+	if (!uiPerfRequest.rowCount || !clickUiFirstRow(io, screen, window, reply) ||
+	    !expectTitle(screen, realLaunchWindowTitle) || !requestUiPerf(reply, UI_PERF_LAUNCH_PREVIEW, 0))
+	{
+		puts("FAIL: selecting the dispatch row did not draw the fallback preview");
+		return FALSE;
+	}
+	if (!requestUiPerf(reply, UI_PERF_STATE, 0) ||
+	    !typeSearchKeys(io, screen, uiPerfRequest.searchX, uiPerfRequest.searchY, clear, sizeof(clear) / sizeof(*clear)) ||
+	    !captureUiLaunchRows(reply, "", GROUP_ALL, total, UI_CAPTURE_RESTORED) ||
+	    !expectTitle(screen, "GameLaunch"))
+		return FALSE;
+	puts("UI_LAUNCH_VERIFIED favourites, live search, fallback and restored list");
+	return TRUE;
+}
+
+static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG total, BOOL launch)
 {
 	struct WindowState window;
 	if (!waitForScanBenchWindow(screen, &window))
@@ -289,15 +336,17 @@ static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG 
 	if (!reply)
 		return FALSE;
 	BOOL passed = waitUiState(reply, "", GROUP_ALL, total, 0, UI_NO_PICTURE) &&
-		requestUiPerf(reply, UI_PERF_STARTUP_ROWS, 0) && uiPerfRequest.rowCount == total;
-	DeleteMsgPort(reply);
-	if (!passed)
+		requestUiPerf(reply, UI_PERF_ATTACHED_ROWS, UI_CAPTURE_STARTUP) && uiPerfRequest.rowCount == total;
+	if (passed)
 	{
-		puts("FAIL: startup did not reach a complete list with empty selection");
-		return FALSE;
+		printf("UI_STARTUP_VERIFIED %lu rows, empty selection\n", total);
+		if (launch)
+			passed = exerciseUiLaunchLibrary(io, screen, &window, reply, total);
 	}
-	printf("UI_STARTUP_VERIFIED %lu rows, empty selection\n", total);
-	return exitWorkflow(io, screen);
+	else
+		puts("FAIL: startup did not reach a complete list with empty selection");
+	DeleteMsgPort(reply);
+	return passed && exitWorkflow(io, screen);
 }
 
 static BOOL exerciseUiPerf(struct IOStdReq *io, struct Screen *screen, ULONG total, BOOL raster)

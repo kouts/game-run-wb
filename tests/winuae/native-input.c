@@ -289,7 +289,7 @@ static BOOL expectStableTitle(struct Screen *screen, const char *expected)
 	return TRUE;
 }
 
-static BOOL enterSearch(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y,
+static BOOL typeSearchKeys(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y,
 	const UWORD *keys, size_t count)
 {
 	if (!click(io, screen, x, y))
@@ -301,7 +301,13 @@ static BOOL enterSearch(struct IOStdReq *io, struct Screen *screen, WORD x, WORD
 		    !press(io, IECLASS_RAWKEY, keys[i], TRUE))
 			return FALSE;
 	}
-	return expectTitle(screen, "GameLaunch");
+	return TRUE;
+}
+
+static BOOL enterSearch(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y,
+	const UWORD *keys, size_t count)
+{
+	return typeSearchKeys(io, screen, x, y, keys, count) && expectTitle(screen, "GameLaunch");
 }
 
 static BOOL searchForDune(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y)
@@ -556,6 +562,8 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 	return FALSE;
 }
 
+static const char realLaunchWindowTitle[] = "GameLaunch - ! Stage 2 Launch Fixture";
+
 static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const char *mode,
 	const char *scenario, BOOL workbenchStart, BOOL timed)
 {
@@ -579,8 +587,10 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	if (timed)
 	{
 		enum { KEY_LAUNCH_UP = 0x4c };
-		const char *target = "GameLaunch - Launch Fixture";
+		BOOL real = !strcmp(mode, "native-launch-real");
+		const char *target = real ? realLaunchWindowTitle : "GameLaunch - Launch Fixture";
 		static const char padding[] = "GameLaunch - Padding Game ";
+		static const char selection[] = "GameLaunch - ";
 		BOOL selected = FALSE;
 		for (int attempt = 0; attempt < 60; attempt++)
 		{
@@ -592,7 +602,8 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 					selected = TRUE;
 					break;
 				}
-				if (!strncmp(main.title, padding, sizeof(padding) - 1))
+				if (!strncmp(main.title, padding, sizeof(padding) - 1) ||
+				    (real && !strncmp(main.title, selection, sizeof(selection) - 1)))
 				{
 					if (!press(io, IECLASS_RAWKEY, KEY_LAUNCH_UP, FALSE) ||
 					    !press(io, IECLASS_RAWKEY, KEY_LAUNCH_UP, TRUE))
@@ -1826,7 +1837,8 @@ int main(int argc, char **argv)
 	if (screen && io && OpenDevice("input.device", 0, (struct IORequest *)io, 0) == 0)
 	{
 		BOOL passed;
-		if (argc >= 3 && (!strcmp(mode, "native-launch") || !strcmp(mode, "packaged-launch")))
+		if (argc >= 3 && (!strcmp(mode, "native-launch") || !strcmp(mode, "packaged-launch") ||
+		                  !strcmp(mode, "native-launch-real")))
 			passed = exerciseLaunch(io, screen, mode, argv[2], argc == 4 && !strcmp(argv[3], "workbench-start"),
 				argc == 4 && !strcmp(argv[3], "timed"));
 		else if (!strcmp(mode, "settings"))
@@ -1862,12 +1874,12 @@ int main(int argc, char **argv)
 			passed = exerciseRealRepositories(io, screen);
 		else if (!strcmp(mode, "scan-bench"))
 			passed = exerciseScanBench(port, io, screen, argc, argv);
-		else if (argc == 3 && !strcmp(mode, "ui-startup"))
+		else if (argc == 3 && (!strcmp(mode, "ui-startup") || !strcmp(mode, "ui-startup-launch")))
 		{
 			char *end;
 			ULONG rows = strtoul(argv[2], &end, 10);
 			passed = end != argv[2] && !*end && rows <= UI_PERF_MAX_ROWS &&
-				exerciseUiStartup(io, screen, rows);
+				exerciseUiStartup(io, screen, rows, !strcmp(mode, "ui-startup-launch"));
 		}
 		else if (argc == 3 && (!strcmp(mode, "ui-perf") || !strcmp(mode, "ui-perf-raster")))
 			passed = exerciseUiPerf(io, screen, strtoul(argv[2], NULL, 10), !strcmp(mode, "ui-perf-raster"));

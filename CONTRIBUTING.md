@@ -301,12 +301,16 @@ builds, with the CSV format unchanged.
 ## Launch latency benchmarks
 
 `smoke.py --native --launch whdload --time-launch` runs the WHDLoad
-fixture through the native UI on a disposable IDE image. The timed workload
-is `synthetic-whdload-padded-v1`, with two launch fixture rows and either
-201 or 2,998 generated padding rows. The real 203-game HDF supplies the disk
-environment. GameLaunch loads the staged CSV from `SYS:LaunchBench`. The
-runner disables host drive mapping and rejects external media in the profile.
-The driver confirms selection in the native window and
+fixture through the native UI on a disposable IDE image. GameLaunch loads
+the staged CSV from `SYS:LaunchBench`. The Stage 2 real-library workload,
+`real-203-plus-dispatch-v1`, prepends `! Stage 2 Launch Fixture` to the
+CSV supplied by `--launch-library`. The CSV must contain 203 visible,
+canonical 13-field records with distinct `BENCH:Games/` slave paths.
+All 203 source records retain their exact bytes and insertion order.
+The runner disables host drive mapping and rejects external media in the
+profile. The fixture sorts first and dispatches a test-only executable
+from a separate drawer. The driver
+confirms the exact window title for the selected fixture and
 reads the guest E-clock just before injecting Return. The fixture reads
 the same clock at the start of `main`, before parsing arguments or reading
 the saved list. The interval includes input delivery, GameLaunch's dispatch
@@ -339,22 +343,55 @@ a600_profile=/path/to/a600-68000.47.111.template.uae
 python3 tests/winuae/smoke.py --native --launch whdload --time-launch \
   --launch-machine a1200-68020 --launch-profile "$fixture/bench.uae" \
   --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference/build/GameLaunch" \
-  --launch-rows 203
+  --launch-library "$fixture/gameslist.csv"
 
 python3 tests/winuae/smoke.py --native --launch whdload --time-launch \
   --launch-machine a600-68000 --launch-profile "$a600_profile" \
   --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference/build/GameLaunch.000" \
-  --launch-rows 203
+  --launch-library "$fixture/gameslist.csv"
 ```
 
-Run each command with and without `--save-stats-on-exit`, then repeat with
-`--launch-rows 3000` wherever it fits. The host verifies the WHDLoad arguments
-and compares the complete on-disk CSV before app startup, at fixture entry
-just after the end timestamp, and after exit. At entry, immediate mode
+Run each command with and without `--save-stats-on-exit`. For the synthetic
+size checks, use `--launch-rows 203` or `--launch-rows 3000` in place of
+`--launch-library`. The `synthetic-whdload-padded-v1` fixture still uses two
+launch rows and either 201 or 2,998 padding rows. Omitting both workload
+options defaults to the synthetic 203-row case.
+
+The host verifies the WHDLoad arguments and compares the complete on-disk
+CSV before app startup, at fixture entry just after the end timestamp, and
+after exit. At entry, immediate mode
 requires play count 5 and last-played flag 1. Deferred mode requires the
 original bytes with count 4 and flag 0. Both modes must finish with count 5
-and flag 1. The report records all three CSV hashes and fingerprints the
-staged `genres` and `GameLaunch.iff`.
+and flag 1. All 13 fields are covered by the complete byte comparison. The
+report records all three CSV hashes and fingerprints the staged `genres`
+and `GameLaunch.iff`. For the real workload, `launch_inputs.workload`
+also records the source CSV hash and the count of real and dispatch records.
+
+For a matching startup check, build a UI probe from the same source
+revision and pass the same profile, HDF and source CSV. This example covers
+the 68000. For the 68020, use `--cpu 68020`, `--machine a1200-68020`, and
+`--profile "$fixture/bench.uae"`.
+
+```sh
+python3 tests/winuae/build_ui_probe.py --source-rev "$launch_revision" \
+  --cpu 68000 --no-memory-sampling build/real-launch-ui.000
+python3 tests/winuae/ui_bench.py --machine a600-68000 --profile "$a600_profile" \
+  --image "$fixture/real-203.hdf" --probe build/real-launch-ui.000 \
+  --startup-launch-library "$fixture/gameslist.csv" --no-memory-sampling
+```
+
+Pass `--save-stats-on-exit` to the startup command when pairing it with a
+deferred launch. Use `--startup-csv "$fixture/gameslist.csv"` for the
+separate 203-record startup baseline with default preferences. The matching
+startup run builds the same 204-row CSV. After the startup sample closes,
+the native driver checks Favourites, uses live search for `sta`, selects the
+dispatch row and verifies that the bundled fallback was drawn. It clears the
+search and checks the full list and empty selection. The host verifies the
+captured paths, displayed titles and order, along with the CSV and preference
+readbacks. The `ui_correctness` report field links these checks to their
+capture digests. Compare workload, CSV and preference digests, profile,
+image, CPU and source revision with the launch report. The pinned UI probe
+embeds the 12-character prefix of the source commit.
 
 `RUN_RESULT` and `result.json` label a passing launch sample
 `launch_timing.qualification = local-fixture` and identify the workload in

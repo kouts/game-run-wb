@@ -10,6 +10,7 @@ struct Device *TimerBase;
 BOOL uiPerfActive;
 struct UiPerfCount uiPerfCounters[UI_PHASES];
 UWORD uiPerfPicture;
+BOOL uiPerfFallbackDrawn;
 
 static struct MsgPort *uiPerfPort, *uiPerfTimerPort;
 static struct timerequest *uiPerfTimer;
@@ -149,11 +150,33 @@ static BOOL uiPerfSnapshot(const struct NativeWindow *ui, struct UiPerfMessage *
 	return count == request->rowCount;
 }
 
-static BOOL uiPerfCaptureStartupRows(const struct NativeWindow *ui, struct UiPerfMessage *request)
+static BOOL uiPerfCaptureRows(const struct NativeWindow *ui, struct UiPerfMessage *request)
 {
+	static const char *const captures[] = {
+		"GameLaunchTest:startup-rows.bin", "GameLaunchTest:launch-ui-favourites.bin",
+		"GameLaunchTest:launch-ui-search.bin", "GameLaunchTest:launch-ui-restored.bin",
+	};
 	return !uiPerfActive && uiPerfSamples[UI_STARTUP].recorded &&
-		captureBenchmarkRows(ui->list.games, "GameLaunchTest:startup-rows.bin",
+		request->stage < sizeof(captures) / sizeof(captures[0]) &&
+		captureBenchmarkRows(ui->list.games, captures[request->stage],
 			UI_PERF_MAX_ROWS, &request->rowCount);
+}
+
+static BOOL uiPerfCaptureLaunchPreview(const struct NativeWindow *ui)
+{
+	ULONG selected = ~0UL;
+	if (uiPerfActive || !uiPerfSamples[UI_STARTUP].recorded || !uiPerfFallbackDrawn ||
+	    uiPerfPicture != UI_DEFAULT_PICTURE ||
+	    !GetAttr(LISTBROWSER_Selected, ui->list.games, &selected) || selected != 0)
+		return FALSE;
+	const slavesList *game = nativeListSelection(&ui->list);
+	if (!game)
+		return FALSE;
+	FILE *out = fopen("GameLaunchTest:launch-ui-selection.path", "wb");
+	if (!out)
+		return FALSE;
+	BOOL wrote = fputs(game->path, out) >= 0;
+	return fclose(out) == 0 && wrote;
 }
 
 /* Intuition applies the new box later and reports it as IDCMP_NEWSIZE to the normal event loop. */
@@ -186,8 +209,11 @@ static void uiPerfCommands(const struct NativeWindow *ui)
 				case UI_PERF_LIST_BOX:
 					request->ok = uiPerfSnapshot(ui, request);
 					break;
-				case UI_PERF_STARTUP_ROWS:
-					request->ok = uiPerfCaptureStartupRows(ui, request);
+				case UI_PERF_ATTACHED_ROWS:
+					request->ok = uiPerfCaptureRows(ui, request);
+					break;
+				case UI_PERF_LAUNCH_PREVIEW:
+					request->ok = uiPerfCaptureLaunchPreview(ui);
 					break;
 				case UI_PERF_RESIZE:
 					request->ok = uiPerfResize(ui, request);

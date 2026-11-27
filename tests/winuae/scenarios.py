@@ -54,7 +54,7 @@ def plan_guest(options, **overrides):
     if args.launch:
         mode = ('packaged-launch' if args.packaged else 'native-launch', args.launch)
         if args.time_launch:
-            mode += ('timed',)
+            mode = ('native-launch-real' if args.launch_library else mode[0], args.launch, 'timed')
         elif args.workbench_start:
             mode += ('workbench-start',)
     elif args.workflow:

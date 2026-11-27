@@ -174,12 +174,21 @@ void updateNativePreview(''')) if cached else ()
         raise RuntimeError(f'Expected two preview icon loads, found {icon_calls}')
     path.write_text(source.replace('preview->icon = GetDiskObject(', 'preview->icon = loadMeasuredIcon('))
     loader = 'static void showFallbackPreview(' if cached else 'static void loadGamePreview('
+    blit = ('\t\t\tBltBitMapRastPort(bitmap, 0, 0, render->gpr_RPort,\n'
+            '\t\t\t\tbox->Left + (box->Width - width) / 2, box->Top, width, height, 0xc0);')
+    # Observe the actual fallback draw after timing, including the box fit check.
+    fallback_draw = (('\t\tif (width <= box->Width && height <= box->Height)\n' + blit,
+                      '\t\tif (width <= box->Width && height <= box->Height)\n\t\t{\n' + blit +
+                      '\n\t\t\tif (!uiPerfActive && bitmap == preview->fallbackBitmap)\n'
+                      '\t\t\t\tuiPerfFallbackDrawn = TRUE;\n\t\t}'),) if cached else ()
     instrument(path, (
         ('#include "strfuncs.h"', '#include "strfuncs.h"\n#include "ui-perf-phases.h"'),
         ('static void clearPreview(struct NativePreview *preview)\n{',
-         'static void clearPreview(struct NativePreview *preview)\n{\n\tuiPerfPicture = UI_NO_PICTURE;'),
+         'static void clearPreview(struct NativePreview *preview)\n{\n\tuiPerfPicture = UI_NO_PICTURE;'
+         '\n\tuiPerfFallbackDrawn = FALSE;'),
         ('\tconst struct NativePreview *preview = hook->h_Data;',
          '\tuiPerfHit(UI_RENDER);\n\tconst struct NativePreview *preview = hook->h_Data;'),
+        *fallback_draw,
         ('static BOOL loadPicture(', 'static BOOL loadMeasuredPicture('),
         ('\tObject *picture = NewDTObject(path,',
          '\tuiPerfHit(!strcmp(path, DEFAULT_SCREENSHOT_FILE) ? UI_DEFAULT_DECODE : UI_GAME_DECODE);\n'
