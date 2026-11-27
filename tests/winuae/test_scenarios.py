@@ -639,6 +639,125 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Unexpected installed files'):
             smoke.verify_package(self.shared, plan.options)
 
+    def test_choice_locale_screen_uses_pal_super_high_res_laced(self):
+        stock = bytes.fromhex('464f524d000000365052454650524844000000060000000000005343524d0000001c'
+                              '0000000000000000000000000000000000029004ffffffff00020001')
+        disk = self.work / 'test.hdf'
+        prefs = 'Prefs/Env-Archive/Sys/ScreenMode.prefs'
+        staged = self.work / 'choice-screenmode.prefs'
+
+        def tool(_disk, operation, name, target, *args, **kwargs):
+            self.assertEqual(name, prefs)
+            if operation == 'read':
+                self.assertTrue(kwargs['read_only'])
+                Path(target).write_bytes(stock)
+
+        with mock.patch.object(smoke, 'disk_tool', side_effect=tool) as mocked:
+            smoke.stage_choice_screen_preferences(disk, self.work)
+        self.assertEqual(staged.read_bytes(), stock[:50] + bytes.fromhex('00029024050002000002') + stock[60:])
+        mocked.assert_called_with(disk, 'delete', prefs, '+', 'write', str(staged), prefs)
+
+    def test_choice_locales_stage_and_verify_producer_bytes_in_two_reopen_locales(self):
+        plans = self.plans('--native', '--workflow', 'choice-locales')
+        self.assertEqual([(plan.driver[1], plan.fixture_from) for plan in plans], [
+            ('choice-fr', None), ('choice-de-reopen', 0), ('choice-en-reopen', 0),
+            ('choice-de', None), ('choice-fr-reopen', 3), ('choice-en-reopen', 3),
+        ])
+        outputs = []
+
+        def stage_member(plan, _members):
+            shared = self.shared / str(len(outputs))
+            shared.mkdir()
+            smoke.stage_test(shared, plan)
+            args = plan.options
+            self.assertEqual(smoke.smoke_library_name(args), 'gameslist.csv')
+            self.assertIn(f'native-input {plan.name}', (shared / 'run').read_text())
+            before = smoke.smoke_snapshot(shared, args, 'before')
+            current = shared / 'gameslist.csv'
+            self.assertEqual(current.read_bytes(), before.read_bytes())
+            if plan.fixture_from is None:
+                source = before.read_bytes()
+                self.assertIn(b'0;"Blank";"";', source)
+                stages = smoke.choice_locale_expected_snapshots(source, smoke.CHOICE_LOCALES[plan.name][0])
+                for stage, data in stages.items():
+                    smoke.smoke_snapshot(shared, args, stage).write_bytes(data)
+                (before.parent / 'saves.log').write_bytes(b'SSSS')
+                current.write_bytes(stages['add-unset'])
+                self.assertEqual([row[2] for row in smoke.smoke_csv_records(shared, current)][:5],
+                                 [b'Unknown', b'Unknown', b'Non pr\xe9cis\xe9', b'Keine Angabe', b'Unspecified'])
+                checkpoint = smoke.smoke_snapshot(shared, args, 'info-cancel')
+                checkpoint.write_bytes(source.replace(b'0;"Blank";"";', b'0;"Blank";"Unknown";'))
+                with self.assertRaisesRegex(RuntimeError, 'info-cancel: saved CSV bytes'):
+                    smoke.verify_saved_list(shared, args)
+                checkpoint.write_bytes(source)
+                checkpoint = smoke.smoke_snapshot(shared, args, 'add-unset')
+                checkpoint.write_bytes(stages['add-unset'].replace(b';"English Literal";"Unspecified";',
+                                                                  b';"English Literal";"Unknown";'))
+                with self.assertRaisesRegex(RuntimeError, 'add-unset: saved CSV bytes'):
+                    smoke.verify_saved_list(shared, args)
+                checkpoint.write_bytes(stages['add-unset'])
+            else:
+                producer = outputs[plan.fixture_from] / smoke.LIBRARY_SNAPSHOTS / 'after-exit.csv'
+                self.assertEqual(before.read_bytes(), producer.read_bytes())
+                self.assertEqual((before.parent / 'expected.records').read_bytes(),
+                                 producer.with_suffix('.records').read_bytes())
+                current.write_bytes(before.read_bytes().replace(b'\n', b'\r\n'))
+                with self.assertRaisesRegex(RuntimeError, 'modified the saved game list'):
+                    smoke.verify_saved_list(shared, args)
+                current.write_bytes(before.read_bytes())
+
+            smoke.verify_saved_list(shared, args)
+            outputs.append(shared)
+            return shared
+
+        with mock.patch.object(smoke, 'stage_build', return_value=''),              mock.patch.object(smoke, 'build_probe'), mock.patch.object(smoke, 'verify_choice_locale_trace'),              mock.patch.object(smoke, 'run_guest', side_effect=stage_member), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(smoke.run_plans(plans), outputs)
+
+        final = smoke.smoke_snapshot(outputs[0], plans[0].options, 'after-exit')
+        records = final.with_suffix('.records')
+        records.write_bytes(records.read_bytes() + b'\n')
+        damaged = plans[1].with_fixture(final, records)
+        with self.assertRaisesRegex(RuntimeError, 'producer snapshot does not match its verified hashes'):
+            smoke.stage_smoke_library(self.work, damaged.options)
+
+    def test_choice_locale_english_reopen_checks_display_caption_and_raw_value(self):
+        from scenarios import CHOICE_LOCALES
+
+        plan = self.plans('--native', '--workflow', 'choice-locales')[2]
+        language, reopen = CHOICE_LOCALES[plan.name]
+        records = smoke.smoke_csv_records(self.shared, plan.options.fixture)
+        labels = ['All Genres', 'Keine Angabe', 'Non précisé', '[1] Unspecified', 'Unspecified']
+        values = ['', 'Keine Angabe', 'Non précisé', 'Unknown', 'Unspecified']
+        trace = self.shared / 'choice-states.tsv'
+        lines = []
+        for position, (stage, genre, selection) in enumerate((
+            ('wide-all', 0, ''), ('unset-filter', 3, ''), ('blank', 3, 'Blank'), ('legacy', 3, 'Legacy'),
+            ('compact-unset', 3, 'Legacy'), ('french-filter', 2, ''), ('french', 2, 'French'),
+            ('german-filter', 1, ''), ('german', 1, 'German'),
+            ('english-filter', 4, ''), ('english', 4, 'English'),
+        )):
+            compact = int(position >= 4)
+            lines.extend((
+                f'H\tlocale-{stage}\t{position}\t{compact}\t0\t0\t0\t640\t600\t70',
+                'L\t0\t0\t\tAll Games', 'C\t0\t0\t\tAll Chipsets',
+                '\t'.join(('G', str(genre), '0', values[genre], *labels)),
+            ))
+            visible = [row for row in records if not genre or row[2].decode('latin-1') == values[genre]]
+            paths = [row[3].decode('latin-1') for row in visible]
+            for row, path in zip(visible, paths):
+                lines.append(f'R\t{path}\t{row[0]}\t{row[1].decode("latin-1")}\t{row[10]}\t{row[11]}')
+            if selection:
+                path = f'Games:Genres/{selection}.slave'
+                lines += [f'S\t{paths.index(path)}\t0\t{path}\t0', 'D\tGenre - ' + labels[genre]]
+            else:
+                lines += ['S\t-1\t1\t\t-1', 'D\t']
+        text = '\n'.join(lines) + '\n'
+        trace.write_text(text, encoding='latin-1')
+        smoke.verify_choice_locale_trace(self.shared, language, reopen, {'before': records})
+        trace.write_text(text.replace('G\t3\t0\tUnknown\t', 'G\t3\t0\tUnspecified\t', 1), encoding='latin-1')
+        with self.assertRaisesRegex(RuntimeError, 'incorrect live genre captions or value'):
+            smoke.verify_choice_locale_trace(self.shared, language, reopen, {'before': records})
+
     def test_game_edit_reopens_its_saved_output(self):
         edit, reopen = self.plans('--native', '--workflow', 'game-edit')
         self.assertEqual(edit.driver, ('native-input', 'game-edit'))

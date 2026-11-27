@@ -280,6 +280,21 @@ static BOOL expectTitle(struct Screen *screen, const char *expected)
 	return FALSE;
 }
 
+/* The layout observer writes on the app's next wakeup, so wait for a file that matches the settled width. */
+static BOOL settledNativeGeometry(struct Screen *screen, const struct WindowState *resized,
+	struct NativeGeometry *geometry)
+{
+	for (int retry = 0; retry < 50; retry++)
+	{
+		struct WindowState current = { 0 };
+		if (snapshot(screen, &current) && current.width == resized->width &&
+		    readNativeGeometry(&current, geometry))
+			return TRUE;
+		Delay(2);
+	}
+	return FALSE;
+}
+
 static BOOL expectStableTitle(struct Screen *screen, const char *expected)
 {
 	for (int retry = 0; retry < 25; retry++)
@@ -1323,7 +1338,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 	struct NativeGeometry compact;
 	if (!mode[0] && !captureLayout("GameLaunchTest:gamelaunch-compact.ppm"))
 		return FALSE;
-	if (!readNativeGeometry(&resized, &compact) || !compact.compact ||
+	if (!settledNativeGeometry(screen, &resized, &compact) || !compact.compact ||
 	    compact.searchWidth < compact.listWidth / 2 ||
 	    compact.searchTop + compact.searchHeight > compact.groupTop ||
 	    compact.groupTop + compact.groupHeight > compact.listTop)
@@ -1954,6 +1969,8 @@ int main(int argc, char **argv)
 			passed = exerciseSearch(io, screen, !strcmp(mode, "live-search"));
 		else if (!strcmp(mode, "hidden-view"))
 			passed = exerciseHiddenView(io, screen);
+		else if (!strncmp(mode, "choice-", 7))
+			passed = exerciseLocalizedChoices(io, screen, mode);
 		else if (!strcmp(mode, "genre") || !strcmp(mode, "chipset"))
 			passed = exerciseFilters(io, screen, !strcmp(mode, "chipset"));
 		else

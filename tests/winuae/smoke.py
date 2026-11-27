@@ -23,7 +23,7 @@ from threading import current_thread, main_thread
 import time
 import zlib
 
-from scenarios import FIXTURE, ROW_FIXTURES, SEARCH_CHECKS, TESTS, plan_scenarios
+from scenarios import CHOICE_LOCALES, FIXTURE, ROW_FIXTURES, SEARCH_CHECKS, TESTS, plan_scenarios
 from benchmark_rows import (CSV_LIST, RECORD_TOOL_TIMEOUT, build_csv_record_tool, dump_records,
                             normalized_snapshot, record_rows, saved_list_name, snapshot_name, verify_csv_framing)
 
@@ -65,7 +65,7 @@ PACKAGE_CATALOGS = {
     'italiano': 'italiano', 'portuguese': 'português', 'turkish': 'türkçe',
 }
 LOCALE_WORKFLOWS = {'locale': 'french', 'locale-de': 'german'}
-CHOICE_WORKFLOWS = ('genre', 'chipset')
+CHOICE_WORKFLOWS = ('genre', 'chipset', *CHOICE_LOCALES)
 ROW_STEPS = {
     # Genre and chipset indices followed by the titles in Players order.
     'genre': {
@@ -475,6 +475,126 @@ def verify_smoke_library(shared, args):
     expect_smoke_records(decode_smoke_snapshot(tool, final, name), expected, 'Edited library after exit')
 
 
+def choice_locale_hashes(snapshot, records):
+    return {
+        'csv_sha256': hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+        'records_sha256': hashlib.sha256(records.read_bytes()).hexdigest(),
+    }
+
+
+def choice_locale_expected_snapshots(before, language):
+    """Apply the known fixture edits to the CSV bytes, independently of the product writer."""
+    literal = {'french': b'Non pr\xe9cis\xe9', 'german': b'Keine Angabe'}[language]
+    title = b'Edit French' if language == 'french' else b'Edit German'
+
+    def replace_genre(data, title, old, new):
+        old_field = b'0;"%s";"%s";' % (title, old)
+        if data.count(old_field) != 1:
+            raise RuntimeError(f'Unexpected choice-locale fixture row for {title!r}')
+        return data.replace(old_field, b'0;"%s";"%s";' % (title, new), 1)
+
+    normalized = replace_genre(before, b'Blank', b'', b'Unknown')
+    unset = replace_genre(normalized, title, literal, b'Unknown')
+    edited = replace_genre(unset, b'Edit Unset', b'Unknown', literal)
+    added = edited + b'0;"Added Literal";"%s";"gamelaunchtest:locliteral.slave";0;0;0;0;0;"";0;0;"";\n' % literal
+    final = added + b'0;"Added Unset";"Unknown";"gamelaunchtest:locunset.slave";0;0;0;0;0;"";0;0;"";\n'
+    return {
+        'info-cancel': before, 'info-unset-save': unset, 'info-literal-save': edited,
+        'add-cancel': edited, 'add-literal': added, 'add-unset': final,
+    }
+
+
+def verify_choice_locale_library(shared, args):
+    language, reopen = CHOICE_LOCALES[args.workflow]
+    before = smoke_snapshot(shared, args, 'before')
+    final = smoke_snapshot(shared, args, 'after-exit')
+    tool = smoke_record_tool(shared, args)
+    shutil.copyfile(shared / CSV_LIST, final)
+    records = {'before': decode_smoke_snapshot(tool, before, CSV_LIST)}
+    if (shared / SAVED_LIST_UPDATE_DRAWER).exists():
+        raise RuntimeError('Choice locale run left its saved-list staging drawer')
+    if reopen:
+        verify_unchanged_saved_list(before, final)
+        expected = read_smoke_records(before.parent / 'expected.records')
+    else:
+        if (before.parent / 'saves.log').read_bytes() != b'SSSS':
+            raise RuntimeError('Expected exactly four successful locale editor saves')
+        for stage, wanted in choice_locale_expected_snapshots(before.read_bytes(), language).items():
+            snapshot = smoke_snapshot(shared, args, stage)
+            if snapshot.read_bytes() != wanted:
+                raise RuntimeError(f'{stage}: saved CSV bytes differ from the locale edit fixture')
+            records[stage] = decode_smoke_snapshot(tool, snapshot, CSV_LIST)
+        verify_unchanged_saved_list(snapshot, final)
+        expected = records['add-unset']
+    expect_smoke_records(decode_smoke_snapshot(tool, final, CSV_LIST), expected, f'{language} locale library')
+    verify_choice_locale_trace(shared, language, reopen, records)
+    write_json_record(final.with_suffix('.json'), choice_locale_hashes(final, final.with_suffix('.records')))
+
+
+def verify_choice_locale_trace(shared, language, reopen, records):
+    all_caption, unset, info, add, literal, edit_name = {
+        'french': ('Tous les genres', 'Non précisé', 'Informations sur le jeu', 'Ajouter un jeu autonome', 2, 'EditFrench'),
+        'german': ('Alle Genres', 'Keine Angabe', 'Spielinformationen', 'Eigenständiges Spiel hinzufügen', 1, 'EditGerman'),
+        'english': ('All Genres', 'Unspecified', '', '', 0, ''),
+    }[language]
+    unset = '[1] ' + unset
+    values = ['', 'Keine Angabe', 'Non précisé', 'Unknown', 'Unspecified']
+    labels = [all_caption, *values[1:3], unset, values[4]]
+    stages = [
+        ('wide-all', 0, ''), ('unset-filter', 3, ''), ('blank', 3, 'Blank'), ('legacy', 3, 'Legacy'),
+        ('compact-unset', 3, 'Legacy'), ('french-filter', 2, ''), ('french', 2, 'French'),
+        ('german-filter', 1, ''), ('german', 1, 'German'),
+        ('english-filter', 4, ''), ('english', 4, 'English'),
+    ]
+    snapshots = {}
+    if not reopen:
+        stages += [
+            ('edit-filter', literal, ''), ('edit-target', literal, edit_name), ('info-unset', literal, ''),
+            ('reedit-filter', 3, ''), ('reedit-target', 3, 'EditUnset'), ('info-literal', 3, ''),
+            ('add-start', 0, ''),
+        ]
+        snapshots = {
+            'info-unset': 'info-unset-save', 'reedit-filter': 'info-unset-save', 'reedit-target': 'info-unset-save',
+            'info-literal': 'info-literal-save', 'add-start': 'info-literal-save',
+        }
+
+    states = read_choice_states(shared / 'choice-states.tsv')
+    if list(states) != [f'locale-{stage}' for stage, _, _ in stages]:
+        raise RuntimeError(f'{language}: incomplete locale choice trace')
+    for position, (stage, genre, selected) in enumerate(stages):
+        state = states[f'locale-{stage}']
+        context = f'{language}/{stage}'
+        _, compact, hidden, _, _, width, minimum, genre_width = state['header']
+        if hidden or compact != (position >= 4) or width < minimum or genre_width <= 0:
+            raise RuntimeError(f'{context}: incorrect choice layout {state["header"]}')
+        value = values[genre]
+        if state['G'] != (genre, 0, value, labels):
+            raise RuntimeError(f'{context}: incorrect live genre captions or value {state["G"]!r}')
+        expected_rows = sorted(
+            (row[3].decode('latin-1'), row[0], row[1].decode('latin-1'), row[10], row[11])
+            for row in records[snapshots.get(stage, 'before')]
+            if not genre or row[2] == value.encode('latin-1')
+        )
+        if sorted(state['rows']) != expected_rows:
+            raise RuntimeError(f'{context}: visible rows do not match the saved genres')
+        index, disabled, path, instance = state['S']
+        expected_path = f'Games:Genres/{selected}.slave' if selected else ''
+        if path != expected_path or disabled != (not selected) or instance != (0 if selected else -1):
+            raise RuntimeError(f'{context}: unexpected selected row {state["S"]!r}')
+        if selected and (not 0 <= index < len(state['rows']) or state['rows'][index][0] != path or
+                         state['D'] != 'Genre - ' + labels[genre]):
+            raise RuntimeError(f'{context}: selected row or its genre caption does not match')
+
+    if not reopen:
+        editor_labels = [unset, *values[1:3], values[4]]
+        expected_editors = [[title, str(index), *editor_labels] for title, index in (
+            (info, literal), (info, literal), (info, 0), (add, 0), (add, 0), (add, 0),
+        )]
+        observed = (shared / 'editor-genres.tsv').read_text(encoding='latin-1').splitlines()
+        if [line.split('\t') for line in observed] != expected_editors:
+            raise RuntimeError(f'{language}: editor genre captions or starting values do not match')
+
+
 def verify_saved_list(shared, args):
     directory = verify_package(shared, args) if args.packaged else shared
     saved = directory / 'gameslist.csv'
@@ -498,6 +618,9 @@ def verify_saved_list(shared, args):
         return
     if args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
         verify_damaged_library(shared, args)
+        return
+    if args.workflow in CHOICE_LOCALES:
+        verify_choice_locale_library(shared, args)
         return
     if args.workflow in ('game-edit', 'edit-reopen', 'real-repositories'):
         verify_smoke_library(shared, args)
@@ -684,7 +807,7 @@ def winuae_is_running():
         'if (Get-Process -Name winuae,winuae64 -ErrorAction SilentlyContinue) { "RUNNING" }'))
 
 
-def remove_old_runs(inputs=()):
+def remove_old_runs(inputs=(), *, minimum_runs=0):
     try:
         cutoff = time.time() - RUN_RETENTION_DAYS * 86400
         protected = [path.resolve() for path in inputs if path is not None]
@@ -693,7 +816,7 @@ def remove_old_runs(inputs=()):
                        if not (work / KEEP_MARKER).exists() and
                        not any(path.is_relative_to(base / work.name) for path in protected)), reverse=True)
         old = [work for index, (created, work) in enumerate(runs)
-               if index >= RUN_RETENTION_LIMIT or created < cutoff]
+               if index >= max(RUN_RETENTION_LIMIT, minimum_runs) or created < cutoff]
         if old and not winuae_is_running():
             for work in old:
                 shutil.rmtree(work)
@@ -1112,11 +1235,14 @@ def instrument_game_edit(build, workflow):
     ):
         if text.count(anchor) != 1:
             raise RuntimeError('Cannot attach the game editor geometry observer')
-        call = (f'\n\t\trecordGameEditGeometry(editor.window, (Object *[]){{{controls}, '
+        geometry = ('title, genre, genreChoice, hidden'
+                    if workflow in CHOICE_LOCALES and controls == 'title, genre, favourite, hidden'
+                    else controls)
+        call = (f'\n\t\trecordGameEditGeometry(editor.window, (Object *[]){{{geometry}, '
                 'gameEditButtons[EDIT_SAVE], gameEditButtons[EDIT_CANCEL]}, 6);')
         if workflow == 'real-icon' and controls.startswith('path, tooltypes'):
             call = '\n\t\trecordIconTooltypes(editor.window, tooltypes.gadget);' + call
-        if workflow == 'hidden-genres' and 'tooltypes.gadget' not in controls:
+        if (workflow == 'hidden-genres' or workflow in CHOICE_LOCALES) and 'tooltypes.gadget' not in controls:
             call += '\n\t\trecordEditorGenres(editor.window, genreChoice, &choices);'
         if workflow == 'game-information' and controls == 'title, genre, favourite, hidden':
             declaration = 'Object *title, *genre, *genreChoice, *favourite, *hidden;'
@@ -1239,6 +1365,27 @@ def stage_locale_preferences(disk, work, language):
     disk_tool(disk, 'write', str(preferences), 'Prefs/Env-Archive/Sys/locale.prefs')
 
 
+def stage_choice_screen_preferences(disk, work):
+    path = 'Prefs/Env-Archive/Sys/ScreenMode.prefs'
+    preferences = work / 'choice-screenmode.prefs'
+    disk_tool(disk, 'read', path, str(preferences), read_only=True)
+    mode = bytearray(preferences.read_bytes())
+    if (len(mode) != 62 or mode[:12] != struct.pack('>4sI4s', b'FORM', 54, b'PREF') or
+            mode[12:20] != struct.pack('>4sI', b'PRHD', 6) or mode[26:34] != struct.pack('>4sI', b'SCRM', 28)):
+        raise RuntimeError('Unexpected ScreenMode preferences in the disposable guest')
+    # NDK PAL_MONITOR_ID | SUPERLACE_KEY allows the localized wide layout.
+    struct.pack_into('>IHHH', mode, 50, 0x00029024, 1280, 512, 2)
+    preferences.write_bytes(mode)
+    disk_tool(disk, 'delete', path, '+', 'write', str(preferences), path)
+
+
+def stage_choice_locale_preferences(disk, work, language):
+    if language != 'english':
+        stage_locale_preferences(disk, work, language)
+    elif disk_has(disk, 'Prefs/Env-Archive/Sys/locale.prefs'):
+        disk_tool(disk, 'delete', 'Prefs/Env-Archive/Sys/locale.prefs')
+
+
 def stage_real_repositories(shared):
     collection = BASE / 'whdload-fixtures/games-200'
     archive_drawers = sorted(collection.iterdir())
@@ -1311,7 +1458,14 @@ def stage_smoke_library(shared, args):
     snapshots = shared / LIBRARY_SNAPSHOTS
     snapshots.mkdir()
     before = smoke_snapshot(shared, args, 'before')
-    if args.storage_fixture:
+    choice_reopen = CHOICE_LOCALES.get(args.workflow, (None, False))[1]
+    if choice_reopen:
+        producer = json.loads(args.fixture.with_suffix('.json').read_text(encoding='ascii'))
+        if producer != choice_locale_hashes(args.fixture, args.fixture_records):
+            raise RuntimeError('Locale producer snapshot does not match its verified hashes')
+        shutil.copyfile(args.fixture, before)
+        verify_unchanged_saved_list(args.fixture, before)
+    elif args.storage_fixture:
         shutil.copyfile(args.storage_fixture, before)
     elif args.workflow == 'real-repositories':
         before.touch()
@@ -1324,18 +1478,19 @@ def stage_smoke_library(shared, args):
             reference = snapshots / 'expected.csv'
             shutil.copyfile(args.expected_csv, reference)
             decode_smoke_snapshot(smoke_record_tool(shared, csv_control=True), reference, CSV_LIST)
-    elif args.workflow == 'edit-reopen':
+    elif args.workflow == 'edit-reopen' or choice_reopen:
         reference = snapshots / 'expected.records'
         shutil.copyfile(args.fixture_records, reference)
         expected = read_smoke_records(reference)
         expect_smoke_records(records, expected, 'Reopen input library')
     elif args.storage_fixture:
         expect_smoke_records(records, smoke_csv_records(shared, args.fixture), 'Starting smoke library')
-    if args.recover_save or args.workflow in ('game-edit', 'real-repositories'):
+    if args.recover_save or args.workflow in ('game-edit', 'real-repositories') or (
+            args.workflow in CHOICE_LOCALES and not choice_reopen):
         (snapshots / 'saves.log').touch()
     if args.workflow != 'search-suite':
         shutil.copyfile(before, shared / filename)
-    if args.workflow == 'edit-reopen':
+    if args.workflow == 'edit-reopen' or choice_reopen:
         expect_smoke_records(record_rows(dump_records(tool, shared / filename)), expected, 'Staged reopen library')
     return before
 
@@ -1548,10 +1703,11 @@ def stage_build(build, shared, plan):
         instrument_settings(build)
     if args.workflow == 'repositories':
         instrument_repositories(build)
-    if args.workflow in ('game-edit', 'game-information', 'real-icon', 'title-storage', 'skipped-rows', 'hidden-genres',
-                         'chipset'):
+    choice_producer = args.workflow in CHOICE_LOCALES and not CHOICE_LOCALES[args.workflow][1]
+    if choice_producer or args.workflow in ('game-edit', 'game-information', 'real-icon', 'title-storage',
+                                            'skipped-rows', 'hidden-genres', 'chipset'):
         instrument_game_edit(build, args.workflow)
-    if args.recover_save or args.workflow in ('game-edit', 'real-repositories'):
+    if choice_producer or args.recover_save or args.workflow in ('game-edit', 'real-repositories'):
         instrument_smoke_saves(build, capture_scan=args.workflow == 'real-repositories')
     if args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
         instrument_damaged_library(build)
@@ -1570,6 +1726,10 @@ def stage_build(build, shared, plan):
     (shared / 'source.sha256').write_text(source_fingerprint(build) + '\n', encoding='ascii')
     if args.workflow in LOCALE_WORKFLOWS and not args.packaged:
         stage_test_catalog(shared, build, LOCALE_WORKFLOWS[args.workflow])
+    if args.workflow in CHOICE_LOCALES:
+        language, _ = CHOICE_LOCALES[args.workflow]
+        if language != 'english':
+            stage_test_catalog(shared, build, language)
     if args.packaged:
         return stage_native_package(build, shared)
     run(str(VBCC), str(build), 'make', '-f', 'Makefile.docker', source.target)
@@ -1597,7 +1757,7 @@ def stage_test(shared, plan):
     if plan.verification != 'probe':
         packaged = args.packaged
         filename = smoke_library_name(args)
-        if args.recover_save or args.workflow in ('game-edit', 'edit-reopen', 'real-repositories'):
+        if args.recover_save or args.workflow in ('game-edit', 'edit-reopen', 'real-repositories', *CHOICE_LOCALES):
             stage_smoke_library(shared, args)
         elif args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
             stage_damaged_library(shared, args)
@@ -1620,19 +1780,25 @@ def stage_test(shared, plan):
         elif args.workflow in ('title-settings', 'title-storage'):
             (shared / 'gameslist.csv').touch()
         elif (not packaged and not args.recover_save and plan.verification != 'search-suite'
-              and args.workflow not in ('game-edit', 'edit-reopen', *DAMAGED_LIBRARY_WORKFLOWS)):
+              and args.workflow not in ('game-edit', 'edit-reopen', *DAMAGED_LIBRARY_WORKFLOWS, *CHOICE_LOCALES)):
             shutil.copyfile(args.fixture or FIXTURE, shared / 'gameslist.csv')
         saved = shared / filename
         if saved.exists():
             fingerprint = hashlib.sha256(saved.read_bytes()).hexdigest()
             print(f'Staged {filename} SHA-256: {fingerprint}', flush=True)
-        if plan.name in ROW_STEPS or plan.name == 'real-repositories':
+        if plan.name in ROW_STEPS or plan.name in ('real-repositories', *CHOICE_LOCALES):
             if plan.name == 'genre':
                 shutil.copyfile(TESTS / 'fixtures/genre-names.txt', shared / 'genres')
             if plan.name == 'chipset':
                 (shared / 'genres').write_text('File Solo\n', encoding='ascii')
             stage_row_preferences(shared / 'rows.prefs', plan.name)
             setup = f'C:Copy GameLaunchTest:rows.prefs ENVARC:{PREFERENCES_FILE}\n'
+        if plan.name in CHOICE_LOCALES:
+            # The information editor reads metadata beside the staged game paths.
+            (shared / 'Genres').mkdir()
+            setup += 'C:Assign Games: GameLaunchTest:\n'
+            for filename in ('locliteral.slave', 'locunset.slave'):
+                (shared / filename).touch()
         if plan.name == 'chipset':
             # Game Information reads metadata beside the library row's path.
             (shared / SCAN_DRAWER / 'Chipset').mkdir(parents=True)
@@ -2092,7 +2258,7 @@ def parse_options(argv):
                                                  'joystick', 'joystick-autosense', 'locale', 'locale-de',
                                                  'scan-repositories', 'title-storage', 'desktop',
                                                  'game-information', 'real-repositories',
-                                                 'real-icon', 'real-whdload', *ROW_FIXTURES),
+                                                 'real-icon', 'real-whdload', 'choice-locales', *ROW_FIXTURES),
                           help='verify a native editing or input workflow')
     parser.add_argument('--fault', choices=('app-exit', 'changed-fixture', 'whdload-no-filelog'),
                         help='deliberately trip a native smoke test assertion')
@@ -2164,7 +2330,7 @@ def parse_options(argv):
         parser.error('native scenarios and fixture or fault overrides require --native')
     if (args.launch or args.sort or args.favourites or args.play_history) and (args.fixture or args.fault):
         parser.error('--launch, --sort, --favourites and --play-history use their own fixtures')
-    if args.fixture and args.workflow in (*ROW_FIXTURES, 'search-suite', 'real-repositories'):
+    if args.fixture and args.workflow in (*ROW_FIXTURES, 'search-suite', 'real-repositories', 'choice-locales'):
         parser.error(f'--workflow {args.workflow} uses its own fixture')
     if args.recover_save and not (args.native and args.scan and
                                   Path(smoke_library_name(args)).suffix):
@@ -2233,7 +2399,7 @@ def main():
         try:
             run_scenarios(args, plans)
         finally:
-            remove_old_runs(inputs)
+            remove_old_runs(inputs, minimum_runs=len(plans) if args.workflow == 'choice-locales' else 0)
 
 
 def run_plans(plans, members=None):
@@ -2250,7 +2416,6 @@ def run_scenarios(args, plans):
     if len(plans) == 1:
         run_plans(plans)
         return
-    # Only the game edit workflow boots a second guest, to reopen the saved edits.
     work = Path(tempfile.mkdtemp(prefix=f'scenario-{args.workflow}-', dir=BASE))
     members = []
     failure = None
@@ -2363,7 +2528,7 @@ def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_erro
                 report['launch_timing']['qualification'] = (
                     'local-fixture' if smoke_library_name(plan.options) == CSV_LIST else 'encoded-local-fixture')
     try:
-        if plan.options.recover_save or plan.name in (*SMOKE_STORAGE_WORKFLOWS, 'edit-reopen'):
+        if plan.options.recover_save or plan.name in (*SMOKE_STORAGE_WORKFLOWS, 'edit-reopen', *CHOICE_LOCALES):
             report['saved_list_filename'] = smoke_library_name(plan.options)
         if plan.options.recover_save:
             report['recover_save'] = plan.options.recover_save
@@ -2778,6 +2943,9 @@ def prepare_guest(plan, work, shared):
             disk_tool(disk, 'delete', 'Expansion/MUI', 'all')
     if args.workflow in LOCALE_WORKFLOWS:
         stage_locale_preferences(disk, work, LOCALE_WORKFLOWS[args.workflow])
+    elif args.workflow in CHOICE_LOCALES:
+        stage_choice_screen_preferences(disk, work)
+        stage_choice_locale_preferences(disk, work, CHOICE_LOCALES[args.workflow][0])
     if args.launch:
         install_launch_fixture(disk, shared)
     startup = work / 'startup-sequence'
@@ -2921,7 +3089,7 @@ def wait_for_guest(plan, shared, guest):
                     return 'PASS'
         return value if value == 'PASS' and plan.verification != 'app' else None
 
-    timeout = 240 if args.time_launch else 120
+    timeout = 240 if args.time_launch or args.workflow in CHOICE_LOCALES else 120
     if plan.name == 'game-edit' and getattr(args, 'native_cpu', None) == '68000':
         timeout = 180
     return guest.wait(marker_ready, timeout, 1,

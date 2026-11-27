@@ -10,6 +10,11 @@ TESTS = Path(__file__).resolve().parent
 FIXTURE = TESTS / 'fixtures/native-gameslist.csv'
 
 SEARCH_CHECKS = ('live-search', 'enter-search')
+CHOICE_LOCALES = {
+    'choice-fr': ('french', False), 'choice-de': ('german', False),
+    'choice-fr-reopen': ('french', True), 'choice-de-reopen': ('german', True),
+    'choice-en-reopen': ('english', True),
+}
 ROW_FIXTURES = {
     'live-search': 'search', 'enter-search': 'search', 'hidden-view': 'native',
     'genre': 'genre', 'chipset': 'chipset',
@@ -21,7 +26,7 @@ FIXTURES = {
     'skipped-rows': 'skipped-rows', 'rejected-snapshot': 'game-edit',
     'real-icon': 'real-icon', 'real-whdload': 'real-icon', 'preview': 'preview',
     'joystick': 'joystick', 'joystick-autosense': 'joystick',
-    **ROW_FIXTURES, 'search-suite': 'search',
+    **ROW_FIXTURES, 'search-suite': 'search', **dict.fromkeys(CHOICE_LOCALES, 'choice-locales'),
 }
 
 
@@ -98,4 +103,13 @@ def plan_guest(options, **overrides):
 def plan_scenarios(args):
     if args.workflow == 'game-edit':
         return (plan_guest(args), replace(plan_guest(args, workflow='edit-reopen'), fixture_from=0))
+    if args.workflow == 'choice-locales':
+        return (
+            plan_guest(args, workflow='choice-fr'),
+            replace(plan_guest(args, workflow='choice-de-reopen'), fixture_from=0),
+            replace(plan_guest(args, workflow='choice-en-reopen'), fixture_from=0),
+            plan_guest(args, workflow='choice-de'),
+            replace(plan_guest(args, workflow='choice-fr-reopen'), fixture_from=3),
+            replace(plan_guest(args, workflow='choice-en-reopen'), fixture_from=3),
+        )
     return (plan_guest(args),)

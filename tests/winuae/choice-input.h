@@ -283,3 +283,104 @@ static BOOL exerciseFilters(struct IOStdReq *io, struct Screen *screen, BOOL chi
 	return click(io, screen, nativeHeaderX(&window, 92), nativeHeaderY(&window)) &&
 		exerciseGenreChoices(io, screen, &window);
 }
+
+/* Filters put All first; the editors put unset first and omit its stored value. */
+enum LocaleGenreFilter { LOCALE_ALL, LOCALE_GERMAN, LOCALE_FRENCH, LOCALE_UNSET, LOCALE_ENGLISH };
+
+static BOOL observeLocaleGenre(struct IOStdReq *io, struct Screen *screen, const struct WindowState *window,
+	struct ChoiceState *state, ULONG genre, const char *filterStage, const char *path, const char *selectedStage)
+{
+	return chooseGenre(io, screen, window, state->genre, genre) &&
+		captureChoices(filterStage, state->serial + 1, state) &&
+		selectObservedGame(io, screen, window, path) &&
+		captureChoices(selectedStage, state->serial, state);
+}
+
+static BOOL editLocalizedChoice(struct IOStdReq *io, struct Screen *screen, const struct WindowState *window,
+	const char *dialog, WORD previous, WORD next, BOOL save)
+{
+	int controls[GE_COUNT][2];
+	return openGameEditProbe(io, screen, GL_KEY_EDIT_INFO, dialog, controls) &&
+		choosePopup(io, screen, controls[GE_THIRD][0], controls[GE_THIRD][1],
+			window->fontHeight + 3, previous, next) &&
+		clickGameEditControl(io, screen, controls, save ? GE_SAVE : GE_CANCEL) &&
+		waitForGameEditClose(screen, dialog);
+}
+
+static BOOL addLocalizedChoice(struct IOStdReq *io, struct Screen *screen, const struct WindowState *window,
+	const char *dialog, WORD literal, BOOL unset, BOOL save)
+{
+	int controls[GE_COUNT][2];
+	const char *title = unset ? "Added Unset" : "Added Literal";
+	const char *path = unset ? "gamelaunchtest:locunset.slave" : "gamelaunchtest:locliteral.slave";
+	if (!openGameEditProbe(io, screen, GL_KEY_ADD_GAME, dialog, controls) ||
+	    !replaceGameEditField(io, screen, controls, GE_FIRST, "", title) ||
+	    !replaceGameEditField(io, screen, controls, GE_SECOND, "", path))
+		return FALSE;
+	WORD x = controls[GE_FOURTH][0], y = controls[GE_FOURTH][1], height = window->fontHeight + 3;
+	return choosePopup(io, screen, x, y, height, 0, literal) &&
+		(!unset || choosePopup(io, screen, x, y, height, literal, 0)) &&
+		clickGameEditControl(io, screen, controls, save ? GE_SAVE : GE_CANCEL) &&
+		waitForGameEditClose(screen, dialog);
+}
+
+static BOOL exerciseLocalizedEdits(struct IOStdReq *io, struct Screen *screen, struct WindowState *window,
+	struct ChoiceState *state, BOOL french)
+{
+	static const char library[] = SMOKE_LIST_DRAWER CSV_LIST_NAME;
+	const char *info = french ? "Informations sur le jeu" : "Spielinformationen";
+	const char *add = french ? "Ajouter un jeu autonome" : "Eigenst\344ndiges Spiel hinzuf\374gen";
+	const char *edit = french ? "Games:Genres/EditFrench.slave" : "Games:Genres/EditGerman.slave";
+	const char *selected = french ? "GameLaunch - Edit French" : "GameLaunch - Edit German";
+	WORD literal = french ? LOCALE_FRENCH : LOCALE_GERMAN;
+	return observeLocaleGenre(io, screen, window, state, literal, "locale-edit-filter", edit, "locale-edit-target") &&
+		editLocalizedChoice(io, screen, window, info, literal, 0, FALSE) &&
+		captureSmokeList(library, "info-cancel", 0) &&
+		expectTitle(screen, selected) &&
+		editLocalizedChoice(io, screen, window, info, literal, 0, TRUE) &&
+		captureChoices("locale-info-unset", state->serial + 1, state) &&
+		captureSmokeList(library, "info-unset-save", 1) &&
+		observeLocaleGenre(io, screen, window, state, LOCALE_UNSET, "locale-reedit-filter",
+			"Games:Genres/EditUnset.slave", "locale-reedit-target") &&
+		editLocalizedChoice(io, screen, window, info, 0, literal, TRUE) &&
+		captureChoices("locale-info-literal", state->serial + 1, state) &&
+		captureSmokeList(library, "info-literal-save", 2) &&
+		chooseGenre(io, screen, window, state->genre, LOCALE_ALL) &&
+		captureChoices("locale-add-start", state->serial + 1, state) &&
+		addLocalizedChoice(io, screen, window, add, literal, FALSE, FALSE) &&
+		captureSmokeList(library, "add-cancel", 2) &&
+		addLocalizedChoice(io, screen, window, add, literal, FALSE, TRUE) &&
+		captureSmokeList(library, "add-literal", 3) &&
+		addLocalizedChoice(io, screen, window, add, literal, TRUE, TRUE) &&
+		captureSmokeList(library, "add-unset", 4);
+}
+
+static BOOL exerciseLocalizedChoices(struct IOStdReq *io, struct Screen *screen, const char *mode)
+{
+	struct WindowState window;
+	struct ChoiceState state;
+	if (!openChoiceWindow(screen, &window))
+		return FALSE;
+	printf("Choice locale Workbench screen: %dx%d, wide window: %dx%d\n",
+		screen->Width, screen->Height, window.width, window.height);
+	if (!captureChoices("locale-wide-all", 0, &state) ||
+	    !observeLocaleGenre(io, screen, &window, &state, LOCALE_UNSET, "locale-unset-filter",
+		"Games:Genres/Blank.slave", "locale-blank") ||
+	    !selectObservedGame(io, screen, &window, "Games:Genres/Legacy.slave") ||
+	    !captureChoices("locale-legacy", state.serial, &state) ||
+	    !moveWindowDown(io, screen, &window) ||
+	    !resizeChoiceLayout(io, screen, &window, window.minWidth, window.height - 28, TRUE) ||
+	    !captureChoices("locale-compact-unset", state.serial, &state) ||
+	    !observeLocaleGenre(io, screen, &window, &state, LOCALE_FRENCH, "locale-french-filter",
+		"Games:Genres/French.slave", "locale-french") ||
+	    !observeLocaleGenre(io, screen, &window, &state, LOCALE_GERMAN, "locale-german-filter",
+		"Games:Genres/German.slave", "locale-german") ||
+	    !observeLocaleGenre(io, screen, &window, &state, LOCALE_ENGLISH, "locale-english-filter",
+		"Games:Genres/English.slave", "locale-english"))
+		return FALSE;
+
+	if (!strstr(mode, "-reopen") &&
+	    !exerciseLocalizedEdits(io, screen, &window, &state, !strcmp(mode, "choice-fr")))
+		return FALSE;
+	return closeChoiceWindow(io, screen, &window);
+}
