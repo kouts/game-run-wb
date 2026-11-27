@@ -7,6 +7,7 @@
 #include <proto/exec.h>
 
 #include "fileReplacement.h"
+#include "gameRecord.h"
 #include "repositoryDraft.h"
 #include "strfuncs.h"
 

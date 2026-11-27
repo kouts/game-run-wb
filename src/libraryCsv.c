@@ -171,7 +171,7 @@ static char *csvText(char *out, const char *text)
 BOOL writeLibraryRecords(FILE *file)
 {
 	char line[CSV_LINE_SIZE];
-	for (const slavesList *record = getSlavesListHead(); record; record = record->next)
+	for (const slavesList *record = getSlavesListHead(); record; record = slavesListNext(record))
 	{
 		char *p = line;
 		p = csvNumber(p, record->instance);

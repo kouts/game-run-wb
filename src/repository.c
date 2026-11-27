@@ -169,7 +169,7 @@ static void initScanPaths(struct ScanIndex *index)
 {
 	struct ScanTable *paths = &index->tables[SCAN_PATH_KEY];
 	paths->buckets = SCAN_INDEX_CALLOC(SCAN_PATH_KEY, SCAN_BUCKETS, sizeof(*paths->buckets));
-	for (slavesList *game = getSlavesListHead(); paths->buckets && game; game = game->next)
+	for (slavesList *game = getSlavesListHead(); paths->buckets && game; game = slavesListNext(game))
 	{
 		/* A duplicate saved path resolves to the first row, including deleted rows. */
 		uint32_t hash = scanKeyHash(game->path);
@@ -182,7 +182,7 @@ static void initScanTitles(struct ScanIndex *index)
 {
 	struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
 	titles->buckets = SCAN_INDEX_CALLOC(SCAN_TITLE_KEY, SCAN_BUCKETS, sizeof(*titles->buckets));
-	for (slavesList *game = getSlavesListHead(); titles->buckets && game; game = game->next)
+	for (slavesList *game = getSlavesListHead(); titles->buckets && game; game = slavesListNext(game))
 		rememberScanGame(index, SCAN_TITLE_KEY, game, scanKeyHash(game->title));
 }
 

@@ -15,7 +15,11 @@ static void dumpLibraryText(FILE *file, const char *value, int separator)
 static BOOL dumpLibraryRecords(FILE *file)
 {
 	unsigned long count = 0;
+#ifdef slavesListNext
+	for (const slavesList *game = getSlavesListHead(); game; game = slavesListNext(game))
+#else
 	for (const slavesList *game = getSlavesListHead(); game; game = game->next)
+#endif
 	{
 		fprintf(file, "%d\t", game->instance);
 		dumpLibraryText(file, game->title, '\t');

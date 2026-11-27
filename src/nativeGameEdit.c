@@ -27,8 +27,9 @@
 #define GameLaunch_NUMBERS
 #include "GameLaunch_strings.h"
 
-#include "nativeGameEdit.h"
+#include "GameLaunchExtern.h"
 #include "gameMetadata.h"
+#include "nativeGameEdit.h"
 #include "repository.h"
 #include "sessionChoices.h"
 #include "slavesList.h"

@@ -3,7 +3,7 @@
 
 #include <exec/types.h>
 
-#include "GameLaunchExtern.h"
+#include "gameRecord.h"
 
 struct GameInfoMetadata
 {

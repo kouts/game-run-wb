@@ -19,6 +19,7 @@
 
 #define GameLaunch_NUMBERS
 #include "GameLaunch_strings.h"
+#include "gameRecord.h"
 #include "nativeRepositories.h"
 #include "strfuncs.h"
 

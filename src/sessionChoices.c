@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "sessionChoices.h"
+#include "slavesList.h"
 
 struct SessionChoiceValue
 {
@@ -163,7 +164,7 @@ static BOOL collectGenres(struct SessionChoiceList *genres, const slavesList *ga
 {
 	if (!addChoice(genres, unsetGenre))
 		return FALSE;
-	for (const slavesList *game = games; game; game = game->next)
+	for (const slavesList *game = games; game; game = slavesListNext(game))
 		if (!game->deleted && !addChoice(genres, game->genre))
 			return FALSE;
 	if (!readGenreFile(genres))
@@ -174,7 +175,7 @@ static BOOL collectGenres(struct SessionChoiceList *genres, const slavesList *ga
 
 static BOOL collectChipsets(struct SessionChoiceList *chipsets, const slavesList *games)
 {
-	for (const slavesList *game = games; game; game = game->next)
+	for (const slavesList *game = games; game; game = slavesListNext(game))
 		if (!game->deleted && !addChoice(chipsets, game->chipset))
 			return FALSE;
 	return TRUE;

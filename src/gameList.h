@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <exec/types.h>
 
-#include "GameLaunchExtern.h"
+#include "gameRecord.h"
 
 enum GameListGroup {
 	GROUP_SHOWALL,

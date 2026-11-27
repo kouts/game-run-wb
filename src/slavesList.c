@@ -23,7 +23,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "GameLaunchExtern.h"
 #include "slavesList.h"
 
 static slavesList *head;

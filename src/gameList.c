@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "gameList.h"
+#include "slavesList.h"
 #include "sessionChoices.h"
 #include "strfuncs.h"
 
@@ -74,7 +75,7 @@ struct GameListRows visitGameList(const struct GameListState *state, const struc
 {
 	const slavesList *selected = NULL;
 	int mostPlayed = 0;
-	for (slavesList *game = games; game; game = game->next)
+	for (slavesList *game = games; game; game = slavesListNext(game))
 	{
 		if ((game->hidden != 0) != state->hiddenOnly || game->deleted ||
 		    !matchesGroup(game, filters->group))

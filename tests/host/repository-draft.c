@@ -13,6 +13,7 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 
+#include "gameRecord.h"
 #include "repositoryDraft.h"
 #include "strfuncs.h"
 

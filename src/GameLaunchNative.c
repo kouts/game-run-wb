@@ -483,7 +483,7 @@ static void showGame(struct NativeWindow *ui, const slavesList *game)
 
 static BOOL libraryEmpty(void)
 {
-	for (const slavesList *game = getSlavesListHead(); game; game = game->next)
+	for (const slavesList *game = getSlavesListHead(); game; game = slavesListNext(game))
 		if (!game->deleted)
 			return FALSE;
 	return TRUE;

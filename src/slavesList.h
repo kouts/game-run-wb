@@ -23,10 +23,16 @@
 #ifndef _SLAVES_LIST_H
 #define _SLAVES_LIST_H
 
+#include "gameRecord.h"
+
 void slavesListAddTail(slavesList *);
 slavesList *slavesListSearchByPath(char *, unsigned int);
 void slavesListCountInstancesByTitle(slavesList *);
 slavesList *getSlavesListHead(void);
+
+/* Traverse a live record without a function call in the scan and list loops. */
+#define slavesListNext(record) ((record)->next)
+
 void emptySlavesList(void);
 
 #endif

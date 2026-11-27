@@ -125,7 +125,7 @@ static LONG scan(const char *root, gamelaunch_settings *settings, const char *la
 static unsigned int gameCount(void)
 {
 	unsigned int count = 0;
-	for (const slavesList *game = getSlavesListHead(); game; game = game->next)
+	for (const slavesList *game = getSlavesListHead(); game; game = slavesListNext(game))
 		count++;
 	return count;
 }
@@ -273,7 +273,7 @@ static const slavesList *findGame(const char *root, const char *suffix)
 {
 	char path[MAX_PATH_SIZE];
 	snprintf(path, sizeof(path), "%s/%s", root, suffix);
-	for (const slavesList *game = getSlavesListHead(); game; game = game->next)
+	for (const slavesList *game = getSlavesListHead(); game; game = slavesListNext(game))
 		if (!strcmp(game->path, path))
 			return game;
 	return NULL;

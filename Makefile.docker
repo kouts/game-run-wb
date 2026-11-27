@@ -55,7 +55,7 @@ $(eval $(call native_variant,GameLaunch.000,68000))
 $(call native_objects,GameLaunchNative.o): private VERSION_FLAGS = $(VERS_FLAGS) -DGAMELAUNCH_TARGET_CPU=$(notdir $(@D))
 $(call native_objects,GameLaunchNative.o): build/.vbcc-date build/GameLaunch_strings.h src/GameLaunchExtern.h src/slavesList.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
 	src/nativeSettings.h src/nativeRepositories.h src/repositoryDraft.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h
-$(call native_objects,slavesList.o): src/GameLaunchExtern.h src/slavesList.h
+$(call native_objects,slavesList.o): src/slavesList.h
 $(call native_objects,libraryCsv.o): src/GameLaunchExtern.h src/libraryCodec.h src/slavesList.h src/strfuncs.h
 $(call native_objects,sessionChoices.o): src/sessionChoices.h src/GameLaunchExtern.h src/slavesList.h
 $(call native_objects,strfuncs.o): build/GameLaunch_strings.h src/GameLaunchExtern.h src/strfuncs.h
@@ -73,7 +73,10 @@ $(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h bui
 	src/sessionChoices.h src/strfuncs.h
 
 $(call native_objects,gameMetadata.o): src/gameMetadata.h src/repository.h src/nativeSettings.h src/GameLaunchExtern.h src/strfuncs.h
-$(call native_objects,gameList.o): src/gameList.h src/GameLaunchExtern.h src/strfuncs.h src/sessionChoices.h
+$(call native_objects,gameList.o): src/gameList.h src/slavesList.h src/strfuncs.h src/sessionChoices.h
+$(call native_objects,GameLaunchNative.o slavesList.o libraryCsv.o sessionChoices.o repository.o \
+	gameLaunch.o nativeRepositories.o repositoryDraft.o nativeGameEdit.o nativePreview.o \
+	nativeListView.o gameMetadata.o gameList.o): src/gameRecord.h
 $(call native_objects,textSearch.o): src/strfuncs.h
 $(call native_objects,fileReplacement.o fileReplacementDos.o): src/fileReplacement.h
 

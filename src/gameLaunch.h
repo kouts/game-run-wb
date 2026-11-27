@@ -3,7 +3,7 @@
 
 #include <exec/types.h>
 
-#include "GameLaunchExtern.h"
+#include "gameRecord.h"
 
 enum GameLaunchStatus {
 	GAME_LAUNCH_MISSING,

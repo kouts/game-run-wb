@@ -3,7 +3,7 @@
 
 #include <intuition/intuition.h>
 #include <utility/hooks.h>
-#include "GameLaunchExtern.h"
+#include "gameRecord.h"
 #include "nativeSettings.h"
 
 /*

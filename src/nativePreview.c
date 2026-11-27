@@ -19,6 +19,7 @@
 #undef __NOLIBBASE__
 #include <reaction/reaction_macros.h>
 
+#include "GameLaunchExtern.h"
 #include "nativePreview.h"
 #include "strfuncs.h"
 

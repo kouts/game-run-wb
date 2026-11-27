@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <exec/types.h>
 
-#include "GameLaunchExtern.h"
+#include "gameRecord.h"
 
 #define DEFAULT_GENRES_FILE "PROGDIR:genres"
 

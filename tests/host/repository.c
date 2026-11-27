@@ -471,7 +471,7 @@ static void checkMetadataLookahead(void)
 			assert(allocations == 4); /* One lock and one names block per visited drawer. */
 		char rows[320] = "";
 		size_t size = 0;
-		for (const slavesList *game = getSlavesListHead(); game; game = game->next)
+		for (const slavesList *game = getSlavesListHead(); game; game = slavesListNext(game))
 		{
 			assert(!strncmp(game->path, cases[i].root, strlen(cases[i].root)));
 			int used = snprintf(rows + size, sizeof(rows) - size, "%s|%s|%d\n",
