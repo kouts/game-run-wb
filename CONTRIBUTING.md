@@ -201,19 +201,57 @@ python3 tests/winuae/bench.py --profile bench.uae --image library.hdf \
 ```
 
 The expected-paths file lists one `BENCH:Games/...` guest path per line.
-Every sample starts from a fresh image copy, an empty saved list, and the
-same scan preferences. It measures the time from the scan shortcut to the
-first readable, complete CSV and checks it against the expected paths.
-The scan runner records the observed free memory lows through first shared
-access to the saved list in `report.json`. The subsequent list refresh can
-allocate more memory. Treat this report as memory evidence for the scan and
-save through that checkpoint.
-Each build gets five samples by default.
+Each sample starts with the same scan preferences and a fresh copy of the
+IDE image verified against the recorded digest before staging. The default
+supports regular GameLaunch builds and measures an empty-start scan from
+shortcut submission to first shared access to the saved CSV. It checks the
+complete path set and records observed
+memory lows through that checkpoint. Each build gets five samples by default.
+
+Use `--ready` with current scan probes to also measure the native list
+refresh. The driver focuses GameLaunch and waits for its event loop to
+acknowledge an active window, a clear requester, and an enabled scan menu.
+It submits Right-Amiga+R once. The probe must acknowledge the native menu
+dispatch within five guest seconds. The app publishes save commitment after
+the save succeeds and before list refresh. Only then does the driver poll
+for first shared access after successful save. The driver retains that lock
+and observes list readiness before copying the CSV or asking the app to
+export the attached path/title pairs with empty selection. The runner checks
+that capture against the expected displayed rows in title order.
+
+Use `--rescan-fixture CSV` to stage an existing visible library on the boot
+partition and time first shared access to its replacement. The fixture
+must match the expected path set. Rescan implies `--ready` and uses OFS/FFS
+file identity to distinguish the replacement from the starting CSV. Pass
+`--expected-csv CSV` in either workload to require both captures to match
+known-good bytes, including titles and metadata. Choose a reference
+produced with the same preferences and starting data.
+
+Extended memory sampling begins before shortcut submission and continues
+during the wait for native dispatch. The report includes the sample count
+and each checkpoint's E-clock, signed offset from its timing marker, free
+Chip and Fast bytes, and largest free blocks. Each offset is bounded to one
+guest second. The timing metric uses the app's list-ready timestamp.
+Use `--no-memory-sampling` to repeat the same workload with only the
+pre-scan free-memory check. This implies `--ready`. Compare the two arms
+on the same CPU and image to estimate sampling overhead.
+
+```sh
+python3 tests/winuae/bench.py --profile a600.uae --machine a600-68000 \
+  --image real-203.hdf --expected-paths expected-203.txt \
+  --expected-csv known-good-203.csv --build baseline=/path/to/scan-probe \
+  --ready --repeat 1
+```
+
+For a rescan add `--rescan-fixture known-good-203.csv`. Both modes retain
+`scan.log`, `scan-phases.txt`, `scan-rows.bin`, `at-marker.csv`, and
+`saved.csv` in each sample's control directory. Use a one-sample run
+on each machine to check native behavior before collecting timing series.
 
 To pick up an interrupted series, rerun the command from the same runner
 revision with `--resume RUN_DIRECTORY`. The runner checks the input hashes
-and reuses the original driver and the completed samples. A retried sample
-starts from a fresh copy.
+and reuses the original driver and the completed samples. A retry uses
+a fresh image copy in its own artifact directory.
 
 To measure sequential reads and writes, use a separate image copy. To see
 where scan time goes, build a GameLaunch phase probe from an isolated source
@@ -222,7 +260,7 @@ copy.
 ```sh
 python3 tests/winuae/calibrate_disk.py --profile a600.uae --image library.hdf \
   --machine a600-68000 --timeout 600
-python3 tests/winuae/build_scan_probe.py /path/to/probe/GameLaunch
+python3 tests/winuae/build_scan_probe.py --cpu 68000 --source-rev REV /path/to/scan-probe
 ```
 
 Build the probe again with `--timer-only` to estimate the overhead of the
@@ -232,6 +270,11 @@ probes report directory calls one by one. Add `--use-metadata` to include
 the `gamelaunch.data` lookup and parsing.
 WinUAE timings describe the saved profile and the host they ran on.
 Hardware figures need the same workload on the same physical machine.
+
+For a UI startup measurement, pass `--startup-empty` or `--startup-csv CSV`
+to `tests/winuae/ui_bench.py`. A supplied CSV may contain up to 3,000
+visible, nondeleted rows. The runner verifies the attached rows and compares
+the staged CSV byte for byte after exit, including when it has zero visible rows.
 
 ### Earlier ReAction measurements
 

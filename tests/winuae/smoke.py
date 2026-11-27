@@ -1802,7 +1802,7 @@ def render_launch_profile(template, disk, shared, machine):
 
 
 def prepare_launch_image(args, work, shared, disk):
-    from bench import emulator_hash, install_startup, machine_record, profile_settings, sha256
+    from bench import copy_image, emulator_hash, install_startup, machine_record, profile_settings, sha256
 
     binary = launch_binary_record(shared / 'GameLaunch', args.launch_machine)
     template_bytes = args.launch_profile.read_bytes()
@@ -1826,7 +1826,7 @@ def prepare_launch_image(args, work, shared, disk):
                            'fixture_rows': 2, 'padding_rows': args.launch_rows - 2},
               'fixtures_sha256': {name: sha256(shared / name) for name in LAUNCH_BENCH_FILES}}
 
-    shutil.copyfile(args.launch_image, disk)
+    copy_image(args.launch_image, disk, inputs['image_sha256'])
     install_startup(disk, work / 'startup-sequence')
     directory = LAUNCH_BENCH_DRAWER.split(':', 1)[1]
     commands = ['open', 'part=0', '+', 'makedir', directory]

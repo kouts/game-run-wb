@@ -197,7 +197,7 @@ void updateNativePreview(''')) if cached else ()
 
 def instrument_sources(work, memory_sampling=True):
     for name in ('ui-perf-phases.h', 'ui-perf-capture.h', 'ui-perf-wire-input.h',
-                 'benchmark-memory-input.h'):
+                 'benchmark-memory-input.h', 'benchmark-rows-capture.h'):
         shutil.copyfile(smoke.TESTS / name, work / 'src' / name)
     if not memory_sampling:
         phases = work / 'src/ui-perf-phases.h'

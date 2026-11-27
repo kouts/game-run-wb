@@ -2,14 +2,13 @@
 """Measure startup or warm ReAction interactions on a calibrated IDE guest."""
 
 import argparse
-import csv
 import json
 from pathlib import Path
 import shutil
 import tempfile
 
 import bench
-import demo
+from benchmark_rows import attached_rows, saved_list_rows, verify_attached_rows, visible_saved_row
 import smoke
 
 
@@ -22,6 +21,7 @@ IMAGE_WORK = ('default-load', 'game-load', 'default-decode', 'game-decode', 'ico
 LIST_WORK = ('list', 'detach-free', 'visit-alloc', 'attach-sort', 'row-alloc')
 DEFAULT_FALLBACK = smoke.ROOT / 'assets/GameLaunch.iff'
 ROOT_PATH = 'SYS:ScanBench/UiLibrary'
+UI_PERF_MAX_ROWS = 3000  # Matches ui-perf-wire-input.h.
 PREFERENCES = ('hide_side_panel=0\nhide_screenshots=0\n'
                'screenshot_width=160\nscreenshot_height=128\n'
                'filter_use_enter=0\nstart_with_favorites=0\nsave_stats_on_exit=0\n')
@@ -50,18 +50,10 @@ STARTUP_CHECK = 'GameLaunchTest:native-input ui-startup-files {library} {redirec
 
 
 def expected_startup_rows(path):
-    demo.fixture_rows(path)
-    rows = []
-    with path.open(encoding='latin-1', newline='') as stream:
-        for row in csv.reader(stream, delimiter=';', strict=True):
-            instance = int(row[0])
-            title = row[9] if len(row) > 9 else ''
-            if not title:
-                title = f'{row[1]} [{instance}]' if instance > 0 else row[1]
-            # Saved titles and the instance-suffixed label fit in a 128-byte C buffer.
-            rows.append((row[3].encode('latin-1'), title.encode('latin-1')[:127]))
-    # Startup sorts the displayed titles with strcmp, so compare guest bytes.
-    return sorted(rows, key=lambda row: row[1])
+    visible = [row for row in saved_list_rows(path, complete=False) if visible_saved_row(row)]
+    if len(visible) > UI_PERF_MAX_ROWS:
+        raise ValueError(f'{path}: expected at most {UI_PERF_MAX_ROWS} visible rows, found {len(visible)}')
+    return attached_rows(visible)
 
 
 def stage_startup(folder, fixture):
@@ -98,8 +90,8 @@ ENDIF
     return expected
 
 
-def prepare_startup_image(source, disk, binary, folder, startup):
-    shutil.copyfile(source, disk)
+def prepare_startup_image(source, disk, binary, folder, startup, *, image_digest=None):
+    bench.copy_image(source, disk, image_digest)
     bench.install_startup(disk, startup)
     commands = [
         'makedir', 'ScanBench', '+',
@@ -219,25 +211,18 @@ def verify_startup(folder, expected):
     driver_log = (folder / 'ui-driver.log').read_text(encoding='ascii').splitlines()
     if f'UI_STARTUP_VERIFIED {rows} rows, empty selection' not in driver_log:
         raise RuntimeError('Guest did not verify startup rows and empty selection')
-    library = 'csv' if rows else 'empty'
+    staged = folder / 'gameslist.csv'
+    has_csv = staged.is_file()
+    library = 'csv' if has_csv else 'empty'
     checks = (folder / 'startup-files.log').read_text(encoding='ascii').splitlines()
     if checks.count(f'UI_STARTUP_FILES_VERIFIED {library}') != 2:
         raise RuntimeError('Guest did not verify the startup files before launch and after exit')
     saved = folder / 'saved.csv'
-    if rows and (folder / 'gameslist.csv').read_bytes() != saved.read_bytes():
+    if has_csv and (not saved.is_file() or staged.read_bytes() != saved.read_bytes()):
         raise RuntimeError('Startup changed the saved game list')
-    if not rows and saved.exists():
+    if not has_csv and saved.exists():
         raise RuntimeError('Empty startup produced a saved game list')
-    capture = folder / 'startup-rows.bin'
-    if not capture.is_file():
-        raise RuntimeError('Guest did not capture the attached startup rows')
-    fields = capture.read_bytes().split(b'\0')
-    if len(fields) != 2 * rows + 1 or fields[-1]:
-        raise RuntimeError(f'Incomplete startup row capture for {rows} rows')
-    for index, want in enumerate(expected):
-        actual = tuple(fields[2 * index:2 * index + 2])
-        if actual != want:
-            raise RuntimeError(f'Startup row {index + 1} (path, title) was {actual!r}, expected {want!r}')
+    verify_attached_rows(folder / 'startup-rows.bin', expected)
 
 
 def main():
@@ -254,7 +239,8 @@ def main():
     workloads.add_argument('--startup-empty', action='store_true',
                            help='measure startup with no saved list or preferences')
     workloads.add_argument('--startup-csv', type=Path,
-                           help='measure startup with an explicit real 203-game CSV and default preferences')
+                           help=f'measure startup with a saved CSV of up to {UI_PERF_MAX_ROWS} visible rows '
+                                'and default preferences')
     parser.add_argument('--fallback', type=Path,
                         help='fallback preview IFF, such as the baseline bytes for a layout-only comparison')
     parser.add_argument('--check-raster', action='store_true', help='check rendered list states after timing')
@@ -289,9 +275,11 @@ def main():
     disk = output / 'guest.hdf'
     with bench.disposable_disk(disk, args.keep_artifacts) as guest:
         if startup_only:
-            prepare_startup_image(args.image, disk, args.probe, shared, output / 'startup-sequence')
+            prepare_startup_image(args.image, disk, args.probe, shared, output / 'startup-sequence',
+                                  image_digest=image_digest)
         else:
-            bench.prepare_image(args.image, disk, args.probe, shared, output / 'startup-sequence')
+            bench.prepare_image(args.image, disk, args.probe, shared, output / 'startup-sequence',
+                                image_digest=image_digest)
             install_fixture(disk, shared)
         with smoke.runner_lock():
             if smoke.winuae_is_running():
@@ -302,9 +290,9 @@ def main():
     assets = ('run', 'launch-app', 'native-input')
     if startup_only:
         verify_startup(shared, expected)
-        workload = 'startup-csv' if rows else 'startup-empty'
+        workload = 'startup-csv' if args.startup_csv is not None else 'startup-empty'
         details = dict(workload=workload)
-        if rows:
+        if args.startup_csv is not None:
             assets += ('gameslist.csv',)
     else:
         details = verify_warm(shared, rows, args.check_raster)

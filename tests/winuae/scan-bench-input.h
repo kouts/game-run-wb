@@ -1,10 +1,116 @@
 #include <devices/timer.h>
 #include <proto/timer.h>
 #include "benchmark-memory-input.h"
+#include "scan-phases-status-input.h"
 
 struct Device *TimerBase;
 
 static const char scanBenchList[] = "SYS:ScanBench/gameslist.csv";
+enum { SCAN_POLL_VBLANKS = 3, SCAN_REPLY_POLLS = 100 };
+
+static struct ScanBenchStatus scanBenchStatus(void)
+{
+	struct ScanBenchStatus status = {0};
+	Forbid();
+	struct ScanBenchPort *port = (struct ScanBenchPort *)FindPort(SCAN_BENCH_PORT);
+	if (port)
+		status = port->status;
+	Permit();
+	return status;
+}
+
+static BOOL requestScanBench(enum ScanBenchState state, enum ScanBenchCommand command)
+{
+	Forbid();
+	struct ScanBenchPort *port = (struct ScanBenchPort *)FindPort(SCAN_BENCH_PORT);
+	BOOL sent = port && port->status.state == state && port->command == SCAN_BENCH_IDLE;
+	if (sent)
+	{
+		port->command = command;
+		Signal(port->port.mp_SigTask, 1UL << port->port.mp_SigBit);
+	}
+	Permit();
+	return sent;
+}
+
+static BOOL confirmScanBenchFocus(void)
+{
+	if (requestScanBench(SCAN_BENCH_STARTUP, SCAN_BENCH_FOCUS))
+	{
+		for (int attempt = 0; attempt < SCAN_REPLY_POLLS; attempt++)
+		{
+			struct ScanBenchStatus status = scanBenchStatus();
+			if (status.focusReplied)
+			{
+				if (status.state == SCAN_BENCH_ARMED && status.focus == SCAN_FOCUS_OK)
+				{
+					printf("SCAN_FOCUS %lu\n", status.focus);
+					fflush(stdout);
+					return TRUE;
+				}
+				printf("FAIL: scan focus reply: active %d, requester clear %d, scan menu enabled %d\n",
+					!!(status.focus & SCAN_FOCUS_ACTIVE), !!(status.focus & SCAN_FOCUS_NO_REQUESTER),
+					!!(status.focus & SCAN_FOCUS_MENU));
+				if (status.focus == SCAN_FOCUS_OK)
+					puts("FAIL: scan probe could not open the E-clock timer");
+				return FALSE;
+			}
+			if (status.state == SCAN_BENCH_ABSENT)
+				break;
+			Delay(SCAN_POLL_VBLANKS);
+		}
+	}
+	puts("FAIL: scan focus was not acknowledged by the GameLaunch event loop");
+	return FALSE;
+}
+
+static BOOL captureScanBenchRows(void)
+{
+	if (requestScanBench(SCAN_BENCH_READY, SCAN_BENCH_CAPTURE))
+	{
+		for (int attempt = 0; attempt < SCAN_REPLY_POLLS; attempt++)
+		{
+			struct ScanBenchStatus status = scanBenchStatus();
+			if (status.captureReplied)
+			{
+				if (status.captured)
+				{
+					printf("SCAN_ROWS %lu -1\n", status.rows);
+					return TRUE;
+				}
+				puts("FAIL: could not capture the refreshed attached rows with empty selection");
+				return FALSE;
+			}
+			if (status.state == SCAN_BENCH_ABSENT)
+				break;
+			Delay(SCAN_POLL_VBLANKS);
+		}
+	}
+	puts("FAIL: scan row capture did not receive a reply from GameLaunch");
+	return FALSE;
+}
+
+static BOOL waitForScanBenchStartup(ULONG expectedRows)
+{
+	for (int attempt = 0; attempt < 600; attempt++)
+	{
+		struct ScanBenchStatus status = scanBenchStatus();
+		if (status.state == SCAN_BENCH_STARTUP)
+		{
+			if (status.startupRows == expectedRows)
+			{
+				printf("Scan probe published %lu visible startup rows\n", status.startupRows);
+				fflush(stdout);
+				return TRUE;
+			}
+			printf("FAIL: expected %lu visible startup rows, got %lu\n", expectedRows, status.startupRows);
+			return FALSE;
+		}
+		Delay(5);
+	}
+	puts("FAIL: scan probe did not report startup readiness");
+	return FALSE;
+}
 
 static BOOL waitForScanBenchWindow(struct Screen *screen, struct WindowState *state)
 {
@@ -30,109 +136,283 @@ static BOOL waitForScanBenchWindow(struct Screen *screen, struct WindowState *st
 	return FALSE;
 }
 
-static BOOL captureScanBenchList(void)
+/* Open the exact file locked at the timing marker. OpenFromLock consumes it on success. */
+static BOOL captureScanBenchList(BPTR saved)
 {
-	FILE *source = fopen(scanBenchList, "rb");
+	BPTR source = OpenFromLock(saved);
 	if (!source)
+	{
+		UnLock(saved);
 		return FALSE;
+	}
 	FILE *snapshot = fopen("GameLaunchTest:at-marker.csv", "wb");
 	BOOL success = snapshot != NULL;
 	if (snapshot)
 	{
 		char block[2048];
-		size_t bytes;
-		while (success && (bytes = fread(block, 1, sizeof(block), source)))
-			success = fwrite(block, 1, bytes, snapshot) == bytes;
-		success = fclose(snapshot) == 0 && success;
+		LONG bytes = 0;
+		while (success && (bytes = Read(source, block, sizeof(block))) > 0)
+			success = fwrite(block, 1, bytes, snapshot) == (size_t)bytes;
+		success = fclose(snapshot) == 0 && bytes == 0 && success;
 	}
-	success = !ferror(source) && success;
-	return fclose(source) == 0 && success;
+	return Close(source) && success;
 }
 
-static BOOL measureInitialScan(struct IOStdReq *io, struct Screen *screen)
+static LONG scanBenchFileKey(BPTR file)
 {
-	enum { POLL_VBLANKS = 3, DEADLINE_SECONDS = 1800 };
+	return ((const struct FileLock *)BADDR(file))->fl_Key;
+}
+
+static BOOL scanBenchInitialFile(BOOL rescan, LONG *originalKey)
+{
+	BPTR file = Lock(scanBenchList, SHARED_LOCK);
+	if (!file)
+	{
+		if (!rescan && IoErr() == ERROR_OBJECT_NOT_FOUND)
+			return TRUE;
+		puts("FAIL: could not verify the starting saved list");
+		return FALSE;
+	}
+	if (rescan)
+	{
+		/* OFS/FFS keys identify the file header block. The replacement is
+		   staged while the original still exists, so its key must differ. */
+		struct InfoData *info = AllocMem(sizeof(*info), MEMF_ANY);
+		if (info)
+		{
+			if (Info(file, info) && info->id_DiskType >= ID_DOS_DISK && info->id_DiskType <= ID_COMPLONG_FFS_DISK)
+				*originalKey = scanBenchFileKey(file);
+			FreeMem(info, sizeof(*info));
+		}
+	}
+	UnLock(file);
+	if (*originalKey)
+		return TRUE;
+	puts(rescan ? "FAIL: rescan requires an existing CSV with an AmigaDOS OFS/FFS file key" :
+		"FAIL: initial scan started with an existing CSV");
+	return FALSE;
+}
+
+struct ScanMemoryObservation
+{
+	struct EClockVal at;
+	struct BenchMemory memory;
+};
+
+static void observeScanMemory(struct ScanMemoryObservation *observation, struct BenchMemory *lowest)
+{
+	Forbid();
+	ReadEClock(&observation->at);
+	observation->memory = readBenchMemory();
+	Permit();
+	retainBenchMemory(lowest, &observation->memory);
+}
+
+static void reportScanMemory(const char *point, const struct ScanMemoryObservation *observation)
+{
+	const struct BenchMemory *memory = &observation->memory;
+	printf("SCAN_OBSERVED %s %lu %lu %lu %lu %lu %lu\n", point,
+		observation->at.ev_hi, observation->at.ev_lo, memory->chip, memory->fast,
+		memory->largestChip, memory->largestFast);
+}
+
+static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, BOOL rescan, BOOL sampleMemory)
+{
 	struct WindowState state;
+	if (rows && !waitForScanBenchStartup(rescan ? rows : 0))
+		return FALSE;
 	if (!waitForScanBenchWindow(screen, &state))
 		return FALSE;
-	/* The window can appear before the native startup requester is installed. */
-	Delay(50);
+	if (!rows)
+		Delay(50); /* The legacy window can appear before its startup requester. */
 	if (!waitForScanBenchWindow(screen, &state) ||
 	    !click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
-		return FALSE;
-	Delay(5);
-	BPTR saved = Lock(scanBenchList, SHARED_LOCK);
-	if (saved)
 	{
-		UnLock(saved);
-		puts("FAIL: initial scan started with an existing CSV");
+		puts("FAIL: could not focus the GameLaunch window");
 		return FALSE;
 	}
-	if (IoErr() != ERROR_OBJECT_NOT_FOUND)
+
+	LONG originalKey = 0;
+	if (!scanBenchInitialFile(rescan, &originalKey))
 		return FALSE;
+	if (rows)
+	{
+		if (!confirmScanBenchFocus())
+			return FALSE;
+	}
+	else
+		Delay(5);
 
 	struct BenchMemory lowest = {0};
-	sampleBenchMemory(&lowest, NULL, NULL);
-	const ULONG chipBefore = lowest.chip;
-	const ULONG fastBefore = lowest.fast;
-	struct EClockVal start, now;
+	struct ScanMemoryObservation before = {0}, afterSave = {0}, afterReady = {0};
+	if (sampleMemory)
+		observeScanMemory(&before, &lowest);
+	else
+	{
+		Forbid();
+		before.memory.chip = AvailMem(MEMF_CHIP);
+		before.memory.fast = AvailMem(MEMF_FAST);
+		Permit();
+	}
+	struct EClockVal start, now, savedAt = {0};
 	const ULONG frequency = ReadEClock(&start);
 	if (!frequency || !pressMenuKey(io, KEY_SCAN))
+	{
+		puts("FAIL: could not submit the native scan shortcut");
 		return FALSE;
+	}
+
+	BPTR saved = 0;
+	BOOL ready = FALSE;
+	struct ScanBenchStatus status = {0};
 	do
 	{
-		Delay(POLL_VBLANKS);
-		saved = Lock(scanBenchList, SHARED_LOCK);
+		Delay(SCAN_POLL_VBLANKS);
 		ReadEClock(&now);
-		if (saved)
+		if (rows && !ready)
+		{
+			status = scanBenchStatus();
+			if (status.state == SCAN_BENCH_ARMED && now.ev_lo - start.ev_lo < frequency * SCAN_DISPATCH_SECONDS)
+			{
+				if (sampleMemory)
+					sampleBenchMemory(&lowest, NULL, NULL);
+				continue;
+			}
+			BOOL dispatched = status.state == SCAN_BENCH_STARTED ||
+				status.state == SCAN_BENCH_SAVE_COMMITTED || status.state == SCAN_BENCH_READY;
+			if (status.state == SCAN_BENCH_ARMED ||
+			    (dispatched && status.started.ev_lo - start.ev_lo > frequency * SCAN_DISPATCH_SECONDS))
+			{
+				printf("FAIL: scan shortcut did not dispatch MENU_SCAN within %u seconds; "
+					"raw key events %lu (last %lu), menu picks %lu (last %lu)\n",
+					SCAN_DISPATCH_SECONDS, status.rawKeys, status.lastRawKey,
+					status.menuPicks, status.lastMenuPick);
+				goto failed;
+			}
+			if (!dispatched)
+			{
+				puts("FAIL: dispatched scan did not complete successfully");
+				goto failed;
+			}
+			if (status.state == SCAN_BENCH_READY)
+			{
+				if (status.frequency != frequency || status.rows != rows)
+				{
+					printf("FAIL: scan refresh returned %lu rows, expected %lu; E-clock %lu\n",
+						status.rows, rows, status.frequency);
+					goto failed;
+				}
+				if (sampleMemory)
+					observeScanMemory(&afterReady, &lowest);
+				ready = TRUE;
+			}
+		}
+		/* Extended runs may only lock the CSV once save and backup cleanup succeeded. */
+		if (!saved && (!rows || status.state == SCAN_BENCH_SAVE_COMMITTED || status.state == SCAN_BENCH_READY))
+		{
+			saved = Lock(scanBenchList, SHARED_LOCK);
+			if (saved && rescan)
+			{
+				LONG key = scanBenchFileKey(saved);
+				if (!key || key == originalKey)
+				{
+					UnLock(saved);
+					saved = 0;
+				}
+			}
+			if (saved)
+			{
+				ReadEClock(&savedAt);
+				if (sampleMemory)
+					observeScanMemory(&afterSave, &lowest);
+			}
+		}
+		if (saved && (!rows || ready))
 			break;
-		sampleBenchMemory(&lowest, NULL, NULL);
-	} while (now.ev_lo - start.ev_lo < frequency * DEADLINE_SECONDS);
-	if (!saved)
+		if (sampleMemory)
+			sampleBenchMemory(&lowest, NULL, NULL);
+		ReadEClock(&now);
+	} while (now.ev_lo - start.ev_lo < frequency * SCAN_DEADLINE_SECONDS);
+	if (!saved || (rows && !ready))
 	{
-		puts("FAIL: scan did not produce a readable CSV");
-		return FALSE;
+		puts(saved ? "FAIL: scan timed out waiting for list refresh" :
+			"FAIL: scan timed out waiting for the first readable CSV");
+		goto failed;
 	}
-	ULONG chipAfter, fastAfter;
-	sampleBenchMemory(&lowest, &chipAfter, &fastAfter);
-	BOOL captured = captureScanBenchList();
-	UnLock(saved);
-	if (!captured)
-	{
-		puts("FAIL: could not capture the CSV at first shared access");
-		return FALSE;
-	}
+
 	printf("SCAN_MARKER %lu %lu %lu %lu %lu %u %lu %lu %lu %lu\n", frequency, start.ev_hi,
-		start.ev_lo, now.ev_hi, now.ev_lo, POLL_VBLANKS, chipBefore, fastBefore, chipAfter, fastAfter);
-	printf("SCAN_MEMORY %lu %lu %lu %lu %lu\n", lowest.chip, lowest.fast,
-		lowest.largestChip, lowest.largestFast, lowest.samples);
+		start.ev_lo, savedAt.ev_hi, savedAt.ev_lo, SCAN_POLL_VBLANKS, before.memory.chip,
+		before.memory.fast, afterSave.memory.chip, afterSave.memory.fast);
+	if (rows)
+	{
+		printf("SCAN_STARTED %lu %lu\n", status.started.ev_hi, status.started.ev_lo);
+		printf("SCAN_SAVE_COMMITTED %lu %lu\n", status.committed.ev_hi, status.committed.ev_lo);
+		printf("SCAN_READY %lu %lu %lu %lu\n", status.finished.ev_hi, status.finished.ev_lo,
+			status.startupRows, status.rows);
+		if (sampleMemory)
+		{
+			reportScanMemory("before", &before);
+			reportScanMemory("saved", &afterSave);
+			reportScanMemory("ready", &afterReady);
+		}
+	}
+	if (sampleMemory)
+		printf("SCAN_MEMORY %lu %lu %lu %lu %lu\n", lowest.chip, lowest.fast,
+			lowest.largestChip, lowest.largestFast, lowest.samples);
 	fflush(stdout);
 
-	/* The list may still be refreshing when the save completes. */
+	if (!captureScanBenchList(saved))
+	{
+		puts("FAIL: could not copy the CSV locked at first shared access");
+		return FALSE;
+	}
+	if (rows && !captureScanBenchRows())
+		return FALSE;
+
 	for (int attempt = 0; attempt < 60; attempt++)
 	{
 		if (!snapshot(screen, &state))
 			return TRUE;
-		if (!pressMenuKey(io, KEY_QUIT))
+		/* The legacy list may still be refreshing when the save completes. */
+		if ((!rows || !attempt) && !pressMenuKey(io, KEY_QUIT))
 			return FALSE;
 		Delay(50);
 	}
 	puts("FAIL: GameLaunch did not close after saving");
 	return FALSE;
+
+failed:
+	if (saved)
+		UnLock(saved);
+	return FALSE;
 }
 
-static BOOL exerciseScanBench(struct MsgPort *port, struct IOStdReq *input, struct Screen *screen)
+static BOOL exerciseScanBench(struct MsgPort *port, struct IOStdReq *input, struct Screen *screen,
+	int argc, char **argv)
 {
+	ULONG rows = 0;
+	BOOL rescan = FALSE, sampleMemory = TRUE;
+	if (argc != 2)
+	{
+		if (argc != 5 || (strcmp(argv[2], "ready") && strcmp(argv[2], "rescan")) ||
+		    (strcmp(argv[4], "memory") && strcmp(argv[4], "timing")))
+			return FALSE;
+		char *end;
+		rows = strtoul(argv[3], &end, 10);
+		if (*argv[3] < '1' || *argv[3] > '9' || !rows || *end)
+			return FALSE;
+		rescan = !strcmp(argv[2], "rescan");
+		sampleMemory = !strcmp(argv[4], "memory");
+	}
 	struct timerequest *timer = (struct timerequest *)CreateIORequest(port, sizeof(*timer));
-	if (!timer)
-		return FALSE;
 	BOOL success = FALSE;
-	if (!OpenDevice(TIMERNAME, UNIT_ECLOCK, (struct IORequest *)timer, 0))
+	if (timer && !OpenDevice(TIMERNAME, UNIT_ECLOCK, (struct IORequest *)timer, 0))
 	{
 		TimerBase = timer->tr_node.io_Device;
-		success = measureInitialScan(input, screen);
+		success = measureScan(input, screen, rows, rescan, sampleMemory);
 		CloseDevice((struct IORequest *)timer);
 	}
-	DeleteIORequest((struct IORequest *)timer);
+	if (timer)
+		DeleteIORequest((struct IORequest *)timer);
 	return success;
 }

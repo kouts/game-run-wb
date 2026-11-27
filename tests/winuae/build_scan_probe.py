@@ -21,8 +21,14 @@ def instrument_app(path):
     scan_with_progress = scan_call + '\t\t&session->settings, &progress);'
     guard = '\tif (result.save == REPOSITORY_SAVE_REQUEST)'
     save = '\t\tsaveGameList(window, &session->savedList);'
-    save_probe = ('\t\tULONG saveStarted = scanPhaseStamp();\n' + save +
-                  '\n\t\tscanPhaseRecord(SCAN_SAVE, saveStarted);')
+    save_probe = ('\t\tULONG saveStarted = scanPhaseStamp();\n'
+                  '\t\tenum SavedListSaveResult saved = saveGameList(window, &session->savedList);\n'
+                  '\t\tscanPhaseRecord(SCAN_SAVE, saveStarted);\n'
+                  '\t\tif (saved == SAVED_LIST_SAVED && !result.error)\n'
+                  '\t\t\tscanBenchSaveCommitted();')
+    save_function_end = '\t\tshowError(window, GetMBString(MSG_ListSaveFailed));\n}'
+    refreshed = ('\t\tshowGameCount(ui);\n'
+                 '\t\tshowGame(ui, nativeListSelection(&ui->list));')
     if scan_with_progress in source:
         scan = scan_with_progress
         saving = f'{guard}\n\t{{\n\t\tdrawStatus(ui, GetMBString(MSG_SavingGamelist));\n'
@@ -31,12 +37,41 @@ def instrument_app(path):
         scan = scan_call + '\t\t&session->settings);'
         saving = f'{guard}\n\t{{\n'
         before_save = f'{guard}\n{save}'
+    wait = '\t\tif (Wait(windowSignal | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)'
+    scan_dispatch = ('\t\t\t\tcase MENU_COMMAND + MENU_SCAN:\n'
+                     '\t\t\t\t\tif (scanSelectedRepository(ui, session) &&\n'
+                     '\t\t\t\t\t    !refreshList(ui, GAME_LIST_RELOAD, NULL))\n'
+                     '\t\t\t\t\t\treturn FALSE;')
     for before, after in (
+        ('\twhile (TRUE)\n\t{\n' + wait,
+         '\tULONG probeSignal = scanBenchSignal();\n\twhile (TRUE)\n\t{\n'
+         '\t\tULONG signals = Wait(windowSignal | probeSignal | SIGBREAKF_CTRL_C);\n'
+         '\t\tif (signals & SIGBREAKF_CTRL_C)'),
+        ('\n\t}\n\ndone:\n\tif (statsChanged)',
+         '\n\t\tif (signals & probeSignal)\n\t\t\tscanBenchCommands(ui);\n\t}\n\ndone:\n\tif (statsChanged)'),
+        ('\t\t\tULONG action = event & WMHI_GADGETMASK;',
+         '\t\t\tULONG action = event & WMHI_GADGETMASK;\n'
+         '\t\t\tif (eventClass == WMHI_RAWKEY || eventClass == WMHI_MENUPICK)\n'
+         '\t\t\t\tscanBenchTrace(eventClass, action);'),
+        (scan_dispatch, scan_dispatch.replace('case MENU_COMMAND + MENU_SCAN:\n',
+                                              'case MENU_COMMAND + MENU_SCAN:\n\t\t\t\t\tscanBenchStart();\n') +
+         '\n\t\t\t\t\tscanBenchFinish(0);'),
+        ('static void saveGameList(', 'static enum SavedListSaveResult saveGameList('),
+        (save_function_end, save_function_end[:-1] + '\treturn saveResult;\n}'),
         ('static BOOL scanSelectedRepository(',
          '#include "scan-phases-capture.h"\n\nstatic BOOL scanSelectedRepository('),
         (scan, '\tscanPhaseOpen();\n\tULONG scanStarted = scanPhaseStamp();\n'
          f'{scan}\n\tscanPhaseRecord(SCAN_TOTAL, scanStarted);'),
-        (before_save, f'{saving}{save_probe}\n\t}}\n\tscanPhaseReport();'),
+        (before_save, f'{saving}{save_probe}\n\t}}\n'
+         '\tif (scanBenchPort.status.state == SCAN_BENCH_ABSENT)\n\t\tscanPhaseReport();'),
+        (refreshed, refreshed + '\n\t\tif (event == GAME_LIST_RELOAD)\n'
+         '\t\t\tscanBenchFinish(nativeListCount(&ui->list));'),
+        ('\tif (!loadNativeRepositories(&session.repositories))\n'
+         '\t\tshowError(ui.window, GetMBString(MSG_RepositoryLoadFailed));',
+         '\tif (!loadNativeRepositories(&session.repositories))\n'
+         '\t\tshowError(ui.window, GetMBString(MSG_RepositoryLoadFailed));\n'
+         '\telse if (session.repositories)\n\t\tscanBenchPublish(nativeListCount(&ui.list));'),
+        ('cleanup:\n\tif (ui.object)', 'cleanup:\n\tscanBenchClose();\n\tif (ui.object)'),
     ):
         source = replace_once(source, before, after)
     path.write_text(source)
@@ -103,7 +138,7 @@ def instrument_repository(path):
 
 
 def instrument_sources(work, timer_only=False):
-    for header in smoke.TESTS.glob('scan-phases*.h'):
+    for header in (*smoke.TESTS.glob('scan-phases*.h'), smoke.TESTS / 'benchmark-rows-capture.h'):
         shutil.copyfile(header, work / 'src' / header.name)
     instrument_app(work / 'src/GameLaunchNative.c')
     if not timer_only:

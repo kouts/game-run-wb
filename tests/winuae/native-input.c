@@ -1861,7 +1861,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(mode, "real-repositories"))
 			passed = exerciseRealRepositories(io, screen);
 		else if (!strcmp(mode, "scan-bench"))
-			passed = exerciseScanBench(port, io, screen);
+			passed = exerciseScanBench(port, io, screen, argc, argv);
 		else if (argc == 3 && !strcmp(mode, "ui-startup"))
 		{
 			char *end;

@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 import demo
 import smoke
-from ui_bench import (PHASES, ROOT_PATH, STAGES, prepare_startup_image, read_measurements,
-                      stage_startup, verify_startup, write_fixture)
+from ui_bench import (PHASES, ROOT_PATH, STAGES, UI_PERF_MAX_ROWS, expected_startup_rows,
+                      prepare_startup_image, read_measurements, stage_startup, verify_startup, write_fixture)
 
 
 class UIBenchmarkTests(unittest.TestCase):
@@ -101,19 +101,22 @@ class UIBenchmarkTests(unittest.TestCase):
             fixture.write_bytes(records)
             image, disk, binary, startup = (work / name for name in ('input.hdf', 'guest.hdf', 'probe', 'startup'))
             image.write_bytes(b'input disk')
-            for kind, source, rows in (('empty', None, 0), ('csv', fixture, demo.GAME_COUNT)):
+            empty_csv = work / 'zero.csv'
+            empty_csv.touch()
+            for kind, source, rows in (('empty', None, 0), ('csv', fixture, demo.GAME_COUNT), ('csv', empty_csv, 0)):
                 with self.subTest(kind=kind):
-                    folder = work / kind
+                    folder = work / (source.stem if source else kind)
                     folder.mkdir()
                     expected = stage_startup(folder, source)
                     self.assertEqual(len(expected), rows)
                     files = {'run', 'launch-app'}
                     if source:
+                        files.add('gameslist.csv')
+                        self.assertEqual((folder / 'gameslist.csv').read_bytes(), source.read_bytes())
+                    if rows:
                         self.assertEqual(expected[:2], [(b'BENCH:Games/1/Run.slave', b'Alpha; \xe9'),
                                                         (b'BENCH:Games/2/Run.slave', b'Beta [4]')])
                         self.assertEqual(expected[-1], (b'BENCH:Games/0/Run.slave', b'alpha'))
-                        files.add('gameslist.csv')
-                        self.assertEqual((folder / 'gameslist.csv').read_bytes(), records)
                     self.assertEqual({path.name for path in folder.iterdir()}, files)
                     run, launch = [(folder / name).read_text(encoding='ascii') for name in ('run', 'launch-app')]
                     self.assertIn(f'ui-startup-files {kind} >GameLaunchTest:startup-files.log', run)
@@ -122,30 +125,47 @@ class UIBenchmarkTests(unittest.TestCase):
                     self.assertLess(run.index('ui-startup-files'), run.index('C:Run'))
                     self.assertLess(launch.index('GameLaunch >'), launch.index('ui-startup-files'))
                     self.assertLess(launch.index('ui-startup-files'), launch.index('Echo 0 >'))
-                    self.assertEqual('GameLaunchTest:saved.csv' in launch, bool(rows))
+                    self.assertEqual('GameLaunchTest:saved.csv' in launch, source is not None)
                     with patch('ui_bench.bench.install_startup') as hook, patch('ui_bench.smoke.disk_tool') as tool:
                         prepare_startup_image(image, disk, binary, folder, startup)
                     self.assertEqual(image.read_bytes(), disk.read_bytes())
                     hook.assert_called_once_with(disk, startup)
                     commands = tool.call_args.args
-                    self.assertEqual('ScanBench/gameslist.csv' in commands, bool(rows))
+                    self.assertEqual('ScanBench/gameslist.csv' in commands, source is not None)
                     self.assertNotIn('ScanBench/gamelaunch.prefs', commands)
                     self.assertNotIn('ScanBench/repos.prefs', commands)
-            fixture.write_bytes(records.splitlines(keepends=True)[0])
-            (work / 'invalid').mkdir()
-            with self.assertRaisesRegex(ValueError, 'expected 203 distinct game rows'):
-                stage_startup(work / 'invalid', fixture)
+
+    def test_startup_csv_counts_native_visible_rows_up_to_the_probe_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'startup.csv'
+            visible = b''.join(f'0;"Game {i:04}";Arcade;SYS:Game/{i};0;0;0;0;0;\n'.encode('ascii')
+                               for i in range(UI_PERF_MAX_ROWS - 1))
+            quoted = b'0;"Title with "quotes"";Arcade;OTHER:Game;0;0;0;0;0;'
+            filtered = b'\n0;Hidden;Arcade;SYS:Hidden;0;0;0; +2 ;0;\r\n0;Deleted;Arcade;SYS:Deleted;0;0;0;0;-1;\n'
+            source.write_bytes(visible + filtered + quoted)
+            expected = expected_startup_rows(source)
+            self.assertEqual(len(expected), UI_PERF_MAX_ROWS)
+            self.assertEqual(expected[-1], (b'OTHER:Game', b'Title with "quotes"'))
+            source.write_bytes(visible + visible.splitlines(keepends=True)[0] + quoted)
+            with self.assertRaisesRegex(ValueError, f'at most {UI_PERF_MAX_ROWS} visible rows'):
+                expected_startup_rows(source)
+            source.write_bytes(filtered + b'invalid\n')
+            with self.assertRaisesRegex(ValueError, 'Invalid saved CSV record'):
+                expected_startup_rows(source)
 
     def test_startup_requires_native_state_and_verified_saved_files(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             expected_games = [(b'BENCH:Games/2/Run.slave', b'Alpha; \xe9'),
                               (b'BENCH:Games/1/Run.slave', b'Beta [4]')]
-            for kind, expected in (('empty', []), ('csv', expected_games)):
-                with self.subTest(kind=kind):
+            zero_visible = b'0;Hidden;Arcade;SYS:Hidden;0;0;0;1;0;\r\n'
+            for fixture, expected in ((None, []), (b'input\r\n', expected_games), (zero_visible, []), (b'', [])):
+                with self.subTest(fixture=fixture):
                     rows = len(expected)
-                    folder = work / kind
-                    folder.mkdir()
+                    folder = Path(tempfile.mkdtemp(dir=work))
+                    kind = 'empty' if fixture is None else 'csv'
+                    if fixture is not None:
+                        (folder / 'gameslist.csv').write_bytes(fixture)
                     driver = folder / 'ui-driver.log'
                     driver.write_text('UI_STARTUP_VERIFIED 1 rows, empty selection\n', encoding='ascii')
                     with self.assertRaisesRegex(RuntimeError, 'startup rows and empty selection'):
@@ -158,12 +178,11 @@ class UIBenchmarkTests(unittest.TestCase):
                         verify_startup(folder, expected)
                     files.write_text(check * 2, encoding='ascii')
                     saved = folder / 'saved.csv'
-                    if rows:
-                        (folder / 'gameslist.csv').write_bytes(b'input\r\n')
-                        saved.write_bytes(b'input\n')
+                    if fixture is not None:
+                        saved.write_bytes(fixture + b'\n')
                         with self.assertRaisesRegex(RuntimeError, 'changed the saved game list'):
                             verify_startup(folder, expected)
-                        saved.write_bytes(b'input\r\n')
+                        saved.write_bytes(fixture)
                     else:
                         saved.touch()
                         with self.assertRaisesRegex(RuntimeError, 'produced a saved game list'):
@@ -179,10 +198,10 @@ class UIBenchmarkTests(unittest.TestCase):
                             with self.subTest(observed=observed):
                                 capture.write_bytes(b''.join(path + b'\0' + title + b'\0'
                                                              for path, title in observed))
-                                with self.assertRaisesRegex(RuntimeError, 'Startup row [12]'):
+                                with self.assertRaisesRegex(RuntimeError, r'startup-rows\.bin row [12]'):
                                     verify_startup(folder, expected)
                         capture.write_bytes(alpha[0] + b'\0' + alpha[1])
-                        with self.assertRaisesRegex(RuntimeError, 'Incomplete startup row capture'):
+                        with self.assertRaisesRegex(RuntimeError, r'Incomplete startup-rows\.bin capture'):
                             verify_startup(folder, expected)
                     capture.write_bytes(b''.join(path + b'\0' + title + b'\0' for path, title in expected))
                     verify_startup(folder, expected)

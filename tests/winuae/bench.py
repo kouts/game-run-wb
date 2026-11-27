@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Time first repository imports on disposable WinUAE IDE images."""
+"""Time first repository imports and controlled rescans on disposable WinUAE IDE images."""
 
 import argparse
 from contextlib import contextmanager
-import csv
 import hashlib
 import json
 from pathlib import Path
@@ -13,6 +12,7 @@ from statistics import median
 import sys
 import tempfile
 
+from benchmark_rows import attached_rows, saved_list_rows, verify_attached_rows, visible_saved_row
 import smoke
 
 
@@ -23,6 +23,12 @@ PREFERENCES = (
 )
 REPOSITORIES = 'BENCH:Games\n'
 DEFAULT_MACHINE = 'a1200-68020'
+PAL_ECLOCK = 709379
+PAL_VBLANK_HZ = 50
+SCAN_READY_PROTOCOL = b'GameLaunch/scan-bench-v3'
+SCAN_DISPATCH_SECONDS = 5
+SCAN_DEADLINE_SECONDS = 1800
+SCAN_OBSERVATION_MAX_SECONDS = 1
 TIMING = {
     'use_gui': 'no', 'ntsc': 'false', 'cpu_speed': 'real', 'cachesize': '0', 'cycle_exact': 'true',
     'cpu_cycle_exact': 'true', 'cpu_memory_cycle_exact': 'true',
@@ -75,6 +81,15 @@ SYS:ScanBench/GameLaunch >GameLaunchTest:app.log
 Echo "$RC" >GameLaunchTest:app-rc.txt
 '''
 GUEST_SCRIPTS = {'run': RUN_SCRIPT, 'launch-app': LAUNCH_APP, 'repos.prefs': REPOSITORIES}
+
+
+def scan_guest_scripts(rows, *, rescan, sample_memory):
+    if rows is None:
+        return GUEST_SCRIPTS
+    mode = 'rescan' if rescan else 'ready'
+    arm = 'memory' if sample_memory else 'timing'
+    run = RUN_SCRIPT.replace('native-input scan-bench', f'native-input scan-bench {mode} {rows} {arm}')
+    return dict(GUEST_SCRIPTS, run=run, **{'scan-ready-mode': 'enabled\n'})
 
 
 def scan_preferences(use_metadata, smart_spaces=False):
@@ -144,14 +159,35 @@ def check_binary_cpu(binary, machine):
     return cpu
 
 
-def verify_guest_memory(machine, chip_free, fast_free):
-    """Check guest free-memory bounds and the presence or absence of Fast RAM."""
+def scan_memory_limits(template, machine):
     required = MACHINES[machine]
-    if 'chipmem_size' not in required:
-        return
-    chip = int(required['chipmem_size']) * 512 * 1024
-    fast = int(required['fastmem_size']) * 1024 * 1024
-    if not 0 < chip_free <= chip or not (0 < fast_free <= fast if fast else fast_free == 0):
+    if 'chipmem_size' in required:
+        return int(required['chipmem_size']) * 512 * 1024, int(required['fastmem_size']) * 1024 * 1024
+
+    settings = profile_settings(template)
+    chip = int(settings.get('chipmem_size', ['4'])[-1]) * 512 * 1024
+    # A1200 profiles can add Fast in several banks. Count configured capacity,
+    # including board memory, even when the selected CPU cannot see every bank.
+    fast = 0
+    for key, values in settings.items():
+        if key == 'fastmem_size' or EXTRA_MEMORY.fullmatch(key):
+            fast += int(values[-1]) * (1024 if key.endswith('_k') else 1024 * 1024)
+    if any(settings.get(key, ['0'])[-1] != '0' for key in ('addmem1', 'addmem2', 'bogomem_size')):
+        return chip, None  # Other expansion types can contribute Fast memory.
+    return chip, fast if 'fastmem_size' in settings or fast else None
+
+
+def verify_guest_memory(machine, chip_free, fast_free, *, endpoint=False, limits=None):
+    """Check bounds and require configured memory to be present before work begins."""
+    required = MACHINES[machine]
+    if limits is None:
+        if 'chipmem_size' not in required:
+            return
+        limits = scan_memory_limits('', machine)
+    chip, fast = limits
+    chip_min = 0 if endpoint else 1
+    fast_min = 1 if not endpoint and fast and machine != DEFAULT_MACHINE else 0
+    if not chip_min <= chip_free <= chip or fast_free < fast_min or (fast is not None and fast_free > fast):
         raise RuntimeError(f'Guest memory does not match {machine}: {chip_free} bytes Chip '
                            f'and {fast_free} bytes Fast were free')
 
@@ -206,14 +242,23 @@ def install_startup(disk, startup):
                     '+', 'write', str(startup), 'S/Startup-Sequence')
 
 
-def prepare_image(source, disk, binary, shared, startup):
+def copy_image(source, disk, expected_digest):
     shutil.copyfile(source, disk)
+    if expected_digest is not None and sha256(disk) != expected_digest:
+        raise RuntimeError('The copied IDE image does not match the recorded source digest')
+
+
+def prepare_image(source, disk, binary, shared, startup, *, image_digest=None):
+    copy_image(source, disk, image_digest)
     install_startup(disk, startup)
     smoke.disk_tool(disk, 'open', 'part=0', '+', 'makedir', 'ScanBench', '+',
                     'write', str(binary), 'ScanBench/GameLaunch', '+',
                     'write', str(shared / 'repos.prefs'), 'ScanBench/repos.prefs', '+',
                     'write', str(shared / 'gamelaunch.prefs'), 'ScanBench/gamelaunch.prefs', '+',
                     'write', str(smoke.ROOT / 'assets/genres'), 'ScanBench/genres')
+    fixture = shared / 'starting-gameslist.csv'
+    if fixture.is_file():
+        smoke.disk_tool(disk, 'open', 'part=0', '+', 'write', str(fixture), 'ScanBench/gameslist.csv')
 
 
 def wait_for_result(shared, guest, timeout, expect_app=False):
@@ -275,52 +320,142 @@ def memory_low_water(values, chip_before, fast_before, chip_after, fast_after):
                 largest_fast_low=largest_fast, samples=samples)
 
 
-def scan_marker(log, *, require_memory=False):
-    records = [line.split()[1:] for line in log.splitlines() if line.startswith('SCAN_MARKER ')]
+def log_records(log, label):
+    return [line.split()[1:] for line in log.splitlines() if line.startswith(label + ' ')]
+
+
+def clock_ticks(high, low):
+    if not 0 <= high <= 0xffffffff or not 0 <= low <= 0xffffffff:
+        raise ValueError('Invalid E-clock counter')
+    return (high << 32) | low
+
+
+def scan_marker(log, *, require_memory=False, ready_rows=None, startup_rows=0, sample_memory=True):
+    records = log_records(log, 'SCAN_MARKER')
     if len(records) != 1:
         raise ValueError('Expected one scan timing record')
     frequency, start_hi, start_lo, end_hi, end_lo, poll, chip0, fast0, chip1, fast1 = map(int, records[0])
-    start, end = (start_hi << 32) | start_lo, (end_hi << 32) | end_lo
+    start, end = clock_ticks(start_hi, start_lo), clock_ticks(end_hi, end_lo)
     if frequency <= 0 or end <= start or poll <= 0:
         raise ValueError('Invalid E-clock timing record')
     sample = dict(seconds=(end - start) / frequency, ticks=end - start, frequency=frequency,
                   poll_vblanks=poll, chip_before=chip0, fast_before=fast0, chip_after=chip1, fast_after=fast1)
-    memory = [line.split()[1:] for line in log.splitlines() if line.startswith('SCAN_MEMORY ')]
-    if len(memory) > 1 or (require_memory and not memory):
+    ready = log_records(log, 'SCAN_READY')
+    started = log_records(log, 'SCAN_STARTED')
+    committed = log_records(log, 'SCAN_SAVE_COMMITTED')
+    observed = log_records(log, 'SCAN_OBSERVED')
+    checkpoints = [(chip0, fast0), (chip1, fast1)]
+    observations = {}
+    if ready_rows is not None:
+        deadline = start + SCAN_DEADLINE_SECONDS * frequency
+        if frequency != PAL_ECLOCK or poll != 3 or end > deadline:
+            raise ValueError('Invalid PAL scan timing')
+        if len(started) != 1 or len(started[0]) != 2:
+            raise ValueError('Expected one scan dispatch record')
+        dispatch = clock_ticks(*map(int, started[0]))
+        if not start <= dispatch <= min(end, start + SCAN_DISPATCH_SECONDS * frequency):
+            raise ValueError('Scan dispatch was outside its deadline')
+        if len(ready) != 1:
+            raise ValueError('Expected one scan-ready timing record')
+        hi, lo, initial, rows = map(int, ready[0])
+        finished = clock_ticks(hi, lo)
+        if not dispatch < finished <= deadline or (initial, rows) != (startup_rows, ready_rows):
+            raise ValueError('Invalid scan-ready time or visible row count')
+        if len(committed) != 1 or len(committed[0]) != 2:
+            raise ValueError('Expected one scan save-committed record')
+        committed_at = clock_ticks(*map(int, committed[0]))
+        if not dispatch < committed_at < finished or committed_at > end:
+            raise ValueError('Scan save commitment was outside its timing boundaries')
+        sample['dispatch'] = dict(ticks=dispatch - start, seconds=(dispatch - start) / frequency)
+        sample['save_committed'] = dict(ticks=committed_at - start, seconds=(committed_at - start) / frequency)
+        sample['list_ready'] = dict(seconds=(finished - start) / frequency, ticks=finished - start,
+                                    startup_rows=initial, rows=rows)
+        if sample_memory:
+            markers = {'before': start, 'saved': end, 'ready': finished}
+            for point, *values in observed:
+                hi, lo, chip, fast, largest_chip, largest_fast = map(int, values)
+                if (point not in markers or point in observations or
+                        not (0 <= largest_chip <= chip and 0 <= largest_fast <= fast)):
+                    raise ValueError('Invalid scan memory observation')
+                at = clock_ticks(hi, lo)
+                offset = at - markers[point]
+                delay = -offset if point == 'before' else offset
+                if not 0 <= delay <= frequency * SCAN_OBSERVATION_MAX_SECONDS:
+                    raise ValueError(f'Scan memory observation {point} was outside its offset bound')
+                observations[point] = dict(eclock_ticks=at, offset_ticks=offset, offset_seconds=offset / frequency,
+                                           chip_free=chip, fast_free=fast,
+                                           largest_chip=largest_chip, largest_fast=largest_fast)
+            if observations.keys() != markers.keys():
+                raise ValueError('Expected pre-scan, saved and list-ready memory observations')
+            before, saved, list_ready = (observations[point] for point in ('before', 'saved', 'ready'))
+            if ((before['chip_free'], before['fast_free']) != (chip0, fast0) or
+                    (saved['chip_free'], saved['fast_free']) != (chip1, fast1)):
+                raise ValueError('Scan memory observations disagree with timing records')
+            checkpoints.append((list_ready['chip_free'], list_ready['fast_free']))
+            sample['memory_observations'] = observations
+    elif ready or started or committed or observed:
+        raise ValueError('Unexpected extended scan timing record')
+
+    memory = log_records(log, 'SCAN_MEMORY')
+    if len(memory) > 1 or ((require_memory or observations) and not memory):
         raise ValueError('Expected one scan memory record')
+    if not sample_memory:
+        if memory or observed or chip1 or fast1:
+            raise ValueError('Timing-only sample contains timed memory observations')
+        del sample['chip_after'], sample['fast_after']
     if memory:
-        sample['memory_low_water'] = memory_low_water(memory[0], chip0, fast0, chip1, fast1)
-        sample['memory_observed_until'] = 'first-shared-access-to-saved-list'
+        min_chip, min_fast = map(min, zip(*checkpoints))
+        low = memory_low_water(memory[0], min_chip, min_fast, min_chip, min_fast)
+        if observations:
+            # Three dedicated samples plus at most one additional sample per poll.
+            elapsed = max(point['eclock_ticks'] for point in observations.values()) - start
+            poll_ticks_scaled = frequency * poll
+            polls = (elapsed * PAL_VBLANK_HZ + poll_ticks_scaled - 1) // poll_ticks_scaled
+            if not len(observations) <= low['samples'] <= len(observations) + polls:
+                raise ValueError('Invalid extended scan memory sample count')
+        if any(low['largest_chip_low'] > point['largest_chip'] or low['largest_fast_low'] > point['largest_fast']
+               for point in sample.get('memory_observations', {}).values()):
+            raise ValueError('Invalid observed largest-block low-water mark')
+        sample['memory_low_water'] = low
+        sample['memory_observed_until'] = ('both-checkpoints-observed' if ready
+                                           else 'first-shared-access-to-saved-list')
     return sample
 
 
-def verify_csv(shared, expected_paths):
+def verify_csv_rows(path, expected_paths, *, start_fixture=False):
+    rows = saved_list_rows(path, allow_blank=start_fixture)
+    if start_fixture and not all(map(visible_saved_row, rows)):
+        raise ValueError('The rescan fixture must contain visible saved-list records')
+    paths = {row[3].decode('latin-1') for row in rows}
+    if paths != expected_paths or len(rows) != len(expected_paths):
+        missing, extra = sorted(expected_paths - paths), sorted(paths - expected_paths)
+        raise ValueError(f'Expected {len(expected_paths)} rows, got {len(rows)}; '
+                         f'first missing {missing[:3]}, first unexpected {extra[:3]}')
+    return rows
+
+
+def verify_csv(shared, expected_paths, expected_digest=None):
     saved = shared / 'saved.csv'
     digest = sha256(saved)
     if sha256(shared / 'at-marker.csv') != digest:
         raise ValueError('First shared access did not see the final CSV')
-    with saved.open('rb') as stream:
-        stream.seek(-1, 2)
-        if stream.read(1) != b'\n':
-            raise ValueError('Saved CSV ended in an incomplete row')
-    with saved.open(newline='', encoding='latin-1') as stream:
-        rows = list(csv.reader(stream, delimiter=';', strict=True))
-    actual = {row[3] for row in rows if len(row) >= 9}
-    if actual != expected_paths or len(rows) != len(expected_paths):
-        missing, extra = sorted(expected_paths - actual), sorted(actual - expected_paths)
-        raise ValueError(f'Expected {len(expected_paths)} rows, got {len(rows)}; '
-                         f'first missing {missing[:3]}, first unexpected {extra[:3]}')
+    if expected_digest is not None and digest != expected_digest:
+        raise ValueError('The first-access and final CSVs differ from --expected-csv')
+    verify_csv_rows(saved, expected_paths)
     return digest
 
 
 def read_phases(path):
     if not path.is_file():
         return None
-    frequency, *rows = (line.split() for line in path.read_text(encoding='ascii').splitlines())
-    if frequency[0] != 'frequency' or int(frequency[1]) <= 0:
+    records = [line.split() for line in path.read_text(encoding='ascii').splitlines()]
+    if not records or len(records[0]) != 2 or records[0][0] != 'frequency' or int(records[0][1]) <= 0:
         raise ValueError('Invalid scan probe frequency')
+    frequency, *rows = records
     timings = {name: {'ticks': int(ticks), 'calls': int(calls)} for name, ticks, calls in rows}
-    if timings['scan']['calls'] != 1 or timings['save']['calls'] != 1:
+    if len(timings) != len(rows) or any(min(phase.values()) < 0 for phase in timings.values()):
+        raise ValueError('Invalid scan phase timings')
+    if any(timings.get(name, {}).get('calls') != 1 for name in ('scan', 'save')):
         raise ValueError('Expected exactly one scan and save in the phase probe')
     dos = ('lock', 'unlock', 'examine', 'exnext', 'name-from-lock', 'metadata-lock')
     if set(dos) <= timings.keys():
@@ -338,27 +473,62 @@ def verify_volumes(shared):
         raise RuntimeError(f'Filesystem validation can affect guest timing. See {shared}')
 
 
-def run_guest(args, template, driver, binary, expected_paths, destination, preferences):
+def read_scan_sample(shared, machine, expected_paths, *, ready, rescan, sample_memory,
+                     limits=None, expected_csv_digest=None):
+    log = (shared / 'scan.log').read_text(encoding='latin-1')
+    sample = scan_marker(log, require_memory=sample_memory, ready_rows=len(expected_paths) if ready else None,
+                         startup_rows=len(expected_paths) if rescan else 0, sample_memory=sample_memory)
+    verify_guest_memory(machine, sample['chip_before'], sample['fast_before'], limits=limits)
+    if sample_memory:
+        verify_guest_memory(machine, sample['chip_after'], sample['fast_after'], endpoint=True, limits=limits)
+    for point in sample.get('memory_observations', {}).values():
+        verify_guest_memory(machine, point['chip_free'], point['fast_free'], endpoint=True, limits=limits)
+    phases = read_phases(shared / 'scan-phases.txt')
+    if ready:
+        if log_records(log, 'SCAN_FOCUS') != [['7']]:
+            raise ValueError('Expected one active, requester-free scan focus acknowledgment')
+        if not phases or phases['frequency'] != sample['frequency']:
+            raise ValueError('Missing or mismatched scan probe E-clock frequency')
+        scan_ticks, save_ticks = (phases['timings'][name]['ticks'] for name in ('scan', 'save'))
+        dispatch_ticks = sample['dispatch']['ticks']
+        if min(scan_ticks, save_ticks) <= 0 or scan_ticks + save_ticks > sample['save_committed']['ticks'] - dispatch_ticks:
+            raise ValueError('Invalid scan and save spans within save-committed timing')
+        if log_records(log, 'SCAN_ROWS') != [[str(len(expected_paths)), '-1']]:
+            raise ValueError('Expected verification of refreshed rows with empty selection')
+    if phases:
+        sample['phases'] = phases
+    sample['csv_sha256'] = verify_csv(shared, expected_paths, expected_csv_digest)
+    if ready:
+        capture = shared / 'scan-rows.bin'
+        verify_attached_rows(capture, attached_rows(saved_list_rows(shared / 'saved.csv')))
+        sample['attached_rows'] = dict(rows=len(expected_paths), selected_index=-1, sha256=sha256(capture))
+    return sample
+
+
+def run_guest(args, template, driver, binary, expected_paths, destination, preferences, scripts,
+              fixture_digest, expected_csv_digest, limits, *, image_digest):
     shared = destination / 'control'
     shared.mkdir(parents=True)
     disk = destination / 'guest.hdf'
-    for name, script in GUEST_SCRIPTS.items():
+    for name, script in scripts.items():
         (shared / name).write_text(script, encoding='ascii')
+    if args.rescan_fixture:
+        fixture = shared / 'starting-gameslist.csv'
+        shutil.copyfile(args.rescan_fixture, fixture)
+        if sha256(fixture) != fixture_digest:
+            raise ValueError('The rescan fixture changed during the benchmark')
     (shared / 'gamelaunch.prefs').write_text(preferences, encoding='ascii')
     shutil.copyfile(driver, shared / 'native-input')
     with disposable_disk(disk, args.keep_artifacts) as guest:
-        prepare_image(args.image, disk, binary, shared, destination / 'startup-sequence')
+        prepare_image(args.image, disk, binary, shared, destination / 'startup-sequence', image_digest=image_digest)
         boot_guest(template, disk, shared, destination / 'bench.uae', args.timeout,
                    expect_app=True, guest=guest, machine=args.machine)
     verify_volumes(shared)
-    sample = scan_marker((shared / 'scan.log').read_text(encoding='latin-1'), require_memory=True)
-    verify_guest_memory(args.machine, sample['chip_before'], sample['fast_before'])
-    sample['csv_sha256'] = verify_csv(shared, expected_paths)
+    sample = read_scan_sample(shared, args.machine, expected_paths, ready=args.ready,
+                              rescan=args.rescan_fixture is not None, sample_memory=not args.no_memory_sampling,
+                              limits=limits, expected_csv_digest=expected_csv_digest)
     sample['binary_sha256'] = sha256(binary)
     sample['versions'] = (shared / 'versions.txt').read_text(encoding='latin-1').strip()
-    phases = read_phases(shared / 'scan-phases.txt')
-    if phases:
-        sample['phases'] = phases
     return sample
 
 
@@ -374,8 +544,8 @@ def parse_binary(value):
     return name, Path(filename).resolve()
 
 
-def guest_scripts_hash():
-    scripts = {name: script.encode('ascii') for name, script in GUEST_SCRIPTS.items()}
+def guest_scripts_hash(guest_scripts=GUEST_SCRIPTS):
+    scripts = {name: script.encode('ascii') for name, script in guest_scripts.items()}
     scripts['startup-hook'] = STARTUP
     digest = hashlib.sha256()
     for name, contents in sorted(scripts.items()):
@@ -389,6 +559,8 @@ def completed_samples(report, inputs, builds, repetitions):
             raise ValueError(f'Cannot resume with a different {key}')
     if report.get('build_sha256', builds) != builds:
         raise ValueError('Cannot resume with different app binaries')
+    if report.get('expected_csv_sha256') != inputs.get('expected_csv_sha256'):
+        raise ValueError('Cannot resume with a different expected CSV')
     first_round = [sample['build'] for sample in report['samples'] if sample['repetition'] == 1]
     if report.get('build_order', first_round) != list(builds):
         raise ValueError('Cannot resume with a different build order')
@@ -411,14 +583,30 @@ def write_report(output, report):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog='The default times the scan shortcut to first readable CSV. With --ready, '
+               'wait for a successful save before polling the CSV and verify native menu dispatch, '
+               'the refreshed list, and empty selection. Memory sampling '
+               'continues until the driver has observed both checkpoints. Rescan stages its CSV '
+               'on an AmigaDOS OFS/FFS boot partition and times the first readable replacement. '
+               'Run the same workload and probes with --no-memory-sampling to measure sampling overhead.',
+    )
     parser.add_argument('--profile', type=Path, required=True, help='IDE profile with @DISK@ and @CONTROL@ mount paths')
     parser.add_argument('--image', type=Path, required=True, help='RDB image with boot partition 0 and BENCH:Games')
     parser.add_argument('--expected-paths', type=Path, required=True, help='expected guest paths, one per line')
+    parser.add_argument('--expected-csv', type=Path, metavar='CSV',
+                        help='require both saved CSV captures to match these reference bytes')
     parser.add_argument('--build', action='append', type=parse_binary, required=True)
     add_machine_argument(parser)
     parser.add_argument('--probe', action='append', default=[], metavar='BUILD',
                         help='require phase timing records from this build')
+    parser.add_argument('--ready', action='store_true',
+                        help='require current scan probes and also measure through a successful visible list refresh')
+    parser.add_argument('--rescan-fixture', type=Path, metavar='CSV',
+                        help='start with this visible library matching --expected-paths (implies --ready)')
+    parser.add_argument('--no-memory-sampling', action='store_true',
+                        help='disable timed memory sampling while retaining the pre-scan check (implies --ready)')
     parser.add_argument('--use-metadata', action='store_true',
                         help='apply game metadata during scans')
     parser.add_argument('--smart-spaces', action='store_true',
@@ -432,6 +620,7 @@ def main():
     parser.add_argument('--keep-artifacts', action='store_true',
                         help='keep each disposable guest disk after WinUAE exits')
     args = parser.parse_args()
+    args.ready = args.ready or args.rescan_fixture is not None or args.no_memory_sampling
     builds = dict(args.build)
     if len(builds) != len(args.build) or args.repeat < 1 or args.timeout < 1:
         parser.error('Use distinct build names, a positive repeat count, and a positive timeout')
@@ -442,19 +631,42 @@ def main():
     template = args.profile.read_bytes().decode('cp1252')
     render_profile(template, 'DUMMY', 'DUMMY', args.machine)
     build_cpus = {name: check_binary_cpu(path, args.machine) for name, path in builds.items()}
+    if args.ready:
+        for name, path in builds.items():
+            if not build_cpus[name] or SCAN_READY_PROTOCOL + b'\0' not in path.read_bytes():
+                parser.error(f'{name} needs a current scan probe with an identifiable CPU target')
     expected_lines = args.expected_paths.read_text(encoding='latin-1').splitlines()
     expected = set(expected_lines)
     if not expected or len(expected) != len(expected_lines) or any(not path.startswith('BENCH:Games/') for path in expected):
         parser.error('The path manifest must describe a nonempty BENCH:Games tree')
+    fixture_digest = None
+    if args.rescan_fixture:
+        fixture_digest = sha256(args.rescan_fixture)
+        verify_csv_rows(args.rescan_fixture, expected, start_fixture=True)
+    expected_csv_digest = None
+    if args.expected_csv:
+        verify_csv_rows(args.expected_csv, expected)
+        expected_csv_digest = sha256(args.expected_csv)
     image_digest = sha256(args.image)
+    limits = scan_memory_limits(template, args.machine)
     preferences = scan_preferences(args.use_metadata, args.smart_spaces)
+    scripts = scan_guest_scripts(len(expected) if args.ready else None, rescan=args.rescan_fixture is not None,
+                                 sample_memory=not args.no_memory_sampling)
     inputs = {
         'profile_sha256': sha256(args.profile), 'image_sha256': image_digest,
         'expected_paths_sha256': sha256(args.expected_paths), 'emulator_sha256': emulator_hash(),
         'preferences': preferences.splitlines(), 'rows': len(expected),
-        'guest_scripts_sha256': guest_scripts_hash(), 'machine': machine_record(template, args.machine),
-        'scan_memory_schema': 1,
+        'guest_scripts_sha256': guest_scripts_hash(scripts), 'machine': machine_record(template, args.machine),
+        'image_copy_verified': True, 'scan_memory_schema': 4 if args.ready else 1,
     }
+    if expected_csv_digest is not None:
+        inputs['expected_csv_sha256'] = expected_csv_digest
+    if args.ready:
+        inputs.update(workload='rescan' if fixture_digest else 'initial-scan', start_fixture_sha256=fixture_digest,
+                      memory_sampling=not args.no_memory_sampling,
+                      timing_start='scan-shortcut-submission',
+                      csv_timing_end='first-shared-access-after-successful-save',
+                      list_timing_end='probe-after-successful-visible-list-refresh')
     binaries = {name: sha256(path) for name, path in builds.items()}
     output = args.resume.resolve() if args.resume else Path(tempfile.mkdtemp(prefix='scan-bench-', dir=smoke.BASE))
     print(f'Benchmark artifacts: {output}', flush=True)
@@ -479,6 +691,12 @@ def main():
         report['build_cpus'] = build_cpus
         report['build_order'] = list(builds)
         report.pop('summary', None)
+        interrupted = report.pop('active_sample', None)
+        if interrupted:
+            report.setdefault('incomplete_samples', []).append(interrupted)
+        reserved = {sample['artifact_directory'] for sample in
+                    report['samples'] + report.get('incomplete_samples', [])}
+        report['status'] = 'incomplete'
         write_report(output, report)
         for repetition in range(args.repeat):
             order = list(builds)
@@ -489,11 +707,17 @@ def main():
                 label = f'{repetition + 1}-{name}'
                 destination = output / label
                 retry = 2
-                while destination.exists():
+                while destination.exists() or destination.name in reserved:
                     destination = output / f'{label}-retry{retry}'
                     retry += 1
+                destination.mkdir()
+                reserved.add(destination.name)
+                report['active_sample'] = dict(build=name, repetition=repetition + 1,
+                                               artifact_directory=destination.name)
+                write_report(output, report)
                 sample = run_guest(args, template, driver / 'native-input', builds[name], expected,
-                                   destination, preferences)
+                                   destination, preferences, scripts, fixture_digest, expected_csv_digest, limits,
+                                   image_digest=image_digest)
                 if name in args.probe and 'phases' not in sample:
                     raise RuntimeError(f'{name} did not produce the required phase timings')
                 if sample['binary_sha256'] != binaries[name]:
@@ -501,24 +725,31 @@ def main():
                 sample.update(build=name, repetition=repetition + 1, artifact_directory=destination.name,
                               resumed=args.resume is not None)
                 report['samples'].append(sample)
+                del report['active_sample']
                 write_report(output, report)
                 print(f'{name} sample {repetition + 1} {sample["seconds"]:.3f}s', flush=True)
-    if sha256(args.image) != image_digest:
-        raise RuntimeError('The source IDE image changed during the benchmark')
-    if args.same_csv:
-        hashes = {sample['csv_sha256'] for sample in report['samples'] if sample['build'] in args.same_csv}
-        if len(hashes) != 1:
-            raise RuntimeError(f'{args.same_csv[0]} and {args.same_csv[1]} saved different CSVs')
-    report['summary'] = {}
-    for name in builds:
-        samples = [sample for sample in report['samples'] if sample['build'] == name]
-        if len({sample['csv_sha256'] for sample in samples}) != 1:
-            raise RuntimeError(f'{name} produced different CSVs on the same input')
-        values = [sample['seconds'] for sample in samples]
-        summary = dict(median_seconds=median(values), min_seconds=min(values), max_seconds=max(values))
-        report['summary'][name] = summary
-        print(f'{name} median {summary["median_seconds"]:.3f}s, range {min(values):.3f}–{max(values):.3f}s')
-    write_report(output, report)
+        if sha256(args.image) != image_digest:
+            raise RuntimeError('The source IDE image changed during the benchmark')
+        if args.same_csv:
+            hashes = {sample['csv_sha256'] for sample in report['samples'] if sample['build'] in args.same_csv}
+            if len(hashes) != 1:
+                raise RuntimeError(f'{args.same_csv[0]} and {args.same_csv[1]} saved different CSVs')
+        report['summary'] = {}
+        for name in builds:
+            samples = [sample for sample in report['samples'] if sample['build'] == name]
+            if len({sample['csv_sha256'] for sample in samples}) != 1:
+                raise RuntimeError(f'{name} produced different CSVs on the same input')
+            values = [sample['seconds'] for sample in samples]
+            summary = dict(median_seconds=median(values), min_seconds=min(values), max_seconds=max(values))
+            if args.ready:
+                ready_values = [sample['list_ready']['seconds'] for sample in samples]
+                summary.update(median_list_ready_seconds=median(ready_values), min_list_ready_seconds=min(ready_values),
+                               max_list_ready_seconds=max(ready_values))
+                print(f'{name} median list ready {summary["median_list_ready_seconds"]:.3f}s')
+            report['summary'][name] = summary
+            print(f'{name} median {summary["median_seconds"]:.3f}s, range {min(values):.3f}–{max(values):.3f}s')
+        report['status'] = 'complete'
+        write_report(output, report)
 
 
 if __name__ == '__main__':

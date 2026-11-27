@@ -1,6 +1,7 @@
 /* Included after NativeWindow in the instrumented copy of GameLaunchNative.c. */
 #include <exec/memory.h>
 #include "ui-perf-phases.h"
+#include "benchmark-rows-capture.h"
 #ifndef UI_PERF_NO_MEMORY_SAMPLING
 #include "benchmark-memory-input.h"
 #endif
@@ -150,39 +151,9 @@ static BOOL uiPerfSnapshot(const struct NativeWindow *ui, struct UiPerfMessage *
 
 static BOOL uiPerfCaptureStartupRows(const struct NativeWindow *ui, struct UiPerfMessage *request)
 {
-	ULONG labels = 0;
-	ULONG selected = 0;
-	if (uiPerfActive || !uiPerfSamples[UI_STARTUP].recorded ||
-	    !GetAttr(LISTBROWSER_TotalNodes, ui->list.games, &request->rowCount) ||
-	    request->rowCount > UI_PERF_MAX_ROWS ||
-	    !GetAttr(LISTBROWSER_Selected, ui->list.games, &selected) || selected != ~0UL ||
-	    !GetAttr(LISTBROWSER_Labels, ui->list.games, &labels) || !labels || labels == ~0UL)
-		return FALSE;
-	FILE *out = fopen("GameLaunchTest:startup-rows.bin", "wb");
-	if (!out)
-		return FALSE;
-	const struct List *rows = (const struct List *)labels;
-	ULONG count = 0;
-	struct Node *row = rows->lh_Head;
-	for (; row->ln_Succ && count < request->rowCount; row = row->ln_Succ)
-	{
-		ULONG data = 0;
-		ULONG text = 0;
-		/* Column zero is the title. Get the text stored on the attached node. */
-		GetListBrowserNodeAttrs(row, LBNA_UserData, &data, LBNA_Column, 0, LBNCA_Text, &text, TAG_DONE);
-		const slavesList *game = (const slavesList *)data;
-		const char *title = (const char *)text;
-		if (!game || !title)
-			break;
-		/* Each row is a pair of NUL-terminated guest byte strings. */
-		size_t pathLength = strlen(game->path) + 1;
-		size_t titleLength = strlen(title) + 1;
-		if (fwrite(game->path, 1, pathLength, out) != pathLength ||
-		    fwrite(title, 1, titleLength, out) != titleLength)
-			break;
-		count++;
-	}
-	return fclose(out) == 0 && count == request->rowCount && !row->ln_Succ;
+	return !uiPerfActive && uiPerfSamples[UI_STARTUP].recorded &&
+		captureBenchmarkRows(ui->list.games, "GameLaunchTest:startup-rows.bin",
+			UI_PERF_MAX_ROWS, &request->rowCount);
 }
 
 /* Intuition applies the new box later and reports it as IDCMP_NEWSIZE to the normal event loop. */

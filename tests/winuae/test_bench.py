@@ -1,7 +1,8 @@
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, ExitStack, redirect_stderr, redirect_stdout
 import io
 import json
 import signal
+import shutil
 import sys
 import tempfile
 import unittest
@@ -205,7 +206,7 @@ class MachineTests(unittest.TestCase):
     def test_runners_default_to_the_68020_before_creating_artifacts(self):
         with tempfile.TemporaryDirectory() as directory:
             profile = Path(directory) / 'a600.uae'
-            profile.write_text(A600_PROFILE, encoding='cp1252', newline='')
+            profile.write_bytes(A600_PROFILE.encode('cp1252'))
             common = ['--profile', str(profile), '--image', 'image.hdf']
             for runner, extra in ((bench, ['--expected-paths', 'paths', '--build', 'a=binary']),
                                   (ui_bench, ['--probe', 'probe', '--rows', '1000']),
@@ -220,7 +221,7 @@ class MachineTests(unittest.TestCase):
     def test_scan_report_records_the_selected_machine_and_binary_target(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            (work / 'a600.uae').write_text(A600_PROFILE, encoding='cp1252', newline='')
+            (work / 'a600.uae').write_bytes(A600_PROFILE.encode('cp1252'))
             (work / 'image.hdf').touch()
             (work / 'paths').write_text('BENCH:Games/Demo/Demo.slave\n', encoding='ascii')
             (work / 'binary').write_bytes(b'%s 68000\n%s: ')
@@ -231,7 +232,7 @@ class MachineTests(unittest.TestCase):
                                                   'SCAN_MEMORY 850 1800 700 1500 4\n')
                 row = '0;"Demo";"Unknown";"BENCH:Games/Demo/Demo.slave";0;0;0;0;0;\n'
                 for name in ('saved.csv', 'at-marker.csv'):
-                    (shared / name).write_text(row, newline='')
+                    (shared / name).write_bytes(row.encode('ascii'))
                 (shared / 'versions.txt').write_text('Kickstart\n')
                 (shared / 'volumes.txt').write_text('Mounted BENCH\n')
 
@@ -370,3 +371,375 @@ class BenchmarkTests(unittest.TestCase):
             verify_csv(shared, {path})
             with self.assertRaisesRegex(ValueError, 'first missing'):
                 verify_csv(shared, {'BENCH:Games/Missing.slave'})
+            for name in ('saved.csv', 'at-marker.csv'):
+                (shared / name).write_bytes(row + b'\n')
+            with self.assertRaisesRegex(ValueError, 'Blank record'):
+                verify_csv(shared, {path})
+
+
+class ReadyScanTests(unittest.TestCase):
+    PATH = 'BENCH:Games/Demo/Demo.slave'
+    ROW = f'0;"Demo";"Unknown";"{PATH}";0;0;0;0;0;\n'
+    MARKER = 'SCAN_MARKER 709379 2 100 2 210 3 1000 2000 900 1900\n'
+    STARTED = 'SCAN_STARTED 2 120\n'
+    COMMITTED = 'SCAN_SAVE_COMMITTED 2 180\n'
+    READY = 'SCAN_READY 2 200 0 1\n'
+    OBSERVATIONS = ('SCAN_OBSERVED before 2 98 1000 2000 850 1700\n'
+                    'SCAN_OBSERVED ready 2 204 850 1950 800 1600\n'
+                    'SCAN_OBSERVED saved 2 211 900 1900 825 1650\n')
+    FOCUS = 'SCAN_FOCUS 7\n'
+    ROWS = 'SCAN_ROWS 1 -1\n'
+    CAPTURE = PATH.encode('ascii') + b'\0Demo\0'
+    MEMORY = 'SCAN_MEMORY 800 1800 700 1500 4\n'
+
+    def test_list_ready_uses_app_timestamp_and_checks_both_row_counts(self):
+        # App can finish before the next CSV poll on either CPU.
+        log = self.MARKER + self.STARTED + self.COMMITTED + self.OBSERVATIONS
+        sample = scan_marker(log + self.READY + self.MEMORY, require_memory=True, ready_rows=1)
+        self.assertEqual(sample['ticks'], 110)
+        self.assertEqual(sample['list_ready']['ticks'], 100)
+        self.assertEqual(sample['chip_after'], 900)
+        self.assertEqual(sample['dispatch']['ticks'], 20)
+        self.assertEqual(sample['save_committed']['ticks'], 80)
+        self.assertEqual(sample['memory_observations']['ready'], dict(eclock_ticks=(2 << 32) + 204,
+                         offset_ticks=4, offset_seconds=4 / 709379,
+                         chip_free=850, fast_free=1950, largest_chip=800, largest_fast=1600))
+        self.assertEqual(sample['memory_observed_until'], 'both-checkpoints-observed')
+        for ready, error in (
+            ('', 'one scan-ready timing record'),
+            (self.READY * 2, 'one scan-ready timing record'),
+            (self.READY.replace('0 1', '1 1'), 'visible row count'),
+            (self.READY.replace('0 1', '0 2'), 'visible row count'),
+            (self.READY.replace('2 200', '2 99'), 'scan-ready time'),
+        ):
+            with self.subTest(record=ready), self.assertRaisesRegex(ValueError, error):
+                scan_marker(log + ready + self.MEMORY, require_memory=True, ready_rows=1)
+        with self.assertRaisesRegex(ValueError, 'PAL scan timing'):
+            scan_marker(self.MARKER.replace('709379', '715909') + self.STARTED + self.READY, ready_rows=1)
+        with self.assertRaisesRegex(ValueError, 'memory low-water'):
+            scan_marker(log + self.READY + self.MEMORY.replace('800 ', '875 ', 1), ready_rows=1)
+
+    def test_save_commit_must_precede_csv_access_and_list_ready(self):
+        marker = self.MARKER.replace('900 1900', '0 0')
+        for ready in (self.READY, self.READY.replace('2 200', '2 220')):
+            log = marker + self.STARTED + ready
+            for commit, error in (
+                ('', 'one scan save-committed record'),
+                (self.COMMITTED * 2, 'one scan save-committed record'),
+                (self.COMMITTED.replace('180', '119'), 'outside its timing boundaries'),
+                (self.COMMITTED.replace('180', '205' if ready == self.READY else '211'),
+                 'outside its timing boundaries'),
+            ):
+                with self.subTest(ready=ready, commit=commit), self.assertRaisesRegex(ValueError, error):
+                    scan_marker(log + commit, ready_rows=1, sample_memory=False)
+
+    def test_memory_requires_three_bounded_observations_and_a_plausible_count(self):
+        timing = self.MARKER + self.STARTED + self.COMMITTED + self.READY
+        sample = scan_marker(timing + self.OBSERVATIONS + self.MEMORY, ready_rows=1)
+        self.assertEqual(sample['memory_observations']['before']['offset_ticks'], -2)
+        self.assertEqual(sample['memory_observations']['saved']['offset_ticks'], 1)
+        with self.assertRaisesRegex(ValueError, 'one scan memory record'):
+            scan_marker(timing + self.OBSERVATIONS, ready_rows=1)
+        for count in (2, 5):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'memory sample count'):
+                scan_marker(timing + self.OBSERVATIONS + self.MEMORY.replace(' 4\n', f' {count}\n'), ready_rows=1)
+        for point, stamp, impossible in (
+            ('before', '2 98', '1 4294000000'),
+            ('saved', '2 211', '4294967295 4294967295'),
+            ('ready', '2 204', '4294967295 4294967295'),
+        ):
+            with self.subTest(point=point), self.assertRaisesRegex(ValueError, f'{point} was outside its offset bound'):
+                scan_marker(timing + self.OBSERVATIONS.replace(stamp, impossible) + self.MEMORY, ready_rows=1)
+
+    def test_dispatch_requires_a_single_start_within_the_short_deadline(self):
+        for started, error in (
+            ('', 'one scan dispatch'),
+            (self.STARTED * 2, 'one scan dispatch'),
+            (self.STARTED.replace('120', '99'), 'dispatch was outside'),
+        ):
+            with self.subTest(started=started), self.assertRaisesRegex(ValueError, error):
+                scan_marker(self.MARKER + started + self.READY, ready_rows=1, sample_memory=False)
+        marker = self.MARKER.replace('2 210', '2 5000210')
+        ready = self.READY.replace('2 200', '2 5000200')
+        with self.assertRaisesRegex(ValueError, 'dispatch was outside'):
+            scan_marker(marker + 'SCAN_STARTED 2 3546996\n' + ready, ready_rows=1, sample_memory=False)
+
+    def test_rejects_impossible_endpoint_memory_and_keeps_zero_free_valid(self):
+        chip, fast = 1024 * 1024, 0
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory)
+            (shared / 'scan-phases.txt').write_text('frequency 709379\nscan 30 1\nsave 20 1\n')
+            (shared / 'scan-rows.bin').write_bytes(self.CAPTURE)
+            for name in ('saved.csv', 'at-marker.csv'):
+                (shared / name).write_text(self.ROW)
+            log = shared / 'scan.log'
+            marker = 'SCAN_MARKER 709379 2 100 2 210 3 1000 0 0 0\n'
+            before = 'SCAN_OBSERVED before 2 98 1000 0 850 0\n'
+            saved = 'SCAN_OBSERVED saved 2 211 0 0 0 0\n'
+            ready = 'SCAN_OBSERVED ready 2 204 0 0 0 0\n'
+            base = self.FOCUS + self.STARTED + self.COMMITTED + self.READY + self.ROWS + 'SCAN_MEMORY 0 0 0 0 3\n'
+            log.write_text(base + marker + before + saved + ready)
+            inputs = dict(ready=True, rescan=False, sample_memory=True, limits=(chip, fast))
+            machine = 'a600-68000-constrained'
+            sample = bench.read_scan_sample(shared, machine, {self.PATH}, **inputs)
+            self.assertEqual(sample['memory_observations']['ready']['chip_free'], 0)
+            for altered_marker, altered_saved, altered_ready in (
+                (marker.replace('1000 0 0 0', '1000 0 0 500'), saved.replace('0 0 0 0', '0 500 0 0'), ready),
+                (marker, saved, ready.replace('0 0 0 0', '0 700 0 0')),
+                (marker, saved, ready.replace('0 0 0 0', '1100000 0 0 0')),
+            ):
+                log.write_text(base + altered_marker + before + altered_saved + altered_ready)
+                with self.assertRaisesRegex(RuntimeError, 'Guest memory does not match'):
+                    bench.read_scan_sample(shared, machine, {self.PATH}, **inputs)
+        a1200 = PROFILE + 'chipmem_size=4\nfastmem_size=8\ncpuboardmem1_size=64\n'
+        limits = bench.scan_memory_limits(a1200, 'a1200-68020')
+        self.assertEqual(limits, (2 * chip, 72 * chip))
+        with self.assertRaisesRegex(RuntimeError, 'Guest memory does not match'):
+            bench.verify_guest_memory('a1200-68020', chip, 73 * chip, endpoint=True, limits=limits)
+
+    def test_timing_only_keeps_guard_sample_and_rejects_timed_memory(self):
+        timing = self.STARTED + self.COMMITTED + self.READY
+        log = self.MARKER.replace('900 1900', '0 0') + timing
+        sample = scan_marker(log, ready_rows=1, sample_memory=False)
+        self.assertEqual(sample['chip_before'], 1000)
+        self.assertNotIn('memory_low_water', sample)
+        self.assertNotIn('chip_after', sample)
+        self.assertNotIn('memory_observations', sample)
+        for unexpected in (log + self.MEMORY, log + self.OBSERVATIONS, self.MARKER + timing):
+            with self.assertRaisesRegex(ValueError, 'Timing-only sample'):
+                scan_marker(unexpected, ready_rows=1, sample_memory=False)
+
+    def test_rescan_fixture_must_be_complete_visible_and_match_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory) / 'fixture.csv'
+            fixture.write_text(self.ROW)
+            bench.verify_csv_rows(fixture, {self.PATH}, start_fixture=True)
+            with self.assertRaisesRegex(ValueError, 'first missing'):
+                bench.verify_csv_rows(fixture, {self.PATH + '2'}, start_fixture=True)
+            fixture.write_text(self.ROW.replace('0;0;0;0;0;', '0;0;0;1;0;'))
+            with self.assertRaisesRegex(ValueError, 'visible'):
+                bench.verify_csv_rows(fixture, {self.PATH}, start_fixture=True)
+            fixture.write_text(self.ROW.rstrip())
+            with self.assertRaisesRegex(ValueError, 'incomplete row'):
+                bench.verify_csv_rows(fixture, {self.PATH}, start_fixture=True)
+
+    def test_legacy_quotes_and_reference_bytes_cover_fields_beyond_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory)
+            fixture = shared / 'reference.csv'
+            title = 'Title; with "quotes"'
+            row = self.ROW.replace('"Demo"', f'"{title}"')
+            fixture.write_bytes(row.encode('ascii'))
+            records = bench.verify_csv_rows(fixture, {self.PATH}, start_fixture=True)
+            self.assertEqual(bench.attached_rows(records), [(self.PATH.encode('ascii'), title.encode('ascii'))])
+            for name in ('saved.csv', 'at-marker.csv'):
+                (shared / name).write_bytes(row.replace('"Unknown"', '"Adventure"').encode('ascii'))
+            verify_csv(shared, {self.PATH})
+            with self.assertRaisesRegex(ValueError, 'differ from --expected-csv'):
+                verify_csv(shared, {self.PATH}, bench.sha256(fixture))
+
+    def test_prepare_image_stages_fixture_at_the_app_saved_list_location(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            source, disk, binary = (work / name for name in ('image.hdf', 'guest.hdf', 'probe'))
+            source.touch()
+            fixture = work / 'starting-gameslist.csv'
+            fixture.write_text(self.ROW)
+            with mock.patch.object(bench, 'install_startup'), mock.patch.object(smoke, 'disk_tool') as disk_tool:
+                bench.prepare_image(source, disk, binary, work, work / 'startup-sequence')
+            disk_tool.assert_called_with(disk, 'open', 'part=0', '+', 'write', str(fixture),
+                                         'ScanBench/gameslist.csv')
+
+    def run_mock_benchmark(self, stack, machine, *, rescan, sample_memory):
+        work = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        (work / 'profile').write_bytes(MACHINE_PROFILES[machine].encode('cp1252'))
+        (work / 'image').touch()
+        (work / 'paths').write_text(self.PATH + '\n')
+        fixture = work / 'fixture'
+        fixture.write_text(self.ROW)
+        cpu = bench.MACHINES[machine]['cpu_model'].encode('ascii')
+        (work / 'probe').write_bytes(b'%s ' + cpu + b'\n%s: \0' + bench.SCAN_READY_PROTOCOL + b'\0')
+
+        def boot(_template, _disk, shared, *_args, **kwargs):
+            self.assertEqual(kwargs['machine'], machine)
+            self.assertTrue((shared / 'scan-ready-mode').is_file())
+            mode, arm = 'rescan' if rescan else 'ready', 'memory' if sample_memory else 'timing'
+            self.assertIn(f'native-input scan-bench {mode} 1 {arm}', (shared / 'run').read_text())
+            staged = shared / 'starting-gameslist.csv'
+            if rescan:
+                self.assertEqual(staged.read_bytes(), fixture.read_bytes())
+            else:
+                self.assertFalse(staged.exists())
+            marker, ready = self.MARKER, self.READY
+            if rescan:
+                ready = ready.replace('2 200 0 1', '2 200 1 1')
+            if not sample_memory:
+                marker = marker.replace('900 1900', '0 0')
+            if machine == 'a600-68000-constrained':
+                marker = marker.replace('1000 2000', '1000 0')
+            memory = self.OBSERVATIONS + self.MEMORY if sample_memory else ''
+            (shared / 'scan.log').write_text(self.FOCUS + marker + self.STARTED + self.COMMITTED + ready + memory + self.ROWS)
+            (shared / 'scan-rows.bin').write_bytes(self.CAPTURE)
+            (shared / 'scan-phases.txt').write_text('frequency 709379\nscan 30 1\nsave 20 1\n')
+            for name in ('saved.csv', 'at-marker.csv'):
+                (shared / name).write_text(self.ROW)
+            (shared / 'versions.txt').write_text('Kickstart\n')
+            (shared / 'volumes.txt').write_text('Mounted BENCH\n')
+
+        argv = ['bench', '--profile', str(work / 'profile'), '--image', str(work / 'image'),
+                '--expected-paths', str(work / 'paths'), '--build', f'a={work / "probe"}',
+                '--machine', machine, '--repeat', '1', '--expected-csv', str(fixture)]
+        argv += ['--rescan-fixture', str(fixture)] if rescan else ['--ready']
+        if not sample_memory:
+            argv.append('--no-memory-sampling')
+        for target, key, options in (
+            (sys, 'argv', {'new': argv}),
+            (smoke, 'BASE', {'new': work}),
+            (smoke, 'runner_lock', {}),
+            (smoke, 'winuae_is_running', {'return_value': False}),
+            (smoke, 'build_probe', {'side_effect': lambda shared, name: (shared / name).touch()}),
+            (bench, 'emulator_hash', {'return_value': 'emulator'}),
+            (bench, 'install_startup', {}),
+            (smoke, 'disk_tool', {}),
+        ):
+            stack.enter_context(mock.patch.object(target, key, **options))
+        stack.enter_context(redirect_stdout(io.StringIO()))
+        return work, boot
+
+    def test_extended_report_routes_and_checks_both_cpus_with_sampling_on_and_off(self):
+        for machine in ('a1200-68020', 'a600-68000'):
+            for memory in (True, False):
+                with self.subTest(machine=machine, memory=memory), ExitStack() as stack:
+                    work, boot = self.run_mock_benchmark(stack, machine, rescan=True, sample_memory=memory)
+                    with mock.patch.object(bench, 'boot_guest', side_effect=boot):
+                        bench.main()
+                    report_path, = work.glob('scan-bench-*/report.json')
+                    report = json.loads(report_path.read_text())
+                    sample, = report['samples']
+                    self.assertEqual(report['status'], 'complete')
+                    self.assertEqual(report['workload'], 'rescan')
+                    self.assertEqual(report['csv_timing_end'], 'first-shared-access-after-successful-save')
+                    self.assertTrue(report['image_copy_verified'])
+                    self.assertEqual(report['memory_sampling'], memory)
+                    self.assertEqual(report['start_fixture_sha256'], bench.sha256(work / 'fixture'))
+                    self.assertEqual(sample['list_ready']['startup_rows'], 1)
+                    self.assertEqual(sample['csv_sha256'], bench.sha256(work / 'fixture'))
+                    self.assertEqual('memory_low_water' in sample, memory)
+                    self.assertEqual('memory_observations' in sample, memory)
+                    if memory:
+                        self.assertEqual(sample['memory_observations']['saved'],
+                                         dict(eclock_ticks=(2 << 32) + 211, chip_free=900, fast_free=1900,
+                                              offset_ticks=1, offset_seconds=1 / 709379,
+                                              largest_chip=825, largest_fast=1650))
+                    self.assertEqual(sample['attached_rows']['selected_index'], -1)
+                    self.assertEqual(report['expected_csv_sha256'], bench.sha256(work / 'fixture'))
+                    self.assertEqual(report['summary']['a']['median_list_ready_seconds'],
+                                     sample['list_ready']['seconds'])
+
+    def test_changed_image_copy_fails_before_staging_and_cannot_be_resumed_as_complete(self):
+        with ExitStack() as stack:
+            work, boot = self.run_mock_benchmark(stack, 'a1200-68020', rescan=False, sample_memory=False)
+            copy = shutil.copyfile
+
+            def copy_changed_image(source, destination):
+                if source == work / 'image':
+                    source.write_bytes(b'changed since hashing')
+                return copy(source, destination)
+
+            with mock.patch.object(shutil, 'copyfile', side_effect=copy_changed_image), \
+                    mock.patch.object(bench, 'boot_guest') as guest, \
+                    self.assertRaisesRegex(RuntimeError, 'copied IDE image'):
+                bench.main()
+            bench.install_startup.assert_not_called()
+            smoke.disk_tool.assert_not_called()
+            guest.assert_not_called()
+            report_path, = work.glob('scan-bench-*/report.json')
+            self.assertEqual(json.loads(report_path.read_text())['samples'], [])
+
+            (work / 'image').write_bytes(b'')
+            with mock.patch.object(sys, 'argv', [*sys.argv, '--resume', str(report_path.parent)]), \
+                    mock.patch.object(bench, 'boot_guest', side_effect=boot) as guest:
+                bench.main()
+            guest.assert_called_once()
+            sample, = json.loads(report_path.read_text())['samples']
+            self.assertEqual(sample['artifact_directory'], '1-a-retry2')
+
+    def test_ready_scan_requires_focus_actual_attached_titles_and_empty_selection(self):
+        for fault, exception, error in (
+            ('focus', ValueError, 'focus acknowledgment'),
+            ('selection', ValueError, 'empty selection'),
+            ('title', RuntimeError, r'scan-rows\.bin row 1'),
+        ):
+            with self.subTest(fault=fault), ExitStack() as stack:
+                _, boot = self.run_mock_benchmark(stack, 'a600-68000', rescan=False, sample_memory=False)
+
+                def wrong_capture(template, disk, shared, *args, **kwargs):
+                    boot(template, disk, shared, *args, **kwargs)
+                    log = shared / 'scan.log'
+                    if fault == 'focus':
+                        log.write_text(log.read_text().replace('SCAN_FOCUS 7', 'SCAN_FOCUS 3'))
+                    elif fault == 'selection':
+                        log.write_text(log.read_text().replace('SCAN_ROWS 1 -1', 'SCAN_ROWS 1 0'))
+                    else:
+                        (shared / 'scan-rows.bin').write_bytes(self.CAPTURE.replace(b'Demo\0', b'Wrong\0'))
+
+                with mock.patch.object(bench, 'boot_guest', side_effect=wrong_capture), \
+                        self.assertRaisesRegex(exception, error):
+                    bench.main()
+
+    def test_report_finalization_runs_under_the_runner_lock(self):
+        with ExitStack() as stack:
+            _, boot = self.run_mock_benchmark(stack, 'a1200-68020', rescan=False, sample_memory=False)
+            locked = False
+            write_report = bench.write_report
+            writes = []
+
+            @contextmanager
+            def lock():
+                nonlocal locked
+                locked = True
+                try:
+                    yield
+                finally:
+                    locked = False
+
+            def check_report(output, report):
+                self.assertTrue(locked)
+                writes.append(report['status'])
+                write_report(output, report)
+
+            with mock.patch.object(smoke, 'runner_lock', lock), \
+                    mock.patch.object(bench, 'write_report', side_effect=check_report), \
+                    mock.patch.object(bench, 'boot_guest', side_effect=boot):
+                bench.main()
+            self.assertEqual(writes[-1], 'complete')
+
+    def test_incomplete_sample_is_recorded_and_retried_from_a_fresh_directory(self):
+        with ExitStack() as stack:
+            work, boot = self.run_mock_benchmark(stack, 'a600-68000-constrained', rescan=False,
+                                                 sample_memory=False)
+
+            def missing_ready(template, disk, shared, *args, **kwargs):
+                boot(template, disk, shared, *args, **kwargs)
+                (shared / 'scan.log').write_text(
+                    self.MARKER.replace('2000 900 1900', '0 0 0') + self.STARTED)
+
+            with mock.patch.object(bench, 'boot_guest', side_effect=missing_ready):
+                with self.assertRaisesRegex(ValueError, 'one scan-ready timing record'):
+                    bench.main()
+            report_path, = work.glob('scan-bench-*/report.json')
+            incomplete = json.loads(report_path.read_text())
+            self.assertEqual(incomplete['status'], 'incomplete')
+            self.assertEqual(incomplete['samples'], [])
+            self.assertNotIn('summary', incomplete)
+            self.assertEqual(incomplete['active_sample']['artifact_directory'], '1-a')
+            # Older reports could publish the active path before making its directory.
+            first = report_path.parent / '1-a'
+            shutil.rmtree(first)
+            with mock.patch.object(sys, 'argv', [*sys.argv, '--resume', str(report_path.parent)]), \
+                    mock.patch.object(bench, 'boot_guest', side_effect=boot):
+                bench.main()
+            complete = json.loads(report_path.read_text())
+            self.assertEqual(complete['status'], 'complete')
+            self.assertEqual(complete['incomplete_samples'], [incomplete['active_sample']])
+            self.assertEqual(complete['samples'][0]['artifact_directory'], '1-a-retry2')

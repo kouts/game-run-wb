@@ -9,25 +9,41 @@ struct BenchMemory
 	ULONG chip, fast, largestChip, largestFast, samples;
 };
 
+/* Call with task scheduling excluded so totals and largest blocks describe one checkpoint. */
+static struct BenchMemory readBenchMemory(void)
+{
+	struct BenchMemory sample;
+	sample.chip = AvailMem(MEMF_CHIP);
+	sample.fast = AvailMem(MEMF_FAST);
+	sample.largestChip = AvailMem(MEMF_CHIP | MEMF_LARGEST);
+	sample.largestFast = AvailMem(MEMF_FAST | MEMF_LARGEST);
+	sample.samples = 1;
+	return sample;
+}
+
+static void retainBenchMemory(struct BenchMemory *lowest, const struct BenchMemory *sample)
+{
+	if (!lowest->samples || sample->chip < lowest->chip)
+		lowest->chip = sample->chip;
+	if (!lowest->samples || sample->fast < lowest->fast)
+		lowest->fast = sample->fast;
+	if (!lowest->samples || sample->largestChip < lowest->largestChip)
+		lowest->largestChip = sample->largestChip;
+	if (!lowest->samples || sample->largestFast < lowest->largestFast)
+		lowest->largestFast = sample->largestFast;
+	lowest->samples++;
+}
+
 static void sampleBenchMemory(struct BenchMemory *lowest, ULONG *chipNow, ULONG *fastNow)
 {
-	const ULONG chip = AvailMem(MEMF_CHIP);
-	const ULONG fast = AvailMem(MEMF_FAST);
-	const ULONG largestChip = AvailMem(MEMF_CHIP | MEMF_LARGEST);
-	const ULONG largestFast = AvailMem(MEMF_FAST | MEMF_LARGEST);
+	Forbid();
+	struct BenchMemory sample = readBenchMemory();
+	Permit();
 	if (chipNow)
-		*chipNow = chip;
+		*chipNow = sample.chip;
 	if (fastNow)
-		*fastNow = fast;
-	if (!lowest->samples || chip < lowest->chip)
-		lowest->chip = chip;
-	if (!lowest->samples || fast < lowest->fast)
-		lowest->fast = fast;
-	if (!lowest->samples || largestChip < lowest->largestChip)
-		lowest->largestChip = largestChip;
-	if (!lowest->samples || largestFast < lowest->largestFast)
-		lowest->largestFast = largestFast;
-	lowest->samples++;
+		*fastNow = sample.fast;
+	retainBenchMemory(lowest, &sample);
 }
 
 #endif
