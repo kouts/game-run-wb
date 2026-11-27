@@ -4,25 +4,20 @@ import { join } from "node:path";
 
 export function prepare(_config, { cwd, nextRelease }) {
   const { version } = nextRelease;
-  const parts = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
-  if (!parts) {
+  const semanticVersion = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.exec(version);
+  if (!semanticVersion || semanticVersion[0] !== version) {
     throw new Error(`Expected a MAJOR.MINOR.PATCH release version, got ${version}`);
   }
 
   const headerPath = join(cwd, "src/version.h");
-  let header = readFileSync(headerPath, "utf8");
-  const macros = ["MAJOR_VERS", "MINOR_VERS", "PATCH_VERS"];
-  for (const [index, macro] of macros.entries()) {
-    const definition = new RegExp(`^([\\t ]*#[\\t ]*define[\\t ]+${macro}\\b)([^\\r\\n]*)`, "gm");
-    const matches = [...header.matchAll(definition)];
-    const value = matches.length === 1 && /^([\t ]+)\d+([\t ]*)$/.exec(matches[0][2]);
-    if (!value) {
-      throw new Error(`Expected exactly one numeric definition of ${macro} in src/version.h`);
-    }
-    header = header.replace(definition, `$1${value[1]}${parts[index + 1]}${value[2]}`);
+  const header = readFileSync(headerPath, "utf8");
+  const definition = /^([\t ]*#[\t ]*define[\t ]+GAMELAUNCH_VERSION\b)([^\r\n]*)/gm;
+  const matches = [...header.matchAll(definition)];
+  if (matches.length !== 1 || !/^[\t ]+"[0-9]+\.[0-9]+\.[0-9]+"[\t ]*$/.test(matches[0][2])) {
+    throw new Error("Expected exactly one GAMELAUNCH_VERSION string in src/version.h");
   }
 
-  writeFileSync(headerPath, header);
+  writeFileSync(headerPath, header.replace(definition, (_, prefix) => `${prefix} "${version}"`));
   execFileSync("make", ["package"], { cwd, stdio: "inherit" });
 
   const archive = statSync(join(cwd, "build/GameLaunch.lha"));

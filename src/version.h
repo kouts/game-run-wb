@@ -20,17 +20,7 @@
   along with iGame. If not, see <http://www.gnu.org/licenses/>.
 */
 
-#ifndef MAJOR_VERS
-#define MAJOR_VERS 1
-#endif
-
-#ifndef MINOR_VERS
-#define MINOR_VERS 0
-#endif
-
-#ifndef PATCH_VERS
-#define PATCH_VERS 0
-#endif
+#define GAMELAUNCH_VERSION "1.0.0"
 
 #ifndef RELEASE_DATE
 #define RELEASE_DATE 2025
@@ -46,7 +36,6 @@
 
 #define GAMELAUNCH_STRINGIFY_VALUE(value) #value
 #define GAMELAUNCH_STRINGIFY(value) GAMELAUNCH_STRINGIFY_VALUE(value)
-#define GAMELAUNCH_VERSION GAMELAUNCH_STRINGIFY(MAJOR_VERS) "." GAMELAUNCH_STRINGIFY(MINOR_VERS) "." GAMELAUNCH_STRINGIFY(PATCH_VERS)
 
 #ifndef VERSION
 #define VERSION "$VER: GameLaunch " GAMELAUNCH_VERSION
