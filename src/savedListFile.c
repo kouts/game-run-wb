@@ -78,11 +78,15 @@ enum { WRITE_ALLOWED, WRITE_PROTECTED, WRITE_PROTECTION_WARNED };
 
 enum SavedListLoadResult loadSavedList(struct SavedListSession *session)
 {
+	session->writeState = WRITE_PROTECTED;
 	enum SavedListLoadResult recovery = recoverSavedList();
 	if (recovery != SAVED_LIST_READY)
 		return recovery;
 
 	BOOL skippedRows = FALSE;
+	/* fopen can fail before calling DOS, leaving both error channels untouched. */
+	SetIoErr(0);
+	errno = 0;
 	FILE *file = fopen(SAVED_LIST_FILE, "r");
 	if (file)
 	{
@@ -93,8 +97,14 @@ enum SavedListLoadResult loadSavedList(struct SavedListSession *session)
 		if (error)
 			return error == ENOMEM ? SAVED_LIST_NO_MEMORY : SAVED_LIST_READ_FAILED;
 	}
-	else if (IoErr() != ERROR_OBJECT_NOT_FOUND)
-		return SAVED_LIST_READ_FAILED;
+	else
+	{
+		LONG error = IoErr();
+		if (errno == ENOMEM || error == ERROR_NO_FREE_STORE)
+			return SAVED_LIST_NO_MEMORY;
+		if (error != ERROR_OBJECT_NOT_FOUND)
+			return SAVED_LIST_READ_FAILED;
+	}
 
 	session->writeState = skippedRows ? WRITE_PROTECTED : WRITE_ALLOWED;
 	return SAVED_LIST_READY;

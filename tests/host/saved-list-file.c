@@ -40,7 +40,8 @@ static const char writeLock[] = SAVED_LIST_UPDATE_DRAWER "/write.lock";
 static LONG dosError;
 static FILE *updateHandle;
 static const char *heldLock;
-static BOOL failReadOpen, failRead, failBuffer, failFlush, failedFlush, failLine;
+static enum { OPEN_NORMAL, OPEN_DOS_FAILED, OPEN_BEFORE_DOS, OPEN_STDIO_NO_MEMORY, OPEN_DOS_NO_MEMORY } readOpen;
+static BOOL failRead, failBuffer, failFlush, failedFlush, failLine;
 static BOOL failPromotion, failRollback;
 static int rowsBeforeFailure = -1;
 static unsigned int lineRequests, rowRequests, resizeRequests, bufferRequests, readOpens;
@@ -57,13 +58,22 @@ LONG IoErr(void)
 	return dosError;
 }
 
+LONG SetIoErr(LONG error)
+{
+	LONG previousError = dosError;
+	dosError = error;
+	return previousError;
+}
+
 BPTR Lock(const char *path, LONG mode)
 {
 	assert(mode == SHARED_LOCK);
 	struct stat info;
+	int previousErrno = errno;
 	if (stat(path, &info) == 0)
 		return 1;
 	fileError();
+	errno = previousErrno;
 	return 0;
 }
 
@@ -140,9 +150,15 @@ FILE *savedListTestOpen(const char *path, const char *mode)
 	if (!strcmp(path, current) && mode[0] == 'r')
 	{
 		readOpens++;
-		if (failReadOpen)
+		if (readOpen != OPEN_NORMAL)
 		{
-			dosError = ERROR_OBJECT_IN_USE;
+			if (readOpen == OPEN_DOS_FAILED)
+				dosError = ERROR_OBJECT_IN_USE;
+			else if (readOpen == OPEN_STDIO_NO_MEMORY)
+				errno = ENOMEM;
+			else if (readOpen == OPEN_DOS_NO_MEMORY)
+				dosError = ERROR_NO_FREE_STORE;
+			/* OPEN_BEFORE_DOS returns without setting either error channel. */
 			return NULL;
 		}
 	}
@@ -300,10 +316,10 @@ static void checkStartupFailures(void)
 {
 	struct SavedListSession session = {0};
 	writeFixture(current, ALPHA "\n" BETA "\n");
-	failReadOpen = TRUE;
+	readOpen = OPEN_DOS_FAILED;
 	assert(loadSavedList(&session) == SAVED_LIST_READ_FAILED);
 	expectAllocations(0, 0, 0);
-	failReadOpen = FALSE;
+	readOpen = OPEN_NORMAL;
 
 	failRead = TRUE;
 	assert(loadSavedList(&session) == SAVED_LIST_READ_FAILED);
@@ -324,6 +340,39 @@ static void checkStartupFailures(void)
 	expectFixture(current, ALPHA "\n" BETA "\n");
 	expectMissing(drawer);
 	puts("PASS: open, read, line allocation and record allocation failures return the startup outcomes");
+}
+
+static void checkOpenProtection(void)
+{
+	struct SavedListSession session = {0};
+	writeFixture(current, ALPHA "\n");
+	expectMissing(drawer);
+	SetIoErr(ERROR_OBJECT_IN_USE);
+	errno = ENOMEM;
+	readOpen = OPEN_BEFORE_DOS;
+	enum SavedListLoadResult loaded = loadSavedList(&session);
+	readOpen = OPEN_NORMAL;
+	enum SavedListSaveResult first = saveSavedList(&session);
+	enum SavedListSaveResult second = saveSavedList(&session);
+	assert(loaded == SAVED_LIST_READ_FAILED && !getSlavesListHead());
+	assert(first == SAVED_LIST_WARN_PROTECTED && second == SAVED_LIST_PROTECTED);
+	expectAllocations(0, 0, 0);
+	expectMoves("");
+	expectFixture(current, ALPHA "\n");
+	expectMissing(drawer);
+
+	readOpen = OPEN_STDIO_NO_MEMORY;
+	assert(loadSavedList(&session) == SAVED_LIST_NO_MEMORY);
+	assert(saveSavedList(&session) == SAVED_LIST_WARN_PROTECTED);
+	readOpen = OPEN_DOS_NO_MEMORY;
+	assert(loadSavedList(&session) == SAVED_LIST_NO_MEMORY);
+	assert(saveSavedList(&session) == SAVED_LIST_WARN_PROTECTED);
+	readOpen = OPEN_NORMAL;
+	expectAllocations(0, 0, 0);
+	expectMoves("");
+	expectFixture(current, ALPHA "\n");
+	expectMissing(drawer);
+	puts("PASS: indeterminate open protects the original bytes and explicit memory errors remain recognizable");
 }
 
 static void writeScaleFixture(const char *path)
@@ -496,6 +545,7 @@ static void checkInterruptedSaveRecovery(void)
 int main(void)
 {
 	checkStartup();
+	checkOpenProtection();
 	checkStartupFailures();
 	checkBuffering();
 	checkReplacementFailures();
