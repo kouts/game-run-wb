@@ -333,11 +333,14 @@ def verify_package(shared, args):
     drawer = shared / PACKAGE_DRAWER
     archive = shared / f'{PACKAGE_DRAWER}.lha'
     expected = {'GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide',
-                'GameLaunch.iff', 'genres', 'LICENSE', 'HISTORICAL-NOTICES'}
+                'GameLaunch.iff', 'genres', 'LICENSE'}
     manifest = json.loads(archive.with_suffix('.lha.manifest.json').read_text(encoding='ascii'))
     if manifest['archive_sha256'] != hashlib.sha256(archive.read_bytes()).hexdigest():
         raise RuntimeError('The release manifest describes a different archive')
     hashes = manifest['files']
+    # Retained archives also list and hash the former notices member.
+    if 'HISTORICAL-NOTICES' in hashes:
+        expected.add('HISTORICAL-NOTICES')
     catalogs = set(hashes) - expected
     if not expected.issubset(hashes) or any(
             not re.fullmatch(r'Catalogs/[^/]+/GameLaunch\.catalog', name) for name in catalogs):
@@ -1744,8 +1747,7 @@ def stage_build(build, shared, plan):
         instrument_preview(build)
     if args.packaged:
         shutil.copyfile(ROOT / 'scripts/package-release.sh', build / 'scripts/package-release.sh')
-        for name in ('LICENSE', 'HISTORICAL-NOTICES'):
-            shutil.copyfile(ROOT / name, build / name)
+        shutil.copyfile(ROOT / 'LICENSE', build / 'LICENSE')
     if not args.packaged:
         instrument_native_geometry(build)
     if args.workflow in CHOICE_WORKFLOWS:

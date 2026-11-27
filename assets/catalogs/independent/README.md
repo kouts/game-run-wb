@@ -60,6 +60,4 @@ native locale checks and maintainer approval.
 The original catalog credits name Amiguy (French), Martin Cornelius (German),
 George Sokianos (Greek), Samir Hawamdeh (Italian), Pedro Cotter (Portuguese),
 and Serkan Dursun (Turkish). Jens Maus authored the former catalog converter.
-See [HISTORICAL-NOTICES](../../../HISTORICAL-NOTICES) for the notices from the
-retired catalog files and the [GameLaunch guide](../../GameLaunch.guide) for
-the upstream contributor credits.
+The [GameLaunch guide](../../GameLaunch.guide) lists the contributor credits.

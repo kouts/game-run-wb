@@ -638,7 +638,7 @@ class ScenarioTests(unittest.TestCase):
         archive = self.work / 'release.lha'
         archive.write_bytes(b'prebuilt archive')
         names = ('GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide', 'GameLaunch.iff',
-                 'genres', 'LICENSE', 'HISTORICAL-NOTICES')
+                 'genres', 'LICENSE')
         archive.with_suffix('.lha.manifest.json').write_text(json.dumps({
             'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
             'files': dict.fromkeys(names, hashlib.sha256(b'').hexdigest()),

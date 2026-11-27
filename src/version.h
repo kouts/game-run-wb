@@ -1,4 +1,4 @@
-/* GameLaunch version, source revision and target CPU stamps. See HISTORICAL-NOTICES for the original notice. */
+/* GameLaunch version, source revision and target CPU stamps. */
 
 #define GAMELAUNCH_VERSION "1.0.0"
 

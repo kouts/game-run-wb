@@ -1,4 +1,4 @@
-/* GameLaunch text helper declarations. See HISTORICAL-NOTICES for the original notice. */
+/* GameLaunch text helper declarations. */
 
 #ifndef GAMELAUNCH_STRFUNCS_H
 #define GAMELAUNCH_STRFUNCS_H

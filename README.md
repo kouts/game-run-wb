@@ -69,10 +69,9 @@ it off, clear it in **Settings > GameLaunch Settings...** and choose **Save**.
 ## Credits and license
 
 GameLaunch is by Giannis Koutsaftakis and was inspired by iGame.
-The packaged guide lists contributors and translators. The archive includes
-[HISTORICAL-NOTICES](HISTORICAL-NOTICES) for original copyright and
-license notices. See the [catalog documentation](assets/catalogs/independent/README.md)
-for draft credits and the review required before a catalog can ship.
+The packaged guide lists contributors and translators. See the
+[catalog documentation](assets/catalogs/independent/README.md) for draft
+credits and the review required before a catalog can ship.
 
 The default screenshot and the Workbench icon were made for GameLaunch.
 Their sources are described in the [artwork notes](assets/artwork/README.md).
