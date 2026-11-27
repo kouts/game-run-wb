@@ -180,7 +180,7 @@
       "id": 10025,
       "text": "Chipset",
       "printf": [],
-      "context": "Wide-layout chipset filter label and read-only chipset field in Game Information."
+      "context": "Read-only chipset field label in Game Information."
     },
     "game.genre.unspecified": {
       "id": 10026,
@@ -866,6 +866,12 @@
       "text": "Could not open the main window.",
       "printf": [],
       "context": "Shell diagnostic when creating or opening the native main window fails. Caller supplies program prefix."
+    },
+    "library.chipset.label": {
+      "id": 10136,
+      "text": "Chipset:",
+      "printf": [],
+      "context": "Caption beside the chipset filter in the wide main-window layout."
     }
   }
 }

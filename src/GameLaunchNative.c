@@ -732,7 +732,7 @@ static BOOL addLayoutControls(struct NativeWindow *ui, BOOL compact)
 		return FALSE;
 	/* Separate text gadgets let each caption use its own width in the horizontal row. */
 	Object *searchCaption = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_SEARCH_LABEL), FALSE);
-	Object *chipsetCaption = compact ? NULL : newTextLine(gameLaunchMessage(GLMSG_GAME_CHIPSET), FALSE);
+	Object *chipsetCaption = compact ? NULL : newTextLine(gameLaunchMessage(GLMSG_LIBRARY_CHIPSET_LABEL), FALSE);
 	if (!searchCaption || (!compact && !chipsetCaption))
 	{
 		Object *captions[] = { searchCaption, chipsetCaption };
