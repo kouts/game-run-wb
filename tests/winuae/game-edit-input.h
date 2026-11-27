@@ -579,9 +579,19 @@ static BOOL waitForOpenURL(int index, const char *expected)
 	return FALSE;
 }
 
-static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen)
+static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen, BOOL links)
 {
 	int controls[GE_COUNT][2];
+	if (!links)
+	{
+		BPTR library = Lock("LIBS:openurl.library", SHARED_LOCK);
+		if (library)
+		{
+			UnLock(library);
+			puts("FAIL: LIBS:openurl.library is present in the no-OpenURL scenario");
+			return FALSE;
+		}
+	}
 	if (!expectTitle(screen, "GameLaunch"))
 		return FALSE;
 	Delay(30);
@@ -601,24 +611,36 @@ static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen)
 			return FALSE;
 		}
 	int buttons[3][2];
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; links && i < 3; i++)
 		if (fscanf(file, "%d %d", &buttons[i][0], &buttons[i][1]) != 2)
 		{
 			puts("FAIL: OpenURL link buttons were unavailable");
 			fclose(file);
 			return FALSE;
 		}
+	/* Without OpenURL the observer records no link buttons after the five fields. */
+	int next;
+	while ((next = fgetc(file)) == '\n' || next == ' ')
+		;
+	BOOL extra = next != EOF;
 	fclose(file);
+	if (extra)
+	{
+		puts(links ? "FAIL: Information recorded more than three link buttons" :
+			"FAIL: Information showed link buttons without OpenURL");
+		return FALSE;
+	}
 	puts("PASS: Information displayed the expected five read-only fields");
 	const char *urls[] = {
 		"https://www.lemonamiga.com/games/details.php?id=101",
 		"https://amiga.abime.net/games/view/game/id/202",
 		"https://www.pouet.net/prod.php?which=303"
 	};
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; links && i < 3; i++)
 		if (!click(io, screen, buttons[i][0], buttons[i][1]) || !waitForOpenURL(i, urls[i]))
 			return FALSE;
-	puts("PASS: the local OpenURL receiver observed all three information links");
+	puts(links ? "PASS: the local OpenURL receiver observed all three information links" :
+		"PASS: Information omitted all three link buttons without OpenURL");
 	/* The parent is reactivated after the dialog closes. Quit only once it accepts input, then
 	 * confirm that the app exited. */
 	struct WindowState main;

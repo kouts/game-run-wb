@@ -110,6 +110,14 @@ class GuestToolTests(unittest.TestCase):
         work = self.prepare('--native', '--packaged')
         self.assertEqual(self.read(work, 'C/LhA'), b'guest-tools C/LhA')
 
+    def test_68000_information_removes_openurl_from_the_disposable_disk(self):
+        digest = self.baseline('Libs/openurl.library')
+        (self.root / 'baseline.uae').write_text(CONFIG + 'cpu_model=68000\n', encoding='cp1252')
+        work = self.prepare('--native', '--native-baseline', str(self.root), '--workflow', 'game-information')
+        self.assertFalse(smoke.disk_has(work / 'test.hdf', 'Libs/openurl.library'))
+        self.assertEqual((work / 'shared/guest-tools.txt').read_text(), 'Libs/openurl.library absent\n')
+        self.assertEqual(hashlib.sha256((self.root / 'baseline.hdf').read_bytes()).digest(), digest)
+
     def test_missing_tools_fail_before_boot(self):
         self.baseline()
         for argv, missing in ((('--native', '--packaged'), 'C/LhA'),

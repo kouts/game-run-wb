@@ -157,6 +157,16 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual(plan.options.baseline, self.work)
                 self.assertEqual(plan.options.native_profile_sha256, hashlib.sha256(contents).hexdigest())
 
+    def test_game_information_drops_openurl_only_on_68000(self):
+        profile = self.work / 'baseline.uae'
+        for cpu, mode in (('68000', ('game-information', 'no-openurl')), ('68020', ('game-information',))):
+            with self.subTest(cpu=cpu):
+                profile.write_text(f'cpu_model={cpu}\n')
+                plan, = self.plans('--native', '--native-baseline', str(self.work), '--workflow', 'game-information')
+                self.assertEqual(plan.driver, ('native-input', *mode))
+                self.assertEqual(smoke.guest_tools(plan.options),
+                                 [] if cpu == '68000' else [('Libs/openurl.library', '--workflow game-information')])
+
     def test_native_baseline_rejects_unknown_or_ambiguous_cpu(self):
         profile = self.work / 'baseline.uae'
         for contents in ('cpu_model=68030\n', 'cpu_model=68000\ncpu_model=68020\n', ''):

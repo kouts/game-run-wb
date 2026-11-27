@@ -73,6 +73,8 @@ def plan_guest(options, **overrides):
         if getattr(args, 'storage', None) and args.workflow in (
                 'game-edit', 'edit-reopen', 'real-repositories', 'skipped-rows', 'rejected-snapshot'):
             mode += (args.storage[0],)
+        if args.workflow == 'game-information' and getattr(args, 'native_cpu', None) == '68000':
+            mode += ('no-openurl',)
         if args.workflow == 'skipped-rows' and args.save_stats_on_exit:
             mode += ('save-on-exit',)
     elif args.packaged:

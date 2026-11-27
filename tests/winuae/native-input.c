@@ -1996,7 +1996,7 @@ int main(int argc, char **argv)
 		else if (skipped)
 			passed = exerciseSkippedRows(io, screen, smokeLibrary, saveOnExit);
 		else if (!strcmp(mode, "game-information"))
-			passed = exerciseGameInformation(io, screen);
+			passed = exerciseGameInformation(io, screen, !(argc == 3 && !strcmp(argv[2], "no-openurl")));
 		else if (!strcmp(mode, "real-icon"))
 			passed = exerciseRealIcon(io, screen);
 		else if (!strcmp(mode, "real-whdload"))

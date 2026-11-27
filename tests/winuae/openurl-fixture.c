@@ -87,11 +87,17 @@ static int configureCapture(void)
 	int status = 10;
 
 	if (!base)
+	{
+		puts("FAIL: SETUP could not open openurl.library 7 or later");
 		return 10;
+	}
 
 	prefs = getInUsePrefs(base);
 	if (!prefs || prefs->version != OPENURL_PREFS_VERSION)
+	{
+		puts("FAIL: SETUP could not read version 4 in-use OpenURL preferences");
 		goto done;
+	}
 
 	for (node = prefs->browserList.mlh_Head; node && node->mln_Succ; node = node->mln_Succ)
 	{
@@ -110,7 +116,10 @@ static int configureCapture(void)
 			browser->flags |= OPENURL_UNF_DISABLED;
 	}
 	if (first)
+	{
+		puts("FAIL: SETUP found no OpenURL browser entry to redirect");
 		goto done;
+	}
 
 	/* Save only to ENV:; the runner's guest disk is disposable. */
 	{
@@ -118,13 +127,18 @@ static int configureCapture(void)
 		result = setPrefsA(base, prefs, tags);
 	}
 	if (!result)
+	{
+		puts("FAIL: SETUP could not apply the OpenURL capture preferences");
 		goto done;
+	}
 
 	check = getInUsePrefs(base);
 	if (check)
 	{
 		if (verifyCapturePrefs(check))
 			status = 0;
+		else
+			puts("FAIL: SETUP read back preferences without exactly one capture browser");
 		struct TagItem tags[] = { { TAG_DONE, 0 } };
 		freePrefsA(base, check, tags);
 	}

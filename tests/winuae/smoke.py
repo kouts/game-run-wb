@@ -39,6 +39,7 @@ RUN_RETENTION_LIMIT = 5
 GUEST_TOOLS = Path(os.environ.get('GAMELAUNCH_GUEST_TOOLS', BASE / 'guest-tools')).expanduser()
 EXE = os.environ.get('GAMELAUNCH_WINUAE_EXE', r'C:\Program Files\WinUAE\winuae64.exe')
 VBCC = ROOT / 'scripts/run-vbcc.sh'
+OPENURL_LIBRARY = 'Libs/openurl.library'
 CORE_CHECKS = ('window', 'close', 'keyboard', 'hidden')
 PACKAGE_DRAWER = 'GameLaunch'
 PREFERENCES_FILE = 'gamelaunch.prefs'
@@ -874,6 +875,11 @@ def disk_has(disk, path):
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env).returncode == 0
 
 
+def openurl_absent(args):
+    """The staged OpenURL 7.18 OS3 build requires a 68020. The 68000 cell covers the no-OpenURL product path."""
+    return args.workflow == 'game-information' and getattr(args, 'native_cpu', None) == '68000'
+
+
 def guest_tools(args):
     """Return the (path, purpose) tools a guest needs, staged from GUEST_TOOLS or kept from the baseline."""
     tools = []
@@ -881,7 +887,7 @@ def guest_tools(args):
         tools.append(('C/LhA', '--packaged'))
     if args.workflow == 'real-whdload':
         tools.append(('C/WHDLoad', '--workflow real-whdload'))
-    if args.workflow == 'game-information':
+    if args.workflow == 'game-information' and not openurl_absent(args):
         tools.append(('Libs/openurl.library', '--workflow game-information'))
     return tools
 
@@ -903,6 +909,10 @@ def stage_guest_tools(disk, shared, args):
             replace = ('delete', path, '+') if disk_has(disk, path) else ()
             disk_tool(disk, *replace, 'write', str(source), path)
             staged.append(f'{path} {hashlib.sha256(source.read_bytes()).hexdigest()}')
+    if openurl_absent(args):
+        if disk_has(disk, OPENURL_LIBRARY):
+            disk_tool(disk, 'delete', OPENURL_LIBRARY)
+        staged.append(f'{OPENURL_LIBRARY} absent')
     if staged:
         (shared / 'guest-tools.txt').write_text('\n'.join(staged) + '\n', encoding='ascii')
         print('Staged guest tools:\n  ' + '\n  '.join(staged), flush=True)
@@ -1901,9 +1911,10 @@ def stage_test(shared, plan):
             (edits / 'focus.slave').touch()
             (edits / METADATA_FILE).write_text(
                 'by=Fixture Publisher\nlemon=101\nhol=202\npouet=303\n', encoding='ascii')
-            build_probe(shared, 'openurl-fixture')
-            setup = ('GameLaunchTest:openurl-fixture SETUP\n'
-                     'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n')
+            if not openurl_absent(args):
+                build_probe(shared, 'openurl-fixture')
+                setup = ('GameLaunchTest:openurl-fixture SETUP >GameLaunchTest:openurl-setup.log\n'
+                         'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n')
         if args.workflow == 'hidden-genres':
             shutil.copyfile(TESTS / 'fixtures/genre-names.txt', shared / 'genres')
             edits = shared / 'edits'
