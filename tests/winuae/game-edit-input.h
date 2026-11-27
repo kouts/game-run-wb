@@ -619,8 +619,13 @@ static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen)
 		if (!click(io, screen, buttons[i][0], buttons[i][1]) || !waitForOpenURL(i, urls[i]))
 			return FALSE;
 	puts("PASS: the local OpenURL receiver observed all three information links");
+	/* The parent is reactivated after the dialog closes. Quit only once it accepts input, then
+	 * confirm that the app exited. */
+	struct WindowState main;
 	return clickGameEditControl(io, screen, controls, GE_CANCEL) &&
-		waitForGameEditClose(screen, editInfoTitle) && pressMenuKey(io, 0x10);
+		waitForGameEditClose(screen, editInfoTitle) &&
+		waitForGameEditMain(screen, &main, "GameLaunch - alpha") && pressMenuKey(io, 0x10) &&
+		waitForGameEditClose(screen, NULL);
 }
 
 static BOOL checkRealIconEditor(BOOL edited)
