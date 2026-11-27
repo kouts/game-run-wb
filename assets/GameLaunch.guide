@@ -227,7 +227,7 @@ The Use the title from metadata when available setting is saved in gamelaunch.pr
 
 @NODE "CREDITS" "Credits and license"
 @{lindent 3}
-GameLaunch is by Giannis Koutsaftakis. GameLaunch v1.0.0 (26 November 2026) incorporates and modifies code from iGame v2.6.1 by Emmanuel Vasilakis, Walkero and contributors. The source retains the original copyright notices and translator credits.
+GameLaunch is by Giannis Koutsaftakis. It began as a fork of iGame v2.6.1 by Emmanuel Vasilakis, Walkero and contributors. GameLaunch preserves the original copyright notices and translator credits.
 
 Copyright 2005-2025 Emmanuel Vasilakis and contributors.
 Copyright 2026 Giannis Koutsaftakis and contributors.

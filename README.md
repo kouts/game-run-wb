@@ -68,10 +68,9 @@ it off, clear it in **Settings > GameLaunch Settings...** and choose **Save**.
 
 ## Credits and license
 
-GameLaunch is by Giannis Koutsaftakis. GameLaunch v1.0.0 (26 November 2026)
-incorporates and modifies code from iGame v2.6.1 by Emmanuel Vasilakis,
-Walkero and contributors. The source retains the original copyright
-notices. The packaged guide records the iGame contributor and historical
+GameLaunch is by Giannis Koutsaftakis. It began as a fork of iGame v2.6.1
+by Emmanuel Vasilakis, Walkero and contributors. GameLaunch preserves the
+original copyright notices and translator credits. The packaged guide records the iGame contributor and historical
 translation credits alongside the credits for the six GameLaunch drafts.
 The archive includes [HISTORICAL-NOTICES](HISTORICAL-NOTICES) for retired
 source files. See the [catalog documentation](assets/catalogs/independent/README.md)
