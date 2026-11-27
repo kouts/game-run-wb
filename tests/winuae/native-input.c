@@ -626,7 +626,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 		return FALSE;
 	if (timed)
 	{
-		enum { KEY_LAUNCH_UP = 0x4c };
+		enum { KEY_LAUNCH_UP = 0x4c, KEY_LAUNCH_DOWN = 0x4d };
 		BOOL real = !strcmp(mode, "native-launch-real");
 		const char *target = real ? realLaunchWindowTitle : "GameLaunch - Launch Fixture";
 		static const char padding[] = "GameLaunch - Padding Game ";
@@ -651,8 +651,9 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 				}
 				else if (!strcmp(main.title, "GameLaunch"))
 				{
-					/* Space the readiness clicks apart so they cannot double-click. */
-					if (!click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)))
+					/* Timed binaries can lack a layout observer. Start from the first row by keyboard. */
+					if (!press(io, IECLASS_RAWKEY, KEY_LAUNCH_DOWN, FALSE) ||
+					    !press(io, IECLASS_RAWKEY, KEY_LAUNCH_DOWN, TRUE))
 						return FALSE;
 				}
 				else
@@ -665,7 +666,9 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 		}
 		if (!selected)
 		{
-			puts("FAIL: the first visible launch row could not be selected");
+			printf("FAIL: the first visible launch row could not be selected "
+			       "(title '%s', active %d, requester %d, raw key input %d)\n", main.title,
+			       main.active, main.requesting, (main.inputEvents & IDCMP_RAWKEY) != 0);
 			return FALSE;
 		}
 		Delay(5);
