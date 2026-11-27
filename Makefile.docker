@@ -8,7 +8,7 @@ VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE) -DSOURCE_REVISION=$(SOURCE_REVISION)
 .PHONY: all GameLaunch.native release-native FORCE
 all: GameLaunch.native build/GameLaunch.000
 
-native_modules = GameLaunchNative slavesList genresList chipsetList sessionChoices strfuncs repository savedListFile gameLaunch \
+native_modules = GameLaunchNative slavesList libraryCsv genresList chipsetList sessionChoices strfuncs repository savedListFile gameLaunch \
 	nativeSettings nativeSettingsDialog nativeRepositories repositoryDraft nativeGameEdit nativePreview \
 	nativeListView gameList textSearch fileReplacement fileReplacementDos gameMetadata
 native_cpus = 68020 68000
@@ -55,13 +55,14 @@ $(eval $(call native_variant,GameLaunch.000,68000))
 $(call native_objects,GameLaunchNative.o): private VERSION_FLAGS = $(VERS_FLAGS) -DGAMELAUNCH_TARGET_CPU=$(notdir $(@D))
 $(call native_objects,GameLaunchNative.o): build/.vbcc-date build/GameLaunch_strings.h src/GameLaunchExtern.h src/slavesList.h src/genresList.h src/chipsetList.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
 	src/nativeSettings.h src/nativeRepositories.h src/repositoryDraft.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h
-$(call native_objects,slavesList.o): src/GameLaunchExtern.h src/slavesList.h src/strfuncs.h
+$(call native_objects,slavesList.o): src/GameLaunchExtern.h src/slavesList.h
+$(call native_objects,libraryCsv.o): src/GameLaunchExtern.h src/libraryCodec.h src/slavesList.h src/strfuncs.h
 $(call native_objects,genresList.o): src/GameLaunchExtern.h src/genresList.h src/strfuncs.h
 $(call native_objects,chipsetList.o): src/GameLaunchExtern.h src/chipsetList.h src/strfuncs.h
 $(call native_objects,sessionChoices.o): src/sessionChoices.h src/GameLaunchExtern.h src/chipsetList.h src/genresList.h src/slavesList.h
 $(call native_objects,strfuncs.o): build/GameLaunch_strings.h src/GameLaunchExtern.h src/strfuncs.h
 $(call native_objects,repository.o): src/repository.h src/gameMetadata.h src/nativeSettings.h src/GameLaunchExtern.h src/slavesList.h src/strfuncs.h
-$(call native_objects,savedListFile.o): src/fileReplacement.h src/savedListFile.c src/savedListFile.h src/GameLaunchExtern.h src/slavesList.h
+$(call native_objects,savedListFile.o): src/fileReplacement.h src/savedListFile.c src/savedListFile.h src/GameLaunchExtern.h src/libraryCodec.h
 $(call native_objects,gameLaunch.o): src/gameLaunch.c src/gameLaunch.h src/GameLaunchExtern.h src/repository.h src/nativeSettings.h src/strfuncs.h
 $(call native_objects,nativeSettings.o): src/nativeSettings.h src/fileReplacement.h
 $(call native_objects,nativeSettingsDialog.o): src/nativeSettings.h build/GameLaunch_strings.h src/strfuncs.h

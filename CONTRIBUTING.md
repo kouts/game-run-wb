@@ -227,6 +227,13 @@ file identity to distinguish the replacement from the starting CSV. Pass
 known-good bytes, including titles and metadata. Choose a reference
 produced with the same preferences and starting data.
 
+Build the host record tool with
+`python3 scripts/host-tests.py build-record-tool --output build/library-records`.
+Add `--record-tool build/library-records --same-records baseline candidate`
+to compare all normalized fields in stored order. The tool also accepts
+`dump INPUT` and `encode INPUT OUTPUT` for fixture checks. Keep `--same-csv`
+when both arms must produce identical CSV bytes.
+
 Extended memory sampling begins before shortcut submission and continues
 during the wait for native dispatch. The report includes the sample count
 and each checkpoint's E-clock, signed offset from its timing marker, free

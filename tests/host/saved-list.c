@@ -6,6 +6,7 @@
 
 #include <exec/types.h>
 #include "GameLaunchExtern.h"
+#include "libraryCodec.h"
 #include "slavesList.h"
 #include "strfuncs.h"
 
@@ -24,7 +25,7 @@ static void checkRecordParsing(void)
 	assert(fputs("\n2;Minimal Title;Strategy;Games:B/B.slave;0;3;0;1;0", file) != EOF);
 	rewind(file);
 	BOOL skippedRows = FALSE;
-	assert(slavesListReadCSV(file, &skippedRows) == 0);
+	assert(readLibraryRecords(file, &skippedRows) == 0);
 	assert(skippedRows);
 	assert(fclose(file) == 0);
 
@@ -66,12 +67,12 @@ static void checkRoundTrip(void)
 	slavesListAddTail(node);
 	FILE *file = tmpfile();
 	assert(file);
-	assert(slavesListWriteCSV(file));
+	assert(writeLibraryRecords(file));
 	assert(ftell(file) == 667);
 	emptySlavesList();
 	rewind(file);
 	BOOL skippedRows = FALSE;
-	assert(slavesListReadCSV(file, &skippedRows) == 0);
+	assert(readLibraryRecords(file, &skippedRows) == 0);
 	assert(!skippedRows);
 	assert(fclose(file) == 0);
 

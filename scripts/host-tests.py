@@ -15,13 +15,15 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 UNITY = 'tests/host/fetch-unity.py'
 SCAN_BASELINE = ROOT / 'tests/host/scan-csv-sha256.json'
+SCAN_RECORD_BASELINE = ROOT / 'tests/host/scan-record-sha256.json'
 SAVED_LIST_FIXTURE_SHA256 = 'ed0b165636f0b7c0610ff317b36861cea5777181df6e6abddc58e5338082c310'
 SUITES = {
-    'saved-list': ('src/slavesList.c', 'tests/host/string-stubs.c', 'tests/host/saved-list.c'),
-    'saved-list-file': ('src/savedListFile.c', 'src/slavesList.c', 'src/fileReplacement.c',
+    'saved-list': ('src/slavesList.c', 'src/libraryCsv.c', 'tests/host/string-stubs.c', 'tests/host/saved-list.c'),
+    'saved-list-file': ('src/savedListFile.c', 'src/slavesList.c', 'src/libraryCsv.c', 'src/fileReplacement.c',
                         'src/fileReplacementDos.c', 'tests/host/string-stubs.c',
                         'tests/host/saved-list-file.c'),
-    'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/slavesList.c', 'src/textSearch.c',
+    'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/slavesList.c',
+                   'src/libraryCsv.c', 'src/textSearch.c',
                    'src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/string-stubs.c',
                    'tests/host/repository.c', 'tests/host/scan-scale.c'),
     'repository-draft': ('src/repositoryDraft.c', 'src/fileReplacement.c', 'src/fileReplacementDos.c',
@@ -65,6 +67,14 @@ def recipe(name):
     return command, sources
 
 
+def build_record_tool(binary):
+    sources = ('src/slavesList.c', 'src/libraryCsv.c', 'tests/host/string-stubs.c',
+               'tests/host/library-records.c')
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([*env_words('CC', 'cc'), *FLAGS, *env_words('CFLAGS'), *sources,
+                    *env_words('LDFLAGS'), '-o', str(binary.resolve())], cwd=ROOT, check=True)
+
+
 def verify_scan_snapshots(work, extended):
     expected = json.loads(SCAN_BASELINE.read_text(encoding='utf-8'))
     if not extended:
@@ -84,6 +94,31 @@ def verify_scan_snapshots(work, extended):
     print(f'PASS: {len(expected)} scan CSV snapshots match the baseline')
 
 
+def verify_scan_records(work):
+    expected = json.loads(SCAN_RECORD_BASELINE.read_text(encoding='utf-8'))
+    tool = work / 'library-records'
+    build_record_tool(tool)
+    snapshots = sorted(work.glob('*.csv'))
+    for path in snapshots:
+        records = subprocess.check_output([str(tool), 'dump', str(path)])
+        digest = hashlib.sha256(records).hexdigest()
+        if digest != expected.get(path.stem):
+            raise SystemExit(f'{path.name} decoded records changed: expected SHA-256 '
+                             f'{expected.get(path.stem)}, got {digest}')
+    print(f'PASS: {len(snapshots)} decoded scan record sets match the baseline')
+
+    fixture = b'-2147483648;"Title\\; ""quote""";"";"BENCH:Games/Demo\xe9.slave";1;2147483647;0;1;1;"\t";0;2;"ECS";\n'
+    expected_dump = (b'-2147483648\tTitle\\x5c; ""quote""\tUnknown\tBENCH:Games/Demo\\xe9.slave'
+                     b'\t1\t2147483647\t0\t1\t1\t\\x09\t0\t2\tECS\ncount\t1\n')
+    source = work / 'record-tool-input'
+    output = work / 'record-tool-output'
+    source.write_bytes(fixture)
+    subprocess.run([str(tool), 'encode', str(source), str(output)], check=True)
+    for path in (source, output):
+        if subprocess.check_output([str(tool), 'dump', str(path)]) != expected_dump:
+            raise SystemExit(f'{path.name} does not preserve the canonical field and escape order')
+
+
 def run_suite(name, scan_scale=False):
     command, sources = recipe(name)
     with tempfile.TemporaryDirectory(prefix=f'gamelaunch-{name}-') as directory:
@@ -98,6 +133,7 @@ def run_suite(name, scan_scale=False):
         subprocess.run([str(binary), *arguments], cwd=work, check=True)
         if name == 'repository':
             verify_scan_snapshots(work, scan_scale)
+            verify_scan_records(work)
         if name == 'saved-list-file':
             digest = hashlib.sha256((work / 'oracle.csv').read_bytes()).hexdigest()
             if digest != SAVED_LIST_FIXTURE_SHA256:
@@ -155,11 +191,18 @@ def compile_database(include_native):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=(*SUITES, 'compdb', 'native-headers', 'scan-scale'),
+    parser.add_argument('operation', choices=(*SUITES, 'compdb', 'native-headers', 'scan-scale', 'build-record-tool'),
                         help='scan-scale runs the repository fixtures up to 5,000 slaves')
     parser.add_argument('--native', action='store_true', help='index all application sources with the native NDK')
+    parser.add_argument('--output', type=Path, help='output executable for build-record-tool')
     args = parser.parse_args()
-    if args.operation == 'compdb':
+    if args.operation == 'build-record-tool':
+        if args.output is None:
+            parser.error('build-record-tool requires --output')
+        build_record_tool(args.output)
+    elif args.output is not None:
+        parser.error('--output is only supported by build-record-tool')
+    elif args.operation == 'compdb':
         compile_database(args.native)
     elif args.operation == 'native-headers':
         prepare_native_headers()

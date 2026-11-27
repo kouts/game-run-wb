@@ -23,10 +23,6 @@
 #ifndef _SLAVES_LIST_H
 #define _SLAVES_LIST_H
 
-#include <stdio.h>
-
-int slavesListReadCSV(FILE *, BOOL *);
-BOOL slavesListWriteCSV(FILE *);
 void slavesListAddTail(slavesList *);
 slavesList *slavesListSearchByPath(char *, unsigned int);
 void slavesListCountInstancesByTitle(slavesList *);

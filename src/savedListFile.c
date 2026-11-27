@@ -8,7 +8,7 @@
 #include "fileReplacement.h"
 #include "GameLaunchExtern.h"
 #include "savedListFile.h"
-#include "slavesList.h"
+#include "libraryCodec.h"
 
 struct UpdateDrawer
 {
@@ -88,7 +88,7 @@ enum SavedListLoadResult loadSavedList(struct SavedListSession *session)
 	{
 		/* The stream owns the optional buffer and falls back to its default. */
 		(void)setvbuf(file, NULL, _IOFBF, SAVED_LIST_BUFFER_SIZE);
-		int error = slavesListReadCSV(file, &skippedRows);
+		int error = readLibraryRecords(file, &skippedRows);
 		fclose(file);
 		if (error)
 			return error == ENOMEM ? SAVED_LIST_NO_MEMORY : SAVED_LIST_READ_FAILED;
@@ -103,7 +103,7 @@ enum SavedListLoadResult loadSavedList(struct SavedListSession *session)
 static BOOL writeList(FILE *file, const void *unused)
 {
 	(void)setvbuf(file, NULL, _IOFBF, SAVED_LIST_BUFFER_SIZE);
-	return slavesListWriteCSV(file);
+	return writeLibraryRecords(file);
 }
 
 static BOOL replaceSavedList(void)

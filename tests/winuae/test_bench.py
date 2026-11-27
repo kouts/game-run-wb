@@ -340,6 +340,30 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'memory low-water'):
             scan_marker(marker + 'SCAN_MEMORY 90 0 55 0 5')
 
+    def test_resume_retains_the_selected_record_comparison(self):
+        builds = {'pinned': 'old-binary', 'candidate': 'new-binary', 'third': 'other'}
+        inputs = {'same_csv': None, 'same_records': ['pinned', 'candidate'],
+                  'record_tool_sha256': 'decoder'}
+        report = dict(inputs, build_order=list(builds), build_sha256=builds, samples=[
+            {'repetition': 1, 'build': 'pinned', 'binary_sha256': builds['pinned'],
+             'records_sha256': 'records'},
+            {'repetition': 1, 'build': 'candidate', 'binary_sha256': builds['candidate'],
+             'records_sha256': 'records'},
+        ])
+        self.assertEqual(completed_samples(report, inputs, builds, 1),
+                         {(1, 'pinned'), (1, 'candidate')})
+        for changed in (None, ['pinned', 'third']):
+            with self.assertRaisesRegex(ValueError, 'different same_records'):
+                completed_samples(report, dict(inputs, same_records=changed), builds, 1)
+        with self.assertRaisesRegex(ValueError, 'different record_tool_sha256'):
+            completed_samples(report, dict(inputs, record_tool_sha256='other'), builds, 1)
+        report['samples'][1]['records_sha256'] = 'different-records'
+        with self.assertRaisesRegex(ValueError, 'different or missing records_sha256'):
+            completed_samples(report, inputs, builds, 1)
+        del report['samples'][1]['records_sha256']
+        with self.assertRaisesRegex(ValueError, 'different or missing records_sha256'):
+            completed_samples(report, inputs, builds, 1)
+
     def test_resume_reuses_only_samples_from_matching_images_and_binaries(self):
         inputs = {'image_sha256': 'original-image', 'guest_scripts_sha256': 'original-scripts'}
         builds = {'baseline': 'original-binary', 'candidate': 'new-binary'}

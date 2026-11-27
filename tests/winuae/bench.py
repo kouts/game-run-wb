@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 from statistics import median
 import sys
 import tempfile
@@ -505,6 +506,11 @@ def read_scan_sample(shared, machine, expected_paths, *, ready, rescan, sample_m
     return sample
 
 
+def record_digest(tool, saved):
+    records = subprocess.check_output([str(tool.resolve()), 'dump', str(saved.resolve())])
+    return hashlib.sha256(records).hexdigest()
+
+
 def run_guest(args, template, driver, binary, expected_paths, destination, preferences, scripts,
               fixture_digest, expected_csv_digest, limits, *, image_digest):
     shared = destination / 'control'
@@ -527,6 +533,8 @@ def run_guest(args, template, driver, binary, expected_paths, destination, prefe
     sample = read_scan_sample(shared, args.machine, expected_paths, ready=args.ready,
                               rescan=args.rescan_fixture is not None, sample_memory=not args.no_memory_sampling,
                               limits=limits, expected_csv_digest=expected_csv_digest)
+    if args.record_tool:
+        sample['records_sha256'] = record_digest(args.record_tool, shared / 'saved.csv')
     sample['binary_sha256'] = sha256(binary)
     sample['versions'] = (shared / 'versions.txt').read_text(encoding='latin-1').strip()
     return sample
@@ -553,6 +561,14 @@ def guest_scripts_hash(guest_scripts=GUEST_SCRIPTS):
     return digest.hexdigest()
 
 
+def check_compared_samples(samples, pair, field):
+    if pair is None:
+        return
+    hashes = {sample.get(field) for sample in samples if sample['build'] in pair}
+    if len(hashes) > 1 or None in hashes:
+        raise ValueError(f'{pair[0]} and {pair[1]} have different or missing {field}')
+
+
 def completed_samples(report, inputs, builds, repetitions):
     for key, value in inputs.items():
         if report.get(key) != value:
@@ -573,6 +589,8 @@ def completed_samples(report, inputs, builds, repetitions):
         if key in completed or not 1 <= repetition <= repetitions:
             raise ValueError(f'Unexpected completed sample {key}')
         completed.add(key)
+    check_compared_samples(report['samples'], inputs.get('same_csv'), 'csv_sha256')
+    check_compared_samples(report['samples'], inputs.get('same_records'), 'records_sha256')
     return completed
 
 
@@ -613,6 +631,9 @@ def main():
                         help='apply smart spaces to directory titles during scans')
     parser.add_argument('--same-csv', nargs=2, metavar=('BASELINE', 'CANDIDATE'),
                         help='require byte-identical CSVs between two named builds')
+    parser.add_argument('--same-records', nargs=2, metavar=('BASELINE', 'CANDIDATE'),
+                        help='require identical decoded records between two named builds')
+    parser.add_argument('--record-tool', type=Path, help='host library-records executable')
     parser.add_argument('--resume', type=Path, metavar='RUN_DIRECTORY',
                         help='reuse completed samples and the original driver in this directory')
     parser.add_argument('--repeat', type=int, default=5)
@@ -624,8 +645,11 @@ def main():
     builds = dict(args.build)
     if len(builds) != len(args.build) or args.repeat < 1 or args.timeout < 1:
         parser.error('Use distinct build names, a positive repeat count, and a positive timeout')
-    if args.same_csv and (len(set(args.same_csv)) != 2 or not set(args.same_csv) <= builds.keys()):
-        parser.error('--same-csv needs two distinct build names from --build')
+    for option, names in (('--same-csv', args.same_csv), ('--same-records', args.same_records)):
+        if names and (len(set(names)) != 2 or not set(names) <= builds.keys()):
+            parser.error(f'{option} needs two distinct build names from --build')
+    if bool(args.same_records) != bool(args.record_tool):
+        parser.error('--same-records and --record-tool must be used together')
     if not set(args.probe) <= builds.keys():
         parser.error('--probe needs a build name from --build')
     template = args.profile.read_bytes().decode('cp1252')
@@ -658,6 +682,8 @@ def main():
         'preferences': preferences.splitlines(), 'rows': len(expected),
         'guest_scripts_sha256': guest_scripts_hash(scripts), 'machine': machine_record(template, args.machine),
         'image_copy_verified': True, 'scan_memory_schema': 4 if args.ready else 1,
+        'same_csv': args.same_csv, 'same_records': args.same_records,
+        'record_tool_sha256': sha256(args.record_tool) if args.record_tool else None,
     }
     if expected_csv_digest is not None:
         inputs['expected_csv_sha256'] = expected_csv_digest
@@ -730,10 +756,8 @@ def main():
                 print(f'{name} sample {repetition + 1} {sample["seconds"]:.3f}s', flush=True)
         if sha256(args.image) != image_digest:
             raise RuntimeError('The source IDE image changed during the benchmark')
-        if args.same_csv:
-            hashes = {sample['csv_sha256'] for sample in report['samples'] if sample['build'] in args.same_csv}
-            if len(hashes) != 1:
-                raise RuntimeError(f'{args.same_csv[0]} and {args.same_csv[1]} saved different CSVs')
+        check_compared_samples(report['samples'], args.same_csv, 'csv_sha256')
+        check_compared_samples(report['samples'], args.same_records, 'records_sha256')
         report['summary'] = {}
         for name in builds:
             samples = [sample for sample in report['samples'] if sample['build'] == name]

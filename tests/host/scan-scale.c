@@ -7,6 +7,7 @@
 
 #include <proto/dos.h>
 #include "repository.h"
+#include "libraryCodec.h"
 #include "slavesList.h"
 
 static struct {
@@ -106,7 +107,7 @@ static void snapshot(const char *name, unsigned int entries)
 	snprintf(path, sizeof(path), "%s-%u.csv", name, entries);
 	FILE *file = fopen(path, "wb");
 	assert(file);
-	assert(slavesListWriteCSV(file));
+	assert(writeLibraryRecords(file));
 	assert(fclose(file) == 0);
 }
 
@@ -134,7 +135,7 @@ static void checkScanCSV(FILE *expected)
 	FILE *actual = tmpfile();
 	assert(actual);
 	rewind(expected);
-	assert(slavesListWriteCSV(actual));
+	assert(writeLibraryRecords(actual));
 	rewind(actual);
 	int byte;
 	do
@@ -264,7 +265,7 @@ static void loadRescanInput(const char *root, unsigned int entries)
 	assert(fclose(initial) == 0);
 	rewind(input);
 	BOOL skipped = FALSE;
-	assert(slavesListReadCSV(input, &skipped) == 0 && !skipped);
+	assert(readLibraryRecords(input, &skipped) == 0 && !skipped);
 	assert(fclose(input) == 0);
 }
 
@@ -285,7 +286,7 @@ static void loadSavedRow(const char *row)
 	assert(fputs(row, input) >= 0);
 	rewind(input);
 	BOOL skipped = FALSE;
-	assert(slavesListReadCSV(input, &skipped) == 0 && !skipped);
+	assert(readLibraryRecords(input, &skipped) == 0 && !skipped);
 	assert(fclose(input) == 0);
 }
 
@@ -449,7 +450,7 @@ static void checkRequiredAllocationRecovery(void)
 	gamelaunch_settings settings = initial;
 	assert(scan("Recovery", &settings, "allocation-reference", 3, REPOSITORY_SAVE_REQUEST) == 0);
 	FILE *expected = tmpfile();
-	assert(expected && slavesListWriteCSV(expected));
+	assert(expected && writeLibraryRecords(expected));
 	emptySlavesList();
 
 	const struct {
