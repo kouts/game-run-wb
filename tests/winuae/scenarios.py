@@ -30,6 +30,7 @@ class BuildInput:
     frontend: str
     target: str = ''
     archive: Path | None = None
+    binary: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -52,7 +53,9 @@ def plan_guest(options, **overrides):
 
     if args.launch:
         mode = ('packaged-launch' if args.packaged else 'native-launch', args.launch)
-        if args.workbench_start:
+        if args.time_launch:
+            mode += ('timed',)
+        elif args.workbench_start:
             mode += ('workbench-start',)
     elif args.workflow:
         mode = (args.workflow,)
@@ -68,6 +71,8 @@ def plan_guest(options, **overrides):
 
     build = BuildInput('native', 'release-native' if args.packaged else 'GameLaunch.native',
                        args.archive if args.packaged else None)
+    if args.time_launch:
+        build = BuildInput('native', binary=args.launch_binary)
     name = args.workflow or args.launch or (mode[0] if mode else 'window')
     if args.fixture is None or name in FIXTURES:
         fixture_name = FIXTURES.get(name, 'native')

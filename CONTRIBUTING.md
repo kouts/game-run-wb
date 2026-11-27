@@ -248,6 +248,80 @@ CSV I/O, and startup time.
 The native game record also shrank from 664 to 596 bytes on both CPU
 builds, with the CSV format unchanged.
 
+## Launch latency benchmarks
+
+`smoke.py --native --launch whdload --time-launch` runs the WHDLoad
+fixture through the native UI on a disposable IDE image. The timed workload
+is `synthetic-whdload-padded-v1`, with two launch fixture rows and either
+201 or 2,998 generated padding rows. The real 203-game HDF supplies the disk
+environment. GameLaunch loads the staged CSV from `SYS:LaunchBench`. The
+runner disables host drive mapping and rejects external media in the profile.
+The driver confirms selection in the native window and
+reads the guest E-clock just before injecting Return. The fixture reads
+the same clock at the start of `main`, before parsing arguments or reading
+the saved list. The interval includes input delivery, GameLaunch's dispatch
+and the fixture's executable startup. In save-before-launch mode it also
+includes the IDE save.
+
+Build the pinned Stage 2 reference executables with the same toolchain as
+the current checkout. For a candidate, use the matching executable from
+`make build` in the candidate checkout.
+
+```sh
+mkdir -p build
+launch_reference=$(mktemp -d "$PWD/build/launch-reference.XXXXXX")
+launch_revision=9db489299b4b826183deb9ec69f00da1d54a6a81
+git archive "$launch_revision" | tar -x -C "$launch_reference"
+SOURCE_REVISION="$launch_revision" ./scripts/run-vbcc.sh "$launch_reference" make -f Makefile.docker all
+```
+
+Run the same workload on both trusted local [IDE benchmark profiles](#scan-benchmarks).
+Set `a600_profile` to the local validated A600 2 MiB Chip, 4 MiB Fast
+template. Use the same source image for both profiles. The timed runner
+rejects host execution hooks and disables host drive mapping and native SCSI
+passthrough while retaining onboard IDE.
+
+```sh
+. ~/.config/gamelaunch/winuae.env
+fixture="$GAMELAUNCH_WINUAE_BASE/demo-fixture"
+a600_profile=/path/to/a600-68000.47.111.template.uae
+
+python3 tests/winuae/smoke.py --native --launch whdload --time-launch \
+  --launch-machine a1200-68020 --launch-profile "$fixture/bench.uae" \
+  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference/build/GameLaunch" \
+  --launch-rows 203
+
+python3 tests/winuae/smoke.py --native --launch whdload --time-launch \
+  --launch-machine a600-68000 --launch-profile "$a600_profile" \
+  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference/build/GameLaunch.000" \
+  --launch-rows 203
+```
+
+Run each command with and without `--save-stats-on-exit`, then repeat with
+`--launch-rows 3000` wherever it fits. The host verifies the WHDLoad arguments
+and compares the complete on-disk CSV before app startup, at fixture entry
+just after the end timestamp, and after exit. At entry, immediate mode
+requires play count 5 and last-played flag 1. Deferred mode requires the
+original bytes with count 4 and flag 0. Both modes must finish with count 5
+and flag 1. The report records all three CSV hashes and fingerprints the
+staged `genres` and `GameLaunch.iff`.
+
+`RUN_RESULT` and `result.json` label a passing launch sample
+`launch_timing.qualification = local-fixture` and identify the workload in
+`launch_inputs.workload`. A timed report records `frontend = native` and
+`build_origin = external-binary`. The executable must embed its CPU target
+and source revision. `app_revision` comes from the staged executable and
+`launch_inputs.binary` records its SHA-256, CPU, and revision. Retain either
+report before the runner prunes old runs. A qualified Stage 2 entry must
+link the launch run ID to passing UI
+verification run IDs for the same source revision, CPU/profile, disk and
+logical workload. Those runs must check complete row identity and order,
+filters, selection, previews, and persisted data. A warm UI run on a
+different fixture cannot qualify this sample, even with the same row count.
+Record the actual staged workload and its CSV hash in the baseline evidence.
+The real-library case requires the actual 203-game records and matching UI
+evidence.
+
 ## Commits and releases
 
 Write commit messages as

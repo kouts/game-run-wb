@@ -6,6 +6,7 @@ import csv
 import fcntl
 import filecmp
 import hashlib
+from io import StringIO
 import json
 from itertools import zip_longest
 import os
@@ -80,6 +81,17 @@ LAUNCH_TARGETS = {
     'no-icon': 'No Icon.slave',
 }
 LAUNCH_DRAWER = 'GameLaunchTest:Launch Drawer'
+LAUNCH_BENCH_DRAWER = 'SYS:LaunchBench'
+LAUNCH_BENCH_ROWS = (203, 3000)
+LAUNCH_BENCH_WORKLOAD = 'synthetic-whdload-padded-v1'
+LAUNCH_BENCH_ASSETS = ('genres', 'GameLaunch.iff')
+LAUNCH_BENCH_FILES = ('gameslist.csv', 'launch.prefs', 'run', 'run-native-app', 'native-input', 'launch-fixture',
+                      *LAUNCH_BENCH_ASSETS)
+LAUNCH_REVISION = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9._/+~-]*')
+SHA256_HEX = re.compile(r'[0-9a-f]{64}')
+LAUNCH_HOST_MOUNTS = ('win32.map_drives', 'win32.map_drives_auto', 'win32.map_cd_drives',
+                      'win32.map_net_drives', 'win32.map_removable_drives')
+LAUNCH_HOST_HOOKS = ('win32.exec_before', 'win32.exec_after')
 SCAN_DRAWER = 'Repository With Spaces'
 SCAN_GAME_PATH = f'GameLaunchTest:{SCAN_DRAWER}/Fixture Game/Space Test.slave'
 REAL_REPOSITORIES = ('First Repository', 'Second Repository')
@@ -103,16 +115,28 @@ SAVED_REPO_GAMES = (
 )
 
 
-def launch_rows(case, played=False):
-    return [
+def launch_rows(case, played=False, total=2):
+    rows = [
         ['0', 'Launch Fixture', 'Unknown', f'{LAUNCH_DRAWER}/{LAUNCH_TARGETS[case]}',
          '1', '5' if played else '4', '1' if played else '0', '0', '0', '', '1992', '1', 'ECS'],
         ['0', 'Existing Favourite', 'Arcade', 'GameLaunchTest:Untouched',
          '1', '9', '1', '1', '0', 'Keep Me', '1994', '1', 'AGA'],
     ]
+    rows.extend(['0', f'Padding Game {i:04d}', 'Arcade', f'GameLaunchTest:Padding/{i:04d}.slave',
+                 '1', '0', '0', '0', '0', '', '1994', '1', 'ECS'] for i in range(1, total - 1))
+    return rows
 
 
-def verify_launch(shared, saved, case, save_on_exit):
+def launch_csv(case, played=False, total=2):
+    stream = StringIO(newline='')
+    writer = csv.writer(stream, delimiter=';', quoting=csv.QUOTE_NONNUMERIC, lineterminator=';\n')
+    numeric = {0, 4, 5, 6, 7, 8, 10, 11}
+    for row in launch_rows(case, played, total):
+        writer.writerow(int(value) if index in numeric else value for index, value in enumerate(row))
+    return stream.getvalue().encode('ascii')
+
+
+def verify_launch(shared, saved, case, save_on_exit, total=2):
     log = shared / 'launch.log'
     dispatched = case not in ('missing', 'no-icon')
     if not dispatched:
@@ -129,9 +153,46 @@ def verify_launch(shared, saved, case, save_on_exit):
         if not log.is_file() or log.read_text(encoding='ascii') != expected:
             raise RuntimeError('Launcher arguments or play count at dispatch did not match')
 
-    if saved_rows(saved) != launch_rows(case, played=dispatched):
+    if saved_rows(saved) != launch_rows(case, played=dispatched, total=total):
         raise RuntimeError('Launch play count or other saved records did not match')
     print('PASS: launcher output and persisted stats match', flush=True)
+
+
+def verify_timed_launch(shared, args):
+    before = shared / 'launch-before.csv'
+    dispatch = shared / 'launch-dispatch.csv'
+    after = shared / 'launch-after.csv'
+    initial_csv = launch_csv(args.launch, total=args.launch_rows)
+    played_csv = launch_csv(args.launch, played=True, total=args.launch_rows)
+    if before.read_bytes() != initial_csv:
+        raise RuntimeError('The pre-launch IDE library did not match the staged fixture')
+    if dispatch.read_bytes() != (initial_csv if args.save_stats_on_exit else played_csv):
+        raise RuntimeError('The dispatch IDE library did not match the selected stats save mode')
+    if after.read_bytes() != played_csv:
+        raise RuntimeError('The saved launch CSV bytes did not match the expected stats update')
+    verify_launch(shared, after, args.launch, args.save_stats_on_exit, args.launch_rows)
+
+    clock = re.findall(r'^LAUNCH_CLOCK (\d+) (\d+) (\d+) (\d+) (\d+)$',
+                       (shared / 'probe.log').read_text(encoding='ascii'), re.MULTILINE)
+    if len(clock) != 1:
+        raise RuntimeError('Expected one launch E-clock record')
+    frequency, start_hi, start_lo, end_hi, end_lo = map(int, clock[0])
+    if not 0 < frequency < 2**32 or max(start_hi, start_lo, end_hi, end_lo) >= 2**32:
+        raise RuntimeError('Invalid launch E-clock record')
+    start = (start_hi << 32) | start_lo
+    end = (end_hi << 32) | end_lo
+    if end <= start:
+        raise RuntimeError('Launch fixture entry did not follow Return')
+    from bench import sha256
+    inputs = json.loads((shared / 'launch-inputs.json').read_text(encoding='ascii'))
+    if sha256(args.launch_image) != inputs['image_sha256']:
+        raise RuntimeError('Source IDE image changed during the launch run')
+    timing = {'rows': args.launch_rows,
+              'save_stats_on_exit': args.save_stats_on_exit,
+              'frequency_hz': frequency, 'start': start, 'entry': end, 'ticks': end - start,
+              'milliseconds': (end - start) * 1000 / frequency,
+              'before_sha256': sha256(before), 'dispatch_sha256': sha256(dispatch), 'after_sha256': sha256(after)}
+    write_json_record(shared / 'launch-timing.json', timing)
 
 
 def saved_rows(path):
@@ -172,7 +233,10 @@ def verify_saved_list(shared, args):
             if status != 'PASS':
                 raise RuntimeError(f'GameLaunch exited with a failure status during the {check} check')
     if args.launch:
-        verify_launch(shared, saved, args.launch, args.save_stats_on_exit)
+        if args.time_launch:
+            verify_timed_launch(shared, args)
+        else:
+            verify_launch(shared, saved, args.launch, args.save_stats_on_exit)
         return
     if args.workflow == 'real-whdload':
         verify_real_whdload(shared, saved, args.fixture)
@@ -454,6 +518,8 @@ def stage_guest_tools(disk, shared, args):
 
 def build_probe(shared, source):
     shutil.copyfile(TESTS / f'{source}.c', shared / f'{source}.c')
+    if source in ('native-input', 'launch-fixture'):
+        shutil.copyfile(TESTS / 'launch-clock.h', shared / 'launch-clock.h')
     if source == 'native-input':
         for header in TESTS.glob('*-input.h'):
             shutil.copyfile(header, shared / header.name)
@@ -493,12 +559,8 @@ def stage_app_script(shared, fault, workbench_start=False, packaged=False, deskt
         f'{publish}', encoding='ascii')
 
 
-def stage_launch(shared, case, save_on_exit, keep_app_icon=False):
-    with (shared / 'gameslist.csv').open('w', newline='', encoding='ascii') as stream:
-        writer = csv.writer(stream, delimiter=';', quoting=csv.QUOTE_NONNUMERIC, lineterminator=';\n')
-        numeric = {0, 4, 5, 6, 7, 8, 10, 11}
-        for row in launch_rows(case):
-            writer.writerow(int(value) if index in numeric else value for index, value in enumerate(row))
+def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, timed=False):
+    (shared / 'gameslist.csv').write_bytes(launch_csv(case, total=total))
     drawer = shared / 'Launch Drawer'
     drawer.mkdir()
     (drawer / 'Space Game.slave').touch()
@@ -509,9 +571,33 @@ def stage_launch(shared, case, save_on_exit, keep_app_icon=False):
     shutil.copyfile(shared / 'launch-fixture', drawer / 'Workbench Game')
     (shared / 'launch.prefs').write_text(f'save_stats_on_exit={int(save_on_exit)}\n', encoding='ascii')
     fixture_mode = 'SETUP_KEEP_APP_ICON' if keep_app_icon else 'SETUP'
+    stop_on_error = 'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
     return (
         'C:Copy GameLaunchTest:launch.prefs ENVARC:gamelaunch.prefs\n'
-        f'GameLaunchTest:launch-fixture {fixture_mode} >GameLaunchTest:launch-setup.log\n'
+        + (stop_on_error if timed else '')
+        + f'GameLaunchTest:launch-fixture {fixture_mode} >GameLaunchTest:launch-setup.log\n'
+        + stop_on_error
+    )
+
+
+def stage_timed_launch(shared):
+    library = f'{LAUNCH_BENCH_DRAWER}/gameslist.csv'
+    (shared / 'run-native-app').write_text(
+        'FailAt 21\n'
+        'Stack 65536\n'
+        f'CD {LAUNCH_BENCH_DRAWER}\n'
+        f'{LAUNCH_BENCH_DRAWER}/GameLaunch >GameLaunchTest:app.log\n'
+        'IF NOT WARN\n'
+        f'  C:Copy {library} GameLaunchTest:launch-after.csv\n'
+        '  IF NOT WARN\n'
+        '    C:Echo PASS >GameLaunchTest:app-result.txt\n'
+        '    Quit\n'
+        '  ENDIF\n'
+        'ENDIF\n'
+        'C:Echo FAIL >GameLaunchTest:app-result.txt\n', encoding='ascii')
+    return (
+        f'C:Assign GameLaunchApp: {LAUNCH_BENCH_DRAWER}\n'
+        f'C:Copy {library} GameLaunchTest:launch-before.csv\n'
         'IF WARN\n'
         '  C:Echo FAIL >GameLaunchTest:result.txt\n'
         '  Quit 10\n'
@@ -948,6 +1034,9 @@ def instrument_native_geometry(build):
 
 def stage_build(build, shared, plan):
     args, source = plan.options, plan.build
+    if source.binary:
+        shutil.copyfile(source.binary, shared / 'GameLaunch')
+        return ''
     if source.archive:
         return stage_native_package(build, shared, source.archive)
     # Build from a fresh copy so cached objects and generated catalogs stay local to the run.
@@ -1004,7 +1093,8 @@ def stage_test(shared, plan):
         extract = stage_build(shared.parent / 'build', shared, plan)
         setup = ''
         if args.launch:
-            setup = stage_launch(shared, args.launch, args.save_stats_on_exit, packaged)
+            setup = stage_launch(shared, args.launch, args.save_stats_on_exit, packaged, args.launch_rows,
+                                 timed=args.time_launch)
         elif args.workflow == 'real-repositories':
             (shared / 'gameslist.csv').touch()
             stage_real_repositories(shared)
@@ -1160,6 +1250,8 @@ def stage_test(shared, plan):
                      f'GameLaunchTest:package-probe{language} >GameLaunchTest:package.log\n'
                      'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n' +
                      setup)
+        elif args.time_launch:
+            setup = stage_timed_launch(shared) + setup
         elif args.launch:
             setup = 'C:Assign GameLaunchApp: GameLaunchTest:\n' + setup
         capture = ''
@@ -1173,7 +1265,8 @@ def stage_test(shared, plan):
         if plan.verification == 'search-suite':
             command = setup + stage_search_suite(shared, args, capture)
         else:
-            stage_app_script(shared, args.fault, args.workbench_start, packaged, desktop_start)
+            if not args.time_launch:
+                stage_app_script(shared, args.fault, args.workbench_start, packaged, desktop_start)
             if plan.verification == 'core-suite':
                 command = setup + core_suite_commands(capture)
             else:
@@ -1279,6 +1372,14 @@ def parse_options(argv):
     parser.add_argument('--native', action='store_true', help='run GameLaunch through its ReAction UI')
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument('--launch', choices=LAUNCH_TARGETS, help='launch a fixture with GameLaunch')
+    parser.add_argument('--time-launch', action='store_true', help='measure Return to WHDLoad fixture entry')
+    parser.add_argument('--launch-rows', type=int, choices=LAUNCH_BENCH_ROWS,
+                        help='timed launch library size (default: 203)')
+    parser.add_argument('--launch-profile', type=Path, help='trusted local timed launch IDE profile template')
+    parser.add_argument('--launch-image', type=Path, help='timed launch IDE image')
+    parser.add_argument('--launch-binary', type=Path, help='timed launch CPU-specific GameLaunch executable')
+    parser.add_argument('--launch-machine', choices=('a1200-68020', 'a600-68000', 'a600-68000-constrained'),
+                        help='timed launch machine (default: a1200-68020)')
     parser.add_argument('--save-stats-on-exit', action='store_true',
                         help='check deferred saving instead of saving before launch')
     parser.add_argument('--workbench-start', action='store_true',
@@ -1345,6 +1446,25 @@ def parse_options(argv):
         parser.error('--save-stats-on-exit requires a launch scenario')
     if args.workbench_start and not (args.launch or package_startup):
         parser.error('--workbench-start requires a launch scenario or --native --packaged startup')
+    launch_inputs = (args.launch_profile, args.launch_image, args.launch_binary)
+    if args.time_launch:
+        if args.launch != 'whdload' or args.packaged or args.workbench_start:
+            parser.error('--time-launch requires an unpackaged --native --launch whdload shell run')
+        if not all(path and path.is_file() for path in launch_inputs):
+            parser.error('--time-launch requires existing --launch-profile, --launch-image and --launch-binary files')
+        from bench import DEFAULT_MACHINE
+        args.launch_machine = args.launch_machine or DEFAULT_MACHINE
+        try:
+            render_launch_profile(args.launch_profile.read_bytes().decode('cp1252'), 'disk', 'control',
+                                  args.launch_machine)
+            launch_binary_record(args.launch_binary, args.launch_machine)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        args.launch_rows = args.launch_rows or LAUNCH_BENCH_ROWS[0]
+    elif any((*launch_inputs, args.launch_machine, args.launch_rows)):
+        parser.error('--launch-profile, --launch-image, --launch-binary, --launch-machine and --launch-rows require --time-launch')
+    else:
+        args.launch_rows = 2
     args.baseline = args.base_32 or BASE
     return args
 
@@ -1355,11 +1475,12 @@ def main():
         return
     args = parse_options(sys.argv[1:])
     plans = plan_scenarios(args)
-    for path in (XDFTOOL, args.baseline / 'baseline.hdf', args.baseline / 'baseline.uae'):
+    baseline_inputs = tuple(args.baseline / f'baseline.{suffix}' for suffix in ('hdf', 'uae'))
+    for path in (XDFTOOL,) if args.time_launch else (XDFTOOL, *baseline_inputs):
         if not path.is_file():
             raise RuntimeError(f'Missing prerequisite: {path}; see CONTRIBUTING.md#winuae-tests')
-    check_guest_tools(plans, args.baseline / 'baseline.hdf')
-    inputs = (args.fixture, args.baseline, args.archive)
+    check_guest_tools(plans, args.launch_image if args.time_launch else baseline_inputs[0])
+    inputs = (args.fixture, args.baseline, args.archive, args.launch_image, args.launch_profile, args.launch_binary)
     with runner_lock():
         remove_old_runs(inputs)
         try:
@@ -1465,7 +1586,7 @@ def checkout_state():
 
 def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_error):
     source = plan.build
-    built_from_checkout = source.frontend == 'native' and not source.archive
+    built_from_checkout = source.frontend == 'native' and not (source.archive or source.binary)
     version = shared / 'version.txt'
     inputs = shared / 'source.sha256'
     archive = shared / f'{PACKAGE_DRAWER}.lha'
@@ -1480,6 +1601,14 @@ def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_erro
         'app_revision': checkout if built_from_checkout else None,
         'cleanup_error': str(cleanup_error) if cleanup_error is not None else None,
     }
+    metadata_failure = None
+    if source.binary:
+        errors = collect_launch_metadata(plan.options, shared, report)
+        if failure is None:
+            if errors:
+                metadata_failure = RuntimeError('Incomplete timed launch metadata: ' + ', '.join(errors))
+            else:
+                report['launch_timing']['qualification'] = 'local-fixture'
     try:
         if plan.verification == 'search-suite':
             report['cases'] = {}
@@ -1497,13 +1626,98 @@ def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_erro
         report['guest_version'] = version.read_text(errors='replace').strip() if version.is_file() else None
         report['source_sha256'] = inputs.read_text().strip() if inputs.is_file() else None
         report['archive_sha256'] = hashlib.sha256(archive.read_bytes()).hexdigest() if archive.is_file() else None
-        report['binary_sha256'] = hashlib.sha256(binary.read_bytes()).hexdigest() if binary.is_file() else None
+        if not source.binary:
+            report['binary_sha256'] = hashlib.sha256(binary.read_bytes()).hexdigest() if binary.is_file() else None
         tools = shared / 'guest-tools.txt'
         report['guest_tools'] = (dict(line.split(' ', 1) for line in tools.read_text().splitlines())
                                  if tools.is_file() else None)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         report['artifact_error'] = str(exc)
-    write_run_result(work, report, failure)
+    write_run_result(work, report, failure if failure is not None else metadata_failure)
+    if metadata_failure is not None:
+        raise metadata_failure
+
+
+def require_launch_fields(record, **fields):
+    if not isinstance(record, dict):
+        raise ValueError('expected a JSON object')
+    for key, expected in fields.items():
+        value = record.get(key)
+        if expected is SHA256_HEX:
+            valid = isinstance(value, str) and SHA256_HEX.fullmatch(value)
+        else:
+            valid = type(value) is expected and value != ''
+        if not valid:
+            raise ValueError(f'missing or invalid {key}')
+
+
+def read_launch_inputs(path, args):
+    from bench import MACHINES, RECORDED_SETTINGS
+
+    inputs = json.loads(path.read_text(encoding='ascii'))
+    require_launch_fields(inputs, machine=dict, binary=dict, workload=dict, fixtures_sha256=dict,
+                          image_sha256=SHA256_HEX, profile_sha256=SHA256_HEX, emulator_sha256=SHA256_HEX)
+    machine, binary, workload = (inputs[key] for key in ('machine', 'binary', 'workload'))
+    require_launch_fields(machine, name=str, cpu=str, profile_settings=dict)
+    require_launch_fields(binary, cpu=str, revision=str, sha256=SHA256_HEX)
+    require_launch_fields(workload, id=str, rows=int, fixture_rows=int, padding_rows=int)
+    require_launch_fields(inputs['fixtures_sha256'], **dict.fromkeys(LAUNCH_BENCH_FILES, SHA256_HEX))
+    expected = MACHINES[args.launch_machine]
+    cpu = expected['cpu_model']
+    if (machine['name'] != args.launch_machine or machine['cpu'] != cpu or
+            binary['cpu'] != cpu or any(machine['profile_settings'].get(key) != expected[key]
+                                       for key in RECORDED_SETTINGS if key in expected)):
+        raise ValueError('machine and binary metadata must match the timed launch profile')
+    if not recorded_launch_revision(binary['revision']):
+        raise ValueError('binary metadata must include a recorded GameLaunch source revision')
+    if (workload['id'] != LAUNCH_BENCH_WORKLOAD or workload['rows'] != args.launch_rows or
+            workload['fixture_rows'] != 2 or workload['padding_rows'] != args.launch_rows - 2):
+        raise ValueError('workload metadata must match the timed launch workload')
+    return inputs
+
+
+def read_launch_timing(path, args):
+    timing = json.loads(path.read_text(encoding='ascii'))
+    require_launch_fields(timing, rows=int, save_stats_on_exit=bool,
+                          frequency_hz=int, start=int, entry=int, ticks=int, milliseconds=float,
+                          before_sha256=SHA256_HEX, dispatch_sha256=SHA256_HEX, after_sha256=SHA256_HEX)
+    if timing['rows'] != args.launch_rows or timing['save_stats_on_exit'] != args.save_stats_on_exit:
+        raise ValueError('timing metadata must match the timed launch workload and save mode')
+    if (not 0 < timing['frequency_hz'] < 2**32 or not 0 <= timing['start'] < timing['entry'] < 2**64 or
+            not 0 < timing['ticks'] == timing['entry'] - timing['start'] or
+            timing['milliseconds'] != timing['ticks'] * 1000 / timing['frequency_hz']):
+        raise ValueError('invalid timed launch E-clock metadata')
+    timing.pop('qualification', None)
+    return timing
+
+
+def collect_launch_metadata(args, shared, report):
+    report.update(build_origin='external-binary', binary_sha256=None)
+    errors = {}
+    for name, read_record in (('inputs', read_launch_inputs), ('timing', read_launch_timing)):
+        path = shared / f'launch-{name}.json'
+        try:
+            report[f'launch_{name}'] = read_record(path, args)
+        except (OSError, ValueError, RecursionError) as exc:
+            errors[name] = f'{path.name}: {exc}'
+    if 'launch_inputs' in report:
+        binary = report['launch_inputs']['binary']
+        report.update(app_revision=binary['revision'], binary_sha256=binary['sha256'])
+    if errors:
+        report['launch_metadata_errors'] = errors
+    return errors
+
+
+def write_json_record(path, record):
+    stream = tempfile.NamedTemporaryFile(mode='w', encoding='ascii', dir=path.parent,
+                                         prefix=f'.{path.name}.', delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(json.dumps(record, indent=2) + '\n')
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def write_run_result(work, report, failure):
@@ -1530,10 +1744,106 @@ def discard_run_data(work, args):
                 shutil.rmtree(copy)
 
 
+def install_launch_fixture(disk, shared):
+    keep_real = ('rename', 'C/WHDLoad', 'C/Real-WHDLoad', '+') if disk_has(disk, 'C/WHDLoad') else ()
+    disk_tool(disk, *keep_real, 'write', str(shared / 'launch-fixture'), 'C/WHDLoad')
+
+
+def recorded_launch_revision(revision):
+    return LAUNCH_REVISION.fullmatch(revision) and revision.lower() not in ('unrecorded', 'unknown')
+
+
+def launch_binary_record(binary, machine):
+    from bench import MACHINES
+
+    expected_cpu = MACHINES[machine]['cpu_model']
+    data = binary.read_bytes()
+    builds = set(re.findall(rb'%s (680[0-9]0)\n%s: ([^\x00\r\n]*)\n\n', data))
+    if len(builds) != 1:
+        raise ValueError(f'{binary} must embed one GameLaunch build CPU and source revision')
+    cpu_bytes, revision_bytes = builds.pop()
+    cpu = cpu_bytes.decode('ascii')
+    if cpu != expected_cpu:
+        raise ValueError(f'{binary} must identify itself as a {expected_cpu} GameLaunch build (found {cpu})')
+    revision = revision_bytes.decode('ascii', errors='replace')
+    if not recorded_launch_revision(revision):
+        raise ValueError(f'{binary} must embed a recorded GameLaunch source revision')
+    return {'cpu': cpu, 'revision': revision, 'sha256': hashlib.sha256(data).hexdigest()}
+
+
+def render_launch_profile(template, disk, shared, machine):
+    from bench import profile_settings, render_profile
+
+    profile = render_profile(template, disk, shared, machine)
+    settings = profile_settings(profile)
+    disk_geometry = '0,0,0,512,0,,ide0_mainboard'
+    quoted_disk = disk.replace('\\', '\\\\')
+    control_mount = f'rw,CTL:GameLaunchTest:{shared},0'
+    mounts = {'hardfile2': f'rw,:{disk},{disk_geometry}',
+              'uaehf0': f'hdf,rw,:"{quoted_disk}",{disk_geometry}',
+              'filesystem2': control_mount, 'uaehf1': f'dir,{control_mount}'}
+    for key, value in mounts.items():
+        if settings[key] != [value]:
+            raise ValueError(f'{key} must mount only the disposable launch disk or control directory')
+    for key, values in settings.items():
+        if key in (*LAUNCH_HOST_HOOKS, 'lua') and any(values):
+            raise ValueError(f'The timed launch profile must not enable host execution via {key}')
+        if (re.fullmatch(r'(?:floppy|diskimage|cdimage)\d+|uaehf\d+_root|flash_file|rtc_file|statefile(?:_quit)?', key)
+                and any(values)):
+            raise ValueError(f'The timed launch profile must not mount external media via {key}')
+    # Disabling CD slot zero also disables the remaining native CD slots in WinUAE.
+    overrides = dict.fromkeys((*LAUNCH_HOST_MOUNTS, 'scsi'), 'false')
+    overrides.update(dict.fromkeys(LAUNCH_HOST_HOOKS, ''))
+    overrides['cdimage0'] = ',disabled'
+    lines = [line for line in profile.splitlines()
+             if line.partition('=')[0].strip().lower() not in overrides]
+    lines.extend(f'{key}={value}' for key, value in overrides.items())
+    return '\n'.join(lines) + '\n'
+
+
+def prepare_launch_image(args, work, shared, disk):
+    from bench import emulator_hash, install_startup, machine_record, profile_settings, sha256
+
+    binary = launch_binary_record(shared / 'GameLaunch', args.launch_machine)
+    template_bytes = args.launch_profile.read_bytes()
+    template = template_bytes.decode('cp1252')
+    profile = render_launch_profile(template, windows_path(disk), windows_path(shared), args.launch_machine)
+    config = work / 'test.uae'
+    config_win = windows_path(config)
+    if ' ' in config_win:
+        raise RuntimeError('Test workspace path contains spaces; adjust argument quoting first')
+    config.write_bytes(profile.encode('cp1252'))
+    for name in LAUNCH_BENCH_ASSETS:
+        shutil.copyfile(ROOT / 'assets' / name, shared / name)
+    machine = machine_record(template, args.launch_machine)
+    settings = profile_settings(template)
+    machine['profile_settings'].update({key: settings[key][-1]
+                                        for key in ('cpuboard_settings', 'cpuboardmem1_size', 'cpuboardmem2_size')
+                                        if key in settings})
+    inputs = {'machine': machine, 'binary': binary, 'image_sha256': sha256(args.launch_image),
+              'profile_sha256': hashlib.sha256(template_bytes).hexdigest(), 'emulator_sha256': emulator_hash(),
+              'workload': {'id': LAUNCH_BENCH_WORKLOAD, 'rows': args.launch_rows,
+                           'fixture_rows': 2, 'padding_rows': args.launch_rows - 2},
+              'fixtures_sha256': {name: sha256(shared / name) for name in LAUNCH_BENCH_FILES}}
+
+    shutil.copyfile(args.launch_image, disk)
+    install_startup(disk, work / 'startup-sequence')
+    directory = LAUNCH_BENCH_DRAWER.split(':', 1)[1]
+    commands = ['open', 'part=0', '+', 'makedir', directory]
+    for name in ('GameLaunch', 'gameslist.csv', *LAUNCH_BENCH_ASSETS):
+        commands.extend(('+', 'write', str(shared / name), f'{directory}/{name}'))
+    disk_tool(disk, *commands)
+    install_launch_fixture(disk, shared)
+    write_json_record(shared / 'launch-inputs.json', inputs)
+    return config_win
+
+
 def prepare_guest(plan, work, shared):
     args = plan.options
     stage_test(shared, plan)
     disk = work / 'test.hdf'
+    if args.time_launch:
+        return prepare_launch_image(args, work, shared, disk)
     shutil.copyfile(args.baseline / 'baseline.hdf', disk)
     stage_guest_tools(disk, shared, args)
     if args.packaged:
@@ -1542,8 +1852,7 @@ def prepare_guest(plan, work, shared):
         if args.workflow in ('locale', 'locale-de'):
             stage_locale_preferences(disk, work, 'german' if args.workflow == 'locale-de' else 'french')
     if args.launch:
-        keep_real = ('rename', 'C/WHDLoad', 'C/Real-WHDLoad', '+') if disk_has(disk, 'C/WHDLoad') else ()
-        disk_tool(disk, *keep_real, 'write', str(shared / 'launch-fixture'), 'C/WHDLoad')
+        install_launch_fixture(disk, shared)
     startup = work / 'startup-sequence'
     disk_tool(disk, 'read', 'S/Startup-Sequence', str(startup))
     data = startup.read_bytes()
@@ -1686,9 +1995,10 @@ def wait_for_guest(plan, shared, guest):
             return True
         return False
 
-    guest.wait(marker_ready, 120, 1,
+    timeout = 240 if args.time_launch else 120
+    guest.wait(marker_ready, timeout, 1,
                early_exit='WinUAE exited before the guest test completed',
-               timeout_error=TimeoutError('WinUAE did not produce a result within 120 seconds'))
+               timeout_error=TimeoutError(f'WinUAE did not produce a result within {timeout} seconds'))
 
 
 def terminate(signum, _frame):

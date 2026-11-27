@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "launch-clock.h"
 
 struct IntuitionBase *IntuitionBase;
 struct GfxBase *GfxBase;
@@ -25,7 +26,8 @@ struct WindowState
 {
 	WORD left, top, width, height;
 	WORD borderTop, borderBottom, fontHeight, minWidth;
-	BOOL hasUserPort, requesting;
+	BOOL hasUserPort, requesting, active;
+	ULONG inputEvents;
 	UBYTE ownerType;
 	BPTR ownerCli;
 	struct Task *owner;
@@ -148,6 +150,8 @@ static BOOL snapshotWindow(struct Screen *screen, struct WindowState *state, con
 		struct Task *owner = window->UserPort ? window->UserPort->mp_SigTask : NULL;
 		state->hasUserPort = window->UserPort != NULL;
 		state->requesting = window->FirstRequest != NULL;
+		state->active = (window->Flags & WFLG_WINDOWACTIVE) != 0;
+		state->inputEvents = window->IDCMPFlags;
 		state->owner = owner;
 		state->ownerType = owner ? owner->tc_Node.ln_Type : 0;
 		state->ownerCli = state->ownerType == NT_PROCESS ? ((struct Process *)owner)->pr_CLI : 0;
@@ -463,6 +467,44 @@ static BOOL expectLaunchError(struct IOStdReq *io, struct Screen *screen)
 
 static BOOL exercisePackagedGuide(struct IOStdReq *io, struct Screen *screen, const struct WindowState *parent);
 
+static BOOL timeLaunchReturn(struct IOStdReq *input)
+{
+	struct MsgPort *reply = input->io_Message.mn_ReplyPort;
+	struct timerequest *timer = (struct timerequest *)CreateIORequest(reply, sizeof(*timer));
+	if (!timer)
+		return FALSE;
+	if (OpenDevice(TIMERNAME, UNIT_ECLOCK, (struct IORequest *)timer, 0))
+	{
+		DeleteIORequest((struct IORequest *)timer);
+		puts("FAIL: cannot open timer.device for launch timing");
+		return FALSE;
+	}
+
+	struct LaunchClock clock = { 0 };
+	clock.port.mp_Node.ln_Name = LAUNCH_CLOCK_PORT;
+	clock.port.mp_Node.ln_Pri = 1;
+	clock.port.mp_Flags = PA_IGNORE;
+	clock.timer = TimerBase = timer->tr_node.io_Device;
+	AddPort(&clock.port);
+	struct EClockVal start;
+	ULONG frequency = ReadEClock(&start);
+	BOOL sent = frequency && press(input, IECLASS_RAWKEY, KEY_RETURN, FALSE) &&
+		press(input, IECLASS_RAWKEY, KEY_RETURN, TRUE);
+	for (int attempt = 0; sent && !clock.frequency && attempt < 600; attempt++)
+		Delay(5);
+	RemPort(&clock.port);
+	CloseDevice((struct IORequest *)timer);
+	DeleteIORequest((struct IORequest *)timer);
+	if (!sent || clock.frequency != frequency)
+	{
+		puts("FAIL: Return did not reach the launch fixture with a matching E-clock");
+		return FALSE;
+	}
+	printf("LAUNCH_CLOCK %lu %lu %lu %lu %lu\n", frequency, start.ev_hi, start.ev_lo,
+		clock.entry.ev_hi, clock.entry.ev_lo);
+	return TRUE;
+}
+
 static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState window;
@@ -515,7 +557,7 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 }
 
 static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const char *mode,
-	const char *scenario, BOOL workbenchStart)
+	const char *scenario, BOOL workbenchStart, BOOL timed)
 {
 	struct WindowState main;
 	for (int retry = 0; !snapshot(screen, &main); retry++)
@@ -534,10 +576,55 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	Delay(50);
 	if (!strcmp(mode, "packaged-launch") && !exercisePackagedGuide(io, screen, &main))
 		return FALSE;
-	WORD x = nativeGameX(&main);
-	WORD y = nativeFirstRowY(&main);
-	if (!strcmp(scenario, "workbench"))
+	if (timed)
 	{
+		enum { KEY_LAUNCH_UP = 0x4c };
+		const char *target = "GameLaunch - Launch Fixture";
+		static const char padding[] = "GameLaunch - Padding Game ";
+		BOOL selected = FALSE;
+		for (int attempt = 0; attempt < 60; attempt++)
+		{
+			if (snapshot(screen, &main) && main.active && !main.requesting &&
+			    (main.inputEvents & IDCMP_RAWKEY))
+			{
+				if (!strcmp(main.title, target))
+				{
+					selected = TRUE;
+					break;
+				}
+				if (!strncmp(main.title, padding, sizeof(padding) - 1))
+				{
+					if (!press(io, IECLASS_RAWKEY, KEY_LAUNCH_UP, FALSE) ||
+					    !press(io, IECLASS_RAWKEY, KEY_LAUNCH_UP, TRUE))
+						return FALSE;
+				}
+				else if (!strcmp(main.title, "GameLaunch"))
+				{
+					/* Space the readiness clicks apart so they cannot double-click. */
+					if (!click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)))
+						return FALSE;
+				}
+				else
+				{
+					printf("FAIL: unexpected launch selection '%s'\n", main.title);
+					return FALSE;
+				}
+			}
+			Delay(75);
+		}
+		if (!selected)
+		{
+			puts("FAIL: the first visible launch row could not be selected");
+			return FALSE;
+		}
+		Delay(5);
+		if (!timeLaunchReturn(io))
+			return FALSE;
+	}
+	else if (!strcmp(scenario, "workbench"))
+	{
+		WORD x = nativeGameX(&main);
+		WORD y = nativeFirstRowY(&main);
 		struct NativeGeometry geometry;
 		if (readNativeGeometry(&main, &geometry) && geometry.launchX > 0)
 		{
@@ -548,7 +635,8 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 		else if (!doubleClick(io, screen, x, y))
 			return FALSE;
 	}
-	else if (!click(io, screen, x, y) || !expectTitle(screen, "GameLaunch - Launch Fixture") ||
+	else if (!click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)) ||
+	         !expectTitle(screen, "GameLaunch - Launch Fixture") ||
 	         !press(io, IECLASS_RAWKEY, KEY_RETURN, FALSE) ||
 	         !press(io, IECLASS_RAWKEY, KEY_RETURN, TRUE))
 		return FALSE;
@@ -1739,7 +1827,8 @@ int main(int argc, char **argv)
 	{
 		BOOL passed;
 		if (argc >= 3 && (!strcmp(mode, "native-launch") || !strcmp(mode, "packaged-launch")))
-			passed = exerciseLaunch(io, screen, mode, argv[2], argc == 4);
+			passed = exerciseLaunch(io, screen, mode, argv[2], argc == 4 && !strcmp(argv[3], "workbench-start"),
+				argc == 4 && !strcmp(argv[3], "timed"));
 		else if (!strcmp(mode, "settings"))
 			passed = exerciseSettings(io, screen);
 		else if (!strcmp(mode, "title-settings"))

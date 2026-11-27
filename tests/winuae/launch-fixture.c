@@ -7,8 +7,49 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "launch-clock.h"
 
 struct Library *IconBase;
+struct Device *TimerBase;
+
+static BOOL markLaunchEntry(void)
+{
+	BOOL marked = FALSE;
+	Forbid();
+	struct LaunchClock *clock = (struct LaunchClock *)FindPort(LAUNCH_CLOCK_PORT);
+	if (clock && !clock->frequency)
+	{
+		TimerBase = clock->timer;
+		clock->frequency = ReadEClock(&clock->entry);
+		marked = TRUE;
+	}
+	Permit();
+	return marked;
+}
+
+static BOOL captureDispatchCsv(void)
+{
+	FILE *source = fopen("GameLaunchApp:gameslist.csv", "rb");
+	if (!source)
+		return FALSE;
+
+	FILE *snapshot = fopen("GameLaunchTest:launch-dispatch.csv", "wb");
+	BOOL copied = FALSE;
+	if (snapshot)
+	{
+		char buffer[1024];
+		size_t size;
+		while ((size = fread(buffer, 1, sizeof(buffer), source)) > 0)
+			if (fwrite(buffer, 1, size, snapshot) != size)
+				break;
+		copied = !size && !ferror(source) && !ferror(snapshot);
+		if (fclose(snapshot))
+			copied = FALSE;
+	}
+	if (fclose(source))
+		copied = FALSE;
+	return copied;
+}
 
 static BOOL putTestIcon(const char *path, ULONG type, STRPTR *toolTypes)
 {
@@ -114,6 +155,11 @@ static int whdloadStart(void)
 
 int main(int argc, char **argv)
 {
+	if (markLaunchEntry() && !captureDispatchCsv())
+	{
+		fputs("FAIL: could not capture the launch dispatch CSV\n", stderr);
+		return RETURN_ERROR;
+	}
 	if (argc == 0)
 		return workbenchStart();
 	if (argc == 2)
