@@ -24,8 +24,7 @@
 #undef __NOLIBBASE__
 #include <reaction/reaction_macros.h>
 
-#define GameLaunch_NUMBERS
-#include "GameLaunch_strings.h"
+#include "nativeLocale.h"
 
 #include "GameLaunchExtern.h"
 #include "gameMetadata.h"
@@ -75,7 +74,7 @@ static void editMessage(struct Window *window, const char *message)
 {
 	struct EasyStruct request = {
 		.es_StructSize = sizeof(request), .es_Title = "GameLaunch",
-		.es_TextFormat = "%s", .es_GadgetFormat = (STRPTR)GetMBString(MSG_BT_AboutOK)
+		.es_TextFormat = "%s", .es_GadgetFormat = (STRPTR)gameLaunchMessage(GLMSG_ACKNOWLEDGE_OK)
 	};
 	ULONG args[] = { (ULONG)message };
 	EasyRequestArgs(window, &request, NULL, args);
@@ -87,7 +86,7 @@ static BOOL openEditor(struct GameEditor *editor, struct Window *parent, Object 
 	editor->parent = parent;
 	if (!object || !(editor->window = RA_OpenWindow(object)))
 	{
-		editMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		editMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return FALSE;
 	}
 	GetAttr(WINDOW_SigMask, object, &editor->signals);
@@ -159,7 +158,7 @@ static BOOL checkText(struct Window *window, const char *title, const char *genr
 {
 	if (!csvFieldIsSafe(title) || !csvFieldIsSafe(genre))
 	{
-		editMessage(window, GetMBString(MSG_InvalidCSVField));
+		editMessage(window, gameLaunchMessage(GLMSG_GAME_EDIT_ERROR_TITLE_OR_GENRE));
 		return FALSE;
 	}
 	return TRUE;
@@ -204,15 +203,15 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionC
 {
 	if (!game)
 	{
-		editMessage(parent, GetMBString(MSG_SelectGameFromList));
+		editMessage(parent, gameLaunchMessage(GLMSG_ALERT_SELECTION_REQUIRED));
 		return FALSE;
 	}
 	struct Library *checkbox = OpenLibrary("gadgets/checkbox.gadget", 47);
 	struct GenreChoices choices = { 0 };
 	if (!checkbox || !loadSessionGenreChoices(sessionChoices, getSlavesListHead(), &choices,
-		game->genre, GetMBString(MSG_UnknownGenre)))
+		game->genre, gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED)))
 	{
-		editMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		editMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		if (checkbox)
 			CloseLibrary(checkbox);
 		return FALSE;
@@ -238,32 +237,32 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionC
 		original = display;
 	}
 	Object *title, *genre, *genreChoice, *favourite, *hidden;
-	Object *window = EditorWindow(GetMBString(MSG_WI_Information), 380, 206),
+	Object *window = EditorWindow(gameLaunchMessage(GLMSG_GAME_INFO_TITLE), 380, 206),
 		LAYOUT_AddChild, title = StringObject,
 			GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_SLAVE_TITLE_SIZE, STRINGA_TextVal, original, End,
-		Label(GetMBString(MSG_STR_PropertiesGameTitleTitle)),
+		Label(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, genre = StringObject,
 				GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_GENRE_NAME_SIZE, STRINGA_TextVal,
 				genreLabel(game->genre, ""), End,
-			Label(GetMBString(MSG_LA_PropertiesGenre)),
+			Label(gameLaunchMessage(GLMSG_GAME_INFO_GENRE)),
 			LAYOUT_AddChild, genreChoice = ChooserObject,
 				GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 				CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, choices.labels, CHOOSER_MaxLabels, SHRT_MAX,
 				CHOOSER_Selected, choices.selected, End,
 			CHILD_WeightedWidth, 0,
 		End,
-		LAYOUT_AddChild, readOnlyField(year), Label(GetMBString(MSG_LA_ReleaseYear)),
-		LAYOUT_AddChild, readOnlyField(details.publisher), Label(GetMBString(MSG_LA_ReleasedBy)),
-		LAYOUT_AddChild, readOnlyField(game->chipset), Label(GetMBString(MSG_LA_Chipset)),
-		LAYOUT_AddChild, readOnlyField(players), Label(GetMBString(MSG_LA_NoOfPlayers)),
-		LAYOUT_AddChild, readOnlyField(plays), Label(GetMBString(MSG_LA_TimesPlayed)),
+		LAYOUT_AddChild, readOnlyField(year), Label(gameLaunchMessage(GLMSG_GAME_INFO_YEAR)),
+		LAYOUT_AddChild, readOnlyField(details.publisher), Label(gameLaunchMessage(GLMSG_GAME_INFO_PUBLISHER)),
+		LAYOUT_AddChild, readOnlyField(game->chipset), Label(gameLaunchMessage(GLMSG_GAME_CHIPSET)),
+		LAYOUT_AddChild, readOnlyField(players), Label(gameLaunchMessage(GLMSG_GAME_INFO_PLAYERS)),
+		LAYOUT_AddChild, readOnlyField(plays), Label(gameLaunchMessage(GLMSG_GAME_INFO_PLAY_COUNT)),
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, favourite = NewObject(checkboxClass, NULL,
-				GA_Text, GetMBString(MSG_LA_Favourite), GA_TabCycle, TRUE, GA_RelVerify, TRUE,
+				GA_Text, gameLaunchMessage(GLMSG_GAME_INFO_FAVOURITE), GA_TabCycle, TRUE, GA_RelVerify, TRUE,
 				CHECKBOX_Checked, game->favourite != 0, End,
 			LAYOUT_AddChild, hidden = NewObject(checkboxClass, NULL,
-				GA_Text, GetMBString(MSG_LA_Hidden), GA_TabCycle, TRUE, GA_RelVerify, TRUE,
+				GA_Text, gameLaunchMessage(GLMSG_GAME_INFO_HIDDEN), GA_TabCycle, TRUE, GA_RelVerify, TRUE,
 				CHECKBOX_Checked, game->hidden != 0, End,
 		End,
 		links ? LAYOUT_AddChild : TAG_IGNORE, links ? (HLayoutObject,
@@ -272,8 +271,8 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionC
 			pouet ? LAYOUT_AddChild : TAG_IGNORE, pouet ? Button(linkNames[2], EDIT_POUET) : NULL,
 		End) : NULL,
 		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, Button(GetMBString(MSG_BT_PropertiesOK), EDIT_SAVE),
-			LAYOUT_AddChild, Button(GetMBString(MSG_BT_PropertiesCancel), EDIT_CANCEL),
+			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_GAME_EDIT_SAVE), EDIT_SAVE),
+			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_GAME_EDIT_CANCEL), EDIT_CANCEL),
 		End,
 	End, End;
 
@@ -323,14 +322,14 @@ static BOOL pickGameFile(struct Window *window, Object *field)
 	struct FileRequester *request = AllocAslRequest(ASL_FileRequest, NULL);
 	if (!request)
 	{
-		editMessage(window, GetMBString(MSG_NotEnoughMemory));
+		editMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return FALSE;
 	}
 	char drawer[MAX_PATH_SIZE];
 	const char *filename = splitGamePath(stringValue(field), drawer);
 	BOOL chosen = AslRequestTags(request,
 		ASLFR_Window, window,
-		ASLFR_TitleText, GetMBString(MSG_ItemExecutableOrSlave),
+		ASLFR_TitleText, gameLaunchMessage(GLMSG_GAME_FILE_PICKER_TITLE),
 		ASLFR_InitialDrawer, drawer[0] ? drawer : PROGDIR,
 		ASLFR_InitialFile, filename,
 		ASLFR_SleepWindow, TRUE,
@@ -343,7 +342,7 @@ static BOOL pickGameFile(struct Window *window, Object *field)
 		if (chosen)
 			SetGadgetAttrs((struct Gadget *)field, window, NULL, STRINGA_TextVal, drawer, TAG_DONE);
 		else
-			editMessage(window, GetMBString(MSG_NoExecutableSpecified));
+			editMessage(window, gameLaunchMessage(GLMSG_GAME_FILE_ERROR_CHOOSE));
 	}
 	FreeAslRequest(request);
 	return chosen;
@@ -362,14 +361,14 @@ static BOOL validateGamePath(struct Window *window, const char *value, char *res
 {
 	if (!value[0] || !csvFieldIsSafe(value))
 	{
-		editMessage(window, GetMBString(MSG_NoExecutableSpecified));
+		editMessage(window, gameLaunchMessage(GLMSG_GAME_FILE_ERROR_CHOOSE));
 		return FALSE;
 	}
 
 	struct FileInfoBlock *info = AllocDosObject(DOS_FIB, NULL);
 	if (!info)
 	{
-		editMessage(window, GetMBString(MSG_NotEnoughMemory));
+		editMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return FALSE;
 	}
 	BPTR lock = Lock(value, SHARED_LOCK);
@@ -385,7 +384,7 @@ static BOOL validateGamePath(struct Window *window, const char *value, char *res
 		UnLock(lock);
 	FreeDosObject(DOS_FIB, info);
 	if (!valid)
-		editMessage(window, GetMBString(MSG_slavePathDoesntExist));
+		editMessage(window, gameLaunchMessage(GLMSG_GAME_FILE_ERROR_VALIDATE));
 	return valid;
 }
 
@@ -441,7 +440,7 @@ static BOOL loadTooltypes(struct Window *window, struct TooltypeEditor *tooltype
 	if (icon && !text)
 	{
 		FreeDiskObject(icon);
-		editMessage(window, GetMBString(MSG_NotEnoughMemory));
+		editMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return FALSE;
 	}
 	SetGadgetAttrs((struct Gadget *)tooltypes->gadget, window, NULL,
@@ -470,7 +469,7 @@ static BOOL saveTooltypes(struct Window *window, const struct TooltypeEditor *to
 		GM_TEXTEDITOR_ExportText, NULL);
 	if (!text)
 	{
-		editMessage(window, GetMBString(MSG_NotEnoughMemory));
+		editMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return FALSE;
 	}
 	STRPTR *original = tooltypes->icon->do_ToolTypes;
@@ -485,7 +484,7 @@ static BOOL saveTooltypes(struct Window *window, const struct TooltypeEditor *to
 	if (!replacement)
 	{
 		FreeVec(text);
-		editMessage(window, GetMBString(MSG_NotEnoughMemory));
+		editMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return FALSE;
 	}
 
@@ -513,7 +512,7 @@ static BOOL saveTooltypes(struct Window *window, const struct TooltypeEditor *to
 	free(replacement);
 	FreeVec(text);
 	if (!saved)
-		editMessage(window, GetMBString(valid ? MSG_ICONPICTURESTORE_FAILED : MSG_BadTooltype));
+		editMessage(window, gameLaunchMessage(valid ? GLMSG_LAUNCH_OPTIONS_ERROR_SAVE_TOOLTYPES : GLMSG_LAUNCH_OPTIONS_RESERVED_TOOLTYPE));
 	return saved;
 }
 
@@ -521,28 +520,28 @@ BOOL editNativeGameProperties(struct Window *parent, slavesList *game)
 {
 	if (!game)
 	{
-		editMessage(parent, GetMBString(MSG_SelectGameFromList));
+		editMessage(parent, gameLaunchMessage(GLMSG_ALERT_SELECTION_REQUIRED));
 		return FALSE;
 	}
 	struct Library *library = OpenLibrary("gadgets/texteditor.gadget", 47);
 	struct PathBuffers buffers = { 0 };
 	struct TooltypeEditor tooltypes = { 0 };
 	Object *path;
-	Object *window = EditorWindow(GetMBString(MSG_WI_Properties), 432, library ? 200 : 82),
+	Object *window = EditorWindow(gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TITLE), 432, library ? 200 : 82),
 		LAYOUT_AddChild, readOnlyField(game->user_title[0] ? game->user_title : game->title),
-		Label(GetMBString(MSG_STR_PropertiesGameTitleTitle)),
+		Label(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, path = pathField(game->path, &buffers),
-			Label(GetMBString(MSG_LA_PropertiesSlavePath)),
+			Label(gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_FILE)),
 			LAYOUT_AddChild, Button("...", EDIT_BROWSE), CHILD_WeightedWidth, 0,
 		End, CHILD_WeightedHeight, 0,
 		library ? LAYOUT_AddChild : TAG_IGNORE, library ? (tooltypes.gadget = NewObject(__TEXTEDITOR_GetClass(library), NULL,
 			GA_TabCycle, TRUE, GA_TEXTEDITOR_WrapBorder, 0, GA_TEXTEDITOR_ReadOnly, TRUE,
 		End) : NULL,
-		library ? CHILD_Label : TAG_IGNORE, library ? (LabelObject, LABEL_Text, GetMBString(MSG_TX_PropertiesTooltypesTitle), End) : NULL,
+		library ? CHILD_Label : TAG_IGNORE, library ? (LabelObject, LABEL_Text, gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TOOLTYPES), End) : NULL,
 		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, Button(GetMBString(MSG_BT_PropertiesOK), EDIT_SAVE),
-			LAYOUT_AddChild, Button(GetMBString(MSG_BT_PropertiesCancel), EDIT_CANCEL),
+			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_GAME_EDIT_SAVE), EDIT_SAVE),
+			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_GAME_EDIT_CANCEL), EDIT_CANCEL),
 		End, CHILD_WeightedHeight, 0,
 	End, End;
 	struct GameEditor editor = { 0 };
@@ -567,7 +566,7 @@ BOOL editNativeGameProperties(struct Window *parent, slavesList *game)
 				if (changed && strcmp(name, tooltypes.path))
 				{
 					if (loadTooltypes(editor.window, &tooltypes, name))
-						editMessage(editor.window, GetMBString(MSG_TooltypesReloaded));
+						editMessage(editor.window, gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TOOLTYPES_RELOADED));
 					continue;
 				}
 				if (changed && !saveTooltypes(editor.window, &tooltypes))
@@ -590,33 +589,33 @@ slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionC
 {
 	struct GenreChoices choices = { 0 };
 	if (!loadSessionGenreChoices(sessionChoices, getSlavesListHead(), &choices, "",
-		GetMBString(MSG_UnknownGenre)))
+		gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED)))
 	{
-		editMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		editMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return NULL;
 	}
 	struct PathBuffers buffers = { 0 };
 	Object *title, *genre, *path, *genreChoice;
-	Object *window = EditorWindow(GetMBString(MSG_WI_AddNonWHDLoad), 408, 100),
+	Object *window = EditorWindow(gameLaunchMessage(GLMSG_ADD_GAME_TITLE), 408, 100),
 		LAYOUT_AddChild, title = StringObject,
 			GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_SLAVE_TITLE_SIZE, End,
-		Label(GetMBString(MSG_LA_AddGameTitle)),
+		Label(gameLaunchMessage(GLMSG_ADD_GAME_GAME_TITLE)),
 		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, path = pathField("", &buffers), Label(GetMBString(MSG_LA_AddGamePath)),
+			LAYOUT_AddChild, path = pathField("", &buffers), Label(gameLaunchMessage(GLMSG_ADD_GAME_FILE)),
 			LAYOUT_AddChild, Button("...", EDIT_BROWSE), CHILD_WeightedWidth, 0,
 		End,
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, genre = StringObject,
 				GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_GENRE_NAME_SIZE, End,
-			Label(GetMBString(MSG_LA_AddGameGenre)),
+			Label(gameLaunchMessage(GLMSG_ADD_GAME_GENRE)),
 			LAYOUT_AddChild, genreChoice = ChooserObject,
 				GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 				CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, choices.labels, CHOOSER_MaxLabels, SHRT_MAX, End,
 			CHILD_WeightedWidth, 0,
 		End,
 		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, Button(GetMBString(MSG_BT_AddGameOK), EDIT_SAVE),
-			LAYOUT_AddChild, Button(GetMBString(MSG_BT_AddGameCancel), EDIT_CANCEL),
+			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_ADD_GAME_ADD), EDIT_SAVE),
+			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_ADD_GAME_CANCEL), EDIT_CANCEL),
 		End,
 	End, End;
 	struct GameEditor editor = { 0 };
@@ -637,7 +636,7 @@ slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionC
 				char resolved[MAX_PATH_SIZE];
 				if (!name[0])
 				{
-					editMessage(editor.window, GetMBString(MSG_NoTitleSpecified));
+					editMessage(editor.window, gameLaunchMessage(GLMSG_ADD_GAME_ERROR_TITLE));
 					continue;
 				}
 				if (!checkText(editor.window, name, category) ||
@@ -646,7 +645,7 @@ slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionC
 				slavesList *game = calloc(1, sizeof(*game));
 				if (!game)
 				{
-					editMessage(editor.window, GetMBString(MSG_NotEnoughMemory));
+					editMessage(editor.window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 					continue;
 				}
 				strlcpy(game->title, name, sizeof(game->title));

@@ -128,7 +128,7 @@ class ScenarioTests(unittest.TestCase):
         app_result.write_text('FAIL\n')
         app_log = self.shared / 'app.log'
         app_log.touch()
-        (self.shared / 'saved-list-warning.log').write_bytes(b'Could not open gameslist file!\n')
+        (self.shared / 'saved-list-warning.log').write_bytes(b'Could not read the saved game list.\n')
         loaded = self.shared / smoke.LIBRARY_SNAPSHOTS / 'loaded.records'
         loaded.write_bytes(b'count\t0\n')
         guest = mock.Mock()
@@ -435,9 +435,9 @@ class ScenarioTests(unittest.TestCase):
             lines.extend([
                 f'H\t{stage}\t{1 if strategy else 2}\t{int(compact)}\t0\t2\t0\t'
                 f'{440 if compact else 620}\t440\t90',
-                f'L\t{int(not strategy)}\t0\t\tAll games\tFavourites\tLast played\tMost played\tNever played',
-                f'G\t{genre}\t0\tStrategy\tAll genres\tArcade\tStrategy\tUnknown\tUnused\tstrategy',
-                f'C\t{chipset}\t0\t\tAll chipsets\tAGA\tECS\tOCS',
+                f'L\t{int(not strategy)}\t0\t\tAll Games\tFavourites\tRecently Played\tMost Played\tUnplayed',
+                f'G\t{genre}\t0\tStrategy\tAll Genres\tArcade\tStrategy\tUnspecified\tUnused\tstrategy',
+                f'C\t{chipset}\t0\t\tAll Chipsets\tAGA\tECS\tOCS',
                 'S\t-1\t1\t\t-1',
                 'D\t',
                 'R\tGames:Genre/Dune.slave\t1\tDune [1]\t1992\t2',
@@ -573,6 +573,7 @@ class ScenarioTests(unittest.TestCase):
     def test_exact_archive_staging_and_report(self):
         archive = self.work / 'release.lha'
         archive.write_bytes(b'prebuilt archive\x00')
+        archive.with_suffix('.lha.manifest.json').write_text('{}', encoding='ascii')
         plan, = self.plans('--native', '--packaged', '--archive', str(archive), '--workflow', 'locale')
         self.assertEqual(plan.driver, ('native-input', 'locale'))
         with mock.patch.object(smoke, 'run') as command:
@@ -610,6 +611,12 @@ class ScenarioTests(unittest.TestCase):
     def test_packaged_launch_installs_its_list_after_extracting_the_exact_archive(self):
         archive = self.work / 'release.lha'
         archive.write_bytes(b'prebuilt archive')
+        names = ('GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide', 'GameLaunch.iff',
+                 'genres', 'LICENSE', 'HISTORICAL-NOTICES')
+        archive.with_suffix('.lha.manifest.json').write_text(json.dumps({
+            'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
+            'files': dict.fromkeys(names, hashlib.sha256(b'').hexdigest()),
+        }), encoding='ascii')
         plan, = self.plans('--native', '--packaged', '--archive', str(archive), '--launch', 'whdload')
         self.assertEqual(plan.driver, ('native-input', 'packaged-launch', 'whdload'))
         def probe(shared, source):
@@ -623,9 +630,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertLess(script.index(copy), script.index('C:Run'))
 
         drawer = self.shared / smoke.PACKAGE_DRAWER
-        for name in ('GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide', 'GameLaunch.iff',
-                     'gameslist.csv', 'genres', 'LICENSE',
-                     *(f'Catalogs/{language}/GameLaunch.catalog' for language in smoke.PACKAGE_CATALOGS.values())):
+        for name in (*names, 'gameslist.csv'):
             member = drawer / name
             member.parent.mkdir(parents=True, exist_ok=True)
             member.touch()

@@ -17,9 +17,8 @@
 #include <reaction/reaction_macros.h>
 #include <utility/hooks.h>
 
-#define GameLaunch_NUMBERS
-#include "GameLaunch_strings.h"
 #include "gameRecord.h"
+#include "nativeLocale.h"
 #include "nativeRepositories.h"
 #include "strfuncs.h"
 
@@ -30,7 +29,7 @@ enum { KEY_TAB = 0x42, KEY_ENTER = 0x43, KEY_RETURN = 0x44, KEY_ESCAPE = 0x45 };
 static void repositoryMessage(struct Window *window, const char *message)
 {
 	struct EasyStruct requester = {
-		sizeof(requester), 0, GetMBString(MSG_WI_GameRepositories), "%s", GetMBString(MSG_BT_AddGameOK)
+		sizeof(requester), 0, (STRPTR)gameLaunchMessage(GLMSG_SCAN_DRAWERS_TITLE), "%s", (STRPTR)gameLaunchMessage(GLMSG_SCAN_DRAWERS_ACKNOWLEDGE)
 	};
 	ULONG arguments[] = { (ULONG)message };
 	EasyRequestArgs(window, &requester, NULL, arguments);
@@ -42,7 +41,7 @@ static void repositoryFault(struct Window *window, LONG error)
 	if (Fault(error, DEFAULT_REPOS_FILE, message, sizeof(message)))
 		repositoryMessage(window, message);
 	else
-		repositoryMessage(window, GetMBString(MSG_CouldNotCreateReposFile));
+		repositoryMessage(window, gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_OPERATION));
 }
 
 static LONG buildRepositoryRows(struct List *rows, const repos_list *list)
@@ -113,14 +112,14 @@ static const repos_list *chooseRepository(struct Window *window, struct Reposito
 	struct FileRequester *requester = AllocAslRequest(ASL_FileRequest, NULL);
 	if (!requester)
 	{
-		repositoryMessage(window, GetMBString(MSG_NotEnoughMemory));
+		repositoryMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return NULL;
 	}
 	const char *initial = *lastDrawer && repositoryDrawerAvailable(lastDrawer) ? lastDrawer : "";
 	const repos_list *added = NULL;
 	if (AslRequestTags(requester,
 		ASLFR_Window, window, ASLFR_SleepWindow, TRUE,
-		ASLFR_TitleText, GetMBString(MSG_WI_RepoDrawer),
+		ASLFR_TitleText, gameLaunchMessage(GLMSG_SCAN_DRAWERS_PICKER_TITLE),
 		ASLFR_InitialDrawer, initial, ASLFR_InitialShowVolumes, !*initial,
 		ASLFR_DrawersOnly, TRUE, TAG_DONE))
 		added = addRepositoryPath(window, draft, requester->fr_Drawer);
@@ -201,7 +200,7 @@ static const repos_list *promptRepositoryPath(struct Window *parent, struct Repo
 		char text[MAX_PATH_SIZE], work[MAX_PATH_SIZE], undo[MAX_PATH_SIZE];
 	} buffers = {0};
 	Object *dialog = WindowObject,
-		WA_Title, GetMBString(MSG_WI_RepoPath),
+		WA_Title, gameLaunchMessage(GLMSG_SCAN_DRAWERS_PATH_TITLE),
 		WA_InnerWidth, 300, WA_InnerHeight, 54,
 		WA_Activate, TRUE, WA_AutoAdjust, TRUE, WA_CustomScreen, parent->WScreen,
 		WA_DragBar, TRUE, WA_CloseGadget, TRUE,
@@ -217,8 +216,8 @@ static const repos_list *promptRepositoryPath(struct Window *parent, struct Repo
 			End,
 			CHILD_WeightedHeight, 0,
 			LAYOUT_AddChild, HLayoutObject,
-				LAYOUT_AddChild, Button(GetMBString(MSG_BT_AddRepo), REPO_PATH_ADD),
-				LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsCancel), REPO_PATH_CANCEL),
+				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_CONFIRM), REPO_PATH_ADD),
+				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_PATH_CANCEL),
 			End,
 			CHILD_WeightedHeight, 0,
 		End,
@@ -232,7 +231,7 @@ static const repos_list *promptRepositoryPath(struct Window *parent, struct Repo
 	if (window)
 		added = runRepositoryPathDialog(dialog, window, layout, field, draft);
 	else
-		repositoryMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		repositoryMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 	if (dialog)
 		DisposeObject(dialog);
 	if (blocked)
@@ -269,7 +268,7 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 				case REPO_SAVE:
 					if (saveRepositoryDraft(draft, active))
 						return TRUE;
-					repositoryMessage(window, GetMBString(MSG_CouldNotCreateReposFile));
+					repositoryMessage(window, gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_SAVE));
 					break;
 				case REPO_DRAWER:
 					added = chooseRepository(window, draft, lastDrawer);
@@ -289,7 +288,7 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 			if ((added || removed) && !refreshRepositoryRows(window, browser, remove, rows,
 				draft->first, added != NULL))
 			{
-				repositoryMessage(window, GetMBString(MSG_NotEnoughMemory));
+				repositoryMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 				return FALSE;
 			}
 		}
@@ -309,12 +308,12 @@ BOOL editNativeRepositories(struct Window *parent, repos_list **list)
 	NewList(&rows);
 	BOOL saved = FALSE;
 	if (buildRepositoryRows(&rows, draft.first) < 0)
-		repositoryMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		repositoryMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 	else
 	{
 		Object *browser = NULL, *remove = NULL;
 		Object *dialog = WindowObject,
-			WA_Title, GetMBString(MSG_WI_GameRepositories),
+			WA_Title, gameLaunchMessage(GLMSG_SCAN_DRAWERS_TITLE),
 			WA_InnerWidth, 388, WA_InnerHeight, 158,
 			WA_Activate, TRUE, WA_AutoAdjust, TRUE,
 			WA_DragBar, TRUE, WA_DepthGadget, TRUE, WA_CloseGadget, TRUE,
@@ -327,17 +326,17 @@ BOOL editNativeRepositories(struct Window *parent, repos_list **list)
 					LISTBROWSER_Labels, &rows, LISTBROWSER_Selected, -1,
 				End,
 				LAYOUT_AddChild, HLayoutObject,
-					LAYOUT_AddChild, Button(GetMBString(MSG_BT_RepoAddDrawer), REPO_DRAWER),
-					LAYOUT_AddChild, Button(GetMBString(MSG_BT_RepoAddPath), REPO_BY_PATH),
+					LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_BROWSE), REPO_DRAWER),
+					LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_TYPE), REPO_BY_PATH),
 					LAYOUT_AddChild, remove = ButtonObject,
-						GA_Text, GetMBString(MSG_BT_RemoveRepo), GA_ID, REPO_REMOVE,
+						GA_Text, gameLaunchMessage(GLMSG_SCAN_DRAWERS_REMOVE), GA_ID, REPO_REMOVE,
 						GA_RelVerify, TRUE, GA_Disabled, TRUE,
 					End,
 				End,
 				CHILD_WeightedHeight, 0,
 				LAYOUT_AddChild, HLayoutObject,
-					LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsSave), REPO_SAVE),
-					LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsCancel), REPO_CANCEL),
+					LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), REPO_SAVE),
+					LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_CANCEL),
 				End,
 				CHILD_WeightedHeight, 0,
 			End,
@@ -349,7 +348,7 @@ BOOL editNativeRepositories(struct Window *parent, repos_list **list)
 		if (window)
 			saved = runRepositoryEditor(dialog, window, browser, remove, &rows, &draft, list);
 		else
-			repositoryMessage(parent, GetMBString(MSG_NotEnoughMemory));
+			repositoryMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		if (dialog)
 			DisposeObject(dialog);
 		if (blocked)

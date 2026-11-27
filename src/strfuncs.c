@@ -22,30 +22,9 @@
 
 #include <string.h>
 
-#define GameLaunch_NUMBERS
-#define GameLaunch_ARRAY
-#include "GameLaunch_strings.h"
+#include <exec/types.h>
 
 #include "strfuncs.h"
-
-// extern struct LocaleBase *LocaleBase;
-#ifndef __amigaos4__
-	extern struct Library		*LocaleBase;
-#else
-	extern struct LocaleIFace	*ILocale;
-#endif
-extern struct Catalog *Catalog;
-
-STRPTR GetMBString(ULONG refId)
-{
-	CONST_STRPTR fallback = GameLaunch_Array[refId];
-
-	#ifndef __amigaos4__
-	return LocaleBase ? GetCatalogStr(Catalog, refId, fallback) : (STRPTR)fallback;
-	#else
-	return GetCatalogStr(Catalog, refId, fallback);
-	#endif
-}
 
 BOOL isStringEmpty(const char *string)
 {

@@ -32,36 +32,10 @@
 #define DEFAULT_HOL_URL "https://amiga.abime.net/games/view/game/id/%s"
 #define DEFAULT_POUET_URL "https://www.pouet.net/prod.php?which=%s"
 
-#define MENU_SCANREPOS_HOTKEY "R"
-#define MENU_ADDNONWHDLOADGAME_HOTKEY "A"
-#define MENU_ABOUT_HOTKEY "?"
-#define MENU_QUIT_HOTKEY "Q"
-#define MENU_PROPERTIES_HOTKEY "P"
-#define MENU_INFORMATION_HOTKEY "I"
-#define MENU_DELETE_HOTKEY "D"
-
 typedef struct repos
 {
 	char repo[256];
 	struct repos* next;
 } repos_list;
-
-enum {
-	MENU_ACTIONS=1,
-	MENU_SCAN,
-	MENU_ADDGAME,
-	MENU_SHOWHIDDEN,
-	MENU_ABOUT,
-	MENU_QUIT,
-	MENU_GAME,
-	MENU_GAMEPROPERTIES,
-	MENU_ITEMINFO,
-	MENU_GAMEFOLDER,
-	MENU_PREFERENCES,
-	MENU_SETTINGS,
-	MENU_REPOSITORIES,
-	MENU_MUISETTINGS,
-	MENU_LAST
-};
 
 #endif

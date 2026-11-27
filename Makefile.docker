@@ -8,7 +8,7 @@ VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE) -DSOURCE_REVISION=$(SOURCE_REVISION)
 .PHONY: all GameLaunch.native release-native FORCE
 all: GameLaunch.native build/GameLaunch.000
 
-native_modules = GameLaunchNative slavesList libraryCsv sessionChoices strfuncs repository savedListFile gameLaunch \
+native_modules = GameLaunchNative nativeLocale slavesList libraryCsv sessionChoices strfuncs repository savedListFile gameLaunch \
 	nativeSettings nativeSettingsDialog nativeRepositories repositoryDraft nativeGameEdit nativePreview \
 	nativeListView gameList textSearch fileReplacement fileReplacementDos gameMetadata
 native_cpus = 68020 68000
@@ -52,24 +52,32 @@ endef
 $(eval $(call native_variant,GameLaunch,68020))
 $(eval $(call native_variant,GameLaunch.000,68000))
 
+catalog_dir := assets/catalogs/independent
+catalog_builder := scripts/build-catalog.py
+catalog_inputs := $(catalog_builder) $(catalog_dir)/GameLaunch.en.json $(catalog_dir)/languages.json
+translation_dir := $(catalog_dir)/translations
+catalogs := $(patsubst $(translation_dir)/%.json,build/catalogs/%/GameLaunch.catalog,$(wildcard $(translation_dir)/*.json))
+message_data := build/GameLaunch_message_data.h
+
+$(call native_objects,nativeLocale.o): src/nativeLocale.h $(message_data)
 $(call native_objects,GameLaunchNative.o): private VERSION_FLAGS = $(VERS_FLAGS) -DGAMELAUNCH_TARGET_CPU=$(notdir $(@D))
-$(call native_objects,GameLaunchNative.o): build/.vbcc-date build/GameLaunch_strings.h src/GameLaunchExtern.h src/slavesList.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
+$(call native_objects,GameLaunchNative.o): build/.vbcc-date src/nativeLocale.h $(message_data) src/gameLaunchShortcuts.h src/GameLaunchExtern.h src/slavesList.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
 	src/nativeSettings.h src/nativeRepositories.h src/repositoryDraft.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h
 $(call native_objects,slavesList.o): src/slavesList.h
 $(call native_objects,libraryCsv.o): src/GameLaunchExtern.h src/libraryCodec.h src/slavesList.h src/strfuncs.h
 $(call native_objects,sessionChoices.o): src/sessionChoices.h src/GameLaunchExtern.h src/slavesList.h
-$(call native_objects,strfuncs.o): build/GameLaunch_strings.h src/GameLaunchExtern.h src/strfuncs.h
+$(call native_objects,strfuncs.o): src/strfuncs.h
 $(call native_objects,repository.o): src/repository.h src/gameMetadata.h src/nativeSettings.h src/GameLaunchExtern.h src/slavesList.h src/strfuncs.h
 $(call native_objects,savedListFile.o): src/fileReplacement.h src/savedListFile.c src/savedListFile.h src/GameLaunchExtern.h src/libraryCodec.h
 $(call native_objects,gameLaunch.o): src/gameLaunch.c src/gameLaunch.h src/GameLaunchExtern.h src/repository.h src/nativeSettings.h src/strfuncs.h
 $(call native_objects,nativeSettings.o): src/nativeSettings.h src/fileReplacement.h
-$(call native_objects,nativeSettingsDialog.o): src/nativeSettings.h build/GameLaunch_strings.h src/strfuncs.h
-$(call native_objects,nativeRepositories.o): src/nativeRepositories.h src/repositoryDraft.h build/GameLaunch_strings.h src/GameLaunchExtern.h src/strfuncs.h
+$(call native_objects,nativeSettingsDialog.o): src/nativeSettings.h src/nativeLocale.h $(message_data)
+$(call native_objects,nativeRepositories.o): src/nativeRepositories.h src/repositoryDraft.h src/nativeLocale.h $(message_data) src/GameLaunchExtern.h src/strfuncs.h
 $(call native_objects,repositoryDraft.o): src/repositoryDraft.h src/fileReplacement.h src/GameLaunchExtern.h src/strfuncs.h
-$(call native_objects,nativeGameEdit.o): src/nativeGameEdit.h build/GameLaunch_strings.h src/GameLaunchExtern.h src/slavesList.h src/strfuncs.h \
+$(call native_objects,nativeGameEdit.o): src/nativeGameEdit.h src/nativeLocale.h $(message_data) src/GameLaunchExtern.h src/slavesList.h src/strfuncs.h \
 	src/sessionChoices.h src/repository.h src/nativeSettings.h src/gameMetadata.h
 $(call native_objects,nativePreview.o): src/nativePreview.h src/nativeSettings.h src/GameLaunchExtern.h src/strfuncs.h
-$(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h build/GameLaunch_strings.h src/GameLaunchExtern.h src/slavesList.h \
+$(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h src/nativeLocale.h $(message_data) src/GameLaunchExtern.h src/slavesList.h \
 	src/sessionChoices.h src/strfuncs.h
 
 $(call native_objects,gameMetadata.o): src/gameMetadata.h src/repository.h src/nativeSettings.h src/GameLaunchExtern.h src/strfuncs.h
@@ -80,24 +88,17 @@ $(call native_objects,GameLaunchNative.o slavesList.o libraryCsv.o sessionChoice
 $(call native_objects,textSearch.o): src/strfuncs.h
 $(call native_objects,fileReplacement.o fileReplacementDos.o): src/fileReplacement.h
 
-catalog_dir := assets/catalogs
+$(message_data): $(catalog_inputs)
+	python3 $(catalog_builder) header "$@"
 
-build/GameLaunch_strings.h: $(catalog_dir)/GameLaunch.cd $(catalog_dir)/CatComp_h.sd build/.vbcc-image
-	mkdir -p $(dir $@)
-	cd $(catalog_dir) && flexcat GameLaunch.cd "$(abspath $@)=CatComp_h.sd"
+build/catalogs/%/GameLaunch.catalog: $(translation_dir)/%.json $(catalog_inputs) build/.vbcc-image
+	python3 $(catalog_builder) catalog --reviewed "$<" "$@"
 
-catalogs := $(patsubst $(catalog_dir)/po/%.po,build/catalogs/%/GameLaunch.catalog,$(wildcard $(catalog_dir)/po/*.po))
+# A removed translation must invalidate an already-built archive too.
+build/.shipped-catalogs: FORCE
+	$(call track-inputs,$(call quote,$(catalogs)))
 
-build/catalogs/%/GameLaunch.catalog: $(catalog_dir)/po/%.po $(catalog_dir)/GameLaunch.cd scripts/check-po-order.py build/.vbcc-image
-	python3 scripts/check-po-order.py $(catalog_dir)/GameLaunch.cd $<
-	mkdir -p $(dir $@)
-	@catalog=$$(mktemp "$@.XXXXXX"); \
-	trap 'rm -f -- "$$catalog"' EXIT; \
-	status=0; flexcat POFILE $< CATALOG "$$catalog" FILL QUIET || status=$$?; \
-	{ test "$$status" -eq 0 || test "$$status" -eq 5; } && \
-	test -s "$$catalog" && mv -f -- "$$catalog" "$@"
+release-native: build/GameLaunch.lha build/GameLaunch.lha.manifest.json
 
-release-native: build/GameLaunch.lha
-
-build/GameLaunch.lha: build/GameLaunch build/GameLaunch.000 $(catalogs) scripts/package-release.sh assets/GameLaunch.guide assets/GameLaunch.info assets/GameLaunch.iff assets/genres LICENSE
-	sh scripts/package-release.sh
+build/GameLaunch.lha build/GameLaunch.lha.manifest.json &: build/GameLaunch build/GameLaunch.000 $(catalogs) build/.shipped-catalogs $(catalog_inputs) scripts/package-release.sh assets/GameLaunch.guide assets/GameLaunch.info assets/GameLaunch.iff assets/genres LICENSE HISTORICAL-NOTICES
+	sh scripts/package-release.sh $(catalogs)

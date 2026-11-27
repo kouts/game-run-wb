@@ -31,6 +31,7 @@ struct NativeListView
 	Object *library, *genres;     /* Wide sidebar ListBrowsers. */
 	Object *group, *genreChooser; /* Compact choosers. */
 	struct ColumnInfo *columns;
+	const char *libraryLabels[GROUP_NEVER_PLAYED + 2];
 	struct List rows, genreRows, genreLabels, libraryRows, chipsetLabels;
 	char unsetGenreCaption[CHOICE_CAPTION_SIZE], allGenreCaption[CHOICE_CAPTION_SIZE];
 	char allChipsetCaption[CHOICE_CAPTION_SIZE];

@@ -66,9 +66,9 @@ static void recordPathCancel(struct Window *window)
 
 #else
 
-static const char repositoriesTitle[] = "Game Repositories";
-static const char drawerPickerTitle[] = "Add Repository Drawer";
-static const char repositoryPathTitle[] = "Add Repository by Path";
+static const char repositoriesTitle[] = "Drawers to Scan";
+static const char drawerPickerTitle[] = "Choose a Scan Drawer";
+static const char repositoryPathTitle[] = "Enter a Scan Drawer Path";
 static const char initialRepositories[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\n";
 static const char savedRepositories[] = "BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\nRTEST:\nOFFLINE:Archive\n";
 static const char addedGameTitle[] = "Added Repository Game";

@@ -16,9 +16,7 @@
 #include <proto/window.h>
 #include <reaction/reaction_macros.h>
 
-#define GameLaunch_NUMBERS
-#include "GameLaunch_strings.h"
-#include "strfuncs.h"
+#include "nativeLocale.h"
 
 static struct Library *CheckBoxBase;
 
@@ -31,11 +29,11 @@ struct SettingsGadgets
 	       *width, *height, *showDetails, *favourites, *useData;
 };
 
-static Object *settingsCheck(ULONG id, ULONG label, BOOL checked)
+static Object *settingsCheck(ULONG id, enum GameLaunchMessageId label, BOOL checked)
 {
 	return CheckBoxObject,
 		GA_ID, id, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-		GA_Text, GetMBString(label),
+		GA_Text, gameLaunchMessage(label),
 		CHECKBOX_Checked, checked,
 	End;
 }
@@ -92,15 +90,15 @@ static void updateControls(struct Window *window, const struct SettingsGadgets *
 static Object *createSettingsWindow(struct Window *parent, const gamelaunch_settings *settings,
 	struct SettingsGadgets *gadgets)
 {
-	STRPTR titles[] = { GetMBString(MSG_RA_TitlesFrom0), GetMBString(MSG_RA_TitlesFrom1), NULL };
-	STRPTR sizes[] = {
-		GetMBString(MSG_CY_ScreenshotSize0), GetMBString(MSG_CY_ScreenshotSize1),
-		GetMBString(MSG_CY_ScreenshotSize2), NULL,
+	const char *titles[] = { gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE_SLAVE), gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE_DRAWER), NULL };
+	const char *sizes[] = {
+		gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE_SMALL), gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE_LARGE),
+		gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE_CUSTOM), NULL,
 	};
 	struct NativeSettingsDraft draft = nativeSettingsDraft(settings);
 
 	return WindowObject,
-		WA_Title, GetMBString(MSG_WI_Settings), WA_AutoAdjust, TRUE,
+		WA_Title, gameLaunchMessage(GLMSG_SETTINGS_TITLE), WA_AutoAdjust, TRUE,
 		WA_DragBar, TRUE, WA_CloseGadget, TRUE, WA_Activate, TRUE,
 		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP,
 		WA_CustomScreen, parent->WScreen,
@@ -108,53 +106,53 @@ static Object *createSettingsWindow(struct Window *parent, const gamelaunch_sett
 		WINDOW_Layout, VLayoutObject,
 			LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
 			LAYOUT_AddChild, VLayoutObject,
-				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, GetMBString(MSG_GR_ScreenshotsTitle),
+				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_PREVIEWS),
 				LAYOUT_AddChild, gadgets->showScreenshots = settingsCheck(SETTINGS_SCREENSHOTS,
-					MSG_LA_ShowScreenshots, draft.showScreenshots),
+					GLMSG_SETTINGS_PREVIEW_SHOW, draft.showScreenshots),
 				LAYOUT_AddChild, HLayoutObject,
 					LAYOUT_AddChild, gadgets->shotSize = ChooserObject,
 						GA_ID, SETTINGS_SIZE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, sizes, CHOOSER_Selected, draft.screenshotSize,
 					End,
-					Label(GetMBString(MSG_LA_ScreenshotSize)),
+					Label(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE)),
 				End,
 				LAYOUT_AddChild, HLayoutObject,
 					LAYOUT_AddChild, gadgets->width = sizeField(draft.width),
-					Label(GetMBString(MSG_LA_Width)),
+					Label(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_WIDTH)),
 					LAYOUT_AddChild, gadgets->height = sizeField(draft.height),
-					Label(GetMBString(MSG_LA_Height)),
+					Label(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_HEIGHT)),
 				End,
 			End,
 			LAYOUT_AddChild, VLayoutObject,
-				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, GetMBString(MSG_GR_TitlesTitle),
+				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_TITLES),
 				LAYOUT_AddChild, HLayoutObject,
 					LAYOUT_AddChild, gadgets->titles = ChooserObject,
 						GA_ID, SETTINGS_TITLES, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, titles,
 						CHOOSER_Selected, draft.titlesFromDirs,
 					End,
-					Label(GetMBString(MSG_RA_TitlesFromTitle)),
+					Label(gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE)),
 				End,
-				LAYOUT_AddChild, gadgets->smartSpaces = settingsCheck(0, MSG_LA_AddSmartSpaces,
+				LAYOUT_AddChild, gadgets->smartSpaces = settingsCheck(0, GLMSG_SETTINGS_TITLES_SPACE_DRAWER_NAMES,
 					draft.addSmartSpaces),
-				LAYOUT_AddChild, gadgets->useData = settingsCheck(0, MSG_LA_UseMetadataTitle,
+				LAYOUT_AddChild, gadgets->useData = settingsCheck(0, GLMSG_SETTINGS_TITLES_PREFER_METADATA,
 					draft.useDataTitle),
 			End,
 			LAYOUT_AddChild, VLayoutObject,
-				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, GetMBString(MSG_GR_MiscTitle),
-				LAYOUT_AddChild, gadgets->saveStats = settingsCheck(0, MSG_LA_SaveStatsOnExit,
+				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_BEHAVIOUR),
+				LAYOUT_AddChild, gadgets->saveStats = settingsCheck(0, GLMSG_SETTINGS_HISTORY_SAVE_ON_QUIT,
 					draft.saveStatsOnExit),
-				LAYOUT_AddChild, gadgets->filter = settingsCheck(0, MSG_LA_FilterUseEnter,
+				LAYOUT_AddChild, gadgets->filter = settingsCheck(0, GLMSG_SETTINGS_SEARCH_PRESS_RETURN,
 					draft.filterUseEnter),
-				LAYOUT_AddChild, gadgets->showDetails = settingsCheck(0, MSG_LA_ShowDetailsAtStartup,
+				LAYOUT_AddChild, gadgets->showDetails = settingsCheck(0, GLMSG_SETTINGS_STARTUP_SHOW_DETAILS,
 					draft.showDetailsAtStartup),
-				LAYOUT_AddChild, gadgets->favourites = settingsCheck(0, MSG_LA_StartWithFavorites,
+				LAYOUT_AddChild, gadgets->favourites = settingsCheck(0, GLMSG_SETTINGS_STARTUP_FAVOURITES,
 					draft.startWithFavourites),
 			End,
 			LAYOUT_AddChild, HLayoutObject,
-				LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsSave), SETTINGS_SAVE),
-				LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsUse), SETTINGS_USE),
-				LAYOUT_AddChild, Button(GetMBString(MSG_BT_SettingsCancel), SETTINGS_CANCEL),
+				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), SETTINGS_SAVE),
+				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_APPLY_FOR_SESSION), SETTINGS_USE),
+				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), SETTINGS_CANCEL),
 			End,
 		End,
 	End;
@@ -163,7 +161,7 @@ static Object *createSettingsWindow(struct Window *parent, const gamelaunch_sett
 static void settingsMessage(struct Window *window, const char *message)
 {
 	struct EasyStruct box = {
-		sizeof(box), 0, GetMBString(MSG_WI_Settings), "%s", GetMBString(MSG_BT_AboutOK)
+		sizeof(box), 0, (STRPTR)gameLaunchMessage(GLMSG_SETTINGS_TITLE), "%s", (STRPTR)gameLaunchMessage(GLMSG_ACKNOWLEDGE_OK)
 	};
 	ULONG args[] = { (ULONG)message };
 	EasyRequestArgs(window, &box, NULL, args);
@@ -174,14 +172,14 @@ BOOL editNativeSettings(struct Window *parent, gamelaunch_settings *settings)
 	CheckBoxBase = OpenLibrary("gadgets/checkbox.gadget", 47);
 	if (!CheckBoxBase)
 	{
-		settingsMessage(parent, "Could not open checkbox.gadget.");
+		settingsMessage(parent, gameLaunchMessage(GLMSG_SETTINGS_ERROR_CHECKBOX));
 		return FALSE;
 	}
 	struct Requester blocker;
 	InitRequester(&blocker);
 	if (!Request(&blocker, parent))
 	{
-		settingsMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		settingsMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		CloseLibrary(CheckBoxBase);
 		CheckBoxBase = NULL;
 		return FALSE;
@@ -194,7 +192,7 @@ BOOL editNativeSettings(struct Window *parent, gamelaunch_settings *settings)
 	BOOL applied = FALSE;
 	if (!window)
 	{
-		settingsMessage(parent, GetMBString(MSG_NotEnoughMemory));
+		settingsMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		goto done;
 	}
 	updateControls(window, &gadgets);
@@ -226,12 +224,12 @@ BOOL editNativeSettings(struct Window *parent, gamelaunch_settings *settings)
 			gamelaunch_settings edited;
 			if (!applyNativeSettingsDraft(settings, &draft, &edited))
 			{
-				settingsMessage(window, "Enter a positive preview width and height.");
+				settingsMessage(window, gameLaunchMessage(GLMSG_SETTINGS_ERROR_PREVIEW_DIMENSIONS));
 				continue;
 			}
 			if (id == SETTINGS_SAVE && !saveNativeSettings(&edited))
 			{
-				settingsMessage(window, "Could not save gamelaunch.prefs.");
+				settingsMessage(window, gameLaunchMessage(GLMSG_SETTINGS_ERROR_SAVE));
 				continue;
 			}
 			*settings = edited;

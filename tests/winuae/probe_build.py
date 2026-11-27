@@ -11,6 +11,7 @@ import tempfile
 import smoke
 
 SOURCE_DRAWERS = ('src', 'assets')
+CATALOG_BUILDER = 'scripts/build-catalog.py'
 BUILD_FILE = 'Makefile.docker'
 # CPU: (make target, binary written by that target)
 CPU_TARGETS = {
@@ -37,13 +38,20 @@ def stage_sources(work, source_rev=None):
         for name in SOURCE_DRAWERS:
             shutil.copytree(smoke.ROOT / name, work / name)
         shutil.copyfile(smoke.ROOT / BUILD_FILE, work / BUILD_FILE)
+        builder = smoke.ROOT / CATALOG_BUILDER
+        if builder.is_file():
+            (work / builder.parent.name).mkdir()
+            shutil.copyfile(builder, work / CATALOG_BUILDER)
         return None
     try:
         found = git('rev-parse', '--verify', '--quiet', '--end-of-options', f'{source_rev}^{{commit}}')
     except subprocess.CalledProcessError:
         raise RuntimeError(f'Unknown source revision {source_rev!r}') from None
     commit = found.decode().strip()
-    archive = git('archive', '--format=tar', commit, '--', *SOURCE_DRAWERS, BUILD_FILE)
+    paths = [*SOURCE_DRAWERS, BUILD_FILE]
+    if git('ls-tree', '--name-only', commit, '--', CATALOG_BUILDER):
+        paths.append(CATALOG_BUILDER)
+    archive = git('archive', '--format=tar', commit, '--', *paths)
     safe = {'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(work, **safe)

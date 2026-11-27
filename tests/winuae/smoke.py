@@ -64,6 +64,7 @@ PACKAGE_CATALOGS = {
     'french': 'français', 'german': 'deutsch', 'greek': 'greek',
     'italiano': 'italiano', 'portuguese': 'português', 'turkish': 'türkçe',
 }
+LOCALE_WORKFLOWS = {'locale': 'french', 'locale-de': 'german'}
 CHOICE_WORKFLOWS = ('genre', 'chipset')
 ROW_STEPS = {
     # Genre and chipset indices followed by the titles in Players order.
@@ -329,22 +330,32 @@ def saved_rows(path):
 
 def verify_package(shared, args):
     drawer = shared / PACKAGE_DRAWER
-    expected = {'GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide', 'GameLaunch.iff', 'genres', 'LICENSE'}
-    catalogs = {f'Catalogs/{native}/GameLaunch.catalog': f'build/catalogs/{source}/GameLaunch.catalog'
-                for source, native in PACKAGE_CATALOGS.items()}
+    archive = shared / f'{PACKAGE_DRAWER}.lha'
+    expected = {'GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide',
+                'GameLaunch.iff', 'genres', 'LICENSE', 'HISTORICAL-NOTICES'}
+    manifest = json.loads(archive.with_suffix('.lha.manifest.json').read_text(encoding='ascii'))
+    if manifest['archive_sha256'] != hashlib.sha256(archive.read_bytes()).hexdigest():
+        raise RuntimeError('The release manifest describes a different archive')
+    hashes = manifest['files']
+    catalogs = set(hashes) - expected
+    if not expected.issubset(hashes) or any(
+            not re.fullmatch(r'Catalogs/[^/]+/GameLaunch\.catalog', name) for name in catalogs):
+        raise RuntimeError('The release manifest contains unexpected paths')
+    if args.workflow in LOCALE_WORKFLOWS:
+        language = PACKAGE_CATALOGS[LOCALE_WORKFLOWS[args.workflow]]
+        selected = f'Catalogs/{language}/GameLaunch.catalog'
+        if args.locale_fallback and selected in catalogs:
+            raise RuntimeError(f'Expected English fallback but archive contains {selected}')
+        if not args.locale_fallback and selected not in catalogs:
+            raise RuntimeError(f'The release archive is missing {selected}')
     expected.update(catalogs)
     if args.launch:
         expected.add('gameslist.csv')
     members = {path.relative_to(drawer).as_posix() for path in drawer.rglob('*') if path.is_file()}
     if expected != members or (shared / f'{PACKAGE_DRAWER}.info').exists():
         raise RuntimeError(f'Unexpected installed files or drawer icon: {sorted(expected ^ members)}')
-    build = shared.parent / 'build'
-    inputs = {'GameLaunch': 'build/GameLaunch', 'GameLaunch.000': 'build/GameLaunch.000',
-              'GameLaunch.info': 'assets/GameLaunch.info', 'GameLaunch.guide': 'assets/GameLaunch.guide',
-              'GameLaunch.iff': 'assets/GameLaunch.iff',
-              'genres': 'assets/genres', 'LICENSE': 'LICENSE', **catalogs}
-    for name, original in (() if args.archive else inputs.items()):
-        if not filecmp.cmp(drawer / name, build / original, shallow=False):
+    for name, digest in hashes.items():
+        if hashlib.sha256((drawer / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f'Installed {name} differs from the release input')
     return drawer
 
@@ -503,11 +514,11 @@ def verify_saved_list(shared, args):
                          '0', '0', '0', '0', '0', '', '0', '0', ''])
         if saved_rows(saved) != expected:
             raise RuntimeError('The hidden-panel genre edit or scan saved unexpected records')
-        initial = ['Unknown', 'Arcade', 'Other', 'Strategy', 'Unused']
-        edited = ['Unknown', 'Edited Genre', 'Fresh File', 'Other', 'Strategy', 'Unused']
+        initial = ['Unspecified', 'Arcade', 'Other', 'Strategy', 'Unused']
+        edited = ['Unspecified', 'Edited Genre', 'Fresh File', 'Other', 'Strategy', 'Unused']
         scanned = [*edited[:4], 'Scanned Genre', *edited[4:]]
-        expected = [['Add a Game', '0', *initial], ['Item information', '1', *initial],
-                    ['Add a Game', '0', *edited], ['Item information', '1', *scanned]]
+        expected = [['Add a Standalone Game', '0', *initial], ['Game Information', '1', *initial],
+                    ['Add a Standalone Game', '0', *edited], ['Game Information', '1', *scanned]]
         choices = (shared / 'editor-genres.tsv').read_text(encoding='ascii').splitlines()
         observed = [line.split('\t') for line in choices]
         if observed != expected:
@@ -551,7 +562,7 @@ def verify_saved_list(shared, args):
         return
     if args.workflow == 'real-icon' and not filecmp.cmp(
             SQRXZ / 'Sqrxz.info', shared / 'Sqrxz/Sqrxz.info', shallow=False):
-        raise RuntimeError('Game Properties changed the real Sqrxz icon after Cancel')
+        raise RuntimeError('Game Launch Options changed the real Sqrxz icon after Cancel')
     if args.workflow == 'chipset':
         verify_chipset_library(shared, original, saved)
         return
@@ -779,6 +790,7 @@ def build_probe(shared, source, *, wait_for_window=False):
     if source in ('native-input', 'launch-fixture'):
         shutil.copyfile(TESTS / 'launch-clock.h', shared / 'launch-clock.h')
     if source == 'native-input':
+        shutil.copyfile(ROOT / 'src/gameLaunchShortcuts.h', shared / 'gameLaunchShortcuts.h')
         for header in TESTS.glob('*-input.h'):
             shutil.copyfile(header, shared / header.name)
     if source == 'launch-fixture':
@@ -790,11 +802,12 @@ def build_probe(shared, source, *, wait_for_window=False):
 
 
 def stage_app_script(shared, fault, workbench_start=False, packaged=False, desktop_start=False, *, case=None,
-                     library=CSV_LIST):
+                     library=CSV_LIST, package_cpu=None):
     directory = shared if case is None else shared / case
     output = 'GameLaunchTest:' if case is None else f'GameLaunchTest:{case}/'
     status = output + ('app-result.txt' if case is None else 'app-result.tmp')
-    executable = f'GameLaunchTest:{PACKAGE_DRAWER}/GameLaunch' if packaged else 'GameLaunchTest:GameLaunch'
+    member = 'GameLaunch.000' if package_cpu == '68000' else 'GameLaunch'
+    executable = f'GameLaunchTest:{PACKAGE_DRAWER}/{member}' if packaged else 'GameLaunchTest:GameLaunch'
     launch = f'C:WBLoad {executable}' if workbench_start else executable
     if desktop_start:
         build_probe(shared, 'workbench-start')
@@ -1066,7 +1079,7 @@ def instrument_smoke_saves(build, *, capture_scan=False):
 '''
     text = text.replace(anchor, anchor + observer)
     if capture_scan:
-        anchor = '\t\tdrawStatus(ui, GetMBString(MSG_SavingGamelist));'
+        anchor = '\t\tdrawStatus(ui, gameLaunchMessage(GLMSG_LIBRARY_STATUS_SAVING));'
         if text.count(anchor) != 1:
             raise RuntimeError('Cannot capture repository records before the saved-list writer')
         shutil.copyfile(TESTS.parent / 'library-record-dump.h', source.parent / 'library-record-dump.h')
@@ -1181,20 +1194,16 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
         anchor + '\n\trecordPreviewState(&ui->preview, ui->window);'), encoding='utf-8')
 
 
-def instrument_french_catalog(build):
-    source = build / 'src/GameLaunchNative.c'
-    text = source.read_text(encoding='utf-8')
-    anchor = 'OC_BuiltInLanguage, "english", TAG_DONE'
-    if text.count(anchor) != 1:
-        raise RuntimeError('Cannot select French in the disposable native build')
-    source.write_text(text.replace(anchor, r'OC_BuiltInLanguage, "english", OC_Language, "fran\347ais", TAG_DONE'),
-                      encoding='utf-8')
-
-
-def stage_french_catalog(shared, build):
-    target = 'build/catalogs/french/GameLaunch.catalog'
-    run(str(VBCC), str(build), 'make', '-f', 'Makefile.docker', target)
-    destination = shared / 'Catalogs/français/GameLaunch.catalog'
+def stage_test_catalog(shared, build, language):
+    target = f'build/catalogs/{language}/GameLaunch.catalog'
+    sources = Path('assets/catalogs/independent')
+    reviewed = sources / 'translations' / f'{language}.json'
+    if (build / reviewed).is_file():
+        run(str(VBCC), str(build), 'make', '-f', 'Makefile.docker', target)
+    else:
+        draft = sources / 'drafts' / reviewed.name
+        run(str(VBCC), str(build), 'python3', 'scripts/build-catalog.py', 'catalog', str(draft), target)
+    destination = shared / 'Catalogs' / PACKAGE_CATALOGS[language] / 'GameLaunch.catalog'
     destination.parent.mkdir(parents=True)
     shutil.copyfile(build / target, destination)
 
@@ -1205,6 +1214,8 @@ def stage_native_package(build, shared, archive_path=None):
         run(str(VBCC), str(build), 'make', '-f', 'Makefile.docker', 'release-native')
         archive_path = build / 'build' / archive
     shutil.copyfile(archive_path, shared / archive)
+    manifest = archive_path.with_suffix('.lha.manifest.json')
+    shutil.copyfile(manifest, (shared / archive).with_suffix('.lha.manifest.json'))
     return (f'C:LhA x GameLaunchTest:{archive} GameLaunchTest: >GameLaunchTest:unpack.log\n'
             'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n')
 
@@ -1384,12 +1395,12 @@ def verify_damaged_library(shared, args):
         raise RuntimeError('A damaged library acquired or left behind the staging drawer')
     rejected = args.workflow == 'rejected-snapshot'
     if rejected:
-        expected, warning, status = [], 'Could not open gameslist file!', 'FAIL'
+        expected, warning, status = [], 'Could not read the saved game list.', 'FAIL'
         if (shared / 'saved-list-attempts.log').exists():
             raise RuntimeError('GameLaunch attempted to save after rejecting the snapshot')
     else:
         expected = smoke_csv_records(shared, TESTS / 'fixtures/game-edit-gameslist.csv')
-        warning = f'The original game list was kept. Repair or move {filename}, then restart GameLaunch.'
+        warning = 'Some entries could not be read. Saved game list unchanged.'
         status = 'PASS'
         if (shared / 'saved-list-attempts.log').read_bytes() != b'P\n' * 5:
             raise RuntimeError('Expected exactly five protected native save attempts')
@@ -1529,10 +1540,10 @@ def stage_build(build, shared, plan):
     build.mkdir()
     for name in ('src', 'assets'):
         shutil.copytree(ROOT / name, build / name,
-                        ignore=shutil.ignore_patterns('*.o', 'GameLaunch_strings.h', '*.catalog'))
+                        ignore=shutil.ignore_patterns('*.o', '*.catalog'))
     shutil.copyfile(ROOT / 'Makefile.docker', build / 'Makefile.docker')
     (build / 'scripts').mkdir()
-    shutil.copyfile(ROOT / 'scripts/check-po-order.py', build / 'scripts/check-po-order.py')
+    shutil.copyfile(ROOT / 'scripts/build-catalog.py', build / 'scripts/build-catalog.py')
     if args.workflow in ('settings', 'title-settings'):
         instrument_settings(build)
     if args.workflow == 'repositories':
@@ -1550,16 +1561,15 @@ def stage_build(build, shared, plan):
         instrument_preview(build)
     if args.packaged:
         shutil.copyfile(ROOT / 'scripts/package-release.sh', build / 'scripts/package-release.sh')
-        shutil.copyfile(ROOT / 'LICENSE', build / 'LICENSE')
-    if args.workflow == 'locale' and not args.packaged:
-        instrument_french_catalog(build)
+        for name in ('LICENSE', 'HISTORICAL-NOTICES'):
+            shutil.copyfile(ROOT / name, build / name)
     if not args.packaged:
         instrument_native_geometry(build)
     if args.workflow in CHOICE_WORKFLOWS:
         instrument_native_choices(build)
     (shared / 'source.sha256').write_text(source_fingerprint(build) + '\n', encoding='ascii')
-    if args.workflow == 'locale' and not args.packaged:
-        stage_french_catalog(shared, build)
+    if args.workflow in LOCALE_WORKFLOWS and not args.packaged:
+        stage_test_catalog(shared, build, LOCALE_WORKFLOWS[args.workflow])
     if args.packaged:
         return stage_native_package(build, shared)
     run(str(VBCC), str(build), 'make', '-f', 'Makefile.docker', source.target)
@@ -1784,7 +1794,7 @@ def stage_test(shared, plan):
             capture = ('GameLaunchTest:snapshot-frame >GameLaunchTest:capture.log\n'
                        'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n')
         driver, *parameters = plan.driver
-        if getattr(args, 'native_cpu', None) == '68000':
+        if getattr(args, 'native_cpu', None) == '68000' and not packaged:
             build_probe(shared, driver, wait_for_window=True)
         else:
             build_probe(shared, driver)
@@ -1793,7 +1803,8 @@ def stage_test(shared, plan):
             command = setup + stage_search_suite(shared, args, capture)
         else:
             if not args.time_launch:
-                stage_app_script(shared, args.fault, args.workbench_start, packaged, desktop_start, library=filename)
+                stage_app_script(shared, args.fault, args.workbench_start, packaged, desktop_start,
+                                 library=filename, package_cpu=getattr(args, 'native_cpu', None))
             if plan.verification == 'core-suite':
                 command = setup + core_suite_commands(capture)
             else:
@@ -1899,7 +1910,7 @@ def verify_choice_states(shared, name):
     if list(states) != list(steps):
         raise RuntimeError(f'{name}: expected captured stages {list(steps)}, got {list(states)}')
     fixture = saved_rows(TESTS / f'fixtures/{ROW_FIXTURES[name]}-gameslist.csv')
-    groups = ['All games', 'Favourites', 'Last played', 'Most played', 'Never played']
+    groups = ['All Games', 'Favourites', 'Recently Played', 'Most Played', 'Unplayed']
     sky = 'Games:Chipset/SkyChase.slave'
     selected_games = dict.fromkeys(
         ('wide-selected', 'compact-selected', 'compact-repeated', 'compact-rename', 'wide-restored'), sky)
@@ -1930,19 +1941,21 @@ def verify_choice_states(shared, name):
         require(state['L'] == (group, 0, '', groups), f'Library choices at index {group}', state['L'])
 
         if is_chipset:
-            genres = ['All genres', 'Adventure', 'Arcade', 'File Solo', 'Hidden Genre',
+            genres = ['All Genres', 'Adventure', 'Arcade', 'File Solo', 'Hidden Genre',
                       'Record Solo', 'Strategy', 'Unknown']
             if stage == 'record-genre-edited':
                 genres.remove('Record Solo')
-            chipsets = ['All chipsets', 'ECS', 'AGA', 'aga', 'OCS', 'CD32']
+            chipsets = ['All Chipsets', 'ECS', 'AGA', 'aga', 'OCS', 'CD32']
             if positions[stage] >= positions['scan-reordered']:
-                chipsets = ['All chipsets', 'AGA', 'aga', 'OCS', 'ECS', 'CD32']
+                chipsets = ['All Chipsets', 'AGA', 'aga', 'OCS', 'ECS', 'CD32']
             if positions[stage] >= positions['after-scan']:
                 chipsets[3] = 'CDTV'
         else:
-            genres = ['All genres', 'Arcade', 'Strategy', 'Unknown', 'Unused', 'strategy']
-            chipsets = ['All chipsets', 'AGA', 'ECS', 'OCS']
-        require(state['G'] == (genre, int(hidden), genres[genre] if genre else '', genres),
+            genres = ['All Genres', 'Arcade', 'Strategy', 'Unknown', 'Unused', 'strategy']
+            chipsets = ['All Chipsets', 'AGA', 'ECS', 'OCS']
+        raw_genre = genres[genre] if genre else ''
+        captions = ['Unspecified' if value == 'Unknown' else value for value in genres]
+        require(state['G'] == (genre, int(hidden), raw_genre, captions),
                 f'Genre index {genre}, raw value, full order and disabled state', state['G'])
         require(state['C'] == (chipset, 0, chipsets[chipset] if chipset else '', chipsets),
                 f'Chipset index {chipset}, raw value, full order and enabled state', state['C'])
@@ -2054,6 +2067,8 @@ def parse_options(argv):
     parser.add_argument('--packaged', action='store_true',
                         help='install the native archive in a disposable guest with MUI disabled')
     parser.add_argument('--archive', type=Path, help='test an existing native release archive')
+    parser.add_argument('--locale-fallback', action='store_true',
+                        help='expect English from a package under the selected guest locale')
     parser.add_argument('--base-32', type=Path,
                         help='directory containing baseline.hdf and baseline.uae for stock AmigaOS 3.2')
     parser.add_argument('--native-baseline', type=Path,
@@ -2130,8 +2145,8 @@ def parse_options(argv):
                                args.favourites, args.play_history, args.hidden)) or
                           args.workflow not in (None, 'locale', 'locale-de')):
         parser.error('--packaged supports native startup, launch and locale')
-    if args.workflow == 'locale-de' and not args.packaged:
-        parser.error('--workflow locale-de requires --packaged')
+    if args.locale_fallback and (not args.packaged or args.workflow not in LOCALE_WORKFLOWS):
+        parser.error('--locale-fallback requires a packaged locale workflow')
     package_startup = args.native and args.packaged and not (args.launch or args.workflow)
     if args.base_32 and not package_startup:
         parser.error('--base-32 requires --native --packaged without a launch or workflow option')
@@ -2152,8 +2167,8 @@ def parse_options(argv):
         parser.error('--recover-save requires --native --scan and a saved-list filename with an extension')
     if args.save_stats_on_exit and not (args.launch or args.workflow == 'skipped-rows'):
         parser.error('--save-stats-on-exit requires a launch scenario')
-    if args.workbench_start and not (args.launch or package_startup):
-        parser.error('--workbench-start requires a launch scenario or --native --packaged startup')
+    if args.workbench_start and not (args.launch or args.packaged):
+        parser.error('--workbench-start requires a launch scenario or --native --packaged')
     launch_inputs = (args.launch_profile, args.launch_image, args.launch_binary)
     if args.time_launch:
         if args.launch != 'whdload' or args.packaged or args.workbench_start:
@@ -2178,8 +2193,8 @@ def parse_options(argv):
         args.launch_rows = 2
     args.native_cpu = None
     if args.native_baseline:
-        if not args.native or args.packaged or args.time_launch:
-            parser.error('--native-baseline requires an unpackaged, untimed --native run')
+        if not args.native or args.time_launch or args.base_32:
+            parser.error('--native-baseline requires an untimed --native run without --base-32')
         try:
             profile = (args.native_baseline / 'baseline.uae').read_bytes()
         except OSError as exc:
@@ -2188,6 +2203,8 @@ def parse_options(argv):
         if len(models) != 1 or models[0] not in (b'68000', b'68020'):
             parser.error('the native baseline must identify exactly one 68000 or 68020 CPU')
         args.native_cpu = models[0].decode('ascii')
+        if args.packaged and args.workbench_start and args.native_cpu == '68000':
+            parser.error('the Workbench tool icon starts the 68020 package member')
         args.native_profile_sha256 = hashlib.sha256(profile).hexdigest()
     args.baseline = args.native_baseline or args.base_32 or BASE
     return args
@@ -2320,7 +2337,8 @@ def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_erro
     inputs = shared / 'source.sha256'
     archive = shared / f'{PACKAGE_DRAWER}.lha'
     packaged = plan.options.packaged
-    binary = shared / PACKAGE_DRAWER / 'GameLaunch' if packaged else shared / 'GameLaunch'
+    member = 'GameLaunch.000' if getattr(plan.options, 'native_cpu', None) == '68000' else 'GameLaunch'
+    binary = shared / PACKAGE_DRAWER / member if packaged else shared / 'GameLaunch'
     report = {
         'kind': 'guest',
         'scenario': plan.name,
@@ -2754,8 +2772,8 @@ def prepare_guest(plan, work, shared):
     if args.packaged:
         if disk_has(disk, 'Expansion/MUI'):
             disk_tool(disk, 'delete', 'Expansion/MUI', 'all')
-        if args.workflow in ('locale', 'locale-de'):
-            stage_locale_preferences(disk, work, 'german' if args.workflow == 'locale-de' else 'french')
+    if args.workflow in LOCALE_WORKFLOWS:
+        stage_locale_preferences(disk, work, LOCALE_WORKFLOWS[args.workflow])
     if args.launch:
         install_launch_fixture(disk, shared)
     startup = work / 'startup-sequence'

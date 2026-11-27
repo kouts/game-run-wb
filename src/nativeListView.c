@@ -11,8 +11,7 @@
 #include <proto/listbrowser.h>
 #include <proto/string.h>
 
-#define GameLaunch_NUMBERS
-#include "GameLaunch_strings.h"
+#include "nativeLocale.h"
 
 #include "GameLaunchExtern.h"
 #include "nativeListView.h"
@@ -94,7 +93,7 @@ static BOOL addChoiceRow(struct List *rows, const char *label)
 
 const char *nativeGenreLabel(const struct NativeListView *view, const char *value)
 {
-	const char *unset = view->unsetGenreCaption[0] ? view->unsetGenreCaption : GetMBString(MSG_UnknownGenre);
+	const char *unset = view->unsetGenreCaption[0] ? view->unsetGenreCaption : gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED);
 	return genreLabel(value, unset);
 }
 
@@ -102,8 +101,8 @@ static const char *prepareGenreCaptions(struct NativeListView *view)
 {
 	const struct SessionChoiceList *genres = &view->choices.genres;
 	view->unsetGenreCaption[0] = '\0';
-	const char *unset = sessionUnsetGenreLabel(genres, GetMBString(MSG_UnknownGenre), view->unsetGenreCaption);
-	return sessionAllChoiceLabel(genres, GetMBString(MSG_NativeAllGenres), unset, view->allGenreCaption);
+	const char *unset = sessionUnsetGenreLabel(genres, gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED), view->unsetGenreCaption);
+	return sessionAllChoiceLabel(genres, gameLaunchMessage(GLMSG_LIBRARY_GENRE_ANY), unset, view->allGenreCaption);
 }
 
 static BOOL buildGenreRows(struct NativeListView *view, const char *all)
@@ -148,7 +147,7 @@ static BOOL buildChipsetLabels(struct NativeListView *view)
 {
 	const struct SessionChoiceList *chipsets = &view->choices.chipsets;
 	struct List *labels = &view->chipsetLabels;
-	const char *all = sessionAllChoiceLabel(chipsets, GetMBString(MSG_NativeAllChipsets),
+	const char *all = sessionAllChoiceLabel(chipsets, gameLaunchMessage(GLMSG_LIBRARY_CHIPSET_ANY),
 		NULL, view->allChipsetCaption);
 	if (!addChooserLabel(labels, all))
 		return FALSE;
@@ -224,25 +223,28 @@ void initNativeList(struct NativeListView *view, ULONG groupIndex)
 BOOL allocateNativeListColumns(struct NativeListView *view, WORD yearWidth, WORD playersWidth)
 {
 	view->columns = AllocLBColumnInfo(COLUMN_COUNT,
-		LBCIA_Column, COL_TITLE, LBCIA_Title, GetMBString(MSG_LV_GAMESLIST_TITLE),
+		LBCIA_Column, COL_TITLE, LBCIA_Title, gameLaunchMessage(GLMSG_LIBRARY_COLUMN_TITLE),
 		LBCIA_Weight, 100, LBCIA_Sortable, TRUE, LBCIA_SortArrow, TRUE,
-		LBCIA_Column, COL_YEAR, LBCIA_Title, GetMBString(MSG_LV_GAMESLIST_YEAR),
+		LBCIA_Column, COL_YEAR, LBCIA_Title, gameLaunchMessage(GLMSG_LIBRARY_COLUMN_YEAR),
 		LBCIA_Width, yearWidth, LBCIA_Sortable, TRUE, LBCIA_SortArrow, TRUE,
-		LBCIA_Column, COL_PLAYERS, LBCIA_Title, GetMBString(MSG_LV_GAMESLIST_PLAYERS),
+		LBCIA_Column, COL_PLAYERS, LBCIA_Title, gameLaunchMessage(GLMSG_LIBRARY_COLUMN_PLAYERS),
 		LBCIA_Width, playersWidth, LBCIA_Sortable, TRUE, LBCIA_SortArrow, TRUE,
 		TAG_DONE);
 	if (!view->columns)
 		return FALSE;
-	static const ULONG groups[] = {
-		[GROUP_SHOWALL] = MSG_NativeAllGames,
-		[GROUP_FAVOURITES] = MSG_FilterFavorites,
-		[GROUP_LAST_PLAYED] = MSG_FilterLastPlayed,
-		[GROUP_MOST_PLAYED] = MSG_FilterMostPlayed,
-		[GROUP_NEVER_PLAYED] = MSG_FilterNeverPlayed
+	static const enum GameLaunchMessageId libraryMessages[] = {
+		[GROUP_SHOWALL] = GLMSG_LIBRARY_VIEW_ALL,
+		[GROUP_FAVOURITES] = GLMSG_LIBRARY_VIEW_FAVOURITES,
+		[GROUP_LAST_PLAYED] = GLMSG_LIBRARY_VIEW_LAST_PLAYED,
+		[GROUP_MOST_PLAYED] = GLMSG_LIBRARY_VIEW_MOST_PLAYED,
+		[GROUP_NEVER_PLAYED] = GLMSG_LIBRARY_VIEW_NEVER_PLAYED
 	};
-	for (size_t group = 0; group < sizeof(groups) / sizeof(groups[0]); group++)
-		if (!addChoiceRow(&view->libraryRows, GetMBString(groups[group])))
+	for (size_t index = 0; index < sizeof(libraryMessages) / sizeof(libraryMessages[0]); index++)
+	{
+		view->libraryLabels[index] = gameLaunchMessage(libraryMessages[index]);
+		if (!addChoiceRow(&view->libraryRows, view->libraryLabels[index]))
 			return FALSE;
+	}
 	return TRUE;
 }
 

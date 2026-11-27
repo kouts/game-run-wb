@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "gameLaunchShortcuts.h"
 #include "launch-clock.h"
 
 struct IntuitionBase *IntuitionBase;
@@ -347,7 +348,7 @@ static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen);
 static BOOL selectRepository(struct IOStdReq *io, struct Screen *screen, const struct WindowState *main,
 	BOOL cancel)
 {
-	static const char requesterTitle[] = "Scan for games";
+	static const char requesterTitle[] = "Choose a Drawer to Scan";
 	if (!scanRepositories(io, screen, main))
 		return FALSE;
 
@@ -462,7 +463,7 @@ static BOOL expectLaunchError(struct IOStdReq *io, struct Screen *screen)
 	struct WindowState error;
 	for (int retry = 0; retry < 50; retry++)
 	{
-		if (snapshotWindow(screen, &error, "GameLaunch error"))
+		if (snapshotWindow(screen, &error, "GameLaunch Error"))
 		{
 			if (!click(io, screen, error.left + error.width / 2,
 			           error.top + error.height - error.borderBottom - 8))
@@ -532,7 +533,7 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 	for (int retry = 0; retry < 200; retry++)
 	{
 		struct WindowState error;
-		if (snapshotWindow(screen, &error, "GameLaunch error"))
+		if (snapshotWindow(screen, &error, "GameLaunch Error"))
 		{
 			puts("FAIL: GameLaunch reported a real WHDLoad launch error");
 			return FALSE;
@@ -546,7 +547,7 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 			{
 				Delay(25);
 				if (!expectTitle(screen, "GameLaunch - Sqrxz") ||
-				    snapshotWindow(screen, &error, "GameLaunch error") ||
+				    snapshotWindow(screen, &error, "GameLaunch Error") ||
 				    !pressWindowMenuKey(io, screen, &window, KEY_QUIT))
 					return FALSE;
 				for (int attempt = 0; attempt < 50; attempt++)
@@ -1147,7 +1148,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		struct WindowState error;
 		if (!click(io, screen, state.left + state.width / 2, state.top + state.height / 2) ||
 		    !press(io, IECLASS_RAWKEY, 0x44, FALSE) || !press(io, IECLASS_RAWKEY, 0x44, TRUE) ||
-		    !expectStableTitle(screen, "GameLaunch") || snapshotWindow(screen, &error, "GameLaunch error") ||
+		    !expectStableTitle(screen, "GameLaunch") || snapshotWindow(screen, &error, "GameLaunch Error") ||
 		    !exerciseAbout(io, screen) || !exercisePackagedGuide(io, screen, NULL) ||
 		    !pressWindowMenuKey(io, screen, &state, KEY_QUIT))
 			return FALSE;
@@ -1438,7 +1439,7 @@ static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
 	if (!pressMenuKey(io, 0x13))
 		return FALSE;
 	struct WindowState error;
-	for (int attempt = 0; !snapshotWindow(screen, &error, "GameLaunch error"); attempt++)
+	for (int attempt = 0; !snapshotWindow(screen, &error, "GameLaunch Error"); attempt++)
 	{
 		if (attempt == 100)
 		{
@@ -1448,7 +1449,7 @@ static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
 		Delay(5);
 	}
 	return click(io, screen, error.left + error.width / 2, error.top + error.height - error.borderBottom - 8) &&
-		waitForGameEditClose(screen, "GameLaunch error");
+		waitForGameEditClose(screen, "GameLaunch Error");
 }
 
 static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen)
@@ -1667,34 +1668,154 @@ static BOOL exerciseJoystick(struct IOStdReq *io, struct Screen *screen, BOOL di
 	return FALSE;
 }
 
-static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen, const char *title)
+struct PlayMenuTarget
+{
+	const struct Window *window;
+	const struct Menu *menu;
+	const struct MenuItem *item;
+	WORD menuX, itemX, itemY;
+};
+
+static BOOL findPlayMenuTarget(struct Screen *screen, const char *menuTitle,
+	const char *itemLabel, struct PlayMenuTarget *target)
+{
+	ULONG lock = LockIBase(0);
+	const struct Window *window = IntuitionBase->ActiveWindow;
+	target->item = NULL;
+	if (window && window->WScreen == screen && (window->IDCMPFlags & IDCMP_MENUPICK) && window->Title &&
+	    !strcmp(window->Title, "GameLaunch"))
+	{
+		for (const struct Menu *menu = window->MenuStrip; menu; menu = menu->NextMenu)
+		{
+			if (strcmp(menu->MenuName, menuTitle))
+				continue;
+			const struct MenuItem *first = menu->FirstItem;
+			if ((menu->Flags & MENUENABLED) && first && first->ItemFill &&
+			    (first->Flags & (ITEMENABLED | ITEMTEXT | COMMSEQ)) == (ITEMENABLED | ITEMTEXT) &&
+			    !strcmp(((const struct IntuiText *)first->ItemFill)->IText, itemLabel))
+			{
+				target->window = window;
+				target->menu = menu;
+				target->item = first;
+				target->menuX = menu->LeftEdge + menu->Width / 2;
+				target->itemX = menu->LeftEdge + first->LeftEdge + first->Width / 2;
+				target->itemY = screen->BarHeight + 1 + first->TopEdge + first->Height / 2;
+			}
+			break;
+		}
+	}
+	UnlockIBase(lock);
+	return target->item != NULL;
+}
+
+static BOOL waitForPlayMenuTarget(struct Screen *screen, const char *menuTitle,
+	const char *itemLabel, struct PlayMenuTarget *target)
+{
+	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
+	{
+		if (findPlayMenuTarget(screen, menuTitle, itemLabel, target))
+			return TRUE;
+		Delay(GAME_EDIT_POLL_TICKS);
+	}
+	printf("FAIL: menu '%s' did not become ready with '%s'\n", menuTitle, itemLabel);
+	return FALSE;
+}
+
+static BOOL waitForMenuDraw(const struct PlayMenuTarget *target, BOOL itemSelected)
+{
+	for (int attempt = 0; attempt < 50; attempt++)
+	{
+		ULONG lock = LockIBase(0);
+		BOOL ready = IntuitionBase->ActiveWindow == target->window &&
+			(itemSelected ? (target->item->Flags & HIGHITEM) : (target->menu->Flags & MIDRAWN));
+		UnlockIBase(lock);
+		if (ready)
+			return TRUE;
+		Delay(2);
+	}
+	return FALSE;
+}
+
+static BOOL pickPlayMenuItem(struct IOStdReq *io, struct Screen *screen,
+	const char *menuTitle, const char *itemLabel)
+{
+	struct PlayMenuTarget target;
+	if (!waitForPlayMenuTarget(screen, menuTitle, itemLabel, &target))
+		return FALSE;
+	if (!movePointer(io, screen, target.menuX, screen->BarHeight / 2) ||
+	    !press(io, IECLASS_RAWMOUSE, IECODE_RBUTTON, FALSE))
+	{
+		printf("FAIL: could not open menu '%s' for '%s'\n", menuTitle, itemLabel);
+		return FALSE;
+	}
+	BOOL opened = waitForMenuDraw(&target, FALSE);
+	BOOL highlighted = opened &&
+		positionPointer(io, screen, target.itemX, target.itemY, IEQUALIFIER_RBUTTON) &&
+		waitForMenuDraw(&target, TRUE);
+	BOOL released = press(io, IECLASS_RAWMOUSE, IECODE_RBUTTON, TRUE);
+	if (!highlighted || !released)
+	{
+		printf("FAIL: could not pick '%s' at %d,%d (menu drawn %d, item highlighted %d)\n",
+			itemLabel, target.itemX, target.itemY, opened, highlighted);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+struct LocaleFixture
+{
+	const char *alert;
+	const char *menu;
+	const char *play;
+};
+
+static const struct LocaleFixture localeFixtures[] = {
+	{ "GameLaunch Error", "Play", "Play Selected Game" },
+	{ "Erreur GameLaunch", "Jouer", "Lancer le jeu s\351lectionn\351" },
+	{ "GameLaunch-Fehler", "Spielen", "Gew\344hltes Spiel starten" },
+};
+
+static BOOL dismissSelectionAlert(struct IOStdReq *io, struct Screen *screen, const char *title)
 {
 	struct WindowState state;
-	if (!expectTitle(screen, "GameLaunch") || !snapshot(screen, &state))
-		return FALSE;
-	Delay(25);
-	if (!click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
-		return FALSE;
-	Delay(5);
-	if (!pressMenuKey(io, 0x17))
-		return FALSE;
 	for (int attempt = 0; !snapshotWindow(screen, &state, title); attempt++)
 	{
 		if (attempt == 50)
 		{
 			printf("FAIL: the missing-selection requester did not appear as '%s'\n", title);
+			ULONG lock = LockIBase(0);
+			for (struct Window *window = screen->FirstWindow; window; window = window->NextWindow)
+				if (window->Title)
+					printf("  %s (active %d)\n", window->Title, window == IntuitionBase->ActiveWindow);
+			UnlockIBase(lock);
 			return FALSE;
 		}
 		Delay(4);
 	}
-	if (!click(io, screen, state.left + state.width / 2,
-	    state.top + state.height - state.borderBottom - 8))
+	return click(io, screen, state.left + state.width / 2,
+	       state.top + state.height - state.borderBottom - 8) && waitForGameEditClose(screen, title);
+}
+
+static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen,
+	const struct LocaleFixture *fixture, BOOL workbenchStart)
+{
+	struct WindowState state;
+	if (!waitForGameEditMain(screen, &state, "GameLaunch") ||
+	    !checkLaunchMode(screen, &state, workbenchStart) ||
+	    !click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 		return FALSE;
-	Delay(10);
-	if (snapshotWindow(screen, &state, title))
+	if (!pickPlayMenuItem(io, screen, fixture->menu, fixture->play) ||
+	    !dismissSelectionAlert(io, screen, fixture->alert))
 		return FALSE;
-	printf("PASS: the catalog localized the native missing-selection requester as '%s'\n", title);
-	return pressMenuKey(io, 0x10);
+	printf("PASS: Play menu pick opened '%s'\n", fixture->alert);
+	struct PlayMenuTarget target;
+	if (!waitForGameEditMain(screen, &state, "GameLaunch") ||
+	    !waitForPlayMenuTarget(screen, fixture->menu, fixture->play, &target) ||
+	    !pressWindowMenuKey(io, screen, &state, GL_KEY_EDIT_INFO) ||
+	    !dismissSelectionAlert(io, screen, fixture->alert))
+		return FALSE;
+	printf("PASS: Game Information shortcut opened '%s'\n", fixture->alert);
+	return exitWorkflow(io, screen);
 }
 
 #include "scan-bench-input.h"
@@ -1822,10 +1943,13 @@ int main(int argc, char **argv)
 			passed = exercisePreview(io, screen);
 		else if (!strcmp(mode, "joystick") || !strcmp(mode, "joystick-autosense"))
 			passed = exerciseJoystick(io, screen, !strcmp(mode, "joystick-autosense"));
-		else if (!strcmp(mode, "locale"))
-			passed = exerciseLocale(io, screen, "Erreur GameLaunch");
-		else if (!strcmp(mode, "locale-de"))
-			passed = exerciseLocale(io, screen, "GameLaunch-Fehler");
+		else if (!strcmp(mode, "locale") || !strcmp(mode, "locale-de"))
+		{
+			BOOL fallback = argc > 2 && !strcmp(argv[2], "fallback");
+			BOOL workbenchStart = argc > 2 && !strcmp(argv[argc - 1], "workbench-start");
+			int language = fallback ? 0 : !strcmp(mode, "locale") ? 1 : 2;
+			passed = exerciseLocale(io, screen, &localeFixtures[language], workbenchStart);
+		}
 		else if (!strcmp(mode, "live-search") || !strcmp(mode, "enter-search"))
 			passed = exerciseSearch(io, screen, !strcmp(mode, "live-search"));
 		else if (!strcmp(mode, "hidden-view"))

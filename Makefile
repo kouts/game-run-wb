@@ -16,6 +16,7 @@ endif
 ifneq ($(origin NATIVE_LDFLAGS),undefined)
 export NATIVE_LDFLAGS
 endif
+reviewed_translations := $(wildcard assets/catalogs/independent/translations/*.json)
 vbcc = ./scripts/run-vbcc.sh "$(CURDIR)" make -f Makefile.docker
 
 .PHONY: all build package test test-sanitize lint compdb doctor smoke
@@ -28,7 +29,8 @@ package:
 	$(vbcc) release-native
 
 test:
-	$(PYTHON) scripts/check-po-order.py assets/catalogs/GameLaunch.cd assets/catalogs/po/GameLaunch.pot $(wildcard assets/catalogs/po/*.po)
+	$(PYTHON) scripts/build-catalog.py check $(reviewed_translations)
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tests/host/catalog-builder.py
 	sh tests/host/saved-list.sh
 	$(PYTHON) scripts/host-tests.py saved-list-file
 	sh tests/host/repository.sh
@@ -44,13 +46,13 @@ test-sanitize:
 	$(MAKE) test CC=clang CFLAGS="$(CFLAGS) $(SANITIZER_FLAGS)" LDFLAGS="$(LDFLAGS) $(SANITIZER_FLAGS)"
 
 lint:
+	$(PYTHON) scripts/build-catalog.py check $(reviewed_translations)
 	@command -v "$(CPPCHECK)" >/dev/null 2>&1 || { \
 		printf 'Could not find Cppcheck executable "%s". Install Cppcheck or set CPPCHECK to its path.\n' "$(CPPCHECK)" >&2; \
 		exit 1; \
 	}
 	$(PYTHON) scripts/host-tests.py native-headers
 	"$(CPPCHECK)" --enable=unusedFunction --std=c99 --platform=unix32 -D_NO_INLINE -Ibuild -Ibuild/clangd-ndk --quiet src
-	$(PYTHON) scripts/check-po-order.py --source-dir src assets/catalogs/GameLaunch.cd
 
 compdb:
 	$(PYTHON) scripts/host-tests.py compdb $(if $(filter native,$(COMPDB_SCOPE)),--native)

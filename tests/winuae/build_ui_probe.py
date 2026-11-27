@@ -40,7 +40,9 @@ def instrument_app(path):
     movement = '\tif (moveNativeList(&ui->list, ui->window, move))'
     load = '\tenum SavedListLoadResult loadResult = loadSavedList(&session.savedList);'
     source = path.read_text()
-    first_window = '\t\tfprintf(stderr, "GameLaunch: %s\\n", GetMBString(MSG_NativeWindowFailed));\n'
+    window_failure = ('gameLaunchMessage(GLMSG_STARTUP_ERROR_WINDOW)' if 'nativeLocale.h' in source else
+                      'GetMBString(MSG_NativeWindowFailed)')
+    first_window = f'\t\tfprintf(stderr, "GameLaunch: %s\\n", {window_failure});\n'
     first_window += '\t\tgoto cleanup;\n\t}\n'
     legacy_sort = '\tsortNativeList(list, window);'
     run_start = legacy_sort if legacy_sort in source else '\tstruct NativeListView *list = &ui->list;'
@@ -48,10 +50,11 @@ def instrument_app(path):
     if run_start == legacy_sort:
         ready = ('\tULONG sortStart = uiPerfStamp();\n' + legacy_sort +
                  '\n\tuiPerfRecord(UI_LIST_ATTACH_SORT, sortStart);')
-    details_rethink = '\trethinkLayout(ui);\n\tconst slavesList *game ='
+    record = 'slavesList'
+    details_rethink = f'\trethinkLayout(ui);\n\tconst {record} *game ='
     details_layout = ((details_rethink, '\tULONG detailsStart = uiPerfStamp();\n'
                        '\trethinkLayout(ui);\n\tuiPerfRecord(UI_PREVIEW_LAYOUT, detailsStart);\n'
-                       '\tconst slavesList *game ='),) if details_rethink in source else ()
+                       f'\tconst {record} *game ='),) if details_rethink in source else ()
     instrument(path, (
         ('struct NativeSession\n', '#include "ui-perf-capture.h"\n\nstruct NativeSession\n'),
         ('\tint opened = 0;\n', '\tint opened = 0;\n\tif (!uiPerfOpen())\n\t\tgoto cleanup;\n'),

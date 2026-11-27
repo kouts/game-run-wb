@@ -25,7 +25,7 @@ static void recordGameEditGeometry(struct Window *window, Object *const *control
 		struct Gadget *gadget = (struct Gadget *)controls[i];
 		if (!gadget)
 			break;
-		int targetX = !strcmp(window->Title, "Item information") && (i == 2 || i == 3) ?
+		int targetX = !strcmp(window->Title, "Game Information") && (i == 2 || i == 3) ?
 			5 : gadget->Width / 2;
 		fprintf(file, "%d %d\n", window->LeftEdge + gadget->LeftEdge + targetX,
 			window->TopEdge + gadget->TopEdge + gadget->Height / 2);
@@ -88,9 +88,9 @@ static void recordIconTooltypes(struct Window *window, Object *editor)
 #else
 
 enum { GE_FIRST, GE_SECOND, GE_THIRD, GE_FOURTH, GE_SAVE, GE_CANCEL, GE_COUNT };
-static const char editInfoTitle[] = "Item information";
-static const char editPropertiesTitle[] = "Game Properties";
-static const char editAddTitle[] = "Add a Game";
+static const char editInfoTitle[] = "Game Information";
+static const char editPropertiesTitle[] = "Game Launch Options";
+static const char editAddTitle[] = "Add a Standalone Game";
 static const char editGeometryFile[] = "GameLaunchTest:game-edit-controls.txt";
 static const char editOldPath[] = "GameLaunchTest:edits/old.slave";
 static const char editNewPath[] = "gamelaunchtest:edits/new.slave";
@@ -135,9 +135,15 @@ static BOOL typeGameEditText(struct IOStdReq *io, const char *text)
 			key = 0x0a;
 		else if (ch == '=')
 			key = 0x0c;
-		else if (ch == ':')
+		else if (ch == ':' || ch == ';')
 		{
 			key = 0x29;
+			if (ch == ':')
+				qualifier = IEQUALIFIER_LSHIFT;
+		}
+		else if (ch == '"')
+		{
+			key = 0x2a;
 			qualifier = IEQUALIFIER_LSHIFT;
 		}
 		else if (ch == '/')
@@ -271,10 +277,47 @@ static BOOL selectGameEditFirstRow(struct IOStdReq *io, struct Screen *screen, c
 	return TRUE;
 }
 
+static BOOL checkCsvValidation(struct IOStdReq *io, struct Screen *screen,
+	int positions[GE_COUNT][2], const char *original, const char *editorTitle, const char *capture)
+{
+	static const char invalidTitle[] = "invalid\";title";
+	if (!replaceGameEditField(io, screen, positions, GE_FIRST, original, invalidTitle) ||
+	    !clickGameEditControl(io, screen, positions, GE_SAVE))
+		return FALSE;
+
+	struct WindowState alert;
+	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
+	{
+		if (snapshotWindow(screen, &alert, "GameLaunch") && alert.active)
+		{
+			char command[180];
+			snprintf(command, sizeof(command),
+				"GameLaunchTest:snapshot-frame GameLaunchTest:%s.ppm ACTIVE \"GameLaunch\" "
+				">GameLaunchTest:%s.log", capture, capture);
+			if (SystemTagList(command, NULL) != 0 ||
+			    !click(io, screen, alert.left + alert.width / 2,
+			    alert.top + alert.height - alert.borderBottom - 8))
+				return FALSE;
+			struct WindowState editor;
+			for (int retry = 0; retry < GAME_EDIT_POLL_ATTEMPTS; retry++)
+			{
+				if (snapshotWindow(screen, &editor, editorTitle) && windowAcceptsInput(&editor))
+					return replaceGameEditField(io, screen, positions, GE_FIRST, invalidTitle, original);
+				Delay(GAME_EDIT_POLL_TICKS);
+			}
+			break;
+		}
+		Delay(GAME_EDIT_POLL_TICKS);
+	}
+	printf("FAIL: %s did not reject the invalid CSV title and return to the editor\n", editorTitle);
+	return FALSE;
+}
+
 static BOOL editInfoFixture(struct IOStdReq *io, struct Screen *screen, BOOL save)
 {
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x17, editInfoTitle, positions) ||
+	    (!save && !checkCsvValidation(io, screen, positions, "alpha", editInfoTitle, "csv-info-alert")) ||
 	    !replaceGameEditField(io, screen, positions, GE_FIRST, "alpha", "edited") ||
 	    !replaceGameEditField(io, screen, positions, GE_SECOND, "Arcade", "Adventure") ||
 	    !clickGameEditControl(io, screen, positions, GE_THIRD) ||
@@ -298,7 +341,7 @@ static BOOL waitForGameEditWindow(struct Screen *screen, const char *title, stru
 
 static BOOL cancelGameEditPicker(struct IOStdReq *io, struct Screen *screen, int positions[GE_COUNT][2])
 {
-	const char *title = "Select the slave or the executable file";
+	const char *title = "Choose a Game File";
 	struct WindowState picker, editor;
 	if (!clickGameEditControl(io, screen, positions, GE_THIRD) ||
 	    !waitForGameEditWindow(screen, title, &picker))
@@ -312,7 +355,7 @@ static BOOL cancelGameEditPicker(struct IOStdReq *io, struct Screen *screen, int
 	}
 	/* Capture the visible requester before sending the Cancel click. */
 	if (SystemTagList("GameLaunchTest:snapshot-frame GameLaunchTest:asl-picker.ppm ACTIVE "
-	                   "\"Select the slave or the executable file\" >GameLaunchTest:asl-picker.log", NULL) != 0)
+	                   "\"Choose a Game File\" >GameLaunchTest:asl-picker.log", NULL) != 0)
 		return FALSE;
 	printf("Picker was %d,%d %dx%d, border bottom %d, input classes %08lx\n",
 	       picker.left, picker.top, picker.width, picker.height, picker.borderBottom, picker.inputEvents);
@@ -341,6 +384,7 @@ static BOOL addGameEditFixture(struct IOStdReq *io, struct Screen *screen, BOOL 
 {
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x20, editAddTitle, positions) ||
+	    (!save && !checkCsvValidation(io, screen, positions, "", editAddTitle, "csv-add-alert")) ||
 	    !replaceGameEditField(io, screen, positions, GE_FIRST, "", "added") ||
 	    !replaceGameEditField(io, screen, positions, GE_SECOND, "", "gamelaunchtest:edits/extra") ||
 	    !replaceGameEditField(io, screen, positions, GE_THIRD, "Unknown", "Adventure") ||
@@ -377,7 +421,7 @@ static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	if (!selectHiddenGenreAlpha(io, screen))
 	{
-		puts("FAIL: could not select alpha after cancelling Add a Game");
+		puts("FAIL: could not select alpha after cancelling Add a Standalone Game");
 		return FALSE;
 	}
 	if (!openGameEditProbe(io, screen, 0x17, editInfoTitle, positions) ||
@@ -475,27 +519,27 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const c
 	puts("PASS: Game Information Cancel preserves the entry and Save updates it");
 	if (!editPropertiesFixture(io, screen, FALSE) || !captureSmokeList(library, "properties-cancel", 1))
 	{
-		puts("FAIL: cancelling Game Properties changed the saved list");
+		puts("FAIL: cancelling Game Launch Options changed the saved list");
 		return FALSE;
 	}
 	if (!editPropertiesFixture(io, screen, TRUE) || !captureSmokeList(library, "properties-save", 2))
 	{
-		puts("FAIL: saving Game Properties didn't update the file path");
+		puts("FAIL: saving Game Launch Options didn't update the file path");
 		return FALSE;
 	}
-	puts("PASS: Game Properties opens ASL and saves the new path on confirmation");
+	puts("PASS: Game Launch Options opens ASL and saves the new path on confirmation");
 	if (!addGameEditFixture(io, screen, FALSE) || !captureSmokeList(library, "add-cancel", 2))
 	{
-		puts("FAIL: cancelling Add a Game changed the saved list");
+		puts("FAIL: cancelling Add a Standalone Game changed the saved list");
 		return FALSE;
 	}
 	if (!addGameEditFixture(io, screen, TRUE) || !captureSmokeList(library, "add-save", 3) ||
 	    !waitForGameEditMain(screen, &main, "GameLaunch - added"))
 	{
-		puts("FAIL: Add a Game didn't save the executable and list the new title");
+		puts("FAIL: Add a Standalone Game didn't save the executable and list the new title");
 		return FALSE;
 	}
-	puts("PASS: Add a Game saves the title, executable and genre");
+	puts("PASS: Add a Standalone Game saves the title, executable and genre");
 	if (!verifyEditedGameView(io, screen, library))
 		return FALSE;
 	if (!waitForGameEditMain(screen, &main, "GameLaunch - renamed") ||

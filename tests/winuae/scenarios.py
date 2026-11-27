@@ -60,6 +60,11 @@ def plan_guest(options, **overrides):
             mode += ('workbench-start',)
     elif args.workflow:
         mode = (args.workflow,)
+        if args.workflow in ('locale', 'locale-de'):
+            if args.locale_fallback:
+                mode += ('fallback',)
+            if args.workbench_start:
+                mode += ('workbench-start',)
         if getattr(args, 'storage', None) and args.workflow in (
                 'game-edit', 'edit-reopen', 'real-repositories', 'skipped-rows', 'rejected-snapshot'):
             mode += (args.storage[0],)

@@ -25,7 +25,6 @@
 
 char *strcasestr(const char *, const char *);
 void add_spaces_to_string(const char *, char *, int);
-STRPTR GetMBString(ULONG);
 BOOL isStringEmpty(const char *);
 BOOL isNumeric(const char *);
 int strlcpy(char *, const char *, int);

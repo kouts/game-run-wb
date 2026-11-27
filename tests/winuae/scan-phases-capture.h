@@ -62,7 +62,7 @@ static BOOL scanBenchMenuEnabled(const struct Window *window)
 		if (!(menu->Flags & MENUENABLED))
 			continue;
 		for (struct MenuItem *item = menu->FirstItem; item; item = item->NextItem)
-			if (GTMENUITEM_USERDATA(item) == (APTR)MENU_SCAN)
+			if (GTMENUITEM_USERDATA(item) == (APTR)SCAN_MENU_USER_DATA)
 				return (item->Flags & (ITEMENABLED | COMMSEQ)) == (ITEMENABLED | COMMSEQ);
 	}
 	return FALSE;

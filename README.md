@@ -20,14 +20,15 @@ the `WHDLoad` command in `C:`. [WHDLoad installation guide](https://whdload.de/d
 
 ## Add your games
 
-1. Choose **Preferences > Game drawers...**, use **Add drawer...** to pick
+1. Choose **Manage Library > Scan Drawers...**, use **Choose Drawer...** to pick
    where your WHDLoad games are installed, then choose **Save**.
-2. Choose **Actions > Scan for games**. Double-click a title to play it.
+2. Choose **Manage Library > Scan for WHDLoad Games**. Select a title and choose
+   **Play > Play Selected Game**, or double-click it.
 
 To add a single program from outside your game drawers, use
-**Actions > Add game...**.
+**Manage Library > Add Game...**.
 
-Choose **Actions > GameLaunch Guide...** or press **Help** in the game list
+Choose **GameLaunch > Open Guide** or press **Help** in the game list
 for more details. [AmigaGuide](assets/GameLaunch.guide)
 
 ## Build from source
@@ -41,7 +42,7 @@ make package
 ```
 
 `make test` runs the host tests. `make package` builds both CPU versions
-and writes `build/GameLaunch.lha`. Use `make build` to build the executables.
+and writes `build/GameLaunch.lha` and its input manifest. Use `make build` to build the executables.
 [Build and test instructions](CONTRIBUTING.md)
 
 ## Library files
@@ -60,17 +61,21 @@ GameLaunch keeps your library in these files.
 To back up your setup, quit GameLaunch and copy the first four files.
 GameLaunch reads `ENVARC:gamelaunch.prefs` before the copy in its own drawer.
 
-The **Prefer titles from game metadata** setting is saved in
+The **Use the title from metadata when available** setting is saved in
 `gamelaunch.prefs` as `use_metadata_title=1` for on or `use_metadata_title=0`
 for off. A preferences file without this line leaves the setting on. To turn
-it off, clear it in **Preferences > Settings...** and choose **Save**.
+it off, clear it in **Settings > GameLaunch Settings...** and choose **Save**.
 
 ## Credits and license
 
 GameLaunch is by Giannis Koutsaftakis. GameLaunch v1.0.0 (26 November 2026)
 incorporates and modifies code from iGame v2.6.1 by Emmanuel Vasilakis,
 Walkero and contributors. The source retains the original copyright
-notices and translator credits.
+notices. The packaged guide records the iGame contributor and historical
+translation credits alongside the credits for the six GameLaunch drafts.
+The archive includes [HISTORICAL-NOTICES](HISTORICAL-NOTICES) for retired
+source files. See the [catalog documentation](assets/catalogs/independent/README.md)
+for draft credits and the review required before a catalog can ship.
 
 The default screenshot and the Workbench icon were made for GameLaunch.
 Their sources are described in the [artwork notes](assets/artwork/README.md).

@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""Build GameLaunch message declarations and native locale.library catalogs."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+
+SOURCE = Path(__file__).resolve().parents[1] / 'assets/catalogs/independent'
+PRINTF_TYPES = {'%s': 'const char *', '%ld': 'long', '%d': 'int'}
+PRINTF_TOKEN = re.compile(r'%(?:%|ld|d|s)?')
+KEY = re.compile(r'[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+')
+LANGUAGE = re.compile(r'[a-z][a-z0-9_-]*')
+BYTE_CODESETS = {'iso-8859-1': 4, 'iso-8859-7': 10, 'iso-8859-9': 12}
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f'duplicate JSON key {key!r}')
+        result[key] = value
+    return result
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_object)
+    except ValueError as error:
+        raise ValueError(f'{path}: {error}') from error
+
+
+def message_symbol(key):
+    return 'GLMSG_' + key.replace('.', '_').upper()
+
+
+def message_bytes(key, text, message, encoding):
+    if not isinstance(text, str) or not text.strip() or not text.isprintable():
+        raise ValueError(f'{key}: expected nonempty, printable single-line text')
+    expected = [argument['conversion'] for argument in message['printf']]
+    conversions = PRINTF_TOKEN.findall(text)
+    actual = [conversion for conversion in conversions if conversion != '%%']
+    if actual != expected or (conversions and not expected):
+        raise ValueError(f'{key}: expected printf conversions {expected}, found {conversions}')
+    if message.get('requester_button') and '|' in text:
+        raise ValueError(f'{key}: expected a single requester button label')
+    try:
+        return text.encode(encoding)
+    except UnicodeEncodeError as error:
+        raise ValueError(f'{key}: cannot encode text as {encoding}: {error}') from error
+
+
+def load_english():
+    source = read_json(SOURCE / 'GameLaunch.en.json')
+    version = source['catalog_version']
+    if type(version) is not int or not 1 <= version <= 65535:
+        raise ValueError('catalog_version must be an integer from 1 through 65535')
+
+    messages = source['messages']
+    if not isinstance(messages, dict) or not messages:
+        raise ValueError('English source must define messages')
+    ids = set()
+    symbols = set()
+    for key, message in messages.items():
+        symbol = message_symbol(key)
+        if not KEY.fullmatch(key) or symbol in symbols:
+            raise ValueError(f'{key}: invalid key or duplicate C symbol {symbol}')
+        symbols.add(symbol)
+        number = message['id']
+        if type(number) is not int or not 1 <= number <= 0x7fffffff or number in ids:
+            raise ValueError(f'{key}: invalid or duplicate numeric ID {number!r}')
+        ids.add(number)
+        if not isinstance(message['context'], str) or not message['context'].strip():
+            raise ValueError(f'{key}: expected translator context')
+        if not isinstance(message['printf'], list):
+            raise ValueError(f'{key}: printf must be an ordered argument list')
+        for argument in message['printf']:
+            conversion = argument['conversion']
+            if (conversion not in PRINTF_TYPES or PRINTF_TYPES[conversion] != argument['c_type']
+                or not isinstance(argument['name'], str) or not argument['name'].strip()):
+                raise ValueError(f'{key}: invalid C printf argument {argument!r}')
+        button = message.get('requester_button', False)
+        if type(button) is not bool or (button and message['printf']):
+            raise ValueError(f'{key}: requester_button requires an unformatted label')
+        message_bytes(key, message['text'], message, 'ascii')
+
+    return version, dict(sorted(messages.items(), key=lambda item: item[1]['id']))
+
+
+def load_languages():
+    languages = read_json(SOURCE / 'languages.json')
+    native_names = set()
+    for language, spec in languages.items():
+        if not LANGUAGE.fullmatch(language):
+            raise ValueError(f'{language}: invalid language key')
+        name = spec['native_name']
+        encoding = spec['encoding']
+        codeset = spec['codeset']
+        if encoding not in BYTE_CODESETS or type(codeset) is not int or BYTE_CODESETS[encoding] != codeset:
+            raise ValueError(f'{language}: unsupported byte encoding and codeset pair')
+        if not name.isalpha() or name != name.lower() or name == 'english':
+            raise ValueError(f'{language}: expected a lowercase native Workbench language name')
+        encoded = name.encode(encoding)
+        if encoded in native_names:
+            raise ValueError(f'{language}: duplicate encoded Workbench language name')
+        native_names.add(encoded)
+    return languages
+
+
+def read_translation(path, messages, languages, reviewed=False):
+    source = read_json(path)
+    language = source['language']
+    if language not in languages:
+        raise ValueError(f'{path}: unsupported language {language!r}')
+    if reviewed and language != path.stem:
+        raise ValueError(f'{path}: reviewed filename must match language {language!r}')
+
+    for credit in ('translator', 'reviewer'):
+        value = source[credit]
+        if not isinstance(value, str) or (reviewed and not value.strip()):
+            raise ValueError(f'{path}: expected {"a named " if reviewed else "a string for "}{credit}')
+
+    strings = {}
+    for key, text in source['messages'].items():
+        if key not in messages:
+            raise ValueError(f'{path}: unknown key {key!r}')
+        if text is not None:
+            strings[key] = message_bytes(f'{path} / {key}', text, messages[key], languages[language]['encoding'])
+    if not strings:
+        raise ValueError(f'{path}: expected at least one translated message')
+    return language, strings
+
+
+def generate_header(version, messages):
+    lines = [
+        '/* Generated by scripts/build-catalog.py. */',
+        '#ifndef GAMELAUNCH_MESSAGE_DATA_H',
+        '#define GAMELAUNCH_MESSAGE_DATA_H',
+        '',
+        f'#define GAMELAUNCH_CATALOG_VERSION {version}',
+        '',
+        'enum GameLaunchMessageId',
+        '{',
+    ]
+    for key, message in messages.items():
+        lines.append(f'\t{message_symbol(key)} = {message["id"]},')
+    lines.extend(('};', '', '#ifdef GAMELAUNCH_MESSAGE_TABLE',
+                  'static const struct MessageEntry messageTable[] =', '{'))
+    for key, message in messages.items():
+        usage = 'MESSAGE_PLAIN'
+        if message['printf']:
+            usage = 'MESSAGE_PRINTF'
+        elif message.get('requester_button'):
+            usage = 'MESSAGE_REQUESTER_BUTTON'
+        # JSON and C share printable ASCII string syntax. Escape '?' for C trigraphs.
+        literal = json.dumps(message['text']).replace('?', r'\?')
+        lines.append(f'\t{{ {message_symbol(key)}, {usage}, {literal} }},')
+    lines.extend(('};', '#endif', '', '#endif', ''))
+    return '\n'.join(lines).encode('ascii')
+
+
+def flexcat_line(data):
+    # FlexCat consumes a backslash as an escape, including at end of line.
+    data = data.replace(b'\\', b'\\\\')
+    # FlexCat counts raw %% as arguments. Only expose actual printf conversions.
+    return data.replace(b'%%', rb'\x25\x25') + b'\n'
+
+
+def validate_catalog_strings(payload, expected):
+    remaining = expected.copy()
+    offset = 0
+    while offset < len(payload):
+        if len(payload) - offset < 8:
+            raise ValueError('FlexCat catalog has a truncated STRS entry header')
+        number, size = struct.unpack_from('>II', payload, offset)
+        offset += 8
+        text = remaining.pop(number, None)
+        if text is None:
+            raise ValueError(f'FlexCat catalog has an unexpected or duplicate STRS ID {number}')
+
+        # The string is always NUL-terminated and padded to a longword. FlexCat
+        # counts the terminator in the length only when the text is aligned.
+        padding = 4 - len(text) % 4
+        expected_size = len(text) + (padding == 4)
+        end = offset + len(text) + padding
+        if size != expected_size or payload[offset:end] != text + bytes(padding):
+            raise ValueError(f'FlexCat catalog has incorrect STRS length or bytes for ID {number}')
+        offset = end
+    if remaining:
+        raise ValueError(f'FlexCat catalog is missing STRS ID {min(remaining)}')
+
+
+def validate_catalog(data, version_tag, native_name, codeset, expected):
+    if (len(data) < 12 or data[:4] != b'FORM' or data[8:12] != b'CTLG'
+        or struct.unpack_from('>I', data, 4)[0] != len(data) - 8):
+        raise ValueError('FlexCat catalog has an invalid FORM CTLG header or size')
+
+    metadata = {b'FVER': version_tag + b'\0', b'LANG': native_name + b'\0',
+                b'CSET': struct.pack('>I28x', codeset)}
+    chunks = {}
+    offset = 12
+    while offset < len(data):
+        if len(data) - offset < 8:
+            raise ValueError('FlexCat catalog has a truncated chunk header')
+        kind, size = struct.unpack_from('>4sI', data, offset)
+        if kind in chunks or (kind not in metadata and kind != b'STRS'):
+            raise ValueError(f'FlexCat catalog has an unexpected or duplicate chunk {kind!r}')
+        start = offset + 8
+        end = start + size
+        offset = end + size % 2
+        if offset > len(data) or data[end:offset] != bytes(size % 2):
+            raise ValueError(f'FlexCat catalog has an invalid {kind!r} chunk boundary or padding')
+        chunks[kind] = data[start:end]
+
+    for kind, payload in metadata.items():
+        if chunks.get(kind) != payload:
+            raise ValueError(f'FlexCat catalog has missing or incorrect {kind.decode("ascii")} metadata')
+    if b'STRS' not in chunks:
+        raise ValueError('FlexCat catalog is missing the STRS chunk')
+    validate_catalog_strings(chunks[b'STRS'], expected)
+
+
+def compile_catalog(work, version, messages, language, spec, strings, flexcat):
+    cd = bytearray(f'#language english\n#version {version}\n'.encode('ascii'))
+    version_tag = f'$VER: GameLaunch.catalog {version}.0'.encode('ascii')
+    native_name = spec['native_name'].encode(spec['encoding'])
+    codeset = spec['codeset']
+    ct = bytearray(b'## version ' + version_tag + b'\n## language ' + native_name + b'\n')
+    ct.extend(f'## codeset {codeset}\n'.encode('ascii'))
+    for key, message in messages.items():
+        # FlexCat warns about gaps in the CD. Omit these IDs so locale.library
+        # can serve the compiled-in text when the resulting catalog is sparse.
+        if key not in strings:
+            continue
+        symbol = message_symbol(key).encode('ascii')
+        cd.extend(symbol + f' ({message["id"]}//)\n'.encode('ascii'))
+        cd.extend(flexcat_line(message['text'].encode('ascii')))
+        ct.extend(symbol + b'\n')
+        ct.extend(flexcat_line(strings[key]))
+    (work / 'GameLaunch.cd').write_bytes(cd)
+    (work / f'{language}.ct').write_bytes(ct)
+
+    # CT is already in the target byte encoding. Keep warnings enabled.
+    subprocess.run([flexcat, 'GameLaunch.cd', f'{language}.ct', 'CATALOG',
+                    'GameLaunch.catalog', 'NOOPTIM', 'NOLANGTOLOWER'],
+                   cwd=work, env={**os.environ, 'LC_ALL': 'C'}, check=True)
+    output = work / 'GameLaunch.catalog'
+    expected = {messages[key]['id']: text for key, text in strings.items()}
+    validate_catalog(output.read_bytes(), version_tag, native_name, codeset, expected)
+    return output
+
+
+def write_header(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        temporary = Path(directory) / path.name
+        temporary.write_bytes(data)
+        temporary.replace(path)
+
+
+def stage_catalogs(destination, catalogs, languages):
+    for catalog in catalogs:
+        language = catalog.parent.name
+        spec = languages[language]
+        native = spec['native_name'].encode(spec['encoding'])
+        drawer = os.path.join(os.fsencode(destination), b'Catalogs', native)
+        os.makedirs(drawer, exist_ok=True)
+        shutil.copyfile(os.fsencode(catalog), os.path.join(drawer, b'GameLaunch.catalog'))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    check = commands.add_parser('check', help='validate English and supplied reviewed translation files')
+    check.add_argument('translations', type=Path, nargs='*')
+    header = commands.add_parser('header', help='generate the C message IDs and fallback table')
+    header.add_argument('output', type=Path)
+    catalog = commands.add_parser('catalog', help='compile one translation with FlexCat')
+    catalog.add_argument('translation', type=Path)
+    catalog.add_argument('output', type=Path)
+    catalog.add_argument('--reviewed', action='store_true')
+    catalog.add_argument('--flexcat', default='flexcat')
+    stage = commands.add_parser('stage', help='copy built catalogs into a release drawer')
+    stage.add_argument('destination', type=Path)
+    stage.add_argument('catalogs', type=Path, nargs='*')
+    args = parser.parse_args()
+
+    try:
+        version, messages = load_english()
+        languages = load_languages()
+        if args.command == 'check':
+            for path in args.translations:
+                read_translation(path, messages, languages, reviewed=True)
+        elif args.command == 'header':
+            write_header(args.output, generate_header(version, messages))
+        elif args.command == 'catalog':
+            language, strings = read_translation(args.translation, messages, languages, args.reviewed)
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=args.output.parent) as directory:
+                output = compile_catalog(Path(directory), version, messages, language,
+                                         languages[language], strings, args.flexcat)
+                output.replace(args.output)
+        elif args.command == 'stage':
+            stage_catalogs(args.destination, args.catalogs, languages)
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f'build-catalog: {error}\n')
+
+
+if __name__ == '__main__':
+    main()

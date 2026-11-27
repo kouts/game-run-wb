@@ -26,19 +26,31 @@ def instrument_app(path):
                   '\t\tscanPhaseRecord(SCAN_SAVE, saveStarted);\n'
                   '\t\tif (saved == SAVED_LIST_SAVED && !result.error)\n'
                   '\t\t\tscanBenchSaveCommitted();')
-    save_function_end = '\t\tshowError(window, GetMBString(MSG_ListSaveFailed));\n}'
+    fresh_messages = 'nativeLocale.h' in source
+    save_failure = ('gameLaunchMessage(GLMSG_LIBRARY_ERROR_SAVE)' if fresh_messages else
+                    'GetMBString(MSG_ListSaveFailed)')
+    repository_failure = ('gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_LOAD)' if fresh_messages else
+                          'GetMBString(MSG_RepositoryLoadFailed)')
+    save_function_end = f'\t\tshowError(window, {save_failure});\n}}'
     refreshed = ('\t\tshowGameCount(ui);\n'
                  '\t\tshowGame(ui, nativeListSelection(&ui->list));')
     if scan_with_progress in source:
         scan = scan_with_progress
-        saving = f'{guard}\n\t{{\n\t\tdrawStatus(ui, GetMBString(MSG_SavingGamelist));\n'
+        saving_status = ('gameLaunchMessage(GLMSG_LIBRARY_STATUS_SAVING)' if fresh_messages else
+                         'GetMBString(MSG_SavingGamelist)')
+        saving = f'{guard}\n\t{{\n\t\tdrawStatus(ui, {saving_status});\n'
         before_save = f'{saving}{save}\n\t}}'
     else:
         scan = scan_call + '\t\t&session->settings);'
         saving = f'{guard}\n\t{{\n'
         before_save = f'{guard}\n{save}'
     wait = '\t\tif (Wait(windowSignal | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)'
-    scan_dispatch = ('\t\t\t\tcase MENU_COMMAND + MENU_SCAN:\n'
+    # Previous revisions still use a separate menu ID and an offset for dispatch.
+    direct_menu_actions = 'enum WindowAction' in source
+    scan_command = 'CMD_SCAN_LIBRARY' if direct_menu_actions else 'MENU_SCAN'
+    scan_action = scan_command if direct_menu_actions else f'MENU_COMMAND + {scan_command}'
+    scan_case = f'\t\t\t\tcase {scan_action}:\n'
+    scan_dispatch = (scan_case +
                      '\t\t\t\t\tif (scanSelectedRepository(ui, session) &&\n'
                      '\t\t\t\t\t    !refreshList(ui, GAME_LIST_RELOAD, NULL))\n'
                      '\t\t\t\t\t\treturn FALSE;')
@@ -53,12 +65,12 @@ def instrument_app(path):
          '\t\t\tULONG action = event & WMHI_GADGETMASK;\n'
          '\t\t\tif (eventClass == WMHI_RAWKEY || eventClass == WMHI_MENUPICK)\n'
          '\t\t\t\tscanBenchTrace(eventClass, action);'),
-        (scan_dispatch, scan_dispatch.replace('case MENU_COMMAND + MENU_SCAN:\n',
-                                              'case MENU_COMMAND + MENU_SCAN:\n\t\t\t\t\tscanBenchStart();\n') +
+        (scan_dispatch, scan_dispatch.replace(scan_case, scan_case + '\t\t\t\t\tscanBenchStart();\n') +
          '\n\t\t\t\t\tscanBenchFinish(0);'),
         ('static void saveGameList(', 'static enum SavedListSaveResult saveGameList('),
         (save_function_end, save_function_end[:-1] + '\treturn saveResult;\n}'),
         ('static BOOL scanSelectedRepository(',
+         f'#define SCAN_MENU_USER_DATA {scan_command}\n'
          '#include "scan-phases-capture.h"\n\nstatic BOOL scanSelectedRepository('),
         (scan, '\tscanPhaseOpen();\n\tULONG scanStarted = scanPhaseStamp();\n'
          f'{scan}\n\tscanPhaseRecord(SCAN_TOTAL, scanStarted);'),
@@ -67,9 +79,9 @@ def instrument_app(path):
         (refreshed, refreshed + '\n\t\tif (event == GAME_LIST_RELOAD)\n'
          '\t\t\tscanBenchFinish(nativeListCount(&ui->list));'),
         ('\tif (!loadNativeRepositories(&session.repositories))\n'
-         '\t\tshowError(ui.window, GetMBString(MSG_RepositoryLoadFailed));',
+         f'\t\tshowError(ui.window, {repository_failure});',
          '\tif (!loadNativeRepositories(&session.repositories))\n'
-         '\t\tshowError(ui.window, GetMBString(MSG_RepositoryLoadFailed));\n'
+         f'\t\tshowError(ui.window, {repository_failure});\n'
          '\telse if (session.repositories)\n\t\tscanBenchPublish(nativeListCount(&ui.list));'),
         ('cleanup:\n\tif (ui.object)', 'cleanup:\n\tscanBenchClose();\n\tif (ui.object)'),
     ):
