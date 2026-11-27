@@ -118,8 +118,9 @@ def instrument_repository(path):
     if 'static void initScanTitles(' in source:
         extracted = 'static void retitleRegisteredGame(' in source
         path_index = 'index' if extracted else '&index->tables[SCAN_PATH_KEY]'
+        record = 'struct GameRecord' if '#include "libraryGames.h"' in source else 'slavesList'
         lookup = ('\tuint32_t pathHash = scanKeyHash(path);\n'
-                  f'\tslavesList *game = findScanGame({path_index}, path, pathHash);')
+                  f'\t{record} *game = findScanGame({path_index}, path, pathHash);')
         source = instrument_title_index(source, extracted)
     else:
         source = replace_once(source, '\t\tslavesListCountInstancesByTitle(game);',
@@ -152,7 +153,8 @@ def instrument_repository(path):
 
 
 def instrument_sources(work, timer_only=False):
-    for header in (*smoke.TESTS.glob('scan-phases*.h'), smoke.TESTS / 'benchmark-rows-capture.h'):
+    for header in (*smoke.TESTS.glob('scan-phases*.h'), smoke.TESTS / 'benchmark-rows-capture.h',
+                   smoke.TESTS.parent / 'library-record-view.h'):
         shutil.copyfile(header, work / 'src' / header.name)
     instrument_app(work / 'src/GameLaunchNative.c')
     if not timer_only:

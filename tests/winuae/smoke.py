@@ -1147,6 +1147,11 @@ def instrument_repositories(build):
     source.write_text(text, encoding='utf-8')
 
 
+def stage_record_dump(src):
+    for name in ('library-record-dump.h', 'library-record-view.h'):
+        shutil.copyfile(TESTS.parent / name, src / name)
+
+
 def instrument_damaged_library(build):
     source = build / 'src/GameLaunchNative.c'
     text = source.read_text(encoding='utf-8')
@@ -1184,7 +1189,7 @@ def instrument_damaged_library(build):
                 '\n\t\tfputc(\'\\n\', observation);\n\t\tfclose(observation);\n\t}')
         source.write_text(text.replace(anchor, anchor + note), encoding='utf-8')
     source = build / 'src/GameLaunchNative.c'
-    shutil.copyfile(TESTS.parent / 'library-record-dump.h', source.with_name('library-record-dump.h'))
+    stage_record_dump(source.parent)
     text = source.read_text(encoding='utf-8')
     anchor = '\tenum SavedListLoadResult loadResult = loadSavedList(&session.savedList);'
     if text.count(anchor) != 1:
@@ -1224,8 +1229,11 @@ def instrument_smoke_saves(build, *, capture_scan=False):
         anchor = '\t\tdrawStatus(ui, gameLaunchMessage(GLMSG_LIBRARY_STATUS_SAVING));'
         if text.count(anchor) != 1:
             raise RuntimeError('Cannot capture repository records before the saved-list writer')
-        shutil.copyfile(TESTS.parent / 'library-record-dump.h', source.parent / 'library-record-dump.h')
-        text = text.replace('#include "slavesList.h"', '#include "slavesList.h"\n#include "library-record-dump.h"')
+        stage_record_dump(source.parent)
+        header = '#include "libraryGames.h"'
+        if text.count(header) != 1:
+            raise RuntimeError('Cannot include the native record dump observer')
+        text = text.replace(header, header + '\n#include "library-record-dump.h"')
         text = text.replace(anchor, anchor + f'''
 \t\tconst char *scanRecords = "GameLaunchTest:{LIBRARY_SNAPSHOTS}/scan-before-save.records";
 \t\tFILE *scanCapture = fopen(scanRecords, "wb");
@@ -1249,7 +1257,7 @@ def instrument_game_edit(build, workflow):
          'title, genre, favourite, hidden'),
         ('if (openEditor(&editor, parent, window) && loadTooltypes(editor.window, &tooltypes, game->path))\n\t{',
          'path, tooltypes.gadget, gameEditButtons[EDIT_BROWSE], path'),
-        ('slavesList *added = NULL;\n\tif (openEditor(&editor, parent, window))\n\t{',
+        ('struct GameRecord *added = NULL;\n\tif (openEditor(&editor, parent, window))\n\t{',
          'title, path, genre, genreChoice'),
     ):
         if text.count(anchor) != 1:

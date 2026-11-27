@@ -15,7 +15,7 @@
 
 #include "nativeListView.h"
 #include "sessionChoices.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 #include "strfuncs.h"
 
 enum { COL_TITLE, COL_YEAR, COL_PLAYERS, COLUMN_COUNT, COL_NONE = COLUMN_COUNT };
@@ -31,7 +31,7 @@ static struct Hook titleCompare = {
 	.h_SubEntry = (HOOKFUNC)compareTitles
 };
 
-static BOOL addGameRow(void *context, slavesList *game, const char *title, BOOL prepend)
+static BOOL addGameRow(void *context, struct GameRecord *game, const char *title, BOOL prepend)
 {
 	struct List *rows = context;
 	LONG year = game->year;
@@ -40,7 +40,7 @@ static BOOL addGameRow(void *context, slavesList *game, const char *title, BOOL 
 		LBNA_UserData, game,
 		LBNA_Column, COL_TITLE,
 		/* Only the per-game title fields outlive this callback. */
-		LBNCA_CopyText, title != game->title && title != game->user_title,
+		LBNCA_CopyText, title != game->title && title != game->customTitle,
 		LBNCA_Text, title,
 		LBNA_Column, COL_YEAR,
 		LBNCA_CopyInteger, TRUE,
@@ -170,7 +170,7 @@ static BOOL refreshChoices(struct NativeListView *view, struct Window *window, B
 	freeChooserLabels(&view->chipsetLabels);
 
 	struct SessionChoices *choices = &view->choices;
-	if (!refreshSessionChoices(choices, getSlavesListHead(), view->genres || view->genreChooser, reloaded))
+	if (!refreshSessionChoices(choices, liveGameLibrary.first, view->genres || view->genreChooser, reloaded))
 		return FALSE;
 	const char *all = prepareGenreCaptions(view);
 	if ((view->genres && !buildGenreRows(view, all)) ||
@@ -235,12 +235,12 @@ BOOL allocateNativeListColumns(struct NativeListView *view, WORD yearWidth, WORD
 		TAG_DONE);
 	if (!view->columns)
 		return FALSE;
-	static const enum GameLaunchMessageId libraryMessages[] = {
-		[GROUP_SHOWALL] = GLMSG_LIBRARY_VIEW_ALL,
-		[GROUP_FAVOURITES] = GLMSG_LIBRARY_VIEW_FAVOURITES,
-		[GROUP_LAST_PLAYED] = GLMSG_LIBRARY_VIEW_LAST_PLAYED,
-		[GROUP_MOST_PLAYED] = GLMSG_LIBRARY_VIEW_MOST_PLAYED,
-		[GROUP_NEVER_PLAYED] = GLMSG_LIBRARY_VIEW_NEVER_PLAYED
+	static const enum GameLaunchMessageId libraryMessages[LIBRARY_VIEW_COUNT] = {
+		[LIBRARY_VIEW_ALL] = GLMSG_LIBRARY_VIEW_ALL,
+		[LIBRARY_VIEW_FAVOURITES] = GLMSG_LIBRARY_VIEW_FAVOURITES,
+		[LIBRARY_VIEW_RECENTLY_PLAYED] = GLMSG_LIBRARY_VIEW_LAST_PLAYED,
+		[LIBRARY_VIEW_MOST_PLAYED] = GLMSG_LIBRARY_VIEW_MOST_PLAYED,
+		[LIBRARY_VIEW_UNPLAYED] = GLMSG_LIBRARY_VIEW_NEVER_PLAYED
 	};
 	for (size_t index = 0; index < sizeof(libraryMessages) / sizeof(libraryMessages[0]); index++)
 	{
@@ -255,7 +255,7 @@ BOOL prepareNativeListChoices(struct NativeListView *view, BOOL compact, BOOL li
 {
 	FreeListBrowserList(&view->genreRows);
 	freeChooserLabels(&view->genreLabels);
-	if (libraryLoaded && !activateSessionGenreFilter(&view->choices, getSlavesListHead()))
+	if (libraryLoaded && !activateSessionGenreFilter(&view->choices, liveGameLibrary.first))
 		return FALSE;
 	const char *all = prepareGenreCaptions(view);
 	return compact ? buildGenreLabels(view, all) : buildGenreRows(view, all);
@@ -300,7 +300,7 @@ BOOL chooseNativeListFilter(struct NativeListView *view, enum NativeListChoice c
 			GetAttr(LISTBROWSER_Selected, view->library, &selected);
 		else if (view->group)
 			GetAttr(CHOOSER_Selected, view->group, &selected);
-		if (selected > GROUP_NEVER_PLAYED || selected == view->groupIndex)
+		if (selected >= LIBRARY_VIEW_COUNT || selected == view->groupIndex)
 			return FALSE;
 		view->groupIndex = selected;
 		return TRUE;
@@ -336,7 +336,7 @@ void freeNativeList(struct NativeListView *view)
 	freeSessionChoices(&view->choices);
 }
 
-slavesList *nativeListSelection(const struct NativeListView *view)
+struct GameRecord *nativeListSelection(const struct NativeListView *view)
 {
 	return selectedRowData(view->games);
 }
@@ -351,7 +351,7 @@ ULONG nativeListCount(const struct NativeListView *view)
 static void selectRow(struct NativeListView *view, struct Window *window, LONG index);
 
 enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Window *window,
-	enum GameListEvent event, const slavesList *edited)
+	enum GameListEvent event, const struct GameRecord *edited)
 {
 	const char *search = searchText(view);
 	struct GameListTransition change = changeGameList(&view->state, event, search, edited);
@@ -370,7 +370,7 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 	SetGadgetAttrs((struct Gadget *)view->games, window, NULL,
 		LISTBROWSER_Labels, ~0UL, TAG_DONE);
 	FreeListBrowserList(&view->rows);
-	struct GameListRows built = visitGameList(&view->state, &filters, getSlavesListHead(),
+	struct GameListRows built = visitGameList(&view->state, &filters, liveGameLibrary.first,
 		change.reselect, addGameRow, &view->rows);
 	if (!built.complete)
 		return NATIVE_LIST_ERROR;

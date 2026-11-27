@@ -31,7 +31,7 @@ struct NativeListView
 	Object *library, *genres;     /* Wide sidebar ListBrowsers. */
 	Object *group, *genreChooser; /* Compact choosers. */
 	struct ColumnInfo *columns;
-	const char *libraryLabels[GROUP_NEVER_PLAYED + 2];
+	const char *libraryLabels[LIBRARY_VIEW_COUNT + 1];
 	struct List rows, genreRows, genreLabels, libraryRows, chipsetLabels;
 	char unsetGenreCaption[CHOICE_CAPTION_SIZE], allGenreCaption[CHOICE_CAPTION_SIZE];
 	char allChipsetCaption[CHOICE_CAPTION_SIZE];
@@ -73,11 +73,11 @@ void showNativeListChoices(struct NativeListView *view, struct Window *window);
 /* After the window and its gadgets are disposed. */
 void freeNativeList(struct NativeListView *view);
 
-slavesList *nativeListSelection(const struct NativeListView *view);
+struct GameRecord *nativeListSelection(const struct NativeListView *view);
 ULONG nativeListCount(const struct NativeListView *view);
 enum NativeListUpdate { NATIVE_LIST_ERROR, NATIVE_LIST_UNCHANGED, NATIVE_LIST_REFRESHED };
 enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Window *window,
-	enum GameListEvent event, const slavesList *edited);
+	enum GameListEvent event, const struct GameRecord *edited);
 /* Read a user change from a choice gadget. Returns FALSE when the canonical filter is unchanged. */
 BOOL chooseNativeListFilter(struct NativeListView *view, enum NativeListChoice choice);
 

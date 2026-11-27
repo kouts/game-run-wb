@@ -3,15 +3,15 @@
 
 #include <exec/types.h>
 
-#include "gameRecord.h"
+#include "libraryGames.h"
 
 struct SessionChoices;
 struct Window;
 
 /* Return TRUE when the caller needs to save the game list and refresh the view. */
-BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionChoices *sessionChoices);
-BOOL editNativeGameProperties(struct Window *parent, slavesList *game);
+BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, struct SessionChoices *sessionChoices);
+BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game);
 /* Return the added entry, or NULL on cancellation. */
-slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionChoices);
+struct GameRecord *addNativeGame(struct Window *parent, struct SessionChoices *sessionChoices);
 
 #endif

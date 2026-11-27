@@ -10,7 +10,7 @@
 #include "gameMetadata.h"
 #include "repository.h"
 #include "repositoryDraft.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 #include "strfuncs.h"
 
 enum { SCAN_BUCKETS = 512, SCAN_ENTRIES_PER_PAGE = 64 };
@@ -35,7 +35,7 @@ struct ScanPrefix
 
 struct ScanEntry
 {
-	slavesList *game;
+	struct GameRecord *game;
 	uint32_t hash;
 	struct ScanEntry *next;
 };
@@ -84,18 +84,18 @@ static void freeScanIndex(struct ScanIndex *index)
 	freeScanTable(&index->tables[SCAN_TITLE_KEY]);
 }
 
-static slavesList *findScanGame(const struct ScanIndex *index, char *path, uint32_t hash)
+static struct GameRecord *findScanGame(const struct ScanIndex *index, char *path, uint32_t hash)
 {
 	const struct ScanTable *paths = &index->tables[SCAN_PATH_KEY];
 	if (!paths->buckets)
-		return slavesListSearchByPath(path, MAX_PATH_SIZE);
+		return gameLibraryFindPath(&liveGameLibrary, path);
 	for (const struct ScanEntry *entry = paths->buckets[hash % SCAN_BUCKETS]; entry; entry = entry->next)
-		if (entry->hash == hash && !strncmp(entry->game->path, path, MAX_PATH_SIZE))
+		if (entry->hash == hash && !strncmp(entry->game->path, path, GAME_PATH_CAPACITY))
 			return entry->game;
 	return NULL;
 }
 
-static void rememberScanGame(struct ScanIndex *index, enum ScanKey key, slavesList *game, uint32_t hash)
+static void rememberScanGame(struct ScanIndex *index, enum ScanKey key, struct GameRecord *game, uint32_t hash)
 {
 	struct ScanTable *table = &index->tables[key];
 	if (!table->buckets)
@@ -117,13 +117,13 @@ static void rememberScanGame(struct ScanIndex *index, enum ScanKey key, slavesLi
 	*bucket = entry;
 }
 
-static void registerScanTitle(struct ScanIndex *index, slavesList *game, BOOL countInstances)
+static void registerScanTitle(struct ScanIndex *index, struct GameRecord *game, BOOL countInstances)
 {
 	const struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
 	if (!titles->buckets)
 	{
 		if (countInstances)
-			slavesListCountInstancesByTitle(game);
+			gameLibraryAssignInstance(&liveGameLibrary, game);
 		return;
 	}
 
@@ -133,13 +133,13 @@ static void registerScanTitle(struct ScanIndex *index, slavesList *game, BOOL co
 		/* The path lookup already missed, so every matching row contributes. */
 		game->instance = 0;
 		for (const struct ScanEntry *entry = titles->buckets[hash % SCAN_BUCKETS]; entry; entry = entry->next)
-			if (entry->hash == hash && !strncmp(entry->game->title, game->title, MAX_SLAVE_TITLE_SIZE))
+			if (entry->hash == hash && !strncmp(entry->game->title, game->title, GAME_TITLE_CAPACITY))
 				game->instance++;
 	}
 	rememberScanGame(index, SCAN_TITLE_KEY, game, hash);
 }
 
-static struct ScanEntry **findScanTitleLink(const struct ScanTable *titles, const slavesList *game)
+static struct ScanEntry **findScanTitleLink(const struct ScanTable *titles, const struct GameRecord *game)
 {
 	if (!titles->buckets)
 		return NULL;
@@ -170,7 +170,7 @@ static void initScanPaths(struct ScanIndex *index)
 {
 	struct ScanTable *paths = &index->tables[SCAN_PATH_KEY];
 	paths->buckets = SCAN_INDEX_CALLOC(SCAN_PATH_KEY, SCAN_BUCKETS, sizeof(*paths->buckets));
-	for (slavesList *game = getSlavesListHead(); paths->buckets && game; game = slavesListNext(game))
+	for (struct GameRecord *game = liveGameLibrary.first; paths->buckets && game; game = game->next)
 	{
 		/* A duplicate saved path resolves to the first row, including deleted rows. */
 		uint32_t hash = scanKeyHash(game->path);
@@ -183,7 +183,7 @@ static void initScanTitles(struct ScanIndex *index)
 {
 	struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
 	titles->buckets = SCAN_INDEX_CALLOC(SCAN_TITLE_KEY, SCAN_BUCKETS, sizeof(*titles->buckets));
-	for (slavesList *game = getSlavesListHead(); titles->buckets && game; game = slavesListNext(game))
+	for (struct GameRecord *game = liveGameLibrary.first; titles->buckets && game; game = game->next)
 		rememberScanGame(index, SCAN_TITLE_KEY, game, scanKeyHash(game->title));
 }
 
@@ -193,9 +193,9 @@ static void initScanIndex(struct ScanIndex *index)
 	initScanTitles(index);
 }
 
-static slavesList *allocScanGame(struct ScanIndex *index)
+static struct GameRecord *allocScanGame(struct ScanIndex *index)
 {
-	slavesList *game = calloc(1, sizeof(*game));
+	struct GameRecord *game = calloc(1, sizeof(*game));
 	if (!game)
 	{
 		/* Required scan allocations can use the optional tables' memory. */
@@ -232,7 +232,7 @@ static BOOL readSlaveTitle(const char *path, char *title)
 		{
 			size_t length = 0;
 			int ch;
-			while (length < MAX_SLAVE_TITLE_SIZE - 1 &&
+			while (length < GAME_TITLE_CAPACITY - 1 &&
 			       (ch = fgetc(file)) != EOF && ch != '\0' && ch != '\n' && ch != '\r')
 				title[length++] = ch;
 			title[length] = '\0';
@@ -244,7 +244,7 @@ static BOOL readSlaveTitle(const char *path, char *title)
 	return success;
 }
 
-static void makeTitle(slavesList *game, char *drawerName, const struct NativeScanPreferences *settings)
+static void makeTitle(struct GameRecord *game, char *drawerName, const struct NativeScanPreferences *settings)
 {
 	if (!settings->drawerTitles && readSlaveTitle(game->path, game->title))
 		return;
@@ -258,11 +258,11 @@ static void makeTitle(slavesList *game, char *drawerName, const struct NativeSca
 
 static BOOL makePath(char *result, const char *drawer, const char *name)
 {
-	return strlcpy(result, drawer, MAX_PATH_SIZE) < MAX_PATH_SIZE &&
-		AddPart(result, name, MAX_PATH_SIZE);
+	return strlcpy(result, drawer, GAME_PATH_CAPACITY) < GAME_PATH_CAPACITY &&
+		AddPart(result, name, GAME_PATH_CAPACITY);
 }
 
-static void retitleRegisteredGame(struct ScanIndex *index, slavesList *game, const slavesList *metadata,
+static void retitleRegisteredGame(struct ScanIndex *index, struct GameRecord *game, const struct GameRecord *metadata,
 	char *drawerName, const struct NativeScanPreferences *settings)
 {
 	struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
@@ -282,18 +282,18 @@ static void retitleRegisteredGame(struct ScanIndex *index, slavesList *game, con
 	refreshScanTitle(titles, oldLink);
 }
 
-static void appendRegisteredGame(struct ScanIndex *index, slavesList *game, uint32_t pathHash, BOOL countInstances)
+static void appendRegisteredGame(struct ScanIndex *index, struct GameRecord *game, uint32_t pathHash, BOOL countInstances)
 {
 	registerScanTitle(index, game, countInstances);
-	slavesListAddTail(game);
+	gameLibraryAppend(&liveGameLibrary, game);
 	rememberScanGame(index, SCAN_PATH_KEY, game, pathHash);
 }
 
-static LONG registerGame(struct ScanIndex *index, char *path, char *drawerName, const slavesList *metadata,
+static LONG registerGame(struct ScanIndex *index, char *path, char *drawerName, const struct GameRecord *metadata,
 	const struct NativeScanPreferences *settings, BOOL refreshTitles)
 {
 	uint32_t pathHash = scanKeyHash(path);
-	slavesList *game = findScanGame(index, path, pathHash);
+	struct GameRecord *game = findScanGame(index, path, pathHash);
 	if (game)
 	{
 		if (isSlaveFile(path) && (metadata || (!settings->metadataTitles && refreshTitles)))
@@ -378,9 +378,9 @@ static LONG scanDrawer(struct ScanIndex *index, struct ScanPrefix *scratch, BPTR
 		return ERROR_NO_FREE_STORE;
 
 	struct {
-		char drawer[MAX_PATH_SIZE];
-		char path[MAX_PATH_SIZE];
-		char drawerName[MAX_SLAVE_TITLE_SIZE];
+		char drawer[GAME_PATH_CAPACITY];
+		char path[GAME_PATH_CAPACITY];
+		char drawerName[GAME_TITLE_CAPACITY];
 	} *names = malloc(sizeof(*names));
 	if (!names)
 	{
@@ -394,7 +394,7 @@ static LONG scanDrawer(struct ScanIndex *index, struct ScanPrefix *scratch, BPTR
 	}
 
 	LONG error = 0;
-	slavesList *metadata = NULL;
+	struct GameRecord *metadata = NULL;
 	struct ScanPrefix *prefix = NULL;
 	unsigned int prefixCount = 0, prefixIndex = 0;
 	BOOL listingEnded = FALSE;

@@ -187,7 +187,7 @@ static enum LaunchPreparation prepareGameLaunch(const char *path, struct GameLau
 		}
 		else
 		{
-			char absolute[MAX_PATH_SIZE];
+			char absolute[GAME_PATH_CAPACITY];
 			launch->drawer = ParentDir(file);
 			strcpy(launch->command, "Run >NIL: ");
 			ready = launch->drawer && NameFromLock(file, absolute, sizeof(absolute)) &&
@@ -242,14 +242,14 @@ static BOOL runGameLaunch(struct GameLaunch *launch)
 	return success;
 }
 
-static void countGameLaunch(slavesList *game)
+static void countGameLaunch(struct GameRecord *game)
 {
-	game->last_played = 1;
-	if (game->times_played < INT_MAX)
-		game->times_played++;
+	game->recentlyPlayed = 1;
+	if (game->playCount < INT_MAX)
+		game->playCount++;
 }
 
-struct GameLaunchResult launchNativeGame(slavesList *game, BOOL saveOnExit,
+struct GameLaunchResult launchNativeGame(struct GameRecord *game, BOOL saveOnExit,
 	const struct GameLaunchHooks *hooks)
 {
 	struct GameLaunch launch;

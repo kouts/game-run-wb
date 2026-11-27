@@ -4,16 +4,16 @@
 #include <string.h>
 
 #include "gameList.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 #include "sessionChoices.h"
 #include "strfuncs.h"
 
 enum { MIN_TITLE_FILTER_CHARS = 3 };
 
-const char *gameListTitle(const slavesList *game, char *buffer, size_t size)
+const char *gameListTitle(const struct GameRecord *game, char *buffer, size_t size)
 {
-	if (game->user_title[0])
-		return game->user_title;
+	if (game->customTitle[0])
+		return game->customTitle;
 	if (game->instance <= 0)
 		return game->title;
 	snprintf(buffer, size, "%s [%d]", game->title, game->instance);
@@ -21,7 +21,7 @@ const char *gameListTitle(const slavesList *game, char *buffer, size_t size)
 }
 
 struct GameListTransition changeGameList(struct GameListState *state, enum GameListEvent event,
-	const char *search, const slavesList *edited)
+	const char *search, const struct GameRecord *edited)
 {
 	switch (event)
 	{
@@ -53,29 +53,29 @@ struct GameListTransition changeGameList(struct GameListState *state, enum GameL
 	return (struct GameListTransition) { .refresh = TRUE };
 }
 
-static BOOL matchesGroup(const slavesList *game, enum GameListGroup group)
+static BOOL matchesGroup(const struct GameRecord *game, enum LibraryView group)
 {
 	switch (group)
 	{
-		case GROUP_FAVOURITES:
+		case LIBRARY_VIEW_FAVOURITES:
 			return game->favourite != 0;
-		case GROUP_LAST_PLAYED:
-			return game->last_played != 0;
-		case GROUP_MOST_PLAYED:
-			return game->times_played > 0;
-		case GROUP_NEVER_PLAYED:
-			return game->times_played <= 0;
+		case LIBRARY_VIEW_RECENTLY_PLAYED:
+			return game->recentlyPlayed != 0;
+		case LIBRARY_VIEW_MOST_PLAYED:
+			return game->playCount > 0;
+		case LIBRARY_VIEW_UNPLAYED:
+			return game->playCount <= 0;
 		default:
 			return TRUE;
 	}
 }
 
 struct GameListRows visitGameList(const struct GameListState *state, const struct GameListFilters *filters,
-	slavesList *games, const slavesList *reselect, GameListVisitor visit, void *context)
+	struct GameRecord *games, const struct GameRecord *reselect, GameListVisitor visit, void *context)
 {
-	const slavesList *selected = NULL;
+	const struct GameRecord *selected = NULL;
 	int mostPlayed = 0;
-	for (slavesList *game = games; game; game = slavesListNext(game))
+	for (struct GameRecord *game = games; game; game = game->next)
 	{
 		if ((game->hidden != 0) != state->hiddenOnly || game->deleted ||
 		    !matchesGroup(game, filters->group))
@@ -84,15 +84,15 @@ struct GameListRows visitGameList(const struct GameListState *state, const struc
 			continue;
 		if (filters->chipset && strcmp(game->chipset, filters->chipset))
 			continue;
-		char buffer[MAX_SLAVE_TITLE_SIZE];
+		char buffer[GAME_TITLE_CAPACITY];
 		const char *title = gameListTitle(game, buffer, sizeof(buffer));
 		if (!strcasestr(title, state->query))
 			continue;
 
 		/* MUI prepends each new or tied running maximum before sorting the visible columns. */
-		BOOL prepend = filters->group == GROUP_MOST_PLAYED && game->times_played >= mostPlayed;
+		BOOL prepend = filters->group == LIBRARY_VIEW_MOST_PLAYED && game->playCount >= mostPlayed;
 		if (prepend)
-			mostPlayed = game->times_played;
+			mostPlayed = game->playCount;
 		if (!visit(context, game, title, prepend))
 			return (struct GameListRows) {0};
 		if (game == reselect)

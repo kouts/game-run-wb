@@ -37,7 +37,7 @@ static BOOL recordChoiceGames(FILE *out, const struct NativeWindow *ui)
 	    !GetAttr(LISTBROWSER_TotalNodes, ui->list.games, &total) ||
 	    !GetAttr(LISTBROWSER_Selected, ui->list.games, &selected))
 		return FALSE;
-	const slavesList *game = nativeListSelection(&ui->list);
+	const struct GameRecord *game = nativeListSelection(&ui->list);
 	const struct Gadget *launch = (const struct Gadget *)ui->launch;
 	fprintf(out, "S\t%ld\t%d\t%s\t%d\n", (long)selected,
 		(launch->Flags & GFLG_DISABLED) != 0, game ? game->path : "", game ? game->instance : -1);
@@ -47,7 +47,7 @@ static BOOL recordChoiceGames(FILE *out, const struct NativeWindow *ui)
 	{
 		ULONG data = 0, title = 0;
 		GetListBrowserNodeAttrs(node, LBNA_UserData, &data, LBNA_Column, 0, LBNCA_Text, &title, TAG_DONE);
-		const slavesList *row = (const slavesList *)data;
+		const struct GameRecord *row = (const struct GameRecord *)data;
 		if (!row || !title)
 			return FALSE;
 		fprintf(out, "R\t%s\t%d\t%s\t%d\t%d\n", row->path, row->instance,

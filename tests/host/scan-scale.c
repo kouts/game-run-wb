@@ -8,7 +8,7 @@
 #include <proto/dos.h>
 #include "repository.h"
 #include "libraryCodec.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 
 static struct {
 	uint64_t paths, titles, pathsAfterTitleMatch;
@@ -24,7 +24,7 @@ static struct {
 int scanCountedStrncmp(const char *left, const char *right, size_t limit)
 {
 	int result = (strncmp)(left, right, limit);
-	if (limit == MAX_PATH_SIZE)
+	if (limit == GAME_PATH_CAPACITY)
 	{
 		/* The linear title counter checks the path immediately after a title match. */
 		if (comparisons.matchingTitle)
@@ -32,15 +32,15 @@ int scanCountedStrncmp(const char *left, const char *right, size_t limit)
 		else
 			comparisons.paths++;
 	}
-	else if (limit == MAX_SLAVE_TITLE_SIZE)
+	else if (limit == GAME_TITLE_CAPACITY)
 		comparisons.titles++;
-	comparisons.matchingTitle = limit == MAX_SLAVE_TITLE_SIZE && result == 0;
+	comparisons.matchingTitle = limit == GAME_TITLE_CAPACITY && result == 0;
 	return result;
 }
 
 void *scanTestCalloc(size_t count, size_t size)
 {
-	if (count == 1 && size == sizeof(slavesList) && scanTestFailAlloc(SCAN_TEST_GAME))
+	if (count == 1 && size == sizeof(struct GameRecord) && scanTestFailAlloc(SCAN_TEST_GAME))
 		return NULL;
 	return (calloc)(count, size);
 }
@@ -48,7 +48,7 @@ void *scanTestCalloc(size_t count, size_t size)
 void *scanTestMalloc(size_t size)
 {
 	mallocCalls++;
-	if (size == 2 * MAX_PATH_SIZE + MAX_SLAVE_TITLE_SIZE && scanTestFailAlloc(SCAN_TEST_NAMES))
+	if (size == 2 * GAME_PATH_CAPACITY + GAME_TITLE_CAPACITY && scanTestFailAlloc(SCAN_TEST_NAMES))
 		return NULL;
 	return (malloc)(size);
 }
@@ -125,7 +125,7 @@ static LONG scan(const char *root, struct NativeSettings *settings, const char *
 static unsigned int gameCount(void)
 {
 	unsigned int count = 0;
-	for (const slavesList *game = getSlavesListHead(); game; game = slavesListNext(game))
+	for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
 		count++;
 	return count;
 }
@@ -160,7 +160,7 @@ static void checkIndexFallback(const char *root, struct NativeSettings *settings
 	assert(!failIndexAllocation[index]);
 	checkScanCSV(expected);
 	assert(fclose(expected) == 0);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 }
 
 static void checkWorstCase(unsigned int entries)
@@ -181,7 +181,7 @@ static void checkWorstCase(unsigned int entries)
 	assert(settings.scan.lastTitleMode == nativeScanSetup(&settings));
 	assert(gameCount() == entries);
 	snapshot("worst-first", entries);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	if (entries == 200)
 	{
 		/* Fail the path buckets and then the second path page during discovery. */
@@ -269,11 +269,11 @@ static void loadRescanInput(const char *root, unsigned int entries)
 	assert(fclose(input) == 0);
 }
 
-static const slavesList *findGame(const char *root, const char *suffix)
+static const struct GameRecord *findGame(const char *root, const char *suffix)
 {
-	char path[MAX_PATH_SIZE];
+	char path[GAME_PATH_CAPACITY];
 	snprintf(path, sizeof(path), "%s/%s", root, suffix);
-	for (const slavesList *game = getSlavesListHead(); game; game = slavesListNext(game))
+	for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
 		if (!strcmp(game->path, path))
 			return game;
 	return NULL;
@@ -316,7 +316,7 @@ static void checkRefreshOrder(void)
 		assert(scan("Refresh", &settings, label, 4, REPOSITORY_SAVE_REQUEST) == 0);
 		assert(!failIndexAllocation[SCAN_TEST_TITLE]);
 		assert(settings.scan.lastTitleMode == nativeScanSetup(&settings) && gameCount() == 4);
-		const slavesList *game = findGame("Refresh", "01/New/Existing.slave");
+		const struct GameRecord *game = findGame("Refresh", "01/New/Existing.slave");
 		assert(game && game->instance == 17 && !strcmp(game->title, "New"));
 		game = findGame("Refresh", "00/Old/Before.slave");
 		assert(game && game->instance == 1);
@@ -333,7 +333,7 @@ static void checkRefreshOrder(void)
 		}
 		else
 			snapshot("refresh-order", 4);
-		emptySlavesList();
+		gameLibraryClear(&liveGameLibrary);
 	}
 }
 
@@ -348,10 +348,10 @@ static void checkRetitleWithinBucket(void)
 
 	struct NativeSettings settings = { .scan.metadataTitles = TRUE };
 	assert(scan("SameBucket", &settings, "same-bucket-retitle", 2, REPOSITORY_SAVE_REQUEST) == 0);
-	const slavesList *first = getSlavesListHead();
+	const struct GameRecord *first = liveGameLibrary.first;
 	assert(first && !strcmp(first->title, "QA") && first->instance == 17);
 	assert(first->next && first->next->instance == 1 && !first->next->next);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 }
 
 static void checkMixedScans(unsigned int entries)
@@ -363,7 +363,7 @@ static void checkMixedScans(unsigned int entries)
 	assert(scan(root, &settings, "mixed-first", entries, REPOSITORY_SAVE_REQUEST) == 0);
 	assert(comparisons.titles <= entries);
 	assert(gameCount() == entries + 1); /* One non-slave executable. */
-	const slavesList *game = findGame(root, "00-Alpha/Tool");
+	const struct GameRecord *game = findGame(root, "00-Alpha/Tool");
 	assert(game && game->instance == 0 && !strcmp(game->title, "Shared"));
 	game = findGame(root, "01-Next/Run.slave");
 	assert(game && game->instance == 3);
@@ -371,18 +371,18 @@ static void checkMixedScans(unsigned int entries)
 	assert(!findGame(root, "00-Alpha/Data/Skip.slave"));
 	assert(!findGame(root, "01-Next/data/Skip.slave"));
 	snapshot("mixed-first", entries);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	loadRescanInput(root, entries);
-	const slavesList *first = getSlavesListHead();
+	const struct GameRecord *first = liveGameLibrary.first;
 	assert(scan(root, &settings, "mixed-rescan", entries, REPOSITORY_SAVE_REQUEST) == 0);
 	assert(comparisons.paths + comparisons.pathsAfterTitleMatch <= entries && comparisons.titles <= entries);
 	assert(gameCount() == entries + 4);
-	assert(getSlavesListHead() == first && first == findGame(root, "00-Alpha/A.slave"));
+	assert(liveGameLibrary.first == first && first == findGame(root, "00-Alpha/A.slave"));
 	assert(!strcmp(first->title, "Shared") && !strcmp(first->genre, "Action") && !strcmp(first->chipset, "ECS"));
 	assert(first->instance == 17 && first->deleted && first->hidden && first->favourite);
-	assert(first->times_played == 8 && first->last_played == 1 && first->year == 1994 && first->players == 3);
-	assert(!strcmp(first->user_title, "Custom"));
+	assert(first->playCount == 8 && first->recentlyPlayed == 1 && first->year == 1994 && first->players == 3);
+	assert(!strcmp(first->customTitle, "Custom"));
 	assert(first->next->instance == 90 && !strcmp(first->next->genre, "Second"));
 	game = findGame(root, "00-Alpha/a.slave");
 	assert(game && !strcmp(game->genre, "Case"));
@@ -393,7 +393,7 @@ static void checkMixedScans(unsigned int entries)
 	game = findGame(root, "02-Lower/Run.slave");
 	assert(game && game->instance == 0 && !strcmp(game->title, "shared"));
 	snapshot("mixed-rescan", entries);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	if (entries == 200)
 	{
 		/* Fail buckets, then the first and second entry page while seeding saved rows. */
@@ -417,7 +417,7 @@ static void checkScanFailures(void)
 	writeEntry("Errors/Z", "A.slave", "");
 	writeEntry("Errors/Z", "B.slave", "");
 	writeEntry("Errors/Z", "C.slave", "");
-	char drawer[MAX_PATH_SIZE] = "Errors";
+	char drawer[GAME_PATH_CAPACITY] = "Errors";
 	const char *segment = "/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 	for (int i = 0; i < 3; i++)
 	{
@@ -429,14 +429,14 @@ static void checkScanFailures(void)
 	assert(scan("Errors", &settings, "first-error", 3, REPOSITORY_SAVE_REQUEST) == ERROR_LINE_TOO_LONG);
 	assert(settings.scan.lastTitleMode == 17 && gameCount() == 3);
 	snapshot("first-error", 3);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	scanTestSetAllocFailure(SCAN_TEST_GAME, 1, 2);
 	assert(scan("Errors", &settings, "allocation-failure", 3, REPOSITORY_SAVE_SKIP) == ERROR_NO_FREE_STORE);
 	assert(requiredFailure.remaining == 0 && settings.scan.lastTitleMode == 17 && gameCount() == 1);
 	assert(findGame("Errors", "Z/A.slave"));
 	snapshot("allocation-failure", 3);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 }
 
 static void checkRequiredAllocationRecovery(void)
@@ -453,7 +453,7 @@ static void checkRequiredAllocationRecovery(void)
 	assert(scan("Recovery", &settings, "allocation-reference", 3, REPOSITORY_SAVE_REQUEST) == 0);
 	FILE *expected = tmpfile();
 	assert(expected && writeLibraryRecords(expected));
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	const struct {
 		enum ScanTestAllocation kind;
@@ -488,7 +488,7 @@ static void checkRequiredAllocationRecovery(void)
 			}
 			else
 				assert(settings.scan.lastTitleMode == initial.scan.lastTitleMode && gameCount() == 1);
-			emptySlavesList();
+			gameLibraryClear(&liveGameLibrary);
 		}
 	}
 	assert(fclose(expected) == 0);

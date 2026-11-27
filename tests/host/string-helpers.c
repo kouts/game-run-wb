@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "gameRecord.h"
+#include "libraryGames.h"
 #include "strfuncs.h"
 
 static void checkCopy(void)
@@ -35,10 +35,10 @@ static void checkAppend(void)
 
 static void checkFieldWidths(void)
 {
-	const int capacities[] = { MAX_CHIPSET_SIZE, MAX_GENRE_NAME_SIZE,
-		MAX_SLAVE_TITLE_SIZE, MAX_PATH_SIZE };
-	char source[MAX_PATH_SIZE + 1];
-	char dst[MAX_PATH_SIZE + 1];
+	const int capacities[] = { GAME_CHIPSET_CAPACITY, GAME_GENRE_CAPACITY,
+		GAME_TITLE_CAPACITY, GAME_PATH_CAPACITY };
+	char source[GAME_PATH_CAPACITY + 1];
+	char dst[GAME_PATH_CAPACITY + 1];
 	for (size_t i = 0; i < sizeof(capacities) / sizeof(capacities[0]); i++)
 	{
 		int capacity = capacities[i];
@@ -84,8 +84,8 @@ static void checkSearch(void)
 	assert(strcasestr(highByte, "\351z") == highByte + 1);
 	assert(strcasestr(highByte, "\311z") == NULL);
 
-	char fullTitle[MAX_SLAVE_TITLE_SIZE];
-	char fullQuery[MAX_SLAVE_TITLE_SIZE];
+	char fullTitle[GAME_TITLE_CAPACITY];
+	char fullQuery[GAME_TITLE_CAPACITY];
 	memset(fullTitle, 'x', sizeof(fullTitle) - 1);
 	memset(fullQuery, 'X', sizeof(fullQuery) - 1);
 	memcpy(fullTitle + sizeof(fullTitle) - 3, "aB", 3);
@@ -98,7 +98,7 @@ static void checkSearch(void)
 
 static void checkDecimalDigits(void)
 {
-	char digits[MAX_PATH_SIZE];
+	char digits[GAME_PATH_CAPACITY];
 	memset(digits, '9', sizeof(digits) - 1);
 	digits[sizeof(digits) - 1] = '\0';
 	assert(hasOnlyDecimalDigits("") && hasOnlyDecimalDigits("0123456789") && hasOnlyDecimalDigits(digits));

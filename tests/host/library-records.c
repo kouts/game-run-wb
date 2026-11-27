@@ -12,15 +12,15 @@
 #include <unistd.h>
 
 #include "libraryCodec.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 
 #include "../library-record-dump.h"
 
 enum {
 	RECORD_FIELDS = 13,
 	/* Four characters per escaped byte, eight signed decimals, and 12 tabs. */
-	RECORD_LINE_SIZE = 4 * (2 * (MAX_SLAVE_TITLE_SIZE - 1) + MAX_GENRE_NAME_SIZE - 1
-	                       + MAX_PATH_SIZE - 1 + MAX_CHIPSET_SIZE - 1) + 8 * 11 + 12 + 1
+	RECORD_LINE_SIZE = 4 * (2 * (GAME_TITLE_CAPACITY - 1) + GAME_GENRE_CAPACITY - 1
+	                       + GAME_PATH_CAPACITY - 1 + GAME_CHIPSET_CAPACITY - 1) + 8 * 11 + 12 + 1
 };
 
 static BOOL parseNumber(const char *text, int *value)
@@ -88,27 +88,27 @@ static BOOL appendNormalizedRecord(char *line)
 		fields[i] = tab + 1;
 	}
 
-	slavesList record = {0};
+	struct GameRecord record = {0};
 	if (!parseNumber(fields[0], &record.instance) ||
 	    !parseText(fields[1], record.title, sizeof(record.title)) ||
 	    !parseText(fields[2], record.genre, sizeof(record.genre)) ||
 	    !parseText(fields[3], record.path, sizeof(record.path)) ||
 	    !parseNumber(fields[4], &record.favourite) ||
-	    !parseNumber(fields[5], &record.times_played) ||
-	    !parseNumber(fields[6], &record.last_played) ||
+	    !parseNumber(fields[5], &record.playCount) ||
+	    !parseNumber(fields[6], &record.recentlyPlayed) ||
 	    !parseNumber(fields[7], &record.hidden) ||
 	    !parseNumber(fields[8], &record.deleted) ||
-	    !parseText(fields[9], record.user_title, sizeof(record.user_title)) ||
+	    !parseText(fields[9], record.customTitle, sizeof(record.customTitle)) ||
 	    !parseNumber(fields[10], &record.year) ||
 	    !parseNumber(fields[11], &record.players) ||
 	    !parseText(fields[12], record.chipset, sizeof(record.chipset)))
 		return FALSE;
 
-	slavesList *node = malloc(sizeof(*node));
+	struct GameRecord *node = malloc(sizeof(*node));
 	if (!node)
 		return FALSE;
 	*node = record;
-	slavesListAddTail(node);
+	gameLibraryAppend(&liveGameLibrary, node);
 	return TRUE;
 }
 
@@ -187,7 +187,7 @@ static BOOL writeCheckedRecords(FILE *encoded)
 	if (actual && dumpLibraryRecords(expected) && writeLibraryRecords(encoded)
 	    && fflush(encoded) == 0 && fseek(encoded, 0, SEEK_SET) == 0)
 	{
-		emptySlavesList();
+		gameLibraryClear(&liveGameLibrary);
 		BOOL skipped = FALSE;
 		matches = readLibraryRecords(encoded, &skipped) == 0 && !skipped && !ferror(encoded)
 		          && dumpLibraryRecords(actual) && sameRecords(expected, actual);
@@ -252,6 +252,6 @@ int main(int argc, char **argv)
 		fprintf(stderr, "Could not encode the library to %s\n", argv[3]);
 	else
 		result = 0;
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	return result;
 }

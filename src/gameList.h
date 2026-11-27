@@ -4,19 +4,20 @@
 #include <stddef.h>
 #include <exec/types.h>
 
-#include "gameRecord.h"
+#include "libraryGames.h"
 
-enum GameListGroup {
-	GROUP_SHOWALL,
-	GROUP_FAVOURITES,
-	GROUP_LAST_PLAYED,
-	GROUP_MOST_PLAYED,
-	GROUP_NEVER_PLAYED
+enum LibraryView {
+	LIBRARY_VIEW_ALL = 0,
+	LIBRARY_VIEW_FAVOURITES,
+	LIBRARY_VIEW_RECENTLY_PLAYED,
+	LIBRARY_VIEW_MOST_PLAYED,
+	LIBRARY_VIEW_UNPLAYED,
+	LIBRARY_VIEW_COUNT
 };
 
 struct GameListState
 {
-	char query[MAX_SLAVE_TITLE_SIZE];
+	char query[GAME_TITLE_CAPACITY];
 	BOOL hiddenOnly, searchOnEnter;
 };
 
@@ -34,27 +35,27 @@ enum GameListEvent {
 struct GameListTransition
 {
 	BOOL refresh, reloadChoices;
-	const slavesList *reselect;
+	const struct GameRecord *reselect;
 };
 
 struct GameListFilters
 {
 	const char *genre, *chipset;
-	enum GameListGroup group;
+	enum LibraryView group;
 };
 
 struct GameListRows
 {
 	BOOL complete;
-	const slavesList *selected;
+	const struct GameRecord *selected;
 };
 
-typedef BOOL (*GameListVisitor)(void *context, slavesList *game, const char *title, BOOL prepend);
+typedef BOOL (*GameListVisitor)(void *context, struct GameRecord *game, const char *title, BOOL prepend);
 
-const char *gameListTitle(const slavesList *game, char *buffer, size_t size);
+const char *gameListTitle(const struct GameRecord *game, char *buffer, size_t size);
 struct GameListTransition changeGameList(struct GameListState *state, enum GameListEvent event,
-	const char *search, const slavesList *edited);
+	const char *search, const struct GameRecord *edited);
 struct GameListRows visitGameList(const struct GameListState *state, const struct GameListFilters *filters,
-	slavesList *games, const slavesList *reselect, GameListVisitor visit, void *context);
+	struct GameRecord *games, const struct GameRecord *reselect, GameListVisitor visit, void *context);
 
 #endif

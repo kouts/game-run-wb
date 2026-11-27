@@ -119,22 +119,22 @@ BOOL MatchToolValue(const char *value, const char *name) { assert(0); (void)valu
 
 static void saveStats(void *context)
 {
-	const slavesList *game = context;
-	assert(game->last_played == 1 && game->times_played == 5);
+	const struct GameRecord *game = context;
+	assert(game->recentlyPlayed == 1 && game->playCount == 5);
 	record('S');
 }
 
 static void setBusy(void *context, BOOL busy)
 {
-	const slavesList *game = context;
-	assert(game->last_played == 1);
+	const struct GameRecord *game = context;
+	assert(game->recentlyPlayed == 1);
 	record(busy ? 'B' : 'C');
 }
 
 static void checkLaunch(BOOL deferred, enum GameLaunchStatus status, const char *sequence,
 	const char *expectedCommand)
 {
-	slavesList game = { .times_played = deferred ? INT_MAX : 4 };
+	struct GameRecord game = { .playCount = deferred ? INT_MAX : 4 };
 	strcpy(game.path, path);
 	const struct GameLaunchHooks hooks = { saveStats, setBusy, &game };
 	command[0] = events[0] = '\0';
@@ -143,8 +143,8 @@ static void checkLaunch(BOOL deferred, enum GameLaunchStatus status, const char 
 	BOOL dispatched = status == GAME_LAUNCH_SUCCEEDED || status == GAME_LAUNCH_FAILED;
 	assert(actual.status == status);
 	assert(actual.saveOnExit == (deferred && dispatched));
-	assert(game.last_played == dispatched);
-	assert(game.times_played == (deferred ? INT_MAX : 4 + dispatched));
+	assert(game.recentlyPlayed == dispatched);
+	assert(game.playCount == (deferred ? INT_MAX : 4 + dispatched));
 	assert(!strcmp(events, sequence) && !strcmp(command, expectedCommand));
 	assert(locks == 0 && currentDrawer == 0);
 }

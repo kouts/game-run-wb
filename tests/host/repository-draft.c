@@ -13,7 +13,7 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 
-#include "gameRecord.h"
+#include "libraryGames.h"
 #include "repositoryDraft.h"
 #include "strfuncs.h"
 
@@ -403,31 +403,31 @@ static void checkLoadAndDiscard(void)
 	assertFile(current, "Shelf:Ready\nGone:Other\n");
 	assertActive(active, (const char *const[]){"Shelf:Ready", "Gone:Other"}, 2);
 
-	char line[MAX_PATH_SIZE + 2];
+	char line[GAME_PATH_CAPACITY + 2];
 	memset(line, 'x', sizeof(line));
 	memcpy(line, "Gone:", 5);
-	line[MAX_PATH_SIZE - 1] = '\r';
-	line[MAX_PATH_SIZE] = '\n';
-	writeBytes(current, line, MAX_PATH_SIZE + 1);
+	line[GAME_PATH_CAPACITY - 1] = '\r';
+	line[GAME_PATH_CAPACITY] = '\n';
+	writeBytes(current, line, GAME_PATH_CAPACITY + 1);
 	assert(openRepositoryDraft(&draft));
-	assert(strlen(draftAt(&draft, 0)->path) == MAX_PATH_SIZE - 1);
-	line[MAX_PATH_SIZE - 1] = '\0';
+	assert(strlen(draftAt(&draft, 0)->path) == GAME_PATH_CAPACITY - 1);
+	line[GAME_PATH_CAPACITY - 1] = '\0';
 	assert(addRepositoryDraftEntry(&draft, line));
 	assert(removeRepositoryDraftEntry(&draft, draftAt(&draft, 1)));
-	line[MAX_PATH_SIZE - 1] = 'x';
-	line[MAX_PATH_SIZE] = '\0';
+	line[GAME_PATH_CAPACITY - 1] = 'x';
+	line[GAME_PATH_CAPACITY] = '\0';
 	assert(!addRepositoryDraftEntry(&draft, line) && IoErr() == ERROR_LINE_TOO_LONG);
 	assert(saveRepositoryDraft(&draft, &active));
-	line[MAX_PATH_SIZE - 1] = '\n';
-	assertBytes(current, line, MAX_PATH_SIZE);
+	line[GAME_PATH_CAPACITY - 1] = '\n';
+	assertBytes(current, line, GAME_PATH_CAPACITY);
 	oldActive = active;
 
-	line[MAX_PATH_SIZE - 1] = 'x';
-	line[MAX_PATH_SIZE] = '\n';
-	writeBytes(current, line, MAX_PATH_SIZE + 1);
+	line[GAME_PATH_CAPACITY - 1] = 'x';
+	line[GAME_PATH_CAPACITY] = '\n';
+	writeBytes(current, line, GAME_PATH_CAPACITY + 1);
 	assert(!loadNativeRepositories(&active) && IoErr() == ERROR_LINE_TOO_LONG && active == oldActive);
 	assert(!openRepositoryDraft(&draft) && IoErr() == ERROR_LINE_TOO_LONG && !draftAt(&draft, 0));
-	assertBytes(current, line, MAX_PATH_SIZE + 1);
+	assertBytes(current, line, GAME_PATH_CAPACITY + 1);
 
 	static const char nul[] = "Shelf:Ready\nGone:\0bad\n";
 	writeBytes(current, nul, sizeof(nul) - 1);

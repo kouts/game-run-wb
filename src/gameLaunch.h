@@ -3,7 +3,7 @@
 
 #include <exec/types.h>
 
-#include "gameRecord.h"
+#include "libraryGames.h"
 
 enum GameLaunchStatus {
 	GAME_LAUNCH_MISSING,
@@ -26,7 +26,7 @@ struct GameLaunchHooks
 };
 
 /* Counts dispatched attempts and applies the configured stats save timing. */
-struct GameLaunchResult launchNativeGame(slavesList *game, BOOL saveOnExit,
+struct GameLaunchResult launchNativeGame(struct GameRecord *game, BOOL saveOnExit,
 	const struct GameLaunchHooks *hooks);
 
 #endif

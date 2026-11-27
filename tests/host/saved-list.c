@@ -6,7 +6,7 @@
 
 #include <exec/types.h>
 #include "libraryCodec.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 #include "strfuncs.h"
 
 #ifdef NDEBUG
@@ -28,71 +28,103 @@ static void checkRecordParsing(void)
 	assert(skippedRows);
 	assert(fclose(file) == 0);
 
-	const slavesList *first = getSlavesListHead();
+	const struct GameRecord *first = liveGameLibrary.first;
 	assert(first && !strcmp(first->title, "Title; with \"quotes\""));
 	assert(!strcmp(first->genre, "Unknown") && !strcmp(first->path, "Games:A Game/A.slave"));
-	assert(first->favourite == 1 && first->times_played == 4 && first->last_played == 1);
+	assert(first->favourite == 1 && first->playCount == 4 && first->recentlyPlayed == 1);
 
-	const slavesList *minimal = first->next;
+	const struct GameRecord *minimal = first->next;
 	assert(minimal && !minimal->next && minimal->instance == 2 && minimal->hidden == 1);
 	assert(!strcmp(minimal->title, "Minimal Title") && !strcmp(minimal->genre, "Strategy"));
-	assert(!strcmp(minimal->path, "Games:B/B.slave") && minimal->times_played == 3);
-	assert(!minimal->user_title[0] && !minimal->chipset[0] && !minimal->year && !minimal->players);
-	emptySlavesList();
+	assert(!strcmp(minimal->path, "Games:B/B.slave") && minimal->playCount == 3);
+	assert(!minimal->customTitle[0] && !minimal->chipset[0] && !minimal->year && !minimal->players);
+	gameLibraryClear(&liveGameLibrary);
 }
 
 static void checkRoundTrip(void)
 {
-	slavesList expected = {
+	struct GameRecord expected = {
 		.instance = INT_MIN,
 		.favourite = INT_MIN,
-		.times_played = INT_MIN,
-		.last_played = INT_MIN,
+		.playCount = INT_MIN,
+		.recentlyPlayed = INT_MIN,
 		.hidden = INT_MIN,
 		.deleted = INT_MIN,
 		.year = INT_MIN,
 		.players = INT_MIN,
 	};
 	memset(expected.title, 'T', sizeof(expected.title) - 1);
-	memset(expected.user_title, 'U', sizeof(expected.user_title) - 1);
+	memset(expected.customTitle, 'U', sizeof(expected.customTitle) - 1);
 	memset(expected.genre, 'G', sizeof(expected.genre) - 1);
 	memset(expected.path, 'P', sizeof(expected.path) - 1);
 	memset(expected.chipset, 'C', sizeof(expected.chipset) - 1);
 	expected.path[12] = ' ';
 
-	slavesList *node = malloc(sizeof(*node));
+	struct GameRecord *node = malloc(sizeof(*node));
 	assert(node);
 	*node = expected;
-	slavesListAddTail(node);
+	gameLibraryAppend(&liveGameLibrary, node);
 	FILE *file = tmpfile();
 	assert(file);
 	assert(writeLibraryRecords(file));
 	assert(ftell(file) == 667);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	rewind(file);
 	BOOL skippedRows = FALSE;
 	assert(readLibraryRecords(file, &skippedRows) == 0);
 	assert(!skippedRows);
 	assert(fclose(file) == 0);
 
-	const slavesList *actual = getSlavesListHead();
+	const struct GameRecord *actual = liveGameLibrary.first;
 	assert(actual && !actual->next);
 	assert(!strcmp(actual->title, expected.title));
-	assert(!strcmp(actual->user_title, expected.user_title));
+	assert(!strcmp(actual->customTitle, expected.customTitle));
 	assert(!strcmp(actual->genre, expected.genre));
 	assert(!strcmp(actual->path, expected.path));
 	assert(!strcmp(actual->chipset, expected.chipset));
 	assert(actual->instance == expected.instance && actual->favourite == expected.favourite);
-	assert(actual->times_played == expected.times_played && actual->last_played == expected.last_played);
+	assert(actual->playCount == expected.playCount && actual->recentlyPlayed == expected.recentlyPlayed);
 	assert(actual->hidden == expected.hidden && actual->deleted == expected.deleted);
 	assert(actual->year == expected.year && actual->players == expected.players);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
+}
+
+static void checkLibraryOwnership(void)
+{
+	struct GameLibrary library = {0}, other = {0};
+	struct GameRecord *first = calloc(1, sizeof(*first));
+	struct GameRecord *duplicate = calloc(1, sizeof(*duplicate));
+	struct GameRecord *independent = calloc(1, sizeof(*independent));
+	assert(first && duplicate && independent);
+	strcpy(first->path, "Games:Same");
+	first->deleted = -1;
+	*duplicate = *first;
+	strcpy(independent->path, first->path);
+
+	gameLibraryAppend(&library, first);
+	const char *borrowedPath = first->path;
+	gameLibraryAppend(&other, independent);
+	gameLibraryAppend(&library, duplicate);
+	assert(library.first == first && library.last == duplicate && first->next == duplicate);
+	assert(!duplicate->next && gameLibraryFindPath(&library, borrowedPath) == first);
+	assert(gameLibraryFindPath(&other, borrowedPath) == independent);
+	gameLibraryClear(&other);
+	assert(!other.first && !other.last && gameLibraryFindPath(&library, borrowedPath) == first);
+
+	gameLibraryClear(&library);
+	assert(!library.first && !library.last && !gameLibraryFindPath(&library, "Games:Same"));
+	first = calloc(1, sizeof(*first));
+	assert(first);
+	gameLibraryAppend(&library, first);
+	assert(library.first == first && library.last == first && !first->next);
+	gameLibraryClear(&library);
 }
 
 int main(void)
 {
 	checkRecordParsing();
 	checkRoundTrip();
-	puts("PASS: saved-list record parsing and writer round-trip");
+	checkLibraryOwnership();
+	puts("PASS: saved-list record parsing, writer round-trip and library ownership");
 	return 0;
 }

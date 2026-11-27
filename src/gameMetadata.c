@@ -17,7 +17,7 @@ static void readEntries(const char *path, enum MetadataLines mode, MetadataEntry
 	if (!file)
 		return;
 
-	char line[MAX_PATH_SIZE + 8];
+	char line[GAME_PATH_CAPACITY + 8];
 	while (fgets(line, sizeof(line), file))
 	{
 		size_t end = strcspn(line, "\r\n");
@@ -45,7 +45,7 @@ static void readEntries(const char *path, enum MetadataLines mode, MetadataEntry
 
 static void scanEntry(void *data, const char *key, const char *value)
 {
-	slavesList *game = data;
+	struct GameRecord *game = data;
 	if (strcmp(key, "title") == 0)
 		strlcpy(game->title, value, sizeof(game->title));
 	else if (strcmp(key, "chipset") == 0)
@@ -93,7 +93,7 @@ static void infoEntry(void *data, const char *key, const char *value)
 			strcpy(info->linkIds[i], value);
 }
 
-void readGameScanMetadata(const char *path, slavesList *game)
+void readGameScanMetadata(const char *path, struct GameRecord *game)
 {
 	readEntries(path, SCAN_LINES, scanEntry, game);
 }

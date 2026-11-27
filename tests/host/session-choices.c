@@ -6,7 +6,7 @@
 #include "gameList.h"
 #include "sessionChoices.h"
 #include "libraryCodec.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 #include "libraryCodec.h"
 
 #ifdef NDEBUG
@@ -57,7 +57,7 @@ void *choiceTestCalloc(size_t count, size_t size)
 	return failEditor ? NULL : calloc(count, size);
 }
 
-static void linkGames(slavesList *games, size_t count)
+static void linkGames(struct GameRecord *games, size_t count)
 {
 	for (size_t index = 0; index + 1 < count; index++)
 		games[index].next = &games[index + 1];
@@ -113,7 +113,7 @@ static void writeGenres(const char *contents)
 	assert(file && fputs(contents, file) >= 0 && fclose(file) == 0);
 }
 
-static BOOL expectRow(void *context, slavesList *game, const char *title, BOOL prepend)
+static BOOL expectRow(void *context, struct GameRecord *game, const char *title, BOOL prepend)
 {
 	const char *const **expected = context;
 	assert(game && **expected && !strcmp(title, **expected) && !prepend);
@@ -121,14 +121,14 @@ static BOOL expectRow(void *context, slavesList *game, const char *title, BOOL p
 	return TRUE;
 }
 
-static void expectFilteredRows(const struct SessionChoices *choices, slavesList *games, BOOL hidden,
+static void expectFilteredRows(const struct SessionChoices *choices, struct GameRecord *games, BOOL hidden,
 	const char *const *expected)
 {
 	struct GameListState state = { .hiddenOnly = hidden };
 	struct GameListFilters filters = {
 		.genre = selectedSessionGenre(choices),
 		.chipset = sessionChoiceValue(&choices->chipsets, choices->chipsets.selected),
-		.group = GROUP_SHOWALL
+		.group = LIBRARY_VIEW_ALL
 	};
 	assert(visitGameList(&state, &filters, games, NULL, expectRow, &expected).complete);
 	assert(!*expected);
@@ -137,7 +137,7 @@ static void expectFilteredRows(const struct SessionChoices *choices, slavesList 
 static void checkSourcesAndUnset(void)
 {
 	struct SessionChoices choices = {0};
-	slavesList games[] = {
+	struct GameRecord games[] = {
 		{ .title = "Visible", .genre = "Arcade", .chipset = "ECS" },
 		{ .title = "Blank", .chipset = "AGA" },
 		{ .title = "Legacy", .genre = "Unknown", .chipset = "AGA" },
@@ -148,15 +148,15 @@ static void checkSourcesAndUnset(void)
 	};
 	linkGames(games, sizeof(games) / sizeof(games[0]));
 
-	char longest[MAX_GENRE_NAME_SIZE];
+	char longest[GAME_GENRE_CAPACITY];
 	memset(longest, 'z', sizeof(longest) - 1);
 	longest[sizeof(longest) - 1] = '\0';
 	FILE *file = fopen(DEFAULT_GENRES_FILE, "wb");
 	assert(file && fprintf(file, "# Suggestions\n\r\nFile Genre\r\nArcade\nUnknown\n%s\r\n", longest) > 0);
-	for (size_t index = 0; index < MAX_GENRE_NAME_SIZE; index++)
+	for (size_t index = 0; index < GAME_GENRE_CAPACITY; index++)
 		assert(fputc('b', file) != EOF);
 	assert(fputs("\n", file) >= 0);
-	for (size_t index = 0; index < MAX_GENRE_NAME_SIZE + 2; index++)
+	for (size_t index = 0; index < GAME_GENRE_CAPACITY + 2; index++)
 		assert(fputc('a', file) != EOF);
 	assert(fputs("Ghost Tail\nLast Genre", file) >= 0 && fclose(file) == 0);
 
@@ -207,14 +207,14 @@ static void checkLocalizedRoundTrip(void)
 		struct SessionChoices choices = {0};
 		for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++)
 		{
-			slavesList *record = calloc(1, sizeof(*record));
+			struct GameRecord *record = calloc(1, sizeof(*record));
 			assert(record);
 			snprintf(record->title, sizeof(record->title), "Record %lu", (unsigned long)i);
 			snprintf(record->path, sizeof(record->path), "Games:Item%lu.slave", (unsigned long)i);
 			strcpy(record->genre, values[i]);
-			slavesListAddTail(record);
+			gameLibraryAppend(&liveGameLibrary, record);
 		}
-		slavesList *games = getSlavesListHead();
+		struct GameRecord *games = liveGameLibrary.first;
 		assert(refreshSessionChoices(&choices, games, TRUE, TRUE));
 		assert(!selectedSessionGenre(&choices));
 		selectChoice(&choices.genres, "Unknown");
@@ -230,7 +230,7 @@ static void checkLocalizedRoundTrip(void)
 		{
 			assert(strcmp(unset, locales[locale]) && strcmp(unset, "All Genres"));
 			selectChoice(&choices.genres, locales[locale]);
-			const slavesList *literal = games->next->next;
+			const struct GameRecord *literal = games->next->next;
 			for (size_t i = 0; i < locale; i++)
 				literal = literal->next;
 			expectFilteredRows(&choices, games, FALSE, (const char *[]) { literal->title, NULL });
@@ -247,7 +247,7 @@ static void checkLocalizedRoundTrip(void)
 		selectChoice(&choices.genres, "Tous les genres");
 		expectFilteredRows(&choices, games, FALSE, (const char *[]) { "Record 11", NULL });
 		assert(chooseSessionValue(&choices.genres, 0) && !selectedSessionGenre(&choices));
-		for (slavesList *game = games; game; game = game->next)
+		for (struct GameRecord *game = games; game; game = game->next)
 		{
 			struct GenreChoices editor;
 			assert(loadSessionGenreChoices(&choices, games, &editor, game->genre, locales[locale]));
@@ -261,15 +261,15 @@ static void checkLocalizedRoundTrip(void)
 
 		FILE *saved = tmpfile();
 		assert(saved && writeLibraryRecords(saved));
-		emptySlavesList();
+		gameLibraryClear(&liveGameLibrary);
 		rewind(saved);
 		BOOL skipped = FALSE;
 		assert(readLibraryRecords(saved, &skipped) == 0 && !skipped && fclose(saved) == 0);
-		games = getSlavesListHead();
+		games = liveGameLibrary.first;
 		assert(refreshSessionChoices(&choices, games, TRUE, TRUE));
 		for (size_t reopened = 0; reopened < sizeof(locales) / sizeof(locales[0]); reopened++)
 		{
-			const slavesList *game = games;
+			const struct GameRecord *game = games;
 			for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++, game = game->next)
 			{
 				struct GenreChoices editor;
@@ -281,14 +281,14 @@ static void checkLocalizedRoundTrip(void)
 			assert(!game);
 		}
 		freeSessionChoices(&choices);
-		emptySlavesList();
+		gameLibraryClear(&liveGameLibrary);
 	}
 }
 
 static void checkAllChipsetCollision(void)
 {
 	struct SessionChoices choices = {0};
-	slavesList games[] = {
+	struct GameRecord games[] = {
 		{ .title = "Game without chipset" },
 		{ .title = "English literal", .chipset = "All Chipsets" },
 		{ .title = "German literal", .chipset = "Alle Chips\344tze" },
@@ -314,7 +314,7 @@ static void checkAllChipsetCollision(void)
 static void checkSelectionAcrossChanges(void)
 {
 	struct SessionChoices choices = {0};
-	slavesList before[] = {
+	struct GameRecord before[] = {
 		{ .title = "A", .genre = "Arcade", .chipset = "ECS" },
 		{ .title = "B", .genre = "Strategy", .chipset = "AGA" }
 	};
@@ -329,7 +329,7 @@ static void checkSelectionAcrossChanges(void)
 	strcpy(before[1].title, "Renamed");
 	assert(refreshSessionChoices(&choices, before, TRUE, FALSE));
 	expectFilteredRows(&choices, before, FALSE, (const char *[]) { "Renamed", NULL });
-	slavesList after[] = {
+	struct GameRecord after[] = {
 		{ .title = "Scanned", .genre = "Strategy", .chipset = "AGA" },
 		{ .title = "A", .genre = "Tabletop", .chipset = "ECS" }
 	};
@@ -364,7 +364,7 @@ static void checkSelectionAcrossChanges(void)
 static void checkDeferredEditor(void)
 {
 	struct SessionChoices choices = {0};
-	slavesList game = { .title = "", .user_title = "", .genre = "Initial", .chipset = "OCS" };
+	struct GameRecord game = { .title = "", .customTitle = "", .genre = "Initial", .chipset = "OCS" };
 	writeGenres("Unused File Genre\n");
 	assert(refreshSessionChoices(&choices, &game, FALSE, TRUE));
 	assert(!choices.genres.count);
@@ -403,7 +403,7 @@ static void checkDeferredEditor(void)
 	free(editor.labels);
 	assert(activateSessionGenreFilter(&choices, &game) && !selectedSessionGenre(&choices));
 
-	slavesList other = { .title = "Other game", .user_title = "", .genre = "Other", .chipset = "" };
+	struct GameRecord other = { .title = "Other game", .customTitle = "", .genre = "Other", .chipset = "" };
 	game.next = &other;
 	selectChoice(&choices.genres, game.genre);
 	assert(refreshSessionChoices(&choices, &game, FALSE, TRUE));
@@ -422,7 +422,7 @@ static void checkDeferredEditor(void)
 static void checkOptionalReadFailure(void)
 {
 	struct SessionChoices choices = {0};
-	slavesList game = { .title = "Playable", .user_title = "", .genre = "Installed", .chipset = "ECS" };
+	struct GameRecord game = { .title = "Playable", .customTitle = "", .genre = "Installed", .chipset = "ECS" };
 	assert(refreshSessionChoices(&choices, &game, TRUE, TRUE));
 	selectChoice(&choices.genres, "Installed");
 	selectChoice(&choices.chipsets, "ECS");
@@ -456,16 +456,16 @@ static void checkOptionalReadFailure(void)
 static void checkOwnedValues(void)
 {
 	struct SessionChoices choices = {0};
-	slavesList *game = malloc(sizeof(*game));
+	struct GameRecord *game = malloc(sizeof(*game));
 	assert(game);
-	*game = (slavesList) { .title = "Old record", .genre = "Genre", .chipset = "Chipset" };
+	*game = (struct GameRecord) { .title = "Old record", .genre = "Genre", .chipset = "Chipset" };
 	assert(refreshSessionChoices(&choices, game, TRUE, TRUE));
 	selectChoice(&choices.genres, "Genre");
 	selectChoice(&choices.chipsets, "Chipset");
 	free(game);
 	expectSelected(&choices.genres, "Genre");
 	expectSelected(&choices.chipsets, "Chipset");
-	slavesList replacement = { .title = "Replacement", .user_title = "", .genre = "Genre", .chipset = "Chipset" };
+	struct GameRecord replacement = { .title = "Replacement", .customTitle = "", .genre = "Genre", .chipset = "Chipset" };
 	assert(refreshSessionChoices(&choices, &replacement, TRUE, TRUE));
 	expectFilteredRows(&choices, &replacement, FALSE, (const char *[]) { "Replacement", NULL });
 	replacement.deleted = TRUE;
@@ -479,7 +479,7 @@ static void checkOwnedValues(void)
 static void checkRefreshFailure(void)
 {
 	struct SessionChoices choices = {0};
-	slavesList game = { .genre = "Original", .chipset = "ECS" };
+	struct GameRecord game = { .genre = "Original", .chipset = "ECS" };
 	assert(refreshSessionChoices(&choices, &game, TRUE, TRUE));
 	selectChoice(&choices.genres, "Original");
 	strcpy(game.genre, "Edited");

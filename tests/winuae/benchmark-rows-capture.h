@@ -1,4 +1,6 @@
 /* Capture the attached ListBrowser path/title pairs with empty selection. */
+#include "library-record-view.h"
+
 static BOOL captureBenchmarkRows(Object *browser, const char *filename, ULONG maxRows, ULONG *rowCount)
 {
 	ULONG count, labels = 0;
@@ -19,7 +21,7 @@ static BOOL captureBenchmarkRows(Object *browser, const char *filename, ULONG ma
 		ULONG text = 0;
 		/* Column zero is the title. Get the text stored on the attached node. */
 		GetListBrowserNodeAttrs(row, LBNA_UserData, &data, LBNA_Column, 0, LBNCA_Text, &text, TAG_DONE);
-		const slavesList *game = (const slavesList *)data;
+		const ProbeGameRecord *game = (const ProbeGameRecord *)data;
 		const char *title = (const char *)text;
 		if (!game || !title)
 			break;

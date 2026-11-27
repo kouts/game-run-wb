@@ -5,11 +5,11 @@
 #include <string.h>
 
 #include "sessionChoices.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 
 struct SessionChoiceValue
 {
-	char text[MAX_GENRE_NAME_SIZE];
+	char text[GAME_GENRE_CAPACITY];
 };
 
 static const char unsetGenre[] = "Unknown";
@@ -119,7 +119,7 @@ static BOOL readGenreFile(struct SessionChoiceList *genres)
 		return TRUE;
 
 	struct SessionChoiceList suggestions = {0};
-	char line[MAX_GENRE_NAME_SIZE + 2];
+	char line[GAME_GENRE_CAPACITY + 2];
 	BOOL success = TRUE;
 	while (fgets(line, sizeof(line), file))
 	{
@@ -137,7 +137,7 @@ static BOOL readGenreFile(struct SessionChoiceList *genres)
 		if (end && line[end - 1] == '\r')
 			end--;
 		line[end] = '\0';
-		if (end < MAX_GENRE_NAME_SIZE && line[0] != '#' && !strchr(line, '\r') &&
+		if (end < GAME_GENRE_CAPACITY && line[0] != '#' && !strchr(line, '\r') &&
 		    !addChoice(&suggestions, line))
 		{
 			success = FALSE;
@@ -162,11 +162,11 @@ static int compareGenres(const void *left, const void *right)
 
 /* A null list leaves that choice type alone, including the optional genre file. */
 static BOOL collectChoices(struct SessionChoiceList *genres, struct SessionChoiceList *chipsets,
-	const slavesList *games)
+	const struct GameRecord *games)
 {
 	if (genres && !addChoice(genres, unsetGenre))
 		return FALSE;
-	for (const slavesList *game = games; game; game = slavesListNext(game))
+	for (const struct GameRecord *game = games; game; game = game->next)
 	{
 		if (game->deleted)
 			continue;
@@ -189,7 +189,7 @@ static void replaceChoices(struct SessionChoiceList *current, struct SessionChoi
 	*current = *updated;
 }
 
-BOOL refreshSessionChoices(struct SessionChoices *choices, const slavesList *games,
+BOOL refreshSessionChoices(struct SessionChoices *choices, const struct GameRecord *games,
 	BOOL genresVisible, BOOL reloaded)
 {
 	BOOL needGenres = genresVisible || (!reloaded && choices->genresCurrent);
@@ -208,7 +208,7 @@ BOOL refreshSessionChoices(struct SessionChoices *choices, const slavesList *gam
 	return TRUE;
 }
 
-static BOOL ensureSessionGenres(struct SessionChoices *choices, const slavesList *games)
+static BOOL ensureSessionGenres(struct SessionChoices *choices, const struct GameRecord *games)
 {
 	if (choices->genresCurrent)
 		return TRUE;
@@ -224,7 +224,7 @@ static BOOL ensureSessionGenres(struct SessionChoices *choices, const slavesList
 	return TRUE;
 }
 
-BOOL activateSessionGenreFilter(struct SessionChoices *choices, const slavesList *games)
+BOOL activateSessionGenreFilter(struct SessionChoices *choices, const struct GameRecord *games)
 {
 	if (!ensureSessionGenres(choices, games))
 		return FALSE;
@@ -244,7 +244,7 @@ void freeSessionChoices(struct SessionChoices *choices)
 	*choices = (struct SessionChoices) {0};
 }
 
-BOOL loadSessionGenreChoices(struct SessionChoices *session, const slavesList *games,
+BOOL loadSessionGenreChoices(struct SessionChoices *session, const struct GameRecord *games,
 	struct GenreChoices *choices, const char *current, const char *unsetLabel)
 {
 	*choices = (struct GenreChoices) {0};

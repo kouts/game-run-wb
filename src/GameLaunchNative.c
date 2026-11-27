@@ -41,7 +41,7 @@
 #include "nativeSettings.h"
 #include "repository.h"
 #include "savedListFile.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 #include "strfuncs.h"
 #include "version.h"
 
@@ -85,11 +85,11 @@ enum { KEY_UP = 0x4c, KEY_DOWN = 0x4d, KEY_RIGHT = 0x4e, KEY_LEFT = 0x4f,
 /* Matches MIN_TITLE_FILTER_CHARS in gameList.c. */
 enum { SEARCH_MIN_CHARS = 3 };
 enum { LAYOUT_WIDE, LAYOUT_COMPACT, LAYOUT_MODES };
-enum { DETAIL_LINES = 4, DETAIL_LINE_SIZE = MAX_GENRE_NAME_SIZE + 48 };
+enum { DETAIL_LINES = 4, DETAIL_LINE_SIZE = GAME_GENRE_CAPACITY + 48 };
 
 static const char appTitle[] = "GameLaunch";
 
-enum { WINDOW_TITLE_SIZE = sizeof(appTitle) + 3 + MAX_SLAVE_TITLE_SIZE };
+enum { WINDOW_TITLE_SIZE = sizeof(appTitle) + 3 + GAME_TITLE_CAPACITY };
 
 /*
  * The window keeps the games ListBrowser, the search field and the chipset chooser for its
@@ -119,8 +119,8 @@ struct NativeWindow
 	const struct NativeScreenshotPreferences *screenshotPreferences;
 	struct ColumnInfo libraryColumns[2], genreColumns[2];
 	char title[WINDOW_TITLE_SIZE];
-	char statusText[MAX_SLAVE_TITLE_SIZE];
-	char detailTitleText[MAX_SLAVE_TITLE_SIZE];
+	char statusText[GAME_TITLE_CAPACITY];
+	char detailTitleText[GAME_TITLE_CAPACITY];
 	char detailText[DETAIL_LINES][DETAIL_LINE_SIZE];
 };
 
@@ -221,14 +221,14 @@ static void showGuide(struct Window *window)
 		showError(window, gameLaunchMessage(GLMSG_GUIDE_ERROR_OPEN));
 }
 
-static void openGameFolder(struct Window *window, const slavesList *game)
+static void openGameFolder(struct Window *window, const struct GameRecord *game)
 {
 	if (!game)
 	{
 		showError(window, gameLaunchMessage(GLMSG_ALERT_SELECTION_REQUIRED));
 		return;
 	}
-	char drawer[MAX_PATH_SIZE];
+	char drawer[GAME_PATH_CAPACITY];
 	const char *file = FilePart(game->path);
 	size_t length = file - game->path;
 	if (length == 0)
@@ -372,7 +372,7 @@ static void showLaunchBusy(void *context, BOOL busy)
 	SetWindowPointer(feedback->window, WA_BusyPointer, busy, TAG_DONE);
 }
 
-static BOOL launchGame(struct Window *window, slavesList *game, struct NativeSession *session)
+static BOOL launchGame(struct Window *window, struct GameRecord *game, struct NativeSession *session)
 {
 	struct LaunchFeedback feedback = { .window = window, .savedList = &session->savedList };
 	const struct GameLaunchHooks hooks = { saveLaunchStats, showLaunchBusy, &feedback };
@@ -427,7 +427,7 @@ static void showDetailsPage(struct NativeWindow *ui, ULONG page)
 }
 
 /* The details strip shows the cached row fields and reads no files. */
-static void showDetailsText(struct NativeWindow *ui, const slavesList *game)
+static void showDetailsText(struct NativeWindow *ui, const struct GameRecord *game)
 {
 	for (int line = 0; line < DETAIL_LINES; line++)
 		ui->detailText[line][0] = '\0';
@@ -435,7 +435,7 @@ static void showDetailsText(struct NativeWindow *ui, const slavesList *game)
 		strlcpy(ui->detailTitleText, gameLaunchMessage(GLMSG_DETAILS_EMPTY), sizeof(ui->detailTitleText));
 	else
 	{
-		char buffer[MAX_SLAVE_TITLE_SIZE];
+		char buffer[GAME_TITLE_CAPACITY];
 		strlcpy(ui->detailTitleText, gameListTitle(game, buffer, sizeof(buffer)), sizeof(ui->detailTitleText));
 		int line = 0;
 		snprintf(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_GENRE),
@@ -461,7 +461,7 @@ static void showDetailsText(struct NativeWindow *ui, const slavesList *game)
  * A game shows its page before its preview loads. The prompt covers the area after the preview
  * is released, so an empty selection draws only the prompt.
  */
-static void showSelectedDetails(struct NativeWindow *ui, const slavesList *game)
+static void showSelectedDetails(struct NativeWindow *ui, const struct GameRecord *game)
 {
 	showDetailsText(ui, game);
 	if (game)
@@ -472,11 +472,11 @@ static void showSelectedDetails(struct NativeWindow *ui, const slavesList *game)
 }
 
 /* WA_Title keeps the pointer, so the selected title is formatted into the window's buffer. */
-static void showGame(struct NativeWindow *ui, const slavesList *game)
+static void showGame(struct NativeWindow *ui, const struct GameRecord *game)
 {
 	if (game)
 	{
-		char buffer[MAX_SLAVE_TITLE_SIZE];
+		char buffer[GAME_TITLE_CAPACITY];
 		snprintf(ui->title, sizeof(ui->title), "%s - %s", appTitle,
 			gameListTitle(game, buffer, sizeof(buffer)));
 		SetAttrs(ui->object, WA_Title, ui->title, TAG_DONE);
@@ -490,7 +490,7 @@ static void showGame(struct NativeWindow *ui, const slavesList *game)
 
 static BOOL libraryEmpty(void)
 {
-	for (const slavesList *game = getSlavesListHead(); game; game = slavesListNext(game))
+	for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
 		if (!game->deleted)
 			return FALSE;
 	return TRUE;
@@ -530,7 +530,7 @@ static void showSearchHint(struct NativeWindow *ui)
 		showGameCount(ui);
 }
 
-static BOOL refreshList(struct NativeWindow *ui, enum GameListEvent event, const slavesList *edited)
+static BOOL refreshList(struct NativeWindow *ui, enum GameListEvent event, const struct GameRecord *edited)
 {
 	enum NativeListUpdate updated = updateNativeList(&ui->list, ui->window, event, edited);
 	if (updated == NATIVE_LIST_ERROR)
@@ -908,7 +908,7 @@ static BOOL showDetails(struct NativeWindow *ui, struct Screen *screen, BOOL sho
 	}
 	if (shown)
 	{
-		const slavesList *game = ui->window ? nativeListSelection(&ui->list) : NULL;
+		const struct GameRecord *game = ui->window ? nativeListSelection(&ui->list) : NULL;
 		/* No page exists yet, so the text is only formatted. */
 		showDetailsText(ui, game);
 		Object *strip = newDetailsStrip(ui, game ? DETAILS_GAME : DETAILS_PROMPT);
@@ -930,7 +930,7 @@ static BOOL setDetailsVisible(struct NativeWindow *ui, BOOL shown)
 	if (!showDetails(ui, ui->window->WScreen, shown))
 		return FALSE;
 	rethinkLayout(ui);
-	const slavesList *game = nativeListSelection(&ui->list);
+	const struct GameRecord *game = nativeListSelection(&ui->list);
 	if (shown && game)
 		updateNativePreview(&ui->preview, ui->window, game);
 	return TRUE;
@@ -957,7 +957,7 @@ static void measureSidebar(struct NativeWindow *ui, struct Screen *screen)
 {
 	ULONG width = textWidth(screen, gameLaunchMessage(GLMSG_LIBRARY_HEADING));
 	const char *labels[] = { gameLaunchMessage(GLMSG_LIBRARY_GENRE_ANY), gameLaunchMessage(GLMSG_LIBRARY_GENRE_HEADING) };
-	for (size_t i = 0; i <= GROUP_NEVER_PLAYED; i++)
+	for (size_t i = 0; i < LIBRARY_VIEW_COUNT; i++)
 		if (textWidth(screen, ui->list.libraryLabels[i]) > width)
 			width = textWidth(screen, ui->list.libraryLabels[i]);
 	for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); i++)
@@ -994,7 +994,7 @@ static Object *newRootLayout(struct NativeWindow *ui)
 		GA_ID, GID_SEARCH,
 		GA_RelVerify, TRUE,
 		GA_TabCycle, TRUE,
-		STRINGA_MaxChars, MAX_SLAVE_TITLE_SIZE - 1,
+		STRINGA_MaxChars, GAME_TITLE_CAPACITY - 1,
 	End;
 	ui->list.chipsets = ChooserObject,
 		GA_ID, GID_CHIPSET,
@@ -1172,7 +1172,7 @@ static BOOL handleListKey(struct NativeWindow *ui, struct NativeSession *session
 		case KEY_RETURN:
 		case KEY_ENTER:
 		{
-			slavesList *game = nativeListSelection(&ui->list);
+			struct GameRecord *game = nativeListSelection(&ui->list);
 			return game && launchGame(ui->window, game, session);
 		}
 		default:
@@ -1293,7 +1293,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				case CMD_EDIT_GAME_INFO:
 				case CMD_EDIT_LAUNCH_OPTIONS:
 				{
-					slavesList *game = nativeListSelection(list);
+					struct GameRecord *game = nativeListSelection(list);
 					if (action != CMD_ADD_STANDALONE_GAME && !game)
 					{
 						showError(window, gameLaunchMessage(GLMSG_ALERT_SELECTION_REQUIRED));
@@ -1353,7 +1353,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				case CMD_PLAY_SELECTED:
 				case GID_LAUNCH:
 				{
-					slavesList *game = nativeListSelection(list);
+					struct GameRecord *game = nativeListSelection(list);
 					if (!game && action == CMD_PLAY_SELECTED)
 						showError(window, gameLaunchMessage(GLMSG_ALERT_SELECTION_REQUIRED));
 					else if (game && launchGame(window, game, session))
@@ -1372,7 +1372,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					enum NativeListClick click = clickNativeList(list, window);
 					if (click == NATIVE_LIST_SORTED)
 						break;
-					slavesList *game = nativeListSelection(list);
+					struct GameRecord *game = nativeListSelection(list);
 					showGame(ui, game);
 					if (game && click == NATIVE_LIST_DOUBLE_CLICKED && launchGame(window, game, session))
 						statsChanged = TRUE;
@@ -1413,7 +1413,7 @@ int main(void)
 	};
 	struct NativeWindow ui = { 0 };
 	struct NativeSession session = { 0 };
-	initNativeList(&ui.list, GROUP_SHOWALL);
+	initNativeList(&ui.list, LIBRARY_VIEW_ALL);
 
 	int result = 10;
 	int opened = 0;
@@ -1436,7 +1436,7 @@ int main(void)
 	loadNativeSettings(&session.settings);
 	ui.screenshotPreferences = &session.settings.screenshots;
 	ui.list.state.searchOnEnter = session.settings.searchOnEnter != 0;
-	ui.list.groupIndex = session.settings.startWithFavourites ? GROUP_FAVOURITES : GROUP_SHOWALL;
+	ui.list.groupIndex = session.settings.startWithFavourites ? LIBRARY_VIEW_FAVOURITES : LIBRARY_VIEW_ALL;
 
 	ui.libraryColumns[0].ci_Width = 100;
 	ui.libraryColumns[0].ci_Title = (STRPTR)gameLaunchMessage(GLMSG_LIBRARY_HEADING);
@@ -1557,7 +1557,7 @@ cleanup:
 	closeNativePreview(&ui.preview);
 	freeNativeRepositories(session.repositories);
 	freeNativeList(&ui.list);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	closeNativeLocale();
 	if (LowLevelBase)
 		CloseLibrary(LowLevelBase);

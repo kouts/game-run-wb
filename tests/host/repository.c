@@ -11,7 +11,7 @@
 #include "gameMetadata.h"
 #include "repository.h"
 #include "repositoryDraft.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 #include "strfuncs.h"
 
 struct TestLock {
@@ -320,7 +320,7 @@ static void checkSmartSpaces(void)
 		{ "  AlienBreed2", "  AlienBreed2" },
 		{ "A\351B", "A\351 B" },
 	};
-	char title[MAX_SLAVE_TITLE_SIZE];
+	char title[GAME_TITLE_CAPACITY];
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
 	{
 		formatDirectoryTitle(cases[i].input, title, sizeof(title));
@@ -353,9 +353,9 @@ static void checkSmartSpaces(void)
 	assert(slave && fclose(slave) == 0);
 	struct NativeSettings settings = { .scan.drawerTitles = TRUE };
 	assert(scanRepositories(NULL, "A10TankKiller2Disk", &settings, NULL).error == 0);
-	const slavesList *game = getSlavesListHead();
+	const struct GameRecord *game = liveGameLibrary.first;
 	assert(game && !game->next && !strcmp(game->title, "A10 Tank Killer 2 Disk"));
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 }
 
 static void writeLookaheadFile(const char *path, const char *content)
@@ -463,7 +463,7 @@ static void checkMetadataLookahead(void)
 			assert(allocations == 4); /* One lock and one names block per visited drawer. */
 		char rows[320] = "";
 		size_t size = 0;
-		for (const slavesList *game = getSlavesListHead(); game; game = slavesListNext(game))
+		for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
 		{
 			assert(!strncmp(game->path, cases[i].root, strlen(cases[i].root)));
 			int used = snprintf(rows + size, sizeof(rows) - size, "%s|%s|%d\n",
@@ -472,7 +472,7 @@ static void checkMetadataLookahead(void)
 			size += used;
 		}
 		assert(!strcmp(rows, cases[i].rows));
-		emptySlavesList();
+		gameLibraryClear(&liveGameLibrary);
 	}
 	memset(&lookaheadTest, 0, sizeof(lookaheadTest));
 	lookaheadTest.root = "LookVoid";
@@ -517,12 +517,12 @@ static void checkRelativeChildLocks(void)
 		assert(error == cases[i].absoluteError && testCurrentDirectory == prior);
 		assert(relativeTest.relativeLocks == 1 && relativeTest.currentDirChanges == 2);
 		assert(relativeTest.absoluteLocks == (cases[i].relativeError ? 1 : 0));
-		const slavesList *game = getSlavesListHead();
+		const struct GameRecord *game = liveGameLibrary.first;
 		if (error)
 			assert(!game);
 		else
 			assert(game && !game->next && !strcmp(game->path, "Relative/Root/Child/A.slave"));
-		emptySlavesList();
+		gameLibraryClear(&liveGameLibrary);
 		memset(&lookaheadTest, 0, sizeof(lookaheadTest));
 	}
 	memset(&relativeTest, 0, sizeof(relativeTest));
@@ -538,10 +538,10 @@ static void checkRelativeChildLocks(void)
 	assert(scanRepositories(NULL, "Relative/Syntax", &settings, NULL).error == 0);
 	assert(relativeTest.relativeLocks == 0 && relativeTest.currentDirChanges == 0 &&
 		relativeTest.absoluteLocks == 2 && testCurrentDirectory == prior);
-	const slavesList *game = getSlavesListHead();
+	const struct GameRecord *game = liveGameLibrary.first;
 	assert(game && !strcmp(game->path, "Relative/Syntax/Colon:Child/B.slave"));
 	assert(game->next && !game->next->next && !strcmp(game->next->path, "Relative/Syntax/Sub/Child/C.slave"));
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	memset(&relativeTest, 0, sizeof(relativeTest));
 	assert(CurrentDir(0) == prior);
 	UnLock(prior);
@@ -569,18 +569,18 @@ static void checkSlaveTitle(unsigned int version, BOOL magic, unsigned int offse
 	writeSlave(version, magic, offset, stored);
 	struct NativeSettings settings = { 0 };
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
-	const slavesList *game = getSlavesListHead();
+	const struct GameRecord *game = liveGameLibrary.first;
 	assert(game && !game->next && !strcmp(game->title, expected));
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 }
 
 static void checkMetadataAndRetry(void)
 {
 	struct NativeSettings settings = { .scan.metadataTitles = TRUE, .scan.drawerTitles = TRUE };
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
-	const slavesList *untagged = getSlavesListHead();
+	const struct GameRecord *untagged = liveGameLibrary.first;
 	assert(untagged && !untagged->next && !strcmp(untagged->title, "Ready"));
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	FILE *file = fopen("Repo/Ready/gamelaunch.data", "w");
 	assert(file);
@@ -591,25 +591,25 @@ static void checkMetadataAndRetry(void)
 	assert(fputs("\n", file) != EOF && fclose(file) == 0);
 
 	assert(scanRepositories(NULL, "Repo", &settings, NULL).error == ERROR_OBJECT_IN_USE);
-	slavesList *game = getSlavesListHead();
+	struct GameRecord *game = liveGameLibrary.first;
 	assert(game && !game->next && !strcmp(game->title, "Metadata Title"));
 	assert(!strcmp(game->path, "Repo/Ready/Game.slave"));
 	assert(!strcmp(game->genre, "Platform") && !strcmp(game->chipset, "ECS"));
 	assert(game->year == 0 && game->players == 2);
 
 	game->favourite = 1;
-	game->times_played = 8;
+	game->playCount = 8;
 	game->hidden = 1;
-	game->last_played = 1;
+	game->recentlyPlayed = 1;
 	game->year = 1994;
 	game->players = 3;
-	strcpy(game->user_title, "Custom Title");
+	strcpy(game->customTitle, "Custom Title");
 	strcpy(game->title, "Old Title");
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
-	assert(getSlavesListHead() == game && !game->next);
-	assert(!strcmp(game->title, "Metadata Title") && !strcmp(game->user_title, "Custom Title"));
-	assert(game->favourite == 1 && game->times_played == 8 && game->hidden == 1);
-	assert(game->last_played == 1 && game->year == 1994 && game->players == 3);
+	assert(liveGameLibrary.first == game && !game->next);
+	assert(!strcmp(game->title, "Metadata Title") && !strcmp(game->customTitle, "Custom Title"));
+	assert(game->favourite == 1 && game->playCount == 8 && game->hidden == 1);
+	assert(game->recentlyPlayed == 1 && game->year == 1994 && game->players == 3);
 
 	settings.scan.metadataTitles = FALSE;
 	settings.scan.lastTitleMode = nativeScanSetup(&settings);
@@ -618,7 +618,7 @@ static void checkMetadataAndRetry(void)
 	settings.scan.lastTitleMode = 7;
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(game->title, "Ready") && !game->next);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 }
 
 struct DrawerProgress
@@ -647,8 +647,8 @@ static void checkScanOutcomes(void)
 	struct RepositoryScanResult result = scanRepositories(&unavailable, NULL, &settings, &hook);
 	assert(result.error == ERROR_OBJECT_IN_USE && result.save == REPOSITORY_SAVE_REQUEST);
 	assert(progress.seen == progress.count);
-	assert(settings.scan.lastTitleMode == 7 && getSlavesListHead());
-	emptySlavesList();
+	assert(settings.scan.lastTitleMode == 7 && liveGameLibrary.first);
+	gameLibraryClear(&liveGameLibrary);
 
 	struct RepositoryDirectory following = { .path = "Repo/Ready" };
 	ready.next = &following;
@@ -656,26 +656,26 @@ static void checkScanOutcomes(void)
 	scanTestSetAllocFailure(SCAN_TEST_FIB, 0, 2);
 	result = scanRepositories(&ready, NULL, &settings, &hook);
 	assert(result.error == ERROR_NO_FREE_STORE && result.save == REPOSITORY_SAVE_SKIP);
-	assert(settings.scan.lastTitleMode == 7 && !getSlavesListHead() && readyLocks == 1);
+	assert(settings.scan.lastTitleMode == 7 && !liveGameLibrary.first && readyLocks == 1);
 
 	result = scanRepositories(NULL, "Repo/Ready", &settings, NULL);
 	assert(result.error == 0 && result.save == REPOSITORY_SAVE_REQUEST);
-	assert(settings.scan.lastTitleMode == nativeScanSetup(&settings) && getSlavesListHead());
-	assert(!strcmp(getSlavesListHead()->title, "Ready"));
+	assert(settings.scan.lastTitleMode == nativeScanSetup(&settings) && liveGameLibrary.first);
+	assert(!strcmp(liveGameLibrary.first->title, "Ready"));
 	settings.scan.metadataTitles = TRUE;
 	result = scanRepositories(NULL, "Repo/Ready", &settings, NULL);
 	assert(result.error == 0 && result.save == REPOSITORY_SAVE_REQUEST);
-	assert(!strcmp(getSlavesListHead()->title, "Metadata Title"));
-	emptySlavesList();
+	assert(!strcmp(liveGameLibrary.first->title, "Metadata Title"));
+	gameLibraryClear(&liveGameLibrary);
 	settings.scan.metadataTitles = FALSE;
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
-	strcpy(getSlavesListHead()->title, "Edited");
+	strcpy(liveGameLibrary.first->title, "Edited");
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
-	assert(!strcmp(getSlavesListHead()->title, "Edited"));
+	assert(!strcmp(liveGameLibrary.first->title, "Edited"));
 	settings.scan.literalSpacing = TRUE;
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
-	assert(!strcmp(getSlavesListHead()->title, "Ready"));
-	emptySlavesList();
+	assert(!strcmp(liveGameLibrary.first->title, "Ready"));
+	gameLibraryClear(&liveGameLibrary);
 }
 
 static void checkCanonicalChildPaths(void)
@@ -700,11 +700,11 @@ static void checkCanonicalChildPaths(void)
 		const struct RepositoryScanProgress hook = { recordDrawer, &progress };
 		assert(scanRepositories(NULL, "ScanAlias:", &settings, &hook).error == 0);
 		assert(progress.seen == progress.count);
-		const slavesList *game = getSlavesListHead();
+		const struct GameRecord *game = liveGameLibrary.first;
 		assert(game && !game->next && !strcmp(game->path, "Canonical/GameTitle/Deep/Test.slave"));
 		assert(!strcmp(game->title, "Deep"));
 		assert(nameFromLockCalls == cases[i].expectedCalls);
-		emptySlavesList();
+		gameLibraryClear(&liveGameLibrary);
 	}
 	alternateDirectorySpelling = FALSE;
 	examineDrawerAsLink = FALSE;
@@ -725,7 +725,7 @@ static void checkProgressPreservesDosError(void)
 static void writeBoundaryLine(FILE *file, const char *key)
 {
 	assert(fputs(key, file) >= 0);
-	for (size_t i = strlen(key); i < MAX_PATH_SIZE + 6; i++)
+	for (size_t i = strlen(key); i < GAME_PATH_CAPACITY + 6; i++)
 		assert(fputc('X', file) != EOF);
 	assert(fputs("\r\n", file) >= 0);
 }
@@ -743,7 +743,7 @@ static void checkSharedMetadata(void)
 	writeBoundaryLine(file, "by=");
 	assert(fputs("pouet=27", file) >= 0 && fclose(file) == 0);
 
-	slavesList game = {0};
+	struct GameRecord game = {0};
 	struct GameInfoMetadata info = {0};
 	readGameScanMetadata("shared.data", &game);
 	readGameInfoMetadata("shared.data", &info);
@@ -766,7 +766,7 @@ int main(int argc, char **argv)
 	checkSlaveTitle(10, TRUE, 2048, "Past EOF", "Ready");
 	checkSlaveTitle(10, TRUE, 40, "NUL title", "NUL title");
 	checkSlaveTitle(10, TRUE, 40, "LF title\nIgnored", "LF title");
-	char longTitle[201], expected[MAX_SLAVE_TITLE_SIZE];
+	char longTitle[201], expected[GAME_TITLE_CAPACITY];
 	memset(longTitle, 'X', sizeof(longTitle) - 1);
 	longTitle[sizeof(longTitle) - 1] = '\0';
 	strlcpy(expected, longTitle, sizeof(expected));

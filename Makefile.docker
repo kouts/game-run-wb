@@ -8,7 +8,7 @@ VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE) -DSOURCE_REVISION=$(SOURCE_REVISION)
 .PHONY: all GameLaunch.native release-native FORCE
 all: GameLaunch.native build/GameLaunch.000
 
-native_modules = GameLaunchNative nativeLocale slavesList libraryCsv sessionChoices strfuncs repository savedListFile gameLaunch \
+native_modules = GameLaunchNative nativeLocale libraryGames libraryCsv sessionChoices strfuncs repository savedListFile gameLaunch \
 	nativeSettings nativeSettingsDialog nativeRepositories repositoryDraft nativeGameEdit nativePreview \
 	nativeListView gameList textSearch fileReplacement fileReplacementDos gameMetadata
 native_cpus = 68020 68000
@@ -61,30 +61,29 @@ message_data := build/GameLaunch_message_data.h
 
 $(call native_objects,nativeLocale.o): src/nativeLocale.h $(message_data)
 $(call native_objects,GameLaunchNative.o): private VERSION_FLAGS = $(VERS_FLAGS) -DGAMELAUNCH_TARGET_CPU=$(notdir $(@D))
-$(call native_objects,GameLaunchNative.o): build/.vbcc-date src/nativeLocale.h $(message_data) src/gameLaunchShortcuts.h src/slavesList.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
+$(call native_objects,GameLaunchNative.o): build/.vbcc-date src/nativeLocale.h $(message_data) src/gameLaunchShortcuts.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
 	src/nativeSettings.h src/nativeRepositories.h src/repositoryDraft.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h
-$(call native_objects,slavesList.o): src/slavesList.h
-$(call native_objects,libraryCsv.o): src/libraryCodec.h src/slavesList.h src/strfuncs.h
-$(call native_objects,sessionChoices.o): src/sessionChoices.h src/slavesList.h
+$(call native_objects,libraryCsv.o): src/libraryCodec.h src/strfuncs.h
+$(call native_objects,sessionChoices.o): src/sessionChoices.h
 $(call native_objects,strfuncs.o): src/strfuncs.h
-$(call native_objects,repository.o): src/repository.h src/repositoryDraft.h src/gameMetadata.h src/nativeSettings.h src/slavesList.h src/strfuncs.h
+$(call native_objects,repository.o): src/repository.h src/repositoryDraft.h src/gameMetadata.h src/nativeSettings.h src/strfuncs.h
 $(call native_objects,savedListFile.o): src/fileReplacement.h src/savedListFile.c src/savedListFile.h src/libraryCodec.h
 $(call native_objects,gameLaunch.o): src/gameLaunch.c src/gameLaunch.h src/repository.h src/nativeSettings.h src/strfuncs.h
 $(call native_objects,nativeSettings.o): src/nativeSettings.h src/fileReplacement.h
 $(call native_objects,nativeSettingsDialog.o): src/nativeSettings.h src/nativeLocale.h $(message_data)
 $(call native_objects,nativeRepositories.o): src/nativeRepositories.h src/repositoryDraft.h src/nativeLocale.h $(message_data) src/strfuncs.h
 $(call native_objects,repositoryDraft.o): src/repositoryDraft.h src/fileReplacement.h src/strfuncs.h
-$(call native_objects,nativeGameEdit.o): src/nativeGameEdit.h src/nativeLocale.h $(message_data) src/slavesList.h src/strfuncs.h \
+$(call native_objects,nativeGameEdit.o): src/nativeGameEdit.h src/nativeLocale.h $(message_data) src/strfuncs.h \
 	src/sessionChoices.h src/repository.h src/nativeSettings.h src/gameMetadata.h
 $(call native_objects,nativePreview.o): src/nativePreview.h src/nativeSettings.h src/strfuncs.h
-$(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h src/nativeLocale.h $(message_data) src/slavesList.h \
+$(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h src/nativeLocale.h $(message_data) \
 	src/sessionChoices.h src/strfuncs.h
 
 $(call native_objects,gameMetadata.o): src/gameMetadata.h src/repository.h src/nativeSettings.h src/strfuncs.h
-$(call native_objects,gameList.o): src/gameList.h src/slavesList.h src/strfuncs.h src/sessionChoices.h
-$(call native_objects,GameLaunchNative.o slavesList.o libraryCsv.o sessionChoices.o repository.o \
+$(call native_objects,gameList.o): src/gameList.h src/strfuncs.h src/sessionChoices.h
+$(call native_objects,GameLaunchNative.o libraryGames.o libraryCsv.o sessionChoices.o repository.o \
 	gameLaunch.o nativeRepositories.o repositoryDraft.o nativeGameEdit.o nativePreview.o \
-	nativeListView.o gameMetadata.o gameList.o): src/gameRecord.h
+	nativeListView.o gameMetadata.o gameList.o): src/libraryGames.h
 $(call native_objects,textSearch.o): src/strfuncs.h
 $(call native_objects,fileReplacement.o fileReplacementDos.o): src/fileReplacement.h
 

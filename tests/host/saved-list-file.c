@@ -9,7 +9,7 @@
 #include <proto/dos.h>
 
 #include "savedListFile.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 
 #ifdef NDEBUG
 #error "The saved-list file test requires assertions"
@@ -203,7 +203,7 @@ void *savedListTestMalloc(size_t size)
 
 void *savedListTestCalloc(size_t count, size_t size)
 {
-	assert(count == 1 && size == sizeof(slavesList));
+	assert(count == 1 && size == sizeof(struct GameRecord));
 	rowRequests++;
 	if (rowsBeforeFailure == 0)
 		return NULL;
@@ -258,7 +258,7 @@ static void expectAllocations(unsigned int lines, unsigned int rows, unsigned in
 
 static void expectRows(const char *first, const char *second)
 {
-	const slavesList *row = getSlavesListHead();
+	const struct GameRecord *row = liveGameLibrary.first;
 	assert(row && !strcmp(row->title, first));
 	if (second)
 	{
@@ -271,7 +271,7 @@ static void expectRows(const char *first, const char *second)
 static void checkStartup(void)
 {
 	struct SavedListSession session = {0};
-	assert(loadSavedList(&session) == SAVED_LIST_READY && !getSlavesListHead());
+	assert(loadSavedList(&session) == SAVED_LIST_READY && !liveGameLibrary.first);
 	expectAllocations(0, 0, 0);
 	expectMissing(current);
 	expectMissing(drawer);
@@ -290,7 +290,7 @@ static void checkStartup(void)
 	expectFixture(current, ALPHA "\n" BETA "\n");
 	expectMissing(drawer);
 	expectMoves("BP");
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	char overlong[801], malformed[1100];
 	memset(overlong, 'x', sizeof(overlong) - 1);
@@ -307,7 +307,7 @@ static void checkStartup(void)
 	expectMoves("");
 	expectFixture(current, malformed);
 	expectMissing(drawer);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	puts("PASS: missing and clean startup permit saving, whereas skipped rows retain the valid records");
 }
 
@@ -324,17 +324,17 @@ static void checkStartupFailures(void)
 	assert(loadSavedList(&session) == SAVED_LIST_READ_FAILED);
 	expectAllocations(1, 2, 1);
 	failRead = FALSE;
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	failLine = TRUE;
-	assert(loadSavedList(&session) == SAVED_LIST_NO_MEMORY && !getSlavesListHead());
+	assert(loadSavedList(&session) == SAVED_LIST_NO_MEMORY && !liveGameLibrary.first);
 	expectAllocations(1, 0, 1);
 	failLine = FALSE;
 	rowsBeforeFailure = 1;
 	assert(loadSavedList(&session) == SAVED_LIST_NO_MEMORY);
 	expectAllocations(1, 2, 1);
 	rowsBeforeFailure = -1;
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	expectFixture(current, ALPHA "\n" BETA "\n");
 	expectMissing(drawer);
@@ -353,7 +353,7 @@ static void checkOpenProtection(void)
 	readOpen = OPEN_NORMAL;
 	enum SavedListSaveResult first = saveSavedList(&session);
 	enum SavedListSaveResult second = saveSavedList(&session);
-	assert(loaded == SAVED_LIST_READ_FAILED && !getSlavesListHead());
+	assert(loaded == SAVED_LIST_READ_FAILED && !liveGameLibrary.first);
 	assert(first == SAVED_LIST_WARN_PROTECTED && second == SAVED_LIST_PROTECTED);
 	expectAllocations(0, 0, 0);
 	expectMoves("");
@@ -418,7 +418,7 @@ static void checkBuffering(void)
 		expectAllocations(0, 0, 1);
 		expectScaleFixture();
 		expectMoves("BP");
-		emptySlavesList();
+		gameLibraryClear(&liveGameLibrary);
 	}
 	failBuffer = FALSE;
 	puts("PASS: 3,000 rows round-trip with one 700-byte line buffer, 3,000 records and one 8 KiB request per stream, including fallback");
@@ -463,7 +463,7 @@ static void checkReplacementFailures(void)
 	expectMoves("RBP");
 	expectFixture(current, BETA "\n");
 	expectMissing(drawer);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	puts("PASS: silent final flush error, promotion failure, failed rollback and recovery before retry preserve complete CSVs");
 }
 
@@ -486,7 +486,7 @@ static void checkLockAndRecovery(void)
 	expectFixture(previous, ALPHA "\n");
 	expectFixture(staged, "unfinished");
 	expectFixture(writeLock, "");
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	assert(Close(held));
 	assert(loadSavedList(&startup) == SAVED_LIST_READY);
@@ -495,7 +495,7 @@ static void checkLockAndRecovery(void)
 	expectRows("Alpha", NULL);
 	expectFixture(current, ALPHA "\n");
 	expectMissing(drawer);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	puts("PASS: held lock blocks both recovery and replacement and stale lock permits startup recovery");
 }
 
@@ -510,7 +510,7 @@ static void checkInterruptedSaveRecovery(void)
 	expectMoves("");
 	expectFixture(current, ALPHA "\n");
 	expectMissing(drawer);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	assert(mkdir(drawer, 0700) == 0);
 	writeFixture(previous, BETA "\n");
@@ -521,7 +521,7 @@ static void checkInterruptedSaveRecovery(void)
 	expectMoves("");
 	expectFixture(current, ALPHA "\n");
 	expectMissing(drawer);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 
 	assert(remove(current) == 0 && mkdir(drawer, 0700) == 0);
 	writeFixture(previous, BETA "\n");
@@ -537,7 +537,7 @@ static void checkInterruptedSaveRecovery(void)
 	expectMoves("BP");
 	expectFixture(current, BETA "\n");
 	expectMissing(drawer);
-	emptySlavesList();
+	gameLibraryClear(&liveGameLibrary);
 	puts("PASS: startup keeps a complete current list, restores the previous list and clears interrupted saves");
 }
 

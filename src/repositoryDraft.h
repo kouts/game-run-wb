@@ -3,14 +3,14 @@
 
 #include <exec/types.h>
 
-#include "gameRecord.h"
+#include "libraryGames.h"
 
 #define REPOSITORY_PREFS_PATH "PROGDIR:repos.prefs"
 
 struct RepositoryDirectory
 {
 	struct RepositoryDirectory *next;
-	char path[MAX_PATH_SIZE];
+	char path[GAME_PATH_CAPACITY];
 };
 
 /* The active list uses reverse file order for scanning. */

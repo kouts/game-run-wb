@@ -30,7 +30,7 @@
 #include "nativeGameEdit.h"
 #include "repository.h"
 #include "sessionChoices.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 #include "strfuncs.h"
 
 enum {
@@ -50,9 +50,9 @@ struct GameEditor
 
 struct PathBuffers
 {
-	char contents[MAX_PATH_SIZE];
-	char work[MAX_PATH_SIZE];
-	char undo[MAX_PATH_SIZE];
+	char contents[GAME_PATH_CAPACITY];
+	char work[GAME_PATH_CAPACITY];
+	char undo[GAME_PATH_CAPACITY];
 };
 
 static const char *const linkNames[] = { "Lemon Amiga", "Hall of Light", "Pou\xebt" };
@@ -184,9 +184,9 @@ static void pickGenre(struct Window *window, Object *chooser, Object *field, con
 			sessionGenreEditText(choices, selected), TAG_DONE);
 }
 
-static void readInfoForGame(const slavesList *game, struct GameInfoMetadata *details)
+static void readInfoForGame(const struct GameRecord *game, struct GameInfoMetadata *details)
 {
-	char path[MAX_PATH_SIZE];
+	char path[GAME_PATH_CAPACITY];
 	splitGamePath(game->path, path);
 	if (AddPart(path, GAME_METADATA_FILE, sizeof(path)))
 		readGameInfoMetadata(path, details);
@@ -202,7 +202,7 @@ static void followGameLink(struct Window *window, struct Library *browser, const
 		editMessage(window, url);
 }
 
-BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionChoices *sessionChoices)
+BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, struct SessionChoices *sessionChoices)
 {
 	if (!game)
 	{
@@ -211,7 +211,7 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionC
 	}
 	struct Library *checkbox = OpenLibrary("gadgets/checkbox.gadget", 47);
 	struct GenreChoices choices = { 0 };
-	if (!checkbox || !loadSessionGenreChoices(sessionChoices, getSlavesListHead(), &choices,
+	if (!checkbox || !loadSessionGenreChoices(sessionChoices, liveGameLibrary.first, &choices,
 		game->genre, gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED)))
 	{
 		editMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
@@ -231,10 +231,10 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionC
 	char year[16], players[16], plays[16];
 	snprintf(year, sizeof(year), "%d", game->year);
 	snprintf(players, sizeof(players), "%d", game->players);
-	snprintf(plays, sizeof(plays), "%d", game->times_played);
-	char display[MAX_SLAVE_TITLE_SIZE];
-	const char *original = game->user_title[0] ? game->user_title : game->title;
-	if (!game->user_title[0] && game->instance > 0)
+	snprintf(plays, sizeof(plays), "%d", game->playCount);
+	char display[GAME_TITLE_CAPACITY];
+	const char *original = game->customTitle[0] ? game->customTitle : game->title;
+	if (!game->customTitle[0] && game->instance > 0)
 	{
 		snprintf(display, sizeof(display), "%s [%d]", game->title, game->instance);
 		original = display;
@@ -242,11 +242,11 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionC
 	Object *title, *genre, *genreChoice, *favourite, *hidden;
 	Object *window = EditorWindow(gameLaunchMessage(GLMSG_GAME_INFO_TITLE), 380, 206),
 		LAYOUT_AddChild, title = StringObject,
-			GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_SLAVE_TITLE_SIZE, STRINGA_TextVal, original, End,
+			GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_TITLE_CAPACITY, STRINGA_TextVal, original, End,
 		Label(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, genre = StringObject,
-				GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_GENRE_NAME_SIZE, STRINGA_TextVal,
+				GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_GENRE_CAPACITY, STRINGA_TextVal,
 				genreLabel(game->genre, ""), End,
 			Label(gameLaunchMessage(GLMSG_GAME_INFO_GENRE)),
 			LAYOUT_AddChild, genreChoice = ChooserObject,
@@ -297,7 +297,7 @@ BOOL editNativeGameInfo(struct Window *parent, slavesList *game, struct SessionC
 				if (!checkText(editor.window, name, category))
 					continue;
 				if (strcmp(name, original))
-					strlcpy(game->user_title, strcmp(name, game->title) ? name : "", sizeof(game->user_title));
+					strlcpy(game->customTitle, strcmp(name, game->title) ? name : "", sizeof(game->customTitle));
 				strlcpy(game->genre, canonicalGenre(category), sizeof(game->genre));
 				ULONG checked = 0;
 				if (!GetAttr(CHECKBOX_Checked, favourite, &checked))
@@ -328,7 +328,7 @@ static BOOL pickGameFile(struct Window *window, Object *field)
 		editMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return FALSE;
 	}
-	char drawer[MAX_PATH_SIZE];
+	char drawer[GAME_PATH_CAPACITY];
 	const char *filename = splitGamePath(stringValue(field), drawer);
 	BOOL chosen = AslRequestTags(request,
 		ASLFR_Window, window,
@@ -356,7 +356,7 @@ static Object *pathField(const char *initial, struct PathBuffers *buffers)
 	return StringObject,
 		GA_ID, EDIT_PATH, GA_TabCycle, TRUE, GA_RelVerify, TRUE,
 		STRINGA_Buffer, buffers->contents, STRINGA_WorkBuffer, buffers->work, STRINGA_UndoBuffer, buffers->undo,
-		STRINGA_MaxChars, MAX_PATH_SIZE, STRINGA_TextVal, initial,
+		STRINGA_MaxChars, GAME_PATH_CAPACITY, STRINGA_TextVal, initial,
 	End;
 }
 
@@ -379,8 +379,8 @@ static BOOL validateGamePath(struct Window *window, const char *value, char *res
 	if (valid)
 	{
 		/* Keep explicit volume and assign paths. Resolve relative paths before saving. */
-		valid = strchr(value, ':') ? strlcpy(resolved, value, MAX_PATH_SIZE) < MAX_PATH_SIZE :
-			NameFromLock(lock, resolved, MAX_PATH_SIZE);
+		valid = strchr(value, ':') ? strlcpy(resolved, value, GAME_PATH_CAPACITY) < GAME_PATH_CAPACITY :
+			NameFromLock(lock, resolved, GAME_PATH_CAPACITY);
 		valid = valid && csvFieldIsSafe(resolved);
 	}
 	if (lock)
@@ -395,8 +395,8 @@ struct TooltypeEditor
 {
 	Object *gadget;
 	struct DiskObject *icon;
-	char path[MAX_PATH_SIZE];
-	char iconPath[MAX_PATH_SIZE];
+	char path[GAME_PATH_CAPACITY];
+	char iconPath[GAME_PATH_CAPACITY];
 };
 
 static BOOL originalIconData(const char *tooltype)
@@ -441,7 +441,7 @@ static BOOL loadTooltypes(struct Window *window, struct TooltypeEditor *tooltype
 {
 	if (!tooltypes->gadget || !strcmp(path, tooltypes->path))
 		return TRUE;
-	char iconPath[MAX_PATH_SIZE];
+	char iconPath[GAME_PATH_CAPACITY];
 	size_t length = strlcpy(iconPath, path, sizeof(iconPath));
 	if (length >= sizeof(iconPath))
 		return FALSE;
@@ -528,7 +528,7 @@ static BOOL saveTooltypes(struct Window *window, const struct TooltypeEditor *to
 	return saved;
 }
 
-BOOL editNativeGameProperties(struct Window *parent, slavesList *game)
+BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
 {
 	if (!game)
 	{
@@ -540,7 +540,7 @@ BOOL editNativeGameProperties(struct Window *parent, slavesList *game)
 	struct TooltypeEditor tooltypes = { 0 };
 	Object *path;
 	Object *window = EditorWindow(gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TITLE), 432, library ? 200 : 82),
-		LAYOUT_AddChild, readOnlyField(game->user_title[0] ? game->user_title : game->title),
+		LAYOUT_AddChild, readOnlyField(game->customTitle[0] ? game->customTitle : game->title),
 		Label(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, path = pathField(game->path, &buffers),
@@ -571,7 +571,7 @@ BOOL editNativeGameProperties(struct Window *parent, slavesList *game)
 			else if (action == EDIT_SAVE)
 			{
 				const char *name = stringValue(path);
-				char resolved[MAX_PATH_SIZE];
+				char resolved[GAME_PATH_CAPACITY];
 				if (!validateGamePath(editor.window, name, resolved))
 					continue;
 				BOOL changed = tooltypesChanged(&tooltypes);
@@ -597,10 +597,10 @@ BOOL editNativeGameProperties(struct Window *parent, slavesList *game)
 	return saved;
 }
 
-slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionChoices)
+struct GameRecord *addNativeGame(struct Window *parent, struct SessionChoices *sessionChoices)
 {
 	struct GenreChoices choices = { 0 };
-	if (!loadSessionGenreChoices(sessionChoices, getSlavesListHead(), &choices, "",
+	if (!loadSessionGenreChoices(sessionChoices, liveGameLibrary.first, &choices, "",
 		gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED)))
 	{
 		editMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
@@ -610,7 +610,7 @@ slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionC
 	Object *title, *genre, *path, *genreChoice;
 	Object *window = EditorWindow(gameLaunchMessage(GLMSG_ADD_GAME_TITLE), 408, 100),
 		LAYOUT_AddChild, title = StringObject,
-			GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_SLAVE_TITLE_SIZE, End,
+			GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_TITLE_CAPACITY, End,
 		Label(gameLaunchMessage(GLMSG_ADD_GAME_GAME_TITLE)),
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, path = pathField("", &buffers), Label(gameLaunchMessage(GLMSG_ADD_GAME_FILE)),
@@ -618,7 +618,7 @@ slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionC
 		End,
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, genre = StringObject,
-				GA_TabCycle, TRUE, STRINGA_MaxChars, MAX_GENRE_NAME_SIZE, End,
+				GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_GENRE_CAPACITY, End,
 			Label(gameLaunchMessage(GLMSG_ADD_GAME_GENRE)),
 			LAYOUT_AddChild, genreChoice = ChooserObject,
 				GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
@@ -631,7 +631,7 @@ slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionC
 		End,
 	End, End;
 	struct GameEditor editor = { 0 };
-	slavesList *added = NULL;
+	struct GameRecord *added = NULL;
 	if (openEditor(&editor, parent, window))
 	{
 		ULONG action;
@@ -645,7 +645,7 @@ slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionC
 			{
 				const char *name = stringValue(title);
 				const char *category = stringValue(genre);
-				char resolved[MAX_PATH_SIZE];
+				char resolved[GAME_PATH_CAPACITY];
 				if (!name[0])
 				{
 					editMessage(editor.window, gameLaunchMessage(GLMSG_ADD_GAME_ERROR_TITLE));
@@ -654,7 +654,7 @@ slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionC
 				if (!checkText(editor.window, name, category) ||
 				    !validateGamePath(editor.window, stringValue(path), resolved))
 					continue;
-				slavesList *game = calloc(1, sizeof(*game));
+				struct GameRecord *game = calloc(1, sizeof(*game));
 				if (!game)
 				{
 					editMessage(editor.window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
@@ -663,7 +663,7 @@ slavesList *addNativeGame(struct Window *parent, struct SessionChoices *sessionC
 				strlcpy(game->title, name, sizeof(game->title));
 				strlcpy(game->genre, canonicalGenre(category), sizeof(game->genre));
 				strcpy(game->path, resolved);
-				slavesListAddTail(game);
+				gameLibraryAppend(&liveGameLibrary, game);
 				added = game;
 				break;
 			}

@@ -50,7 +50,7 @@ def instrument_app(path):
     if run_start == legacy_sort:
         ready = ('\tULONG sortStart = uiPerfStamp();\n' + legacy_sort +
                  '\n\tuiPerfRecord(UI_LIST_ATTACH_SORT, sortStart);')
-    record = 'slavesList'
+    record = 'struct GameRecord' if '#include "libraryGames.h"' in source else 'slavesList'
     details_rethink = f'\trethinkLayout(ui);\n\tconst {record} *game ='
     details_layout = ((details_rethink, '\tULONG detailsStart = uiPerfStamp();\n'
                        '\trethinkLayout(ui);\n\tuiPerfRecord(UI_PREVIEW_LAYOUT, detailsStart);\n'
@@ -78,9 +78,10 @@ def instrument_app(path):
 
 
 def instrument_list(path):
-    startup_visit = ('\tstruct GameListRows built = visitGameList(&view->state, &initial, getSlavesListHead(),\n'
-                     '\t\tNULL, addGameRow, &view->rows);')
     source = path.read_text()
+    head = 'liveGameLibrary.first' if 'liveGameLibrary.first' in source else 'getSlavesListHead()'
+    startup_visit = (f'\tstruct GameListRows built = visitGameList(&view->state, &initial, {head},\n'
+                     '\t\tNULL, addGameRow, &view->rows);')
     edit_choices = 'const slavesList *choiceGame =' in source
     full_arg = ', NULL' if edit_choices else ''
     edit_arg = ', choiceGame' if edit_choices else ''
@@ -100,7 +101,7 @@ def instrument_list(path):
                            '\t\treturn NATIVE_LIST_ERROR;')
     detach = ('\tSetGadgetAttrs((struct Gadget *)view->games, window, NULL,\n'
               '\t\tLISTBROWSER_Labels, ~0UL, TAG_DONE);\n\tFreeListBrowserList(&view->rows);')
-    refresh_visit = ('\tstruct GameListRows built = visitGameList(&view->state, &filters, getSlavesListHead(),\n'
+    refresh_visit = (f'\tstruct GameListRows built = visitGameList(&view->state, &filters, {head},\n'
                      '\t\tchange.reselect, addGameRow, &view->rows);')
     attach = ('\tSetGadgetAttrs((struct Gadget *)view->games, window, NULL,\n'
               '\t\tLISTBROWSER_Labels, &view->rows, LISTBROWSER_Selected, -1, LISTBROWSER_Top, 0,\n'
@@ -284,7 +285,8 @@ def codec_span(before, through, phase, *, label=None):
 
 
 def instrument_codec_csv(path):
-    compact = 'gameLibraryAppendCopy' in path.read_text()
+    source = path.read_text()
+    compact = 'gameLibraryAppendCopy' in source
     if compact:
         build = (
             ('\t\tif (!gameLibraryAppendCopy(gameLibraryActive(), &record))',
@@ -294,8 +296,12 @@ def instrument_codec_csv(path):
             *codec_span('\t\tconst slavesList record = {', '\t\t};', 'READ_DECODE'),
         )
     else:
-        build = codec_span('\t\tslavesList *node = calloc(1, sizeof(*node));',
-                           '\t\tslavesListAddTail(node);', 'READ_BUILD')
+        if '#include "libraryGames.h"' in source:
+            record, append = 'struct GameRecord', 'gameLibraryAppend(&liveGameLibrary, node)'
+        else:
+            record, append = 'slavesList', 'slavesListAddTail(node)'
+        build = codec_span(f'\t\t{record} *node = calloc(1, sizeof(*node));',
+                           f'\t\t{append};', 'READ_BUILD')
     instrument(path, (
         *codec_span('\tchar *line = malloc(CSV_LINE_SIZE);', '\tchar *line = malloc(CSV_LINE_SIZE);', 'READ_ALLOC'),
         *codec_span('\tfree(line);', '\tfree(line);', 'READ_ALLOC', label='free'),
@@ -458,7 +464,8 @@ def instrument_sources(work, memory_sampling=True, codec_phases=False):
     for name in ('ui-perf-phases.h', 'ui-perf-capture.h', 'ui-perf-wire-input.h',
                  'benchmark-memory-input.h', 'benchmark-rows-capture.h'):
         shutil.copyfile(smoke.TESTS / name, work / 'src' / name)
-    shutil.copyfile(smoke.TESTS.parent / 'library-record-dump.h', work / 'src' / 'library-record-dump.h')
+    for name in ('library-record-dump.h', 'library-record-view.h'):
+        shutil.copyfile(smoke.TESTS.parent / name, work / 'src' / name)
     if not memory_sampling:
         phases = work / 'src/ui-perf-phases.h'
         phases.write_text('#define UI_PERF_NO_MEMORY_SAMPLING\n' + phases.read_text())

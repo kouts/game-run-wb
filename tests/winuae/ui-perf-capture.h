@@ -88,7 +88,7 @@ static BOOL uiPerfOpen(void)
 	return TRUE;
 }
 
-static UWORD uiPerfRowId(const slavesList *game)
+static UWORD uiPerfRowId(const ProbeGameRecord *game)
 {
 	if (!game)
 		return 0;
@@ -146,7 +146,7 @@ static BOOL uiPerfSnapshot(const struct NativeWindow *ui, struct UiPerfMessage *
 			return FALSE;
 		ULONG data = 0;
 		GetListBrowserNodeAttrs(row, LBNA_UserData, &data, TAG_DONE);
-		request->rows[count++] = uiPerfRowId((const slavesList *)data);
+		request->rows[count++] = uiPerfRowId((const ProbeGameRecord *)data);
 	}
 	return count == request->rowCount;
 }
@@ -181,7 +181,7 @@ static BOOL uiPerfCaptureLaunchPreview(const struct NativeWindow *ui)
 	    uiPerfPicture != UI_DEFAULT_PICTURE ||
 	    !GetAttr(LISTBROWSER_Selected, ui->list.games, &selected) || selected != 0)
 		return FALSE;
-	const slavesList *game = nativeListSelection(&ui->list);
+	const ProbeGameRecord *game = nativeListSelection(&ui->list);
 	if (!game)
 		return FALSE;
 	FILE *out = fopen("GameLaunchTest:launch-ui-selection.path", "wb");

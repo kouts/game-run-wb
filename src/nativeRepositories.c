@@ -17,7 +17,7 @@
 #include <reaction/reaction_macros.h>
 #include <utility/hooks.h>
 
-#include "gameRecord.h"
+#include "libraryGames.h"
 #include "nativeLocale.h"
 #include "nativeRepositories.h"
 #include "strfuncs.h"
@@ -197,7 +197,7 @@ static const struct RepositoryDirectory *promptRepositoryPath(struct Window *par
 {
 	Object *layout = NULL, *field = NULL;
 	struct {
-		char text[MAX_PATH_SIZE], work[MAX_PATH_SIZE], undo[MAX_PATH_SIZE];
+		char text[GAME_PATH_CAPACITY], work[GAME_PATH_CAPACITY], undo[GAME_PATH_CAPACITY];
 	} buffers = {0};
 	Object *dialog = WindowObject,
 		WA_Title, gameLaunchMessage(GLMSG_SCAN_DRAWERS_PATH_TITLE),
@@ -243,7 +243,7 @@ static const struct RepositoryDirectory *promptRepositoryPath(struct Window *par
 static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *browser, Object *remove,
 	struct List *rows, struct RepositoryDraft *draft, struct RepositoryDirectory **active)
 {
-	char lastDrawer[MAX_PATH_SIZE] = "";
+	char lastDrawer[GAME_PATH_CAPACITY] = "";
 	ULONG signal = 0;
 	GetAttr(WINDOW_SigMask, dialog, &signal);
 	while (signal)

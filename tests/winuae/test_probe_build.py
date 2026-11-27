@@ -11,8 +11,7 @@ import probe_build
 import smoke
 
 BASELINE = '9db489299b4b826183deb9ec69f00da1d54a6a81'
-HAS_BASELINE = subprocess.run(['git', '-C', str(smoke.ROOT), 'cat-file', '-e', f'{BASELINE}^{{commit}}'],
-                              capture_output=True).returncode == 0
+RETAINED = '4b0effb8e3e7f2122ec4da86b951280290366db1'
 BUILDERS = (build_scan_probe, build_ui_probe)
 # Stands in for scripts/run-vbcc.sh and records what it was asked to build.
 FAKE_VBCC = '''#!/bin/sh
@@ -25,6 +24,11 @@ build/GameLaunch.000) binary=$5 ;;
 esac
 printf '%s %s\\n' "$5" "${SOURCE_REVISION-unset}" > "$binary"
 '''
+
+
+def has_revision(revision):
+    return subprocess.run(['git', '-C', str(smoke.ROOT), 'cat-file', '-e', f'{revision}^{{commit}}'],
+                          capture_output=True).returncode == 0
 
 
 def commit_sources(repository):
@@ -60,6 +64,9 @@ class ProbeInstrumentationTests(unittest.TestCase):
                 work = Path(directory)
                 probe_build.stage_sources(work, revision)
                 instrument(work, **options)
+                record_view = 'library-record-view.h'
+                self.assertEqual((work / 'src' / record_view).read_bytes(),
+                                 (smoke.TESTS.parent / record_view).read_bytes())
                 for source, header in includes.items():
                     self.assertIn(f'#include "{header}"', (work / 'src' / source).read_text())
                     self.assertEqual((work / 'src' / header).read_bytes(), (smoke.TESTS / header).read_bytes())
@@ -67,9 +74,13 @@ class ProbeInstrumentationTests(unittest.TestCase):
     def test_checkout_sources_accept_the_probes(self):
         self.assert_probes_instrument(None)
 
-    @unittest.skipUnless(HAS_BASELINE, f'baseline commit {BASELINE[:12]} is not in this checkout')
-    def test_baseline_sources_accept_the_probes(self):
-        self.assert_probes_instrument(BASELINE)
+    def test_retained_sources_accept_the_probes(self):
+        revisions = [revision for revision in (BASELINE, RETAINED) if has_revision(revision)]
+        if not revisions:
+            self.skipTest('historical probe sources are not in this checkout')
+        for revision in revisions:
+            with self.subTest(revision=revision):
+                self.assert_probes_instrument(revision)
 
 
 class ProbeBuildTests(unittest.TestCase):

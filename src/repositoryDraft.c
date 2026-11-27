@@ -30,9 +30,9 @@ void freeNativeRepositories(struct RepositoryDirectory *list)
 static struct RepositoryDirectory *newRepositoryEntry(const char *path)
 {
 	size_t length = strlen(path);
-	if (!length || length >= MAX_PATH_SIZE || strpbrk(path, "\r\n"))
+	if (!length || length >= GAME_PATH_CAPACITY || strpbrk(path, "\r\n"))
 	{
-		SetIoErr(length >= MAX_PATH_SIZE ? ERROR_LINE_TOO_LONG : ERROR_INVALID_COMPONENT_NAME);
+		SetIoErr(length >= GAME_PATH_CAPACITY ? ERROR_LINE_TOO_LONG : ERROR_INVALID_COMPONENT_NAME);
 		return NULL;
 	}
 	struct RepositoryDirectory *entry = malloc(sizeof(*entry));
@@ -55,7 +55,7 @@ static const char *repositoryVolumeSeparator(const char *path)
 
 static BOOL repositoryAssign(const char *path, const char *separator)
 {
-	char name[MAX_PATH_SIZE];
+	char name[GAME_PATH_CAPACITY];
 	size_t length = separator - path;
 	memcpy(name, path, length);
 	name[length] = '\0';
@@ -79,7 +79,7 @@ static BOOL probeRepositoryPath(const char *path, char *name,
 	process->pr_WindowPtr = (APTR)~0UL;
 	BPTR lock = Lock(path, SHARED_LOCK);
 	*available = lock != 0;
-	BOOL resolved = lock && (info ? Examine(lock, info) : NameFromLock(lock, name, MAX_PATH_SIZE));
+	BOOL resolved = lock && (info ? Examine(lock, info) : NameFromLock(lock, name, GAME_PATH_CAPACITY));
 	LONG error = IoErr();
 	if (lock)
 		UnLock(lock);
@@ -105,7 +105,7 @@ static BOOL anchorRelativeRepository(const char *base, const char *path, char *n
 	if (path[0] != ':' && !strcmp(base, PROGDIR))
 	{
 		memcpy(name, PROGDIR, sizeof(PROGDIR));
-		if (strlcat(name, path, MAX_PATH_SIZE) < MAX_PATH_SIZE)
+		if (strlcat(name, path, GAME_PATH_CAPACITY) < GAME_PATH_CAPACITY)
 			return TRUE;
 		SetIoErr(ERROR_LINE_TOO_LONG);
 		return FALSE;
@@ -126,16 +126,16 @@ static BOOL anchorRelativeRepository(const char *base, const char *path, char *n
 		colon[1] = '\0';
 		path++;
 	}
-	return AddPart(name, path, MAX_PATH_SIZE);
+	return AddPart(name, path, GAME_PATH_CAPACITY);
 }
 
 static struct RepositoryDirectory *typedRepositoryEntry(const char *input)
 {
-	char path[MAX_PATH_SIZE];
+	char path[GAME_PATH_CAPACITY];
 	int length = strlcpy(path, input, sizeof(path));
-	if (length >= MAX_PATH_SIZE || !length || strpbrk(path, "\r\n"))
+	if (length >= GAME_PATH_CAPACITY || !length || strpbrk(path, "\r\n"))
 	{
-		SetIoErr(length >= MAX_PATH_SIZE ? ERROR_LINE_TOO_LONG : ERROR_INVALID_COMPONENT_NAME);
+		SetIoErr(length >= GAME_PATH_CAPACITY ? ERROR_LINE_TOO_LONG : ERROR_INVALID_COMPONENT_NAME);
 		return NULL;
 	}
 	if (length > 1 && path[length - 1] == '/')
@@ -144,7 +144,7 @@ static struct RepositoryDirectory *typedRepositoryEntry(const char *input)
 	if (separator && repositoryAssign(path, separator))
 		return newRepositoryEntry(path);
 
-	char anchored[MAX_PATH_SIZE], canonical[MAX_PATH_SIZE];
+	char anchored[GAME_PATH_CAPACITY], canonical[GAME_PATH_CAPACITY];
 	const char *lookup = path;
 	if (path[0] == '/')
 	{
@@ -194,7 +194,7 @@ BOOL removeRepositoryDraftEntry(struct RepositoryDraft *draft, const struct Repo
 static BOOL readRepositories(FILE *file, struct RepositoryDirectory **list)
 {
 	/* Allow a full-length path followed by CRLF. */
-	char path[MAX_PATH_SIZE + 1];
+	char path[GAME_PATH_CAPACITY + 1];
 	size_t length = 0;
 	for (;;)
 	{
@@ -215,7 +215,7 @@ static BOOL readRepositories(FILE *file, struct RepositoryDirectory **list)
 		if (length)
 		{
 			/* Keep saved volume and assign names. Anchor old relative entries to the installation. */
-			char anchored[MAX_PATH_SIZE];
+			char anchored[GAME_PATH_CAPACITY];
 			const char *stored = path;
 			if (!repositoryVolumeSeparator(path))
 			{

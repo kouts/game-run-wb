@@ -18,11 +18,11 @@ SCAN_BASELINE = ROOT / 'tests/host/scan-csv-sha256.json'
 SCAN_RECORD_BASELINE = ROOT / 'tests/host/scan-record-sha256.json'
 SAVED_LIST_FIXTURE_SHA256 = 'ed0b165636f0b7c0610ff317b36861cea5777181df6e6abddc58e5338082c310'
 SUITES = {
-    'saved-list': ('src/slavesList.c', 'src/libraryCsv.c', 'src/strfuncs.c', 'tests/host/saved-list.c'),
-    'saved-list-file': ('src/savedListFile.c', 'src/slavesList.c', 'src/libraryCsv.c', 'src/fileReplacement.c',
+    'saved-list': ('src/libraryGames.c', 'src/libraryCsv.c', 'src/strfuncs.c', 'tests/host/saved-list.c'),
+    'saved-list-file': ('src/savedListFile.c', 'src/libraryGames.c', 'src/libraryCsv.c', 'src/fileReplacement.c',
                         'src/fileReplacementDos.c', 'src/strfuncs.c',
                         'tests/host/saved-list-file.c'),
-    'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/slavesList.c',
+    'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/libraryGames.c',
                    'src/libraryCsv.c', 'src/textSearch.c',
                    'src/nativeSettings.c', 'src/fileReplacement.c', 'src/strfuncs.c',
                    'tests/host/repository.c', 'tests/host/scan-scale.c'),
@@ -31,7 +31,7 @@ SUITES = {
     'file-replacement': ('src/fileReplacement.c', 'tests/host/file-replacement.c'),
     'game-list': ('src/gameList.c', 'src/sessionChoices.c', 'src/textSearch.c', 'tests/host/game-list.c'),
     'session-choices': ('src/sessionChoices.c', 'src/gameList.c', 'src/textSearch.c',
-                        'src/slavesList.c', 'src/libraryCsv.c', 'src/strfuncs.c',
+                        'src/libraryGames.c', 'src/libraryCsv.c', 'src/strfuncs.c',
                         'tests/host/session-choices.c'),
     'game-launch': ('src/gameLaunch.c', 'src/textSearch.c', 'src/strfuncs.c',
                     'tests/host/game-launch.c'),
@@ -71,7 +71,7 @@ def recipe(name):
 
 
 def build_record_tool(binary):
-    sources = ('src/slavesList.c', 'src/libraryCsv.c', 'src/strfuncs.c',
+    sources = ('src/libraryGames.c', 'src/libraryCsv.c', 'src/strfuncs.c',
                'tests/host/library-records.c')
     binary.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([*env_words('CC', 'cc'), *FLAGS, *env_words('CFLAGS'), *sources,

@@ -25,7 +25,7 @@
 #include <stdlib.h>
 
 #include "libraryCodec.h"
-#include "slavesList.h"
+#include "libraryGames.h"
 #include "strfuncs.h"
 
 /* Five text fields, eight 32-bit integers, delimiters, quotes and line ending. */
@@ -92,7 +92,7 @@ int readLibraryRecords(FILE *file, BOOL *skippedRows)
 			continue;
 		}
 
-		slavesList *node = calloc(1, sizeof(*node));
+		struct GameRecord *node = calloc(1, sizeof(*node));
 		if (!node)
 		{
 			error = ENOMEM;
@@ -103,19 +103,19 @@ int readLibraryRecords(FILE *file, BOOL *skippedRows)
 		strlcpy(node->genre, fields[2][0] ? fields[2] : "Unknown", sizeof(node->genre));
 		strlcpy(node->path, fields[3], sizeof(node->path));
 		node->favourite = atoi(fields[4]);
-		node->times_played = atoi(fields[5]);
-		node->last_played = atoi(fields[6]);
+		node->playCount = atoi(fields[5]);
+		node->recentlyPlayed = atoi(fields[6]);
 		node->hidden = atoi(fields[7]);
 		node->deleted = atoi(fields[8]);
 		if (fields[9])
-			strlcpy(node->user_title, fields[9], sizeof(node->user_title));
+			strlcpy(node->customTitle, fields[9], sizeof(node->customTitle));
 		if (fields[10])
 			node->year = atoi(fields[10]);
 		if (fields[11])
 			node->players = atoi(fields[11]);
 		if (fields[12])
 			strlcpy(node->chipset, fields[12], sizeof(node->chipset));
-		slavesListAddTail(node);
+		gameLibraryAppend(&liveGameLibrary, node);
 	}
 
 	free(line);
@@ -170,7 +170,7 @@ static char *csvText(char *out, const char *text)
 BOOL writeLibraryRecords(FILE *file)
 {
 	char line[CSV_LINE_SIZE];
-	for (const slavesList *record = getSlavesListHead(); record; record = slavesListNext(record))
+	for (const struct GameRecord *record = liveGameLibrary.first; record; record = record->next)
 	{
 		char *p = line;
 		p = csvNumber(p, record->instance);
@@ -178,11 +178,11 @@ BOOL writeLibraryRecords(FILE *file)
 		p = csvText(p, record->genre);
 		p = csvText(p, record->path);
 		p = csvNumber(p, record->favourite);
-		p = csvNumber(p, record->times_played);
-		p = csvNumber(p, record->last_played);
+		p = csvNumber(p, record->playCount);
+		p = csvNumber(p, record->recentlyPlayed);
 		p = csvNumber(p, record->hidden);
 		p = csvNumber(p, record->deleted);
-		p = csvText(p, record->user_title);
+		p = csvText(p, record->customTitle);
 		p = csvNumber(p, record->year);
 		p = csvNumber(p, record->players);
 		p = csvText(p, record->chipset);

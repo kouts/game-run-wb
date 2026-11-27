@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <exec/types.h>
 
-#include "gameRecord.h"
+#include "libraryGames.h"
 
 #define DEFAULT_GENRES_FILE "PROGDIR:genres"
 
@@ -23,7 +23,7 @@ struct SessionChoices
 	BOOL genresCurrent, genreFilterActive;
 };
 
-#define CHOICE_CAPTION_SIZE (MAX_GENRE_NAME_SIZE + 3 + 3 * sizeof(unsigned long))
+#define CHOICE_CAPTION_SIZE (GAME_GENRE_CAPACITY + 3 + 3 * sizeof(unsigned long))
 
 struct GenreChoices
 {
@@ -39,10 +39,10 @@ struct GenreChoices
  * Zero-initialize before use. A refresh keeps the selected values where possible.
  * On startup or after a scan, genre work can wait until the panel or an editor needs it.
  */
-BOOL refreshSessionChoices(struct SessionChoices *choices, const slavesList *games,
+BOOL refreshSessionChoices(struct SessionChoices *choices, const struct GameRecord *games,
 	BOOL genresVisible, BOOL reloaded);
 /* The filter control activates the selection. The editor only loads the choices. */
-BOOL activateSessionGenreFilter(struct SessionChoices *choices, const slavesList *games);
+BOOL activateSessionGenreFilter(struct SessionChoices *choices, const struct GameRecord *games);
 /* An inactive filter applies All while retaining the former choice for lookup. */
 const char *selectedSessionGenre(const struct SessionChoices *choices);
 void freeSessionChoices(struct SessionChoices *choices);
@@ -59,7 +59,7 @@ const char *sessionAllChoiceLabel(const struct SessionChoiceList *list, const ch
 	const char *unsetLabel, char caption[CHOICE_CAPTION_SIZE]);
 
 /* Free the editor label array before rebuilding or freeing the session choices it borrows. */
-BOOL loadSessionGenreChoices(struct SessionChoices *session, const slavesList *games,
+BOOL loadSessionGenreChoices(struct SessionChoices *session, const struct GameRecord *games,
 	struct GenreChoices *choices, const char *current, const char *unsetLabel);
 const char *sessionGenreEditText(const struct GenreChoices *choices, size_t index);
 

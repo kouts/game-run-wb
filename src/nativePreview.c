@@ -193,9 +193,9 @@ static void showFallbackPreview(struct NativePreview *preview, struct Window *wi
 	preview->showFallback = TRUE;
 }
 
-static void loadGamePreview(struct NativePreview *preview, struct Window *window, const slavesList *game)
+static void loadGamePreview(struct NativePreview *preview, struct Window *window, const struct GameRecord *game)
 {
-	char path[MAX_PATH_SIZE];
+	char path[GAME_PATH_CAPACITY];
 	size_t drawerLength = (const char *)FilePart(game->path) - game->path;
 	memcpy(path, game->path, drawerLength);
 	path[drawerLength] = '\0';
@@ -213,7 +213,7 @@ static void loadGamePreview(struct NativePreview *preview, struct Window *window
 		showFallbackPreview(preview, window);
 }
 
-void updateNativePreview(struct NativePreview *preview, struct Window *window, const slavesList *game)
+void updateNativePreview(struct NativePreview *preview, struct Window *window, const struct GameRecord *game)
 {
 	if (!preview->area)
 		return;

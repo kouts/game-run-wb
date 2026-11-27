@@ -6,12 +6,12 @@
 
 struct Rows
 {
-	slavesList *games[8];
-	char titles[8][MAX_SLAVE_TITLE_SIZE];
+	struct GameRecord *games[8];
+	char titles[8][GAME_TITLE_CAPACITY];
 	size_t count;
 };
 
-static BOOL addRow(void *context, slavesList *game, const char *title, BOOL prepend)
+static BOOL addRow(void *context, struct GameRecord *game, const char *title, BOOL prepend)
 {
 	struct Rows *rows = context;
 	assert(rows->count < sizeof(rows->games) / sizeof(rows->games[0]));
@@ -51,9 +51,9 @@ static void checkSearch(void)
 static void checkMembership(void)
 {
 	struct GameListState state = { .query = "DU" };
-	struct GameListFilters filters = { .genre = "Strategy", .chipset = "AGA", .group = GROUP_FAVOURITES };
-	slavesList games[] = {
-		{ .title = "Other", .user_title = "Dune edited", .genre = "Strategy", .chipset = "AGA", .favourite = 1 },
+	struct GameListFilters filters = { .genre = "Strategy", .chipset = "AGA", .group = LIBRARY_VIEW_FAVOURITES };
+	struct GameRecord games[] = {
+		{ .title = "Other", .customTitle = "Dune edited", .genre = "Strategy", .chipset = "AGA", .favourite = 1 },
 		{ .title = "Dune", .instance = 1, .genre = "Strategy", .chipset = "AGA", .favourite = 1 },
 		{ .title = "Dune", .genre = "strategy", .chipset = "AGA", .favourite = 1 },
 		{ .title = "Dune", .genre = "Strategy", .chipset = "aga", .favourite = 1 },
@@ -85,13 +85,13 @@ static void checkMembership(void)
 static void checkPlayHistory(void)
 {
 	struct GameListState state = {0};
-	struct GameListFilters filters = { .group = GROUP_MOST_PLAYED };
-	slavesList games[] = {
-		{ .title = "A", .times_played = 4 },
-		{ .title = "B", .times_played = 2, .last_played = 1 },
-		{ .title = "C", .times_played = 4 },
+	struct GameListFilters filters = { .group = LIBRARY_VIEW_MOST_PLAYED };
+	struct GameRecord games[] = {
+		{ .title = "A", .playCount = 4 },
+		{ .title = "B", .playCount = 2, .recentlyPlayed = 1 },
+		{ .title = "C", .playCount = 4 },
 		{ .title = "D" },
-		{ .title = "E", .times_played = -1 }
+		{ .title = "E", .playCount = -1 }
 	};
 	for (size_t i = 0; i < 4; i++)
 		games[i].next = &games[i + 1];
@@ -100,11 +100,11 @@ static void checkPlayHistory(void)
 	assert(rows.count == 3 && rows.games[0] == &games[2] &&
 		rows.games[1] == &games[0] && rows.games[2] == &games[1]);
 	rows.count = 0;
-	filters.group = GROUP_NEVER_PLAYED;
+	filters.group = LIBRARY_VIEW_UNPLAYED;
 	assert(visitGameList(&state, &filters, games, NULL, addRow, &rows).complete);
 	assert(rows.count == 2 && rows.games[0] == &games[3] && rows.games[1] == &games[4]);
 	rows.count = 0;
-	filters.group = GROUP_LAST_PLAYED;
+	filters.group = LIBRARY_VIEW_RECENTLY_PLAYED;
 	assert(visitGameList(&state, &filters, games, NULL, addRow, &rows).complete);
 	assert(rows.count == 1 && rows.games[0] == &games[1]);
 }
