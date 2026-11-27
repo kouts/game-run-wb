@@ -20,104 +20,66 @@
   along with iGame. If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <string.h>
 #include <stdlib.h>
-
-#include <exec/types.h>
+#include <string.h>
 
 #include "GameLaunchExtern.h"
 #include "slavesList.h"
 
-static slavesList *slavesListHead = NULL;
-static slavesList *slavesListTail = NULL;
-
-static int isListEmpty(const void *head)
-{
-	return head == NULL;
-}
-
-void slavesListAddTail(slavesList *node)
-{
-	if (node != NULL)
-	{
-		node->next = NULL;
-
-		if (isListEmpty(slavesListHead))
-		{
-			slavesListHead = node;
-			slavesListTail = node;
-		}
-		else
-		{
-			slavesListTail->next = node;
-			slavesListTail = node;
-		}
-	}
-}
-
-static BOOL slavesListRemoveHead(void) {
-
-	if (isListEmpty(slavesListHead)) {
-		return FALSE;
-	}
-
-	slavesList *nextPtr = slavesListHead->next;
-	free(slavesListHead);
-	slavesListHead = nextPtr;
-	return TRUE;
-}
-
-/*
-*	Search the slavesList by item path.
-*	If found returns the node pointer, otherwise returns NULL
-*
-*	TODO: When we have the list sorted make this binary search, if possible
-*/
-slavesList *slavesListSearchByPath(char *path, unsigned int pathSize)
-{
-	if (isListEmpty(slavesListHead))
-	{
-		return NULL;
-	}
-
-	slavesList *currPtr = slavesListHead;
-	while (currPtr != NULL && strncmp(currPtr->path, path, pathSize))
-	{
-		currPtr = currPtr->next;
-	}
-
-	return currPtr;
-}
-
-void slavesListCountInstancesByTitle(slavesList *node)
-{
-	if (isListEmpty(slavesListHead))
-	{
-		return;
-	}
-
-	slavesList *currPtr = slavesListHead;
-	node->instance = 0;
-	while (currPtr != NULL)
-	{
-		if(
-			currPtr->title[0] == node->title[0] &&
-			!strncmp(currPtr->title, node->title, sizeof(currPtr->title)) &&
-			strncmp(currPtr->path, node->path, sizeof(currPtr->path))
-		) {
-			node->instance++;
-		}
-		currPtr = currPtr->next;
-	}
-}
+static slavesList *head;
+static slavesList **appendLink = &head;
 
 slavesList *getSlavesListHead(void)
 {
-	return slavesListHead;
+	return head;
+}
+
+void slavesListAddTail(slavesList *record)
+{
+	if (!record)
+		return;
+
+	record->next = NULL;
+	*appendLink = record;
+	appendLink = &record->next;
 }
 
 void emptySlavesList(void)
 {
-	while(slavesListRemoveHead())
-	{}
+	slavesList *record = head;
+	head = NULL;
+	appendLink = &head;
+	while (record)
+	{
+		slavesList *next = record->next;
+		free(record);
+		record = next;
+	}
+}
+
+slavesList *slavesListSearchByPath(char *path, unsigned int limit)
+{
+	for (slavesList *record = head; record; record = record->next)
+	{
+		if (strncmp(record->path, path, limit) == 0)
+			return record;
+	}
+	return NULL;
+}
+
+void slavesListCountInstancesByTitle(slavesList *candidate)
+{
+	if (!head)
+		return;
+
+	int matches = 0;
+	for (const slavesList *record = head; record; record = record->next)
+	{
+		if (record->title[0] != candidate->title[0])
+			continue;
+		if (strncmp(record->title, candidate->title, MAX_SLAVE_TITLE_SIZE) == 0 &&
+		    strncmp(record->path, candidate->path, MAX_PATH_SIZE) != 0)
+			matches++;
+	}
+	candidate->instance = matches;
 }

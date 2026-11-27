@@ -402,6 +402,8 @@ static void checkMixedScans(unsigned int entries)
 		{
 			loadRescanInput(root, entries);
 			checkIndexFallback(root, &settings, "mixed-rescan", entries, SCAN_TEST_TITLE, titleAllocations[i]);
+			/* Reject a different initial byte before a bounded title comparison. */
+			assert(comparisons.titles <= 164 && comparisons.pathsAfterTitleMatch == 12);
 			assert(comparisons.paths + comparisons.pathsAfterTitleMatch <= entries);
 		}
 	}

@@ -123,54 +123,74 @@ int readLibraryRecords(FILE *file, BOOL *skippedRows)
 	return error ? error : (ferror(file) ? EIO : 0);
 }
 
-/* Write a decimal integer into buf without format-string parsing overhead */
-static char *csv_append_int(char *p, int val)
+static char *csvNumber(char *out, int value)
 {
-	char tmp[12];
-	int len = 0;
-	unsigned int magnitude = val;
-	if (val < 0) { *p++ = '-'; magnitude = 0U - magnitude; }
+	unsigned int magnitude = (unsigned int)value;
+	if (value < 0)
+	{
+		*out++ = '-';
+		magnitude = 0u - magnitude;
+	}
+
+	if (magnitude < 10u)
+	{
+		*out++ = '0' + magnitude;
+		*out++ = ';';
+		return out;
+	}
+
+	char *first = out;
 	do {
-		tmp[len++] = '0' + (magnitude % 10);
-		magnitude /= 10;
-	} while (magnitude);
-	while (len > 0) *p++ = tmp[--len];
-	return p;
+		unsigned int quotient = magnitude / 10u;
+		*out++ = '0' + (magnitude - quotient * 10u);
+		magnitude = quotient;
+	} while (magnitude >= 10u);
+	*out++ = '0' + magnitude;
+
+	for (char *left = first, *right = out - 1; left < right; left++, right--)
+	{
+		char digit = *left;
+		*left = *right;
+		*right = digit;
+	}
+
+	*out++ = ';';
+	return out;
 }
 
-/* Copy a string into buf without format-string parsing overhead */
-static char *csv_append_str(char *p, const char *s)
+static char *csvText(char *out, const char *text)
 {
-	while (*s) *p++ = *s++;
-	return p;
+	*out++ = '"';
+	while (*text)
+		*out++ = *text++;
+	*out++ = '"';
+	*out++ = ';';
+	return out;
 }
 
 BOOL writeLibraryRecords(FILE *file)
 {
 	char line[CSV_LINE_SIZE];
-	slavesList *currPtr = getSlavesListHead();
-	while (currPtr != NULL)
+	for (const slavesList *record = getSlavesListHead(); record; record = record->next)
 	{
 		char *p = line;
-		p = csv_append_int(p, currPtr->instance);                           *p++ = ';';
-		*p++ = '"'; p = csv_append_str(p, currPtr->title);      *p++ = '"'; *p++ = ';';
-		*p++ = '"'; p = csv_append_str(p, currPtr->genre);      *p++ = '"'; *p++ = ';';
-		*p++ = '"'; p = csv_append_str(p, currPtr->path);       *p++ = '"'; *p++ = ';';
-		p = csv_append_int(p, currPtr->favourite);                          *p++ = ';';
-		p = csv_append_int(p, currPtr->times_played);                       *p++ = ';';
-		p = csv_append_int(p, currPtr->last_played);                        *p++ = ';';
-		p = csv_append_int(p, currPtr->hidden);                             *p++ = ';';
-		p = csv_append_int(p, currPtr->deleted);                            *p++ = ';';
-		*p++ = '"'; p = csv_append_str(p, currPtr->user_title); *p++ = '"'; *p++ = ';';
-		p = csv_append_int(p, currPtr->year);                               *p++ = ';';
-		p = csv_append_int(p, currPtr->players);                            *p++ = ';';
-		*p++ = '"'; p = csv_append_str(p, currPtr->chipset);    *p++ = '"'; *p++ = ';';
+		p = csvNumber(p, record->instance);
+		p = csvText(p, record->title);
+		p = csvText(p, record->genre);
+		p = csvText(p, record->path);
+		p = csvNumber(p, record->favourite);
+		p = csvNumber(p, record->times_played);
+		p = csvNumber(p, record->last_played);
+		p = csvNumber(p, record->hidden);
+		p = csvNumber(p, record->deleted);
+		p = csvText(p, record->user_title);
+		p = csvNumber(p, record->year);
+		p = csvNumber(p, record->players);
+		p = csvText(p, record->chipset);
 		*p++ = '\n';
 		size_t length = p - line;
 		if (fwrite(line, 1, length, file) != length)
 			return FALSE;
-		currPtr = currPtr->next;
 	}
-
 	return TRUE;
 }
