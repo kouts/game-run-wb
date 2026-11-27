@@ -227,7 +227,7 @@ The Use the title from metadata when available setting is saved in gamelaunch.pr
 
 @NODE "CREDITS" "Credits and license"
 @{lindent 3}
-GameLaunch is by Giannis Koutsaftakis. See HISTORICAL-NOTICES in the GameLaunch drawer for the project's origins and original copyright notices.
+GameLaunch is by Giannis Koutsaftakis. See HISTORICAL-NOTICES in the GameLaunch drawer for original copyright and license notices.
 
 Copyright 2005-2025 Emmanuel Vasilakis and contributors.
 Copyright 2026 Giannis Koutsaftakis and contributors.

@@ -13,8 +13,8 @@ the `WHDLoad` command in `C:`. [WHDLoad installation guide](https://whdload.de/d
 
 ## Install
 
-1. Download `GameLaunch.lha` and unpack it with Amiga LhA into a drawer you
-   can write to. [Downloads](https://github.com/kouts/gamelaunch/releases)
+1. [Build the package](#build-from-source) and unpack `build/GameLaunch.lha`
+   with Amiga LhA into a drawer you can write to.
 2. On a 68020 or newer, open the `GameLaunch` drawer and double-click the
    **GameLaunch** icon. On a 68000, run `GameLaunch.000` from Shell.
 
@@ -70,8 +70,8 @@ it off, clear it in **Settings > GameLaunch Settings...** and choose **Save**.
 
 GameLaunch is by Giannis Koutsaftakis and was inspired by iGame.
 The packaged guide lists contributors and translators. The archive includes
-[HISTORICAL-NOTICES](HISTORICAL-NOTICES) for project origins and original
-copyright notices. See the [catalog documentation](assets/catalogs/independent/README.md)
+[HISTORICAL-NOTICES](HISTORICAL-NOTICES) for original copyright and
+license notices. See the [catalog documentation](assets/catalogs/independent/README.md)
 for draft credits and the review required before a catalog can ship.
 
 The default screenshot and the Workbench icon were made for GameLaunch.
