@@ -26,7 +26,25 @@ static void recordRepositoryGeometry(struct Window *window, Object *browser, Obj
 	const Object *controls[RP_CONTROLS] = { browser, repositoryButtons[REPO_DRAWER],
 		repositoryButtons[REPO_BY_PATH], remove, repositoryButtons[REPO_SAVE],
 		repositoryButtons[REPO_CANCEL] };
-	FILE *file = fopen(repositoryGeometryFile, "w");
+	/* The driver polls this file. VBCC opens "w" with an exclusive lock, which fails while a poll
+	 * holds its shared lock, and the editor may then sleep without another rewrite. Retry briefly
+	 * and keep a separate trace that the driver never reads. */
+	FILE *file = NULL;
+	int retries = 0;
+	while (!(file = fopen(repositoryGeometryFile, "w")) && retries < 50)
+	{
+		retries++;
+		Delay(1);
+	}
+	if (retries)
+	{
+		FILE *trace = fopen("GameLaunchTest:repository-geometry.log", "a");
+		if (trace)
+		{
+			fprintf(trace, "%s after %d retries\n", file ? "rewrote" : "FAILED to rewrite", retries);
+			fclose(trace);
+		}
+	}
 	if (!file)
 		return;
 	for (int i = 0; i < RP_CONTROLS; i++)
