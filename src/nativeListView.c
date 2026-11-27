@@ -13,7 +13,6 @@
 
 #include "nativeLocale.h"
 
-#include "GameLaunchExtern.h"
 #include "nativeListView.h"
 #include "sessionChoices.h"
 #include "slavesList.h"

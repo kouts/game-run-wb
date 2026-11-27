@@ -111,7 +111,7 @@ static void snapshot(const char *name, unsigned int entries)
 	assert(fclose(file) == 0);
 }
 
-static LONG scan(const char *root, gamelaunch_settings *settings, const char *label,
+static LONG scan(const char *root, struct NativeSettings *settings, const char *label,
 	unsigned int entries, enum RepositoryScanSave expectedSave)
 {
 	memset(&comparisons, 0, sizeof(comparisons));
@@ -147,7 +147,7 @@ static void checkScanCSV(FILE *expected)
 	assert(fclose(actual) == 0);
 }
 
-static void checkIndexFallback(const char *root, gamelaunch_settings *settings, const char *snapshotLabel,
+static void checkIndexFallback(const char *root, struct NativeSettings *settings, const char *snapshotLabel,
 	unsigned int entries, enum ScanTestIndex index, unsigned int allocation)
 {
 	char filename[64];
@@ -175,10 +175,10 @@ static void checkWorstCase(unsigned int entries)
 		assert(mkdir(drawer, 0700) == 0);
 		writeEntry(drawer, "Game.slave", "");
 	}
-	gamelaunch_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
+	struct NativeSettings settings = { .scan.drawerTitles = TRUE, .scan.literalSpacing = TRUE };
 	assert(scan(root, &settings, "worst-first", entries, REPOSITORY_SAVE_REQUEST) == 0);
 	assert(comparisons.paths == 0 && comparisons.titles <= entries);
-	assert(settings.lastScanSetup == nativeScanSetup(&settings));
+	assert(settings.scan.lastTitleMode == nativeScanSetup(&settings));
 	assert(gameCount() == entries);
 	snapshot("worst-first", entries);
 	emptySlavesList();
@@ -311,11 +311,11 @@ static void checkRefreshOrder(void)
 		loadSavedRow("17;\"Old\";\"Unknown\";\"Refresh/01/New/Existing.slave\";0;0;0;0;0;\"\";0;0;\"\";\n");
 		failIndexAllocation[SCAN_TEST_TITLE] = fallback;
 		const char *label = fallback ? "refresh-order-title-fallback" : "refresh-order";
-		gamelaunch_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE };
-		assert(settings.lastScanSetup != nativeScanSetup(&settings));
+		struct NativeSettings settings = { .scan.drawerTitles = TRUE, .scan.literalSpacing = TRUE };
+		assert(settings.scan.lastTitleMode != nativeScanSetup(&settings));
 		assert(scan("Refresh", &settings, label, 4, REPOSITORY_SAVE_REQUEST) == 0);
 		assert(!failIndexAllocation[SCAN_TEST_TITLE]);
-		assert(settings.lastScanSetup == nativeScanSetup(&settings) && gameCount() == 4);
+		assert(settings.scan.lastTitleMode == nativeScanSetup(&settings) && gameCount() == 4);
 		const slavesList *game = findGame("Refresh", "01/New/Existing.slave");
 		assert(game && game->instance == 17 && !strcmp(game->title, "New"));
 		game = findGame("Refresh", "00/Old/Before.slave");
@@ -346,7 +346,7 @@ static void checkRetitleWithinBucket(void)
 	writeEntry("SameBucket", "gamelaunch.data", "title=QA\n");
 	loadSavedRow("17;\"AQ\";\"Unknown\";\"SameBucket/A.slave\";0;0;0;0;0;\"\";0;0;\"\";\n");
 
-	gamelaunch_settings settings = { .useMetadataTitle = TRUE };
+	struct NativeSettings settings = { .scan.metadataTitles = TRUE };
 	assert(scan("SameBucket", &settings, "same-bucket-retitle", 2, REPOSITORY_SAVE_REQUEST) == 0);
 	const slavesList *first = getSlavesListHead();
 	assert(first && !strcmp(first->title, "QA") && first->instance == 17);
@@ -359,7 +359,7 @@ static void checkMixedScans(unsigned int entries)
 	char root[32];
 	snprintf(root, sizeof(root), "Mixed-%u", entries);
 	buildMixedTree(root, entries);
-	gamelaunch_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE, .useMetadataTitle = TRUE };
+	struct NativeSettings settings = { .scan.drawerTitles = TRUE, .scan.literalSpacing = TRUE, .scan.metadataTitles = TRUE };
 	assert(scan(root, &settings, "mixed-first", entries, REPOSITORY_SAVE_REQUEST) == 0);
 	assert(comparisons.titles <= entries);
 	assert(gameCount() == entries + 1); /* One non-slave executable. */
@@ -425,15 +425,15 @@ static void checkScanFailures(void)
 		assert(mkdir(drawer, 0700) == 0);
 	}
 	writeEntry(drawer, "LongNameForAmigaDOS.slave", "");
-	gamelaunch_settings settings = { .titles_from_dirs = TRUE, .no_smart_spaces = TRUE, .lastScanSetup = 17 };
+	struct NativeSettings settings = { .scan.drawerTitles = TRUE, .scan.literalSpacing = TRUE, .scan.lastTitleMode = 17 };
 	assert(scan("Errors", &settings, "first-error", 3, REPOSITORY_SAVE_REQUEST) == ERROR_LINE_TOO_LONG);
-	assert(settings.lastScanSetup == 17 && gameCount() == 3);
+	assert(settings.scan.lastTitleMode == 17 && gameCount() == 3);
 	snapshot("first-error", 3);
 	emptySlavesList();
 
 	scanTestSetAllocFailure(SCAN_TEST_GAME, 1, 2);
 	assert(scan("Errors", &settings, "allocation-failure", 3, REPOSITORY_SAVE_SKIP) == ERROR_NO_FREE_STORE);
-	assert(requiredFailure.remaining == 0 && settings.lastScanSetup == 17 && gameCount() == 1);
+	assert(requiredFailure.remaining == 0 && settings.scan.lastTitleMode == 17 && gameCount() == 1);
 	assert(findGame("Errors", "Z/A.slave"));
 	snapshot("allocation-failure", 3);
 	emptySlavesList();
@@ -442,14 +442,14 @@ static void checkScanFailures(void)
 static void checkRequiredAllocationRecovery(void)
 {
 	const char *row = "17;\"Recovery\";\"Unknown\";\"Recovery/A.slave\";0;0;0;0;0;\"\";0;0;\"\";\n";
-	const gamelaunch_settings initial = { .useMetadataTitle = TRUE };
+	const struct NativeSettings initial = { .scan.metadataTitles = TRUE };
 	assert(mkdir("Recovery", 0700) == 0);
 	writeEntry("Recovery", "A.slave", "");
 	writeEntry("Recovery", "B.slave", "");
 	writeEntry("Recovery", "C.slave", "");
 	writeEntry("Recovery", "gamelaunch.data", "title=Recovery\n");
 	loadSavedRow(row);
-	gamelaunch_settings settings = initial;
+	struct NativeSettings settings = initial;
 	assert(scan("Recovery", &settings, "allocation-reference", 3, REPOSITORY_SAVE_REQUEST) == 0);
 	FILE *expected = tmpfile();
 	assert(expected && writeLibraryRecords(expected));
@@ -481,13 +481,13 @@ static void checkRequiredAllocationRecovery(void)
 			assert(requiredFailure.remaining == 0);
 			if (recovered)
 			{
-				assert(settings.lastScanSetup == nativeScanSetup(&settings));
+				assert(settings.scan.lastTitleMode == nativeScanSetup(&settings));
 				/* Both tables have fallen back to linear search. */
 				assert(comparisons.paths >= 2 && comparisons.pathsAfterTitleMatch >= 3);
 				checkScanCSV(expected);
 			}
 			else
-				assert(settings.lastScanSetup == initial.lastScanSetup && gameCount() == 1);
+				assert(settings.scan.lastTitleMode == initial.scan.lastTitleMode && gameCount() == 1);
 			emptySlavesList();
 		}
 	}

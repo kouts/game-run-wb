@@ -67,48 +67,48 @@ static void assertFile(const char *name, const char *data)
 
 static void loads_defaults_without_a_preferences_file(void)
 {
-	gamelaunch_settings settings;
+	struct NativeSettings settings;
 	loadNativeSettings(&settings);
-	TEST_ASSERT_TRUE(settings.filter_use_enter);
-	TEST_ASSERT_TRUE(settings.save_stats_on_exit);
-	TEST_ASSERT_TRUE(settings.hide_screenshots);
-	TEST_ASSERT_TRUE(settings.titles_from_dirs);
-	TEST_ASSERT_TRUE(settings.useMetadataTitle);
-	TEST_ASSERT_FALSE(settings.hide_side_panel);
-	TEST_ASSERT_FALSE(settings.start_with_favorites);
-	TEST_ASSERT_FALSE(settings.no_smart_spaces);
-	TEST_ASSERT_EQUAL_INT(160, settings.screenshot_width);
-	TEST_ASSERT_EQUAL_INT(128, settings.screenshot_height);
-	TEST_ASSERT_EQUAL_INT(3, settings.lastScanSetup);
+	TEST_ASSERT_TRUE(settings.searchOnEnter);
+	TEST_ASSERT_TRUE(settings.saveStatsOnExit);
+	TEST_ASSERT_TRUE(settings.screenshots.hidden);
+	TEST_ASSERT_TRUE(settings.scan.drawerTitles);
+	TEST_ASSERT_TRUE(settings.scan.metadataTitles);
+	TEST_ASSERT_FALSE(settings.hideDetailsAtStartup);
+	TEST_ASSERT_FALSE(settings.startWithFavourites);
+	TEST_ASSERT_FALSE(settings.scan.literalSpacing);
+	TEST_ASSERT_EQUAL_INT(160, settings.screenshots.width);
+	TEST_ASSERT_EQUAL_INT(128, settings.screenshots.height);
+	TEST_ASSERT_EQUAL_INT(3, settings.scan.lastTitleMode);
 }
 
 static void loads_program_preferences_when_envarc_is_absent(void)
 {
-	gamelaunch_settings settings;
+	struct NativeSettings settings;
 	writeFile(local, localFixture);
 	loadNativeSettings(&settings);
-	TEST_ASSERT_FALSE(settings.filter_use_enter);
-	TEST_ASSERT_TRUE(settings.start_with_favorites);
+	TEST_ASSERT_FALSE(settings.searchOnEnter);
+	TEST_ASSERT_TRUE(settings.startWithFavourites);
 }
 
 static void prefers_envarc_and_saves_the_preference_file_format(void)
 {
-	gamelaunch_settings settings;
+	struct NativeSettings settings;
 	writeFile(local, localFixture);
 	writeFile(global, editedFixture);
 	loadNativeSettings(&settings);
-	TEST_ASSERT_TRUE(settings.filter_use_enter);
-	TEST_ASSERT_FALSE(settings.start_with_favorites);
-	TEST_ASSERT_FALSE(settings.save_stats_on_exit);
-	TEST_ASSERT_FALSE(settings.useMetadataTitle);
-	TEST_ASSERT_FALSE(settings.titles_from_dirs);
-	TEST_ASSERT_TRUE(settings.no_smart_spaces);
+	TEST_ASSERT_TRUE(settings.searchOnEnter);
+	TEST_ASSERT_FALSE(settings.startWithFavourites);
+	TEST_ASSERT_FALSE(settings.saveStatsOnExit);
+	TEST_ASSERT_FALSE(settings.scan.metadataTitles);
+	TEST_ASSERT_FALSE(settings.scan.drawerTitles);
+	TEST_ASSERT_TRUE(settings.scan.literalSpacing);
 	TEST_ASSERT_EQUAL_INT(0, nativeScanSetup(&settings));
-	TEST_ASSERT_EQUAL_INT(5, settings.lastScanSetup);
-	TEST_ASSERT_EQUAL_INT(272, settings.screenshot_width);
-	TEST_ASSERT_EQUAL_INT(400, settings.screenshot_height);
-	settings.hide_screenshots = 0;
-	settings.hide_side_panel = 1;
+	TEST_ASSERT_EQUAL_INT(5, settings.scan.lastTitleMode);
+	TEST_ASSERT_EQUAL_INT(272, settings.screenshots.width);
+	TEST_ASSERT_EQUAL_INT(400, settings.screenshots.height);
+	settings.screenshots.hidden = 0;
+	settings.hideDetailsAtStartup = 1;
 	TEST_ASSERT_TRUE(saveNativeSettings(&settings));
 	assertFile(global, savedFixture);
 	assertFile(local, localFixture);
@@ -116,40 +116,40 @@ static void prefers_envarc_and_saves_the_preference_file_format(void)
 
 static void recovers_the_previous_copy_after_interrupted_save(void)
 {
-	gamelaunch_settings settings;
+	struct NativeSettings settings;
 	writeFile(local, localFixture);
 	writeFile(previous, savedFixture);
 	loadNativeSettings(&settings);
-	TEST_ASSERT_TRUE(settings.hide_side_panel);
-	TEST_ASSERT_FALSE(settings.hide_screenshots);
-	TEST_ASSERT_EQUAL_INT(272, settings.screenshot_width);
-	TEST_ASSERT_EQUAL_INT(400, settings.screenshot_height);
-	settings.hide_side_panel = 0;
+	TEST_ASSERT_TRUE(settings.hideDetailsAtStartup);
+	TEST_ASSERT_FALSE(settings.screenshots.hidden);
+	TEST_ASSERT_EQUAL_INT(272, settings.screenshots.width);
+	TEST_ASSERT_EQUAL_INT(400, settings.screenshots.height);
+	settings.hideDetailsAtStartup = 0;
 	TEST_ASSERT_TRUE(saveNativeSettings(&settings));
 	TEST_ASSERT_EQUAL_INT(-1, access(previous, F_OK));
 	loadNativeSettings(&settings);
-	TEST_ASSERT_FALSE(settings.hide_side_panel);
-	TEST_ASSERT_FALSE(settings.hide_screenshots);
+	TEST_ASSERT_FALSE(settings.hideDetailsAtStartup);
+	TEST_ASSERT_FALSE(settings.screenshots.hidden);
 	assertFile(local, localFixture);
 }
 
 static void keeps_envarc_bytes_after_a_failed_write(void)
 {
-	gamelaunch_settings settings;
+	struct NativeSettings settings;
 	writeFile(global, savedFixture);
 	TEST_ASSERT_EQUAL_INT(0, mkdir(pending, 0700));
 	loadNativeSettings(&settings);
-	settings.hide_side_panel = 0;
+	settings.hideDetailsAtStartup = 0;
 	TEST_ASSERT_FALSE(saveNativeSettings(&settings));
 	assertFile(global, savedFixture);
 	loadNativeSettings(&settings);
-	TEST_ASSERT_TRUE(settings.hide_side_panel);
-	TEST_ASSERT_FALSE(settings.hide_screenshots);
+	TEST_ASSERT_TRUE(settings.hideDetailsAtStartup);
+	TEST_ASSERT_FALSE(settings.screenshots.hidden);
 }
 
 static void saves_defaults_to_progdir_when_no_preferences_exist(void)
 {
-	gamelaunch_settings settings;
+	struct NativeSettings settings;
 	loadNativeSettings(&settings);
 	TEST_ASSERT_TRUE(saveNativeSettings(&settings));
 	assertFile(local, "filter_use_enter=1\nhide_side_panel=0\n"
@@ -161,12 +161,12 @@ static void saves_defaults_to_progdir_when_no_preferences_exist(void)
 
 static void prefers_the_current_copy_over_a_leftover_previous_copy(void)
 {
-	gamelaunch_settings settings;
+	struct NativeSettings settings;
 	writeFile(local, savedFixture);
 	writeFile(localPrevious, localFixture);
 	loadNativeSettings(&settings);
-	TEST_ASSERT_TRUE(settings.filter_use_enter);
-	TEST_ASSERT_FALSE(settings.start_with_favorites);
+	TEST_ASSERT_TRUE(settings.searchOnEnter);
+	TEST_ASSERT_FALSE(settings.startWithFavourites);
 	TEST_ASSERT_TRUE(saveNativeSettings(&settings));
 	assertFile(local, savedFixture);
 	TEST_ASSERT_EQUAL_INT(-1, access(localPrevious, F_OK));
@@ -174,13 +174,13 @@ static void prefers_the_current_copy_over_a_leftover_previous_copy(void)
 
 static void recovers_progdir_preferences_and_clears_interrupted_save_files(void)
 {
-	gamelaunch_settings settings;
+	struct NativeSettings settings;
 	writeFile(localPrevious, savedFixture);
 	writeFile(localPending, "unfinished");
 	writeFile(localLock, "");
 	loadNativeSettings(&settings);
-	TEST_ASSERT_TRUE(settings.hide_side_panel);
-	TEST_ASSERT_EQUAL_INT(272, settings.screenshot_width);
+	TEST_ASSERT_TRUE(settings.hideDetailsAtStartup);
+	TEST_ASSERT_EQUAL_INT(272, settings.screenshots.width);
 	TEST_ASSERT_TRUE(saveNativeSettings(&settings));
 	assertFile(local, savedFixture);
 	TEST_ASSERT_EQUAL_INT(-1, access(localPrevious, F_OK));
@@ -191,7 +191,7 @@ static void recovers_progdir_preferences_and_clears_interrupted_save_files(void)
 
 static void maps_positive_controls_to_stored_values(void)
 {
-	gamelaunch_settings original, edited;
+	struct NativeSettings original, edited;
 	loadNativeSettings(&original);
 	struct NativeSettingsDraft draft = nativeSettingsDraft(&original);
 	TEST_ASSERT_FALSE(draft.showScreenshots);
@@ -210,9 +210,9 @@ static void maps_positive_controls_to_stored_values(void)
 	draft.showDetailsAtStartup = FALSE;
 	draft.addSmartSpaces = FALSE;
 	TEST_ASSERT_TRUE(applyNativeSettingsDraft(&original, &draft, &edited));
-	TEST_ASSERT_EQUAL_INT(0, edited.hide_screenshots);
-	TEST_ASSERT_EQUAL_INT(1, edited.hide_side_panel);
-	TEST_ASSERT_EQUAL_INT(1, edited.no_smart_spaces);
+	TEST_ASSERT_EQUAL_INT(0, edited.screenshots.hidden);
+	TEST_ASSERT_EQUAL_INT(1, edited.hideDetailsAtStartup);
+	TEST_ASSERT_EQUAL_INT(1, edited.scan.literalSpacing);
 	draft = nativeSettingsDraft(&edited);
 	TEST_ASSERT_TRUE(draft.showScreenshots);
 	TEST_ASSERT_FALSE(draft.showDetailsAtStartup);
@@ -221,59 +221,59 @@ static void maps_positive_controls_to_stored_values(void)
 
 static void ignores_malformed_integers_and_recovers_default_dimensions(void)
 {
-	gamelaunch_settings settings;
+	struct NativeSettings settings;
 	writeFile(global, "screenshot_width=-1\nscreenshot_height=2147483648\n"
 		"filter_use_enter=0invalid\nuse_metadata_title=0\nlast_scan_setup=0\n"
 		"no_smart_spaces=1\n");
 	loadNativeSettings(&settings);
-	TEST_ASSERT_TRUE(settings.filter_use_enter);
-	TEST_ASSERT_EQUAL_INT(160, settings.screenshot_width);
-	TEST_ASSERT_EQUAL_INT(128, settings.screenshot_height);
-	TEST_ASSERT_EQUAL_INT(6, settings.lastScanSetup);
+	TEST_ASSERT_TRUE(settings.searchOnEnter);
+	TEST_ASSERT_EQUAL_INT(160, settings.screenshots.width);
+	TEST_ASSERT_EQUAL_INT(128, settings.screenshots.height);
+	TEST_ASSERT_EQUAL_INT(6, settings.scan.lastTitleMode);
 }
 
 static void applies_presets_and_custom_dimensions(void)
 {
-	gamelaunch_settings original, edited;
+	struct NativeSettings original, edited;
 	loadNativeSettings(&original);
 	struct NativeSettingsDraft draft = { .screenshotSize = SCREENSHOT_SMALL, .showScreenshots = TRUE };
 	TEST_ASSERT_TRUE(applyNativeSettingsDraft(&original, &draft, &edited));
-	TEST_ASSERT_EQUAL_INT(160, edited.screenshot_width);
-	TEST_ASSERT_EQUAL_INT(128, edited.screenshot_height);
-	TEST_ASSERT_EQUAL_INT(SCREENSHOT_SMALL, nativeScreenshotSize(&edited));
+	TEST_ASSERT_EQUAL_INT(160, edited.screenshots.width);
+	TEST_ASSERT_EQUAL_INT(128, edited.screenshots.height);
+	TEST_ASSERT_EQUAL_INT(SCREENSHOT_SMALL, nativeScreenshotSize(&edited.screenshots));
 	draft.screenshotSize = SCREENSHOT_LARGE;
 	TEST_ASSERT_TRUE(applyNativeSettingsDraft(&original, &draft, &edited));
-	TEST_ASSERT_EQUAL_INT(320, edited.screenshot_width);
-	TEST_ASSERT_EQUAL_INT(256, edited.screenshot_height);
-	TEST_ASSERT_EQUAL_INT(SCREENSHOT_LARGE, nativeScreenshotSize(&edited));
+	TEST_ASSERT_EQUAL_INT(320, edited.screenshots.width);
+	TEST_ASSERT_EQUAL_INT(256, edited.screenshots.height);
+	TEST_ASSERT_EQUAL_INT(SCREENSHOT_LARGE, nativeScreenshotSize(&edited.screenshots));
 	draft.screenshotSize = SCREENSHOT_CUSTOM;
 	draft.width = 80;
 	draft.height = 64;
 	TEST_ASSERT_TRUE(applyNativeSettingsDraft(&original, &draft, &edited));
-	TEST_ASSERT_EQUAL_INT(80, edited.screenshot_width);
-	TEST_ASSERT_EQUAL_INT(64, edited.screenshot_height);
-	TEST_ASSERT_EQUAL_INT(SCREENSHOT_CUSTOM, nativeScreenshotSize(&edited));
+	TEST_ASSERT_EQUAL_INT(80, edited.screenshots.width);
+	TEST_ASSERT_EQUAL_INT(64, edited.screenshots.height);
+	TEST_ASSERT_EQUAL_INT(SCREENSHOT_CUSTOM, nativeScreenshotSize(&edited.screenshots));
 }
 
 static void rejects_invalid_visible_dimensions_and_retains_both_while_hidden(void)
 {
-	gamelaunch_settings original, edited = { .screenshot_width = 200, .screenshot_height = 250 };
+	struct NativeSettings original, edited = { .screenshots.width = 200, .screenshots.height = 250 };
 	loadNativeSettings(&original);
 	struct NativeSettingsDraft draft = { .screenshotSize = SCREENSHOT_CUSTOM, .width = -1, .height = 64,
 		.showScreenshots = TRUE };
 	TEST_ASSERT_FALSE(applyNativeSettingsDraft(&original, &draft, &edited));
-	TEST_ASSERT_EQUAL_INT(200, edited.screenshot_width);
-	TEST_ASSERT_EQUAL_INT(250, edited.screenshot_height);
+	TEST_ASSERT_EQUAL_INT(200, edited.screenshots.width);
+	TEST_ASSERT_EQUAL_INT(250, edited.screenshots.height);
 	draft.showScreenshots = FALSE;
 	TEST_ASSERT_TRUE(applyNativeSettingsDraft(&original, &draft, &edited));
-	TEST_ASSERT_TRUE(edited.hide_screenshots);
-	TEST_ASSERT_EQUAL_INT(160, edited.screenshot_width);
-	TEST_ASSERT_EQUAL_INT(128, edited.screenshot_height);
+	TEST_ASSERT_TRUE(edited.screenshots.hidden);
+	TEST_ASSERT_EQUAL_INT(160, edited.screenshots.width);
+	TEST_ASSERT_EQUAL_INT(128, edited.screenshots.height);
 }
 
 static void enables_controls_from_the_draft_and_preserves_unedited_fields(void)
 {
-	gamelaunch_settings original, edited;
+	struct NativeSettings original, edited;
 	loadNativeSettings(&original);
 	struct NativeSettingsDraft draft = { .screenshotSize = SCREENSHOT_CUSTOM, .width = 80, .height = 64,
 		.showScreenshots = TRUE };
@@ -297,7 +297,7 @@ static void enables_controls_from_the_draft_and_preserves_unedited_fields(void)
 
 	TEST_ASSERT_TRUE(applyNativeSettingsDraft(&original, &draft, &edited));
 	TEST_ASSERT_EQUAL_INT(7, nativeScanSetup(&edited));
-	TEST_ASSERT_EQUAL_INT(original.lastScanSetup, edited.lastScanSetup);
+	TEST_ASSERT_EQUAL_INT(original.scan.lastTitleMode, edited.scan.lastTitleMode);
 }
 
 int main(void)

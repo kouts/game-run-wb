@@ -38,19 +38,19 @@ static void repositoryMessage(struct Window *window, const char *message)
 static void repositoryFault(struct Window *window, LONG error)
 {
 	char message[160];
-	if (Fault(error, DEFAULT_REPOS_FILE, message, sizeof(message)))
+	if (Fault(error, REPOSITORY_PREFS_PATH, message, sizeof(message)))
 		repositoryMessage(window, message);
 	else
 		repositoryMessage(window, gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_OPERATION));
 }
 
-static LONG buildRepositoryRows(struct List *rows, const repos_list *list)
+static LONG buildRepositoryRows(struct List *rows, const struct RepositoryDirectory *list)
 {
 	LONG count = 0;
-	for (const repos_list *entry = list; entry; entry = entry->next)
+	for (const struct RepositoryDirectory *entry = list; entry; entry = entry->next)
 	{
 		struct Node *row = AllocListBrowserNode(1, LBNA_UserData, entry,
-			LBNA_Column, 0, LBNCA_CopyText, TRUE, LBNCA_Text, entry->repo, TAG_DONE);
+			LBNA_Column, 0, LBNCA_CopyText, TRUE, LBNCA_Text, entry->path, TAG_DONE);
 		if (!row)
 			return -1;
 		AddTail(rows, row);
@@ -73,7 +73,7 @@ static void updateRepositoryRemove(struct Window *window, Object *browser, Objec
 }
 
 static BOOL refreshRepositoryRows(struct Window *window, Object *browser, Object *remove,
-	struct List *rows, const repos_list *list, BOOL appended)
+	struct List *rows, const struct RepositoryDirectory *list, BOOL appended)
 {
 	SetGadgetAttrs((struct Gadget *)browser, window, NULL, LISTBROWSER_Labels, ~0UL, TAG_DONE);
 	FreeListBrowserList(rows);
@@ -94,19 +94,19 @@ static BOOL removeSelectedRepository(Object *browser, struct RepositoryDraft *dr
 		return FALSE;
 	ULONG selected = 0;
 	GetListBrowserNodeAttrs(row, LBNA_UserData, &selected, TAG_DONE);
-	return removeRepositoryDraftEntry(draft, (const repos_list *)selected);
+	return removeRepositoryDraftEntry(draft, (const struct RepositoryDirectory *)selected);
 }
 
-static const repos_list *addRepositoryPath(struct Window *window, struct RepositoryDraft *draft,
+static const struct RepositoryDirectory *addRepositoryPath(struct Window *window, struct RepositoryDraft *draft,
 	const char *path)
 {
-	const repos_list *added = addRepositoryDraftEntry(draft, path);
+	const struct RepositoryDirectory *added = addRepositoryDraftEntry(draft, path);
 	if (!added)
 		repositoryFault(window, IoErr());
 	return added;
 }
 
-static const repos_list *chooseRepository(struct Window *window, struct RepositoryDraft *draft,
+static const struct RepositoryDirectory *chooseRepository(struct Window *window, struct RepositoryDraft *draft,
 	const char *lastDrawer)
 {
 	struct FileRequester *requester = AllocAslRequest(ASL_FileRequest, NULL);
@@ -116,7 +116,7 @@ static const repos_list *chooseRepository(struct Window *window, struct Reposito
 		return NULL;
 	}
 	const char *initial = *lastDrawer && repositoryDrawerAvailable(lastDrawer) ? lastDrawer : "";
-	const repos_list *added = NULL;
+	const struct RepositoryDirectory *added = NULL;
 	if (AslRequestTags(requester,
 		ASLFR_Window, window, ASLFR_SleepWindow, TRUE,
 		ASLFR_TitleText, gameLaunchMessage(GLMSG_SCAN_DRAWERS_PICKER_TITLE),
@@ -157,7 +157,7 @@ static struct Hook pathEditHook = {
 	.h_SubEntry = (HOOKFUNC)pathEditKey
 };
 
-static const repos_list *runRepositoryPathDialog(Object *dialog, struct Window *window,
+static const struct RepositoryDirectory *runRepositoryPathDialog(Object *dialog, struct Window *window,
 	Object *layout, Object *field, struct RepositoryDraft *draft)
 {
 	ActivateLayoutGadget((struct Gadget *)layout, window, NULL, (ULONG)field);
@@ -183,7 +183,7 @@ static const repos_list *runRepositoryPathDialog(Object *dialog, struct Window *
 
 			ULONG value = 0;
 			GetAttr(STRINGA_TextVal, field, &value);
-			const repos_list *added = addRepositoryPath(window, draft, value ? (const char *)value : "");
+			const struct RepositoryDirectory *added = addRepositoryPath(window, draft, value ? (const char *)value : "");
 			if (added)
 				return added;
 			ActivateWindow(window);
@@ -193,7 +193,7 @@ static const repos_list *runRepositoryPathDialog(Object *dialog, struct Window *
 	return NULL;
 }
 
-static const repos_list *promptRepositoryPath(struct Window *parent, struct RepositoryDraft *draft)
+static const struct RepositoryDirectory *promptRepositoryPath(struct Window *parent, struct RepositoryDraft *draft)
 {
 	Object *layout = NULL, *field = NULL;
 	struct {
@@ -227,7 +227,7 @@ static const repos_list *promptRepositoryPath(struct Window *parent, struct Repo
 	InitRequester(&blocker);
 	BOOL blocked = Request(&blocker, parent);
 	struct Window *window = dialog ? RA_OpenWindow(dialog) : NULL;
-	const repos_list *added = NULL;
+	const struct RepositoryDirectory *added = NULL;
 	if (window)
 		added = runRepositoryPathDialog(dialog, window, layout, field, draft);
 	else
@@ -241,7 +241,7 @@ static const repos_list *promptRepositoryPath(struct Window *parent, struct Repo
 }
 
 static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *browser, Object *remove,
-	struct List *rows, struct RepositoryDraft *draft, repos_list **active)
+	struct List *rows, struct RepositoryDraft *draft, struct RepositoryDirectory **active)
 {
 	char lastDrawer[MAX_PATH_SIZE] = "";
 	ULONG signal = 0;
@@ -259,7 +259,7 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 			if (eventClass != WMHI_GADGETUP)
 				continue;
 
-			const repos_list *added = NULL;
+			const struct RepositoryDirectory *added = NULL;
 			BOOL removed = FALSE;
 			switch (event & WMHI_GADGETMASK)
 			{
@@ -283,8 +283,8 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 					removed = removeSelectedRepository(browser, draft);
 					break;
 			}
-			if (added && repositoryDrawerAvailable(added->repo))
-				strcpy(lastDrawer, added->repo);
+			if (added && repositoryDrawerAvailable(added->path))
+				strcpy(lastDrawer, added->path);
 			if ((added || removed) && !refreshRepositoryRows(window, browser, remove, rows,
 				draft->first, added != NULL))
 			{
@@ -296,7 +296,7 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 	return FALSE;
 }
 
-BOOL editNativeRepositories(struct Window *parent, repos_list **list)
+BOOL editNativeRepositories(struct Window *parent, struct RepositoryDirectory **list)
 {
 	struct RepositoryDraft draft = {0};
 	if (!openRepositoryDraft(&draft))

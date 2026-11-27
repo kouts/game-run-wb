@@ -6,7 +6,6 @@
 #include <proto/dos.h>
 
 #include "fileReplacement.h"
-#include "GameLaunchExtern.h"
 #include "savedListFile.h"
 #include "libraryCodec.h"
 

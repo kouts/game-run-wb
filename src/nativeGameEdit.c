@@ -26,7 +26,6 @@
 
 #include "nativeLocale.h"
 
-#include "GameLaunchExtern.h"
 #include "gameMetadata.h"
 #include "nativeGameEdit.h"
 #include "repository.h"
@@ -57,7 +56,11 @@ struct PathBuffers
 };
 
 static const char *const linkNames[] = { "Lemon Amiga", "Hall of Light", "Pou\xebt" };
-static const char *const linkFormats[] = { DEFAULT_LEMONAMIGA_URL, DEFAULT_HOL_URL, DEFAULT_POUET_URL };
+static const char *const linkFormats[] = {
+	"https://www.lemonamiga.com/games/details.php?id=%s",
+	"https://amiga.abime.net/games/view/game/id/%s",
+	"https://www.pouet.net/prod.php?which=%s"
+};
 
 /* URL_OpenA is OpenURL's first public entry, with URL in A0 and tags in A1. */
 #ifdef __VBCC__
@@ -330,7 +333,7 @@ static BOOL pickGameFile(struct Window *window, Object *field)
 	BOOL chosen = AslRequestTags(request,
 		ASLFR_Window, window,
 		ASLFR_TitleText, gameLaunchMessage(GLMSG_GAME_FILE_PICKER_TITLE),
-		ASLFR_InitialDrawer, drawer[0] ? drawer : PROGDIR,
+		ASLFR_InitialDrawer, drawer[0] ? drawer : "PROGDIR:",
 		ASLFR_InitialFile, filename,
 		ASLFR_SleepWindow, TRUE,
 		TAG_DONE);
@@ -398,8 +401,17 @@ struct TooltypeEditor
 
 static BOOL originalIconData(const char *tooltype)
 {
-	/* Expose the editable tooltypes and preserve legacy NewIcon picture data. */
-	return !strncmp(tooltype, "*** DON'T EDIT", 14) || !strncmp(tooltype, "IM", 2);
+	static const char marker[] = "*** DON'T EDIT";
+
+	switch (tooltype[0])
+	{
+		case 'I':
+			return tooltype[1] == 'M';
+		case '*':
+			return strncmp(tooltype, marker, sizeof(marker) - 1) == 0;
+		default:
+			return FALSE;
+	}
 }
 
 static char *editableTooltypes(const struct DiskObject *icon)

@@ -11,7 +11,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "GameLaunchExtern.h"
 #include "libraryCodec.h"
 #include "slavesList.h"
 

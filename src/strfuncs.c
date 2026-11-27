@@ -22,84 +22,45 @@
 
 #include <string.h>
 
-#include <exec/types.h>
-
 #include "strfuncs.h"
 
-BOOL isStringEmpty(const char *string)
+BOOL hasOnlyDecimalDigits(const char *string)
 {
-	if (string == NULL)
-		return TRUE;
-
-	return string[0] == '\0';
-}
-
-BOOL isNumeric(const char *string)
-{
-	while(*string)
+	unsigned char byte;
+	while ((byte = (unsigned char)*string++) != '\0')
 	{
-		if(*string < '0' || *string > '9')
+		if (byte < '0' || byte > '9')
 			return FALSE;
-		++string;
 	}
 	return TRUE;
 }
 
-// strlcpy implementation
-int strlcpy(char *dst, const char *src, int dstsize)
+int strlcpy(char *dst, const char *src, int capacity)
 {
-	const char *s = src;
-	int n = dstsize;
-
-	// Copy as many bytes as will fit
-	if (n != 0) {
-		while (--n != 0) {
-			if ((*dst++ = *src++) == '\0') {
-				break;
-			}
+	const char *start = src;
+	if (capacity > 0)
+	{
+		while (--capacity > 0)
+		{
+			char byte = *src++;
+			*dst++ = byte;
+			if (byte == '\0')
+				return (int)(src - start - 1);
 		}
+		*dst = '\0';
 	}
 
-	// Not enough room in dst; add NUL
-	if (n == 0) {
-		if (dstsize != 0) {
-			*dst = '\0'; // NULL-terminate
-		}
-		while (*src++){}  // Traverse remaining source characters
-	}
-
-	return src - s - 1; // Return strlen(src)
+	return (int)((src - start) + strlen(src));
 }
 
-// strlcat implementation
-int strlcat(char *dst, const char *src, int dstsize)
+int strlcat(char *dst, const char *src, int capacity)
 {
-	const char *s = src;
-	char *d = dst;
-	int n = dstsize;
-	int dlen;
-
-	// Find the end of dst and adjust bytes left but don't go past end
-	while (n-- != 0 && *d != '\0') {
-		d++;
+	char *end = dst;
+	for (int remaining = capacity; remaining > 0; --remaining, ++end)
+	{
+		if (*end == '\0')
+			return (int)(end - dst) + strlcpy(end, src, remaining);
 	}
 
-	dlen = d - dst;
-	n = dstsize - dlen;
-
-	if (n == 0) {
-		return dlen + strlen(src);
-	}
-
-	while (*src != '\0') {
-		if (n != 1) {
-			*d++ = *src;
-			n--;
-		}
-		src++;
-	}
-
-	*d = '\0'; // Null-terminate
-
-	return dlen + (src - s); // Total length of string tried to create
+	return capacity + (int)strlen(src);
 }

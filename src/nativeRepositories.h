@@ -5,6 +5,6 @@
 
 struct Window;
 
-BOOL editNativeRepositories(struct Window *parent, repos_list **list);
+BOOL editNativeRepositories(struct Window *parent, struct RepositoryDirectory **list);
 
 #endif

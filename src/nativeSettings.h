@@ -3,27 +3,31 @@
 
 #include <exec/types.h>
 
-typedef struct settings
+struct NativeScanPreferences
 {
-	int filter_use_enter;
-	int save_stats_on_exit;
-	int no_smart_spaces;
-	int titles_from_dirs;
-	int hide_screenshots;
-	int screenshot_width;
-	int screenshot_height;
-	int hide_side_panel;
-	int start_with_favorites;
-	int useMetadataTitle;
-	int lastScanSetup;  // It keeps info of the settings on the last scan
-							// that influence the item data
-							// It is a bitfield with the following structure
-							//  ------------ no_smart_spaces
-							//  |  --------- titles_from_dirs
-							//  |  |  ------ useMetadataTitle
-							//  |  |  |
-							//  0  0  0
-} gamelaunch_settings;
+	int metadataTitles;
+	int drawerTitles;
+	int literalSpacing;
+	/* Title options recorded after the last successful scan. */
+	int lastTitleMode;
+};
+
+struct NativeScreenshotPreferences
+{
+	int width;
+	int height;
+	int hidden;
+};
+
+struct NativeSettings
+{
+	struct NativeScanPreferences scan;
+	struct NativeScreenshotPreferences screenshots;
+	int searchOnEnter;
+	int startWithFavourites;
+	int saveStatsOnExit;
+	int hideDetailsAtStartup;
+};
 
 enum NativeScreenshotSize { SCREENSHOT_SMALL, SCREENSHOT_LARGE, SCREENSHOT_CUSTOM };
 
@@ -41,19 +45,19 @@ struct NativeSettingsControls
 	BOOL presetEnabled, dimensionsEnabled, smartSpacesEnabled;
 };
 
-enum NativeScreenshotSize nativeScreenshotSize(const gamelaunch_settings *settings);
-struct NativeSettingsDraft nativeSettingsDraft(const gamelaunch_settings *settings);
+enum NativeScreenshotSize nativeScreenshotSize(const struct NativeScreenshotPreferences *screenshots);
+struct NativeSettingsDraft nativeSettingsDraft(const struct NativeSettings *settings);
 struct NativeSettingsControls nativeSettingsControls(const struct NativeSettingsDraft *draft);
-BOOL applyNativeSettingsDraft(const gamelaunch_settings *current, const struct NativeSettingsDraft *draft,
-	gamelaunch_settings *edited);
+BOOL applyNativeSettingsDraft(const struct NativeSettings *current, const struct NativeSettingsDraft *draft,
+	struct NativeSettings *edited);
 
 struct Window;
 
 /* Reads ENVARC:gamelaunch.prefs, then PROGDIR:gamelaunch.prefs, checking the
    previous copy at each location when the primary file cannot be opened. */
-void loadNativeSettings(gamelaunch_settings *settings);
-BOOL saveNativeSettings(const gamelaunch_settings *settings);
-BOOL editNativeSettings(struct Window *parent, gamelaunch_settings *settings);
-int nativeScanSetup(const gamelaunch_settings *settings);
+void loadNativeSettings(struct NativeSettings *settings);
+BOOL saveNativeSettings(const struct NativeSettings *settings);
+BOOL editNativeSettings(struct Window *parent, struct NativeSettings *settings);
+int nativeScanSetup(const struct NativeSettings *settings);
 
 #endif

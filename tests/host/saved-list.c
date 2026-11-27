@@ -5,7 +5,6 @@
 #include <string.h>
 
 #include <exec/types.h>
-#include "GameLaunchExtern.h"
 #include "libraryCodec.h"
 #include "slavesList.h"
 #include "strfuncs.h"

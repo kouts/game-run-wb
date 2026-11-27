@@ -128,6 +128,7 @@ def instrument_repository(path):
     child_lock = '\t\t\t\tBPTR child = lockScanChild(lock, entryName, names->path);'
     if child_lock not in source:
         child_lock = '\t\t\t\tBPTR child = Lock(names->path, SHARED_LOCK);'
+    drawer_titles = 'settings->drawerTitles' if 'settings->drawerTitles' in source else 'settings->titles_from_dirs'
     for before, after in (
         ('#include "strfuncs.h"', '#include "strfuncs.h"\n#include "scan-phases-dos.h"'),
         ('BPTR metadataLock = Lock(names->path, SHARED_LOCK);',
@@ -136,8 +137,9 @@ def instrument_repository(path):
          '\n\tscanPhaseRecord(SCAN_PATH, started);'),
         (child_lock, '\t\t\t\tULONG childStarted = scanPhaseStamp();\n' + child_lock +
          '\n\t\t\t\tscanPhaseRecord(SCAN_CHILD_LOCK, childStarted);'),
-        ('\tif (!settings->titles_from_dirs && readSlaveTitle(game->path, game->title))\n\t\treturn;',
-         '\tif (!settings->titles_from_dirs)\n\t{\n\t\tULONG started = scanPhaseStamp();\n'
+        (f'\tif (!{drawer_titles} && readSlaveTitle(game->path, game->title))\n\t\treturn;',
+         f'\tif (!{drawer_titles})\n'
+         '\t{\n\t\tULONG started = scanPhaseStamp();\n'
          '\t\tBOOL hasTitle = readSlaveTitle(game->path, game->title);\n'
          '\t\tscanPhaseRecord(SCAN_HEADER, started);\n\t\tif (hasTitle)\n\t\t\treturn;\n\t}'),
         ('\t\t\t\t\treadGameScanMetadata(names->path, metadata);',

@@ -55,6 +55,54 @@ static BOOL expectTestIcon(const char *path, const char *value)
 	return matched;
 }
 
+static BOOL isNewIconsEntry(const char *entry)
+{
+	return !strncmp(entry, "*** DON'T EDIT", 14) || !strncmp(entry, "IM", 2);
+}
+
+static STRPTR *nextNewIconsEntry(STRPTR *entries)
+{
+	while (*entries && !isNewIconsEntry(*entries))
+		entries++;
+	return entries;
+}
+
+static BOOL expectSqrxzIcon(void)
+{
+	struct DiskObject *original = GetDiskObject("GameLaunchTest:Sqrxz-after-cancel");
+	struct DiskObject *saved = GetDiskObject("GameLaunchTest:Sqrxz/Sqrxz");
+	BOOL matched = original && saved && original->do_ToolTypes && saved->do_ToolTypes;
+	unsigned count = 0;
+	if (matched)
+	{
+		STRPTR *before = nextNewIconsEntry(original->do_ToolTypes);
+		STRPTR *after = nextNewIconsEntry(saved->do_ToolTypes);
+		BOOL firstImage = FALSE, secondImage = FALSE;
+		while (*before && *after && !strcmp(*before, *after))
+		{
+			firstImage |= !strncmp(*before, "IM1=", 4);
+			secondImage |= !strncmp(*before, "IM2=", 4);
+			before = nextNewIconsEntry(before + 1);
+			after = nextNewIconsEntry(after + 1);
+			count++;
+		}
+		matched = firstImage && secondImage && !*before && !*after;
+		char *changed = FindToolType(saved->do_ToolTypes, "CUSTOM1");
+		char *slave = FindToolType(saved->do_ToolTypes, "SLAVE");
+		matched = matched && changed && !strcmp(changed, "7") && slave &&
+			!strcmp(slave, "Sqrxz.Slave") && FindToolType(saved->do_ToolTypes, "PRELOAD");
+	}
+	if (original)
+		FreeDiskObject(original);
+	if (saved)
+		FreeDiskObject(saved);
+	if (matched)
+		printf("PASS: %u ordered NewIcons tooltypes and the ordinary edit survived Save\n", count);
+	else
+		puts("FAIL: native icon readback changed the NewIcons payload or ordinary tooltypes");
+	return matched;
+}
+
 int main(int argc, char **argv)
 {
 	IconBase = OpenLibrary("icon.library", 37);
@@ -69,6 +117,8 @@ int main(int argc, char **argv)
 		if (success)
 			puts("PASS: only the selected icon changed and its image tooltypes survived");
 	}
+	else if (!strcmp(argv[1], "VERIFY-SQRXZ"))
+		success = expectSqrxzIcon();
 	CloseLibrary(IconBase);
 	return success ? 0 : 10;
 }

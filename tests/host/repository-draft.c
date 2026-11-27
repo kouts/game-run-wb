@@ -26,10 +26,12 @@ int fprintf(FILE *, const char *, ...);
 int fflush(FILE *);
 void *malloc(size_t);
 
-static const char current[] = DEFAULT_REPOS_FILE;
-static const char previous[] = DEFAULT_REPOS_FILE ".previous";
-static const char staged[] = DEFAULT_REPOS_FILE ".next";
-static const char writeLock[] = DEFAULT_REPOS_FILE ".lock";
+#define REPOSITORY_FIXTURE_PATH "PROGDIR:repos.prefs"
+
+static const char current[] = REPOSITORY_FIXTURE_PATH;
+static const char previous[] = REPOSITORY_FIXTURE_PATH ".previous";
+static const char staged[] = REPOSITORY_FIXTURE_PATH ".next";
+static const char writeLock[] = REPOSITORY_FIXTURE_PATH ".lock";
 
 enum SaveFault { SAVE_OK, STAGE_OPEN, STAGE_WRITE, STAGE_FLUSH, PROMOTION, ROLLBACK };
 static enum SaveFault saveFault;
@@ -40,7 +42,7 @@ static struct Process process = { .pr_WindowPtr = &process };
 static const struct {
 	const char *path, *name;
 } drawers[] = {
-	{ PROGDIR, "Install:Tools/GameLaunch" },
+	{ "PROGDIR:", "Install:Tools/GameLaunch" },
 	{ "", "Work:Current" },
 	{ "Games", "Work:Current/Games" },
 	{ ":Games", "Work:Games" },
@@ -252,13 +254,6 @@ void *repositoryTestMalloc(size_t size)
 	return malloc(size);
 }
 
-int strlcat(char *dst, const char *src, int size)
-{
-	size_t length = strlen(dst);
-	assert(length < (size_t)size);
-	return length + strlcpy(dst + length, src, size - length);
-}
-
 static void writeBytes(const char *path, const char *bytes, size_t size)
 {
 	FILE *file = fopen(path, "wb");
@@ -289,9 +284,9 @@ static void assertMissing(const char *path)
 	assert(access(path, F_OK) == -1 && errno == ENOENT);
 }
 
-static const repos_list *draftAt(const struct RepositoryDraft *draft, size_t index)
+static const struct RepositoryDirectory *draftAt(const struct RepositoryDraft *draft, size_t index)
 {
-	const repos_list *entry = draft->first;
+	const struct RepositoryDirectory *entry = draft->first;
 	while (entry && index)
 	{
 		entry = entry->next;
@@ -304,17 +299,17 @@ static void assertDraft(const struct RepositoryDraft *draft, const char *const p
 {
 	for (size_t i = 0; i < count; i++)
 	{
-		const repos_list *entry = draftAt(draft, i);
-		assert(entry && !strcmp(entry->repo, paths[i]));
+		const struct RepositoryDirectory *entry = draftAt(draft, i);
+		assert(entry && !strcmp(entry->path, paths[i]));
 	}
 	assert(!draftAt(draft, count));
 }
 
-static void assertActive(const repos_list *list, const char *const display[], size_t count)
+static void assertActive(const struct RepositoryDirectory *list, const char *const display[], size_t count)
 {
 	while (count)
 	{
-		assert(list && !strcmp(list->repo, display[--count]));
+		assert(list && !strcmp(list->path, display[--count]));
 		list = list->next;
 	}
 	assert(!list);
@@ -335,17 +330,17 @@ static void checkOrderAndPaths(void)
 		"Work:Current/Unlisted", "Work:Games", "Install:Tools/Games", "PROGDIR:/Missing",
 		"GamesAssign:AsTyped", "progdir:Kept", "Gone:New",
 	};
-	repos_list *active = NULL;
+	struct RepositoryDirectory *active = NULL;
 	struct RepositoryDraft draft = {0};
 	writeFile(current, fixture);
 	assert(loadNativeRepositories(&active));
-	repos_list *oldActive = active;
+	struct RepositoryDirectory *oldActive = active;
 	assertActive(active, original, sizeof(original) / sizeof(*original));
 	assert(openRepositoryDraft(&draft));
 	assertDraft(&draft, original, sizeof(original) / sizeof(*original));
-	const repos_list *firstDuplicate = draftAt(&draft, 0);
-	const repos_list *lastDuplicate = draftAt(&draft, 6);
-	assert(firstDuplicate != lastDuplicate && !strcmp(firstDuplicate->repo, lastDuplicate->repo));
+	const struct RepositoryDirectory *firstDuplicate = draftAt(&draft, 0);
+	const struct RepositoryDirectory *lastDuplicate = draftAt(&draft, 6);
+	assert(firstDuplicate != lastDuplicate && !strcmp(firstDuplicate->path, lastDuplicate->path));
 	assert(!removeRepositoryDraftEntry(&draft, oldActive));
 	assert(removeRepositoryDraftEntry(&draft, firstDuplicate));
 	assert(draftAt(&draft, 5) == lastDuplicate);
@@ -368,7 +363,7 @@ static void checkOrderAndPaths(void)
 	assertDraft(&draft, edited, sizeof(edited) / sizeof(*edited));
 	assert(active == oldActive);
 	assertFile(current, fixture);
-	const repos_list *lastAdded = draftAt(&draft, sizeof(edited) / sizeof(*edited) - 1);
+	const struct RepositoryDirectory *lastAdded = draftAt(&draft, sizeof(edited) / sizeof(*edited) - 1);
 	assert(saveRepositoryDraft(&draft, &active));
 	assert(active == lastAdded && !draftAt(&draft, 0));
 	assertActive(active, edited, sizeof(edited) / sizeof(*edited));
@@ -385,10 +380,10 @@ static void checkOrderAndPaths(void)
 static void checkLoadAndDiscard(void)
 {
 	struct RepositoryDraft draft = {0};
-	repos_list *active = NULL;
+	struct RepositoryDirectory *active = NULL;
 	writeFile(current, "Gone:Active\n");
 	assert(loadNativeRepositories(&active));
-	repos_list *oldActive = active;
+	struct RepositoryDirectory *oldActive = active;
 	static const char external[] = "Shelf:Ready\r\nGone:Other";
 	writeFile(current, external);
 	allocationsBeforeFailure = 1;
@@ -397,11 +392,11 @@ static void checkLoadAndDiscard(void)
 	assertFile(current, external);
 	allocationsBeforeFailure = -1;
 	assert(openRepositoryDraft(&draft));
-	assert(!strcmp(draftAt(&draft, 0)->repo, "Shelf:Ready"));
+	assert(!strcmp(draftAt(&draft, 0)->path, "Shelf:Ready"));
 	assert(addRepositoryDraftEntry(&draft, "Gone:Discard"));
 	assert(removeRepositoryDraftEntry(&draft, draftAt(&draft, 0)));
 	discardRepositoryDraft(&draft);
-	assert(!draftAt(&draft, 0) && active == oldActive && !strcmp(active->repo, "Gone:Active"));
+	assert(!draftAt(&draft, 0) && active == oldActive && !strcmp(active->path, "Gone:Active"));
 	assertFile(current, external);
 
 	assert(openRepositoryDraft(&draft) && saveRepositoryDraft(&draft, &active));
@@ -415,7 +410,7 @@ static void checkLoadAndDiscard(void)
 	line[MAX_PATH_SIZE] = '\n';
 	writeBytes(current, line, MAX_PATH_SIZE + 1);
 	assert(openRepositoryDraft(&draft));
-	assert(strlen(draftAt(&draft, 0)->repo) == MAX_PATH_SIZE - 1);
+	assert(strlen(draftAt(&draft, 0)->path) == MAX_PATH_SIZE - 1);
 	line[MAX_PATH_SIZE - 1] = '\0';
 	assert(addRepositoryDraftEntry(&draft, line));
 	assert(removeRepositoryDraftEntry(&draft, draftAt(&draft, 1)));
@@ -454,12 +449,12 @@ static void checkSaveFailures(void)
 	for (enum SaveFault fault = SAVE_OK; fault <= ROLLBACK; fault++)
 	{
 		struct RepositoryDraft draft = {0};
-		repos_list *active = NULL;
+		struct RepositoryDirectory *active = NULL;
 		writeFile(current, "Shelf:Ready\nGone:Old\n");
 		assert(loadNativeRepositories(&active) && openRepositoryDraft(&draft));
 		assert(addRepositoryDraftEntry(&draft, "Gone:New"));
-		repos_list *oldActive = active;
-		const repos_list *first = draftAt(&draft, 0), *last = draftAt(&draft, 2);
+		struct RepositoryDirectory *oldActive = active;
+		const struct RepositoryDirectory *first = draftAt(&draft, 0), *last = draftAt(&draft, 2);
 		if (fault == SAVE_OK)
 		{
 			writeFile(writeLock, "other writer");
@@ -480,7 +475,7 @@ static void checkSaveFailures(void)
 		{
 			assertMissing(current);
 			assertFile(previous, "Shelf:Ready\nGone:Old\n");
-			repos_list *restarted = NULL;
+			struct RepositoryDirectory *restarted = NULL;
 			assert(loadNativeRepositories(&restarted));
 			assertActive(restarted, (const char *const[]){"Shelf:Ready", "Gone:Old"}, 2);
 			freeNativeRepositories(restarted);
@@ -508,7 +503,7 @@ static void checkInterruptedSaves(void)
 	for (int state = STAGING; state <= PROMOTED; state++)
 	{
 		struct RepositoryDraft draft = {0};
-		repos_list *active = NULL;
+		struct RepositoryDirectory *active = NULL;
 		static const char old[] = "Shelf:Ready\nGone:Old\n";
 		static const char saved[] = "Shelf:Ready\nGone:Saved\n";
 		if (state == STAGING)

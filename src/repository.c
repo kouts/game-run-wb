@@ -9,6 +9,7 @@
 
 #include "gameMetadata.h"
 #include "repository.h"
+#include "repositoryDraft.h"
 #include "slavesList.h"
 #include "strfuncs.h"
 
@@ -243,15 +244,15 @@ static BOOL readSlaveTitle(const char *path, char *title)
 	return success;
 }
 
-static void makeTitle(slavesList *game, char *drawerName, const gamelaunch_settings *settings)
+static void makeTitle(slavesList *game, char *drawerName, const struct NativeScanPreferences *settings)
 {
-	if (!settings->titles_from_dirs && readSlaveTitle(game->path, game->title))
+	if (!settings->drawerTitles && readSlaveTitle(game->path, game->title))
 		return;
 
-	if (settings->no_smart_spaces || !drawerName[0])
+	if (settings->literalSpacing || !drawerName[0])
 		strlcpy(game->title, drawerName[0] ? drawerName : FilePart(game->path), sizeof(game->title));
 	else
-		add_spaces_to_string(drawerName, game->title, sizeof(game->title));
+		formatDirectoryTitle(drawerName, game->title, sizeof(game->title));
 	game->title[sizeof(game->title) - 1] = '\0';
 }
 
@@ -262,7 +263,7 @@ static BOOL makePath(char *result, const char *drawer, const char *name)
 }
 
 static void retitleRegisteredGame(struct ScanIndex *index, slavesList *game, const slavesList *metadata,
-	char *drawerName, const gamelaunch_settings *settings)
+	char *drawerName, const struct NativeScanPreferences *settings)
 {
 	struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
 	struct ScanEntry **oldLink = findScanTitleLink(titles, game);
@@ -289,13 +290,13 @@ static void appendRegisteredGame(struct ScanIndex *index, slavesList *game, uint
 }
 
 static LONG registerGame(struct ScanIndex *index, char *path, char *drawerName, const slavesList *metadata,
-	const gamelaunch_settings *settings, BOOL refreshTitles)
+	const struct NativeScanPreferences *settings, BOOL refreshTitles)
 {
 	uint32_t pathHash = scanKeyHash(path);
 	slavesList *game = findScanGame(index, path, pathHash);
 	if (game)
 	{
-		if (isSlaveFile(path) && (metadata || (!settings->useMetadataTitle && refreshTitles)))
+		if (isSlaveFile(path) && (metadata || (!settings->metadataTitles && refreshTitles)))
 			retitleRegisteredGame(index, game, metadata, drawerName, settings);
 		return 0;
 	}
@@ -365,7 +366,7 @@ static BPTR lockScanChild(BPTR parent, const char *name, const char *path)
 }
 
 static LONG scanDrawer(struct ScanIndex *index, struct ScanPrefix *scratch, BPTR lock, const char *childPath,
-	const gamelaunch_settings *settings, BOOL refreshTitles, const struct RepositoryScanProgress *progress)
+	const struct NativeScanPreferences *settings, BOOL refreshTitles, const struct RepositoryScanProgress *progress)
 {
 	struct FileInfoBlock *info = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
 	if (!info)
@@ -414,7 +415,7 @@ static LONG scanDrawer(struct ScanIndex *index, struct ScanPrefix *scratch, BPTR
 	if (!error)
 	{
 		strlcpy(names->drawerName, info->fib_FileName, sizeof(names->drawerName));
-		BOOL probeMetadata = settings->useMetadataTitle &&
+		BOOL probeMetadata = settings->metadataTitles &&
 			makePath(names->path, names->drawer, GAME_METADATA_FILE);
 		if (probeMetadata && scratch && !scratch->inUse)
 		{
@@ -547,14 +548,14 @@ static LONG repositoryDiskType(BPTR lock)
 	return Info(lock, info) ? info->id_DiskType : 0;
 }
 
-static LONG scanRepository(struct ScanIndex *index, const char *path, const gamelaunch_settings *settings,
+static LONG scanRepository(struct ScanIndex *index, const char *path, const struct NativeScanPreferences *settings,
 	BOOL refreshTitles, const struct RepositoryScanProgress *progress)
 {
 	BPTR lock = Lock(path, SHARED_LOCK);
 	if (!lock)
 		return IoErr();
 
-	LONG diskType = settings->useMetadataTitle ? repositoryDiskType(lock) : 0;
+	LONG diskType = settings->metadataTitles ? repositoryDiskType(lock) : 0;
 	struct ScanPrefix scratch;
 	scratch.inUse = FALSE;
 	struct ScanPrefix *prefix = (diskType == ID_INTER_FFS_DISK || diskType == ID_LONG_FFS_DISK) ? &scratch : NULL;
@@ -563,19 +564,19 @@ static LONG scanRepository(struct ScanIndex *index, const char *path, const game
 	return error;
 }
 
-struct RepositoryScanResult scanRepositories(const repos_list *repositories, const char *drawer,
-	gamelaunch_settings *settings, const struct RepositoryScanProgress *progress)
+struct RepositoryScanResult scanRepositories(const struct RepositoryDirectory *repositories, const char *drawer,
+	struct NativeSettings *settings, const struct RepositoryScanProgress *progress)
 {
 	struct ScanIndex index = {0};
 	initScanIndex(&index);
 	int setup = nativeScanSetup(settings);
-	BOOL refreshTitles = settings->lastScanSetup != setup;
+	BOOL refreshTitles = settings->scan.lastTitleMode != setup;
 	LONG firstError = 0;
 	if (repositories)
 	{
-		for (const repos_list *repo = repositories; repo; repo = repo->next)
+		for (const struct RepositoryDirectory *repo = repositories; repo; repo = repo->next)
 		{
-			LONG error = scanRepository(&index, repo->repo, settings, refreshTitles, progress);
+			LONG error = scanRepository(&index, repo->path, &settings->scan, refreshTitles, progress);
 			if (error == ERROR_NO_FREE_STORE)
 			{
 				firstError = error;
@@ -586,11 +587,11 @@ struct RepositoryScanResult scanRepositories(const repos_list *repositories, con
 		}
 	}
 	else
-		firstError = scanRepository(&index, drawer, settings, refreshTitles, progress);
+		firstError = scanRepository(&index, drawer, &settings->scan, refreshTitles, progress);
 	freeScanIndex(&index);
 
 	if (!firstError)
-		settings->lastScanSetup = setup;
+		settings->scan.lastTitleMode = setup;
 	return (struct RepositoryScanResult) {
 		.error = firstError,
 		.save = firstError == ERROR_NO_FREE_STORE ? REPOSITORY_SAVE_SKIP : REPOSITORY_SAVE_REQUEST,

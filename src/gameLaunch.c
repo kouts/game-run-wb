@@ -96,7 +96,7 @@ static BOOL appendToolType(struct GameLaunch *launch, const char *toolType)
 		}
 	}
 
-	if (!isNumeric(value))
+	if (!hasOnlyDecimalDigits(value))
 		return appendQuoted(launch, value);
 	int valueSpace = sizeof(launch->command) - (end - launch->command);
 	return strlcpy(end, value, valueSpace) < valueSpace;

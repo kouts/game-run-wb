@@ -623,15 +623,8 @@ static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen)
 		waitForGameEditClose(screen, editInfoTitle) && pressMenuKey(io, 0x10);
 }
 
-static BOOL exerciseRealIcon(struct IOStdReq *io, struct Screen *screen)
+static BOOL checkRealIconEditor(BOOL edited)
 {
-	int controls[GE_COUNT][2];
-	if (!expectTitle(screen, "GameLaunch"))
-		return FALSE;
-	Delay(30);
-	if (!selectGameEditFirstRow(io, screen, "GameLaunch - Sqrxz") ||
-	    !openGameEditProbe(io, screen, 0x19, editPropertiesTitle, controls))
-		return FALSE;
 	FILE *file = fopen("GameLaunchTest:real-icon-tooltypes.txt", "r");
 	if (!file)
 		return FALSE;
@@ -641,16 +634,72 @@ static BOOL exerciseRealIcon(struct IOStdReq *io, struct Screen *screen)
 	fclose(file);
 	text[size] = '\0';
 	if (!complete || !strstr(text, "SLAVE=Sqrxz.Slave") || !strstr(text, "PRELOAD") ||
-	    strstr(text, "IM1=") || strstr(text, "IM2="))
+	    strstr(text, "IM1=") || strstr(text, "IM2=") || (!!strstr(text, "CUSTOM1=7") != edited))
 	{
 		puts("FAIL: the real Sqrxz icon did not expose only its editable tooltypes");
 		return FALSE;
 	}
-	puts("PASS: Properties loaded Sqrxz's editable tooltypes and excluded its NewIcons image data");
-	if (!clickGameEditControl(io, screen, controls, GE_CANCEL) ||
+	return TRUE;
+}
+
+static BOOL captureCancelledIcon(void)
+{
+	FILE *icon = fopen("GameLaunchTest:Sqrxz/Sqrxz.info", "rb");
+	if (!icon)
+		return FALSE;
+	FILE *copy = fopen("GameLaunchTest:Sqrxz-after-cancel.info", "wb");
+	BOOL success = copy != NULL;
+	if (copy)
+	{
+		unsigned char bytes[512];
+		size_t count;
+		while ((count = fread(bytes, 1, sizeof(bytes), icon)) != 0)
+		{
+			if (fwrite(bytes, 1, count, copy) != count)
+			{
+				success = FALSE;
+				break;
+			}
+		}
+		if (fclose(copy))
+			success = FALSE;
+	}
+	if (ferror(icon))
+		success = FALSE;
+	if (fclose(icon))
+		success = FALSE;
+	return success;
+}
+
+static BOOL exerciseRealIcon(struct IOStdReq *io, struct Screen *screen)
+{
+	int controls[GE_COUNT][2];
+	if (!expectTitle(screen, "GameLaunch"))
+		return FALSE;
+	Delay(30);
+	if (!selectGameEditFirstRow(io, screen, "GameLaunch - Sqrxz") ||
+	    !openGameEditProbe(io, screen, 0x19, editPropertiesTitle, controls) ||
+	    !checkRealIconEditor(FALSE) || !clickGameEditControl(io, screen, controls, GE_CANCEL) ||
+	    !waitForGameEditClose(screen, editPropertiesTitle) || !captureCancelledIcon())
+		return FALSE;
+	puts("PASS: Properties loaded Sqrxz's editable tooltypes and captured the icon after Cancel");
+	if (!openGameEditProbe(io, screen, 0x19, editPropertiesTitle, controls) ||
+	    !clickGameEditControl(io, screen, controls, GE_SECOND))
+		return FALSE;
+	/* Move to the beginning of the editable text before inserting a line. */
+	for (int i = 0; i < 32; i++)
+		if (!gameEditKey(io, 0x4f, 0))
+			return FALSE;
+	if (!typeGameEditText(io, "CUSTOM1=7") || !gameEditKey(io, 0x44, 0) ||
+	    !clickGameEditControl(io, screen, controls, GE_SAVE) ||
 	    !waitForGameEditClose(screen, editPropertiesTitle))
 		return FALSE;
-	Delay(10);
+	remove("GameLaunchTest:real-icon-tooltypes.txt");
+	if (!openGameEditProbe(io, screen, 0x19, editPropertiesTitle, controls) ||
+	    !checkRealIconEditor(TRUE) || !clickGameEditControl(io, screen, controls, GE_CANCEL) ||
+	    !waitForGameEditClose(screen, editPropertiesTitle))
+		return FALSE;
+	puts("PASS: reopening Properties showed the saved tooltype and hid the NewIcons payloads");
 	struct WindowState state;
 	return snapshot(screen, &state) && pressWindowMenuKey(io, screen, &state, KEY_QUIT) &&
 		waitForGameEditClose(screen, "GameLaunch - Sqrxz");

@@ -29,7 +29,7 @@ struct NativePreview
 
 /* Reserve space while constructing the details pane. Preview files load on selection. */
 void configureNativePreview(struct NativePreview *preview, const struct Screen *screen,
-	Object *placement, const gamelaunch_settings *settings);
+	Object *placement, const struct NativeScreenshotPreferences *settings);
 void updateNativePreview(struct NativePreview *preview, struct Window *window, const slavesList *game);
 /* Forget the area before its parent group is disposed. Keeps the cached fallback. */
 void detachNativePreview(struct NativePreview *preview);

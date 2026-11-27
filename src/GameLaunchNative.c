@@ -32,7 +32,6 @@
 
 #include "nativeLocale.h"
 
-#include "GameLaunchExtern.h"
 #include "gameLaunch.h"
 #include "gameLaunchShortcuts.h"
 #include "nativeGameEdit.h"
@@ -117,7 +116,7 @@ struct NativeWindow
 	Object *footer;
 	ULONG sidebarWidth, libraryHeight, chipsetWidth, toggleWidth, usefulWidth, switchGap;
 	ULONG choiceWidth, searchWidth, textWidthMin;
-	const gamelaunch_settings *settings;
+	const struct NativeScreenshotPreferences *screenshotPreferences;
 	struct ColumnInfo libraryColumns[2], genreColumns[2];
 	char title[WINDOW_TITLE_SIZE];
 	char statusText[MAX_SLAVE_TITLE_SIZE];
@@ -127,8 +126,8 @@ struct NativeWindow
 
 struct NativeSession
 {
-	gamelaunch_settings settings;
-	repos_list *repositories;
+	struct NativeSettings settings;
+	struct RepositoryDirectory *repositories;
 	struct SavedListSession savedList;
 };
 
@@ -205,7 +204,7 @@ static void showGuide(struct Window *window)
 	if (AmigaGuideBase)
 	{
 		struct NewAmigaGuide request = { 0 };
-		request.nag_Name = PROGDIR "GameLaunch.guide";
+		request.nag_Name = "PROGDIR:GameLaunch.guide";
 		request.nag_Screen = window->WScreen;
 		AMIGAGUIDECONTEXT guide = OpenAmigaGuideA(&request, NULL);
 		if (guide)
@@ -233,7 +232,7 @@ static void openGameFolder(struct Window *window, const slavesList *game)
 	const char *file = FilePart(game->path);
 	size_t length = file - game->path;
 	if (length == 0)
-		strcpy(drawer, PROGDIR);
+		strcpy(drawer, "PROGDIR:");
 	else
 	{
 		memcpy(drawer, game->path, length);
@@ -312,7 +311,7 @@ static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession
 		if (!AslRequestTags(requester,
 			ASLFR_Window, window,
 			ASLFR_TitleText, gameLaunchMessage(GLMSG_SCAN_PICKER_TITLE),
-			ASLFR_InitialDrawer, PROGDIR,
+			ASLFR_InitialDrawer, "PROGDIR:",
 			ASLFR_DrawersOnly, TRUE,
 			ASLFR_SleepWindow, TRUE,
 			TAG_DONE))
@@ -334,7 +333,7 @@ static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession
 		showScanError(window, ERROR_NO_FREE_STORE);
 		return FALSE;
 	}
-	const char *path = session->repositories ? session->repositories->repo : drawer;
+	const char *path = session->repositories ? session->repositories->path : drawer;
 	const char *name = FilePart(path);
 	showScanDrawer(ui, *name ? name : path);
 	struct ScanFeedback feedback = { ui, scanStatusTime() };
@@ -377,7 +376,7 @@ static BOOL launchGame(struct Window *window, slavesList *game, struct NativeSes
 {
 	struct LaunchFeedback feedback = { .window = window, .savedList = &session->savedList };
 	const struct GameLaunchHooks hooks = { saveLaunchStats, showLaunchBusy, &feedback };
-	struct GameLaunchResult result = launchNativeGame(game, session->settings.save_stats_on_exit, &hooks);
+	struct GameLaunchResult result = launchNativeGame(game, session->settings.saveStatsOnExit, &hooks);
 	if (result.status != GAME_LAUNCH_SUCCEEDED)
 		showError(window, gameLaunchMessage(result.status == GAME_LAUNCH_MISSING ?
 			GLMSG_GAME_FILE_ERROR_ACCESS : GLMSG_LAUNCH_ERROR_START));
@@ -916,7 +915,7 @@ static BOOL showDetails(struct NativeWindow *ui, struct Screen *screen, BOOL sho
 		if (!strip)
 			return FALSE;
 		ui->detailsStrip = strip;
-		configureNativePreview(&ui->preview, screen, ui->previewPlacement, ui->settings);
+		configureNativePreview(&ui->preview, screen, ui->previewPlacement, ui->screenshotPreferences);
 		SetGadgetAttrs((struct Gadget *)ui->details, ui->window, NULL,
 			LAYOUT_AddChild, strip, CHILD_WeightedHeight, 0, CHILD_CacheDomain, FALSE, TAG_DONE);
 		ui->detailsShown = TRUE;
@@ -1278,7 +1277,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				case CMD_OPEN_SETTINGS:
 					if (editNativeSettings(window, &session->settings))
 					{
-						list->state.searchOnEnter = session->settings.filter_use_enter != 0;
+						list->state.searchOnEnter = session->settings.searchOnEnter != 0;
 						showSearchHint(ui);
 						/* A page's child geometry is established before it joins the live layout. */
 						if (ui->detailsShown && !setDetailsVisible(ui, TRUE))
@@ -1435,9 +1434,9 @@ int main(void)
 
 	openNativeLocale();
 	loadNativeSettings(&session.settings);
-	ui.settings = &session.settings;
-	ui.list.state.searchOnEnter = session.settings.filter_use_enter != 0;
-	ui.list.groupIndex = session.settings.start_with_favorites ? GROUP_FAVOURITES : GROUP_SHOWALL;
+	ui.screenshotPreferences = &session.settings.screenshots;
+	ui.list.state.searchOnEnter = session.settings.searchOnEnter != 0;
+	ui.list.groupIndex = session.settings.startWithFavourites ? GROUP_FAVOURITES : GROUP_SHOWALL;
 
 	ui.libraryColumns[0].ci_Width = 100;
 	ui.libraryColumns[0].ci_Title = (STRPTR)gameLaunchMessage(GLMSG_LIBRARY_HEADING);
@@ -1482,7 +1481,7 @@ int main(void)
 		ui.layout = newRootLayout(&ui);
 	}
 	/* Reserve the details strip before WM_OPEN sizes the window and lays out the panes. */
-	if (ui.layout && chooseOpeningLayout(&ui, screen, !session.settings.hide_side_panel,
+	if (ui.layout && chooseOpeningLayout(&ui, screen, !session.settings.hideDetailsAtStartup,
 	    &innerWidth, &innerHeight))
 		ui.object = WindowObject,
 			WA_Title, appTitle,

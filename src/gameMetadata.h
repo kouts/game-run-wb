@@ -5,6 +5,8 @@
 
 #include "gameRecord.h"
 
+#define GAME_METADATA_FILE "gamelaunch.data"
+
 struct GameInfoMetadata
 {
 	char publisher[MAX_SLAVE_TITLE_SIZE];

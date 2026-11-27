@@ -107,7 +107,6 @@ BOOL Execute(const char *text, BPTR in, BPTR out)
 }
 
 BOOL isSlaveFile(const char *name) { assert(!strcmp(name, path)); return FALSE; }
-BOOL isNumeric(const char *text) { assert(0); (void)text; return FALSE; }
 const char *FilePart(const char *name) { assert(0); return name; }
 void *AllocDosObject(ULONG type, void *tags) { assert(0); (void)type; return tags; }
 void FreeDosObject(ULONG type, void *data) { assert(0); (void)type; (void)data; }

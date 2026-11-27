@@ -3,8 +3,9 @@
 
 #include <exec/types.h>
 
-#include "GameLaunchExtern.h"
 #include "nativeSettings.h"
+
+struct RepositoryDirectory;
 
 BOOL isSlaveFile(const char *path);
 
@@ -24,7 +25,7 @@ struct RepositoryScanResult
 };
 
 /* Supply the saved repositories or a selected drawer. Update the title checkpoint on success. */
-struct RepositoryScanResult scanRepositories(const repos_list *repositories, const char *drawer,
-	gamelaunch_settings *settings, const struct RepositoryScanProgress *progress);
+struct RepositoryScanResult scanRepositories(const struct RepositoryDirectory *repositories, const char *drawer,
+	struct NativeSettings *settings, const struct RepositoryScanProgress *progress);
 
 #endif

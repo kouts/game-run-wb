@@ -7,26 +7,27 @@
 #include <proto/exec.h>
 
 #include "fileReplacement.h"
-#include "gameRecord.h"
 #include "repositoryDraft.h"
 #include "strfuncs.h"
 
-static const struct ReplacementPaths paths = {
-	DEFAULT_REPOS_FILE, DEFAULT_REPOS_FILE ".previous", DEFAULT_REPOS_FILE ".next",
-};
-static const char writeLock[] = DEFAULT_REPOS_FILE ".lock";
+#define PROGDIR "PROGDIR:"
 
-void freeNativeRepositories(repos_list *list)
+static const struct ReplacementPaths paths = {
+	REPOSITORY_PREFS_PATH, REPOSITORY_PREFS_PATH ".previous", REPOSITORY_PREFS_PATH ".next",
+};
+static const char writeLock[] = REPOSITORY_PREFS_PATH ".lock";
+
+void freeNativeRepositories(struct RepositoryDirectory *list)
 {
 	while (list)
 	{
-		repos_list *next = list->next;
+		struct RepositoryDirectory *next = list->next;
 		free(list);
 		list = next;
 	}
 }
 
-static repos_list *newRepositoryEntry(const char *path)
+static struct RepositoryDirectory *newRepositoryEntry(const char *path)
 {
 	size_t length = strlen(path);
 	if (!length || length >= MAX_PATH_SIZE || strpbrk(path, "\r\n"))
@@ -34,13 +35,13 @@ static repos_list *newRepositoryEntry(const char *path)
 		SetIoErr(length >= MAX_PATH_SIZE ? ERROR_LINE_TOO_LONG : ERROR_INVALID_COMPONENT_NAME);
 		return NULL;
 	}
-	repos_list *entry = malloc(sizeof(*entry));
+	struct RepositoryDirectory *entry = malloc(sizeof(*entry));
 	if (!entry)
 	{
 		SetIoErr(ERROR_NO_FREE_STORE);
 		return NULL;
 	}
-	memcpy(entry->repo, path, length + 1);
+	memcpy(entry->path, path, length + 1);
 	entry->next = NULL;
 	return entry;
 }
@@ -128,7 +129,7 @@ static BOOL anchorRelativeRepository(const char *base, const char *path, char *n
 	return AddPart(name, path, MAX_PATH_SIZE);
 }
 
-static repos_list *typedRepositoryEntry(const char *input)
+static struct RepositoryDirectory *typedRepositoryEntry(const char *input)
 {
 	char path[MAX_PATH_SIZE];
 	int length = strlcpy(path, input, sizeof(path));
@@ -163,34 +164,34 @@ static repos_list *typedRepositoryEntry(const char *input)
 	return newRepositoryEntry(anchored);
 }
 
-const repos_list *addRepositoryDraftEntry(struct RepositoryDraft *draft, const char *input)
+const struct RepositoryDirectory *addRepositoryDraftEntry(struct RepositoryDraft *draft, const char *input)
 {
-	repos_list *entry = typedRepositoryEntry(input);
+	struct RepositoryDirectory *entry = typedRepositoryEntry(input);
 	if (!entry)
 		return NULL;
 
-	repos_list **last = &draft->first;
+	struct RepositoryDirectory **last = &draft->first;
 	while (*last)
 		last = &(*last)->next;
 	*last = entry;
 	return entry;
 }
 
-BOOL removeRepositoryDraftEntry(struct RepositoryDraft *draft, const repos_list *selected)
+BOOL removeRepositoryDraftEntry(struct RepositoryDraft *draft, const struct RepositoryDirectory *selected)
 {
-	repos_list **link = &draft->first;
+	struct RepositoryDirectory **link = &draft->first;
 	while (*link && *link != selected)
 		link = &(*link)->next;
 	if (!*link)
 		return FALSE;
 
-	repos_list *entry = *link;
+	struct RepositoryDirectory *entry = *link;
 	*link = entry->next;
 	free(entry);
 	return TRUE;
 }
 
-static BOOL readRepositories(FILE *file, repos_list **list)
+static BOOL readRepositories(FILE *file, struct RepositoryDirectory **list)
 {
 	/* Allow a full-length path followed by CRLF. */
 	char path[MAX_PATH_SIZE + 1];
@@ -222,7 +223,7 @@ static BOOL readRepositories(FILE *file, repos_list **list)
 					return FALSE;
 				stored = anchored;
 			}
-			repos_list *entry = newRepositoryEntry(stored);
+			struct RepositoryDirectory *entry = newRepositoryEntry(stored);
 			if (!entry)
 				return FALSE;
 			*list = entry;
@@ -240,16 +241,16 @@ static BOOL missingFile(void)
 	return error == ERROR_OBJECT_NOT_FOUND || error == ERROR_DIR_NOT_FOUND;
 }
 
-static BOOL loadRepositoryFile(repos_list **list)
+static BOOL loadRepositoryFile(struct RepositoryDirectory **list)
 {
-	FILE *file = fopen(DEFAULT_REPOS_FILE, "rb");
+	FILE *file = fopen(REPOSITORY_PREFS_PATH, "rb");
 	/* A reset between the two renames leaves the previous file as the live copy. */
 	if (!file && missingFile())
 		file = fopen(paths.previous, "rb");
 	if (!file && !missingFile())
 		return FALSE;
 
-	repos_list *loaded = NULL;
+	struct RepositoryDirectory *loaded = NULL;
 	if (file)
 	{
 		BOOL complete = readRepositories(file, &loaded);
@@ -267,12 +268,12 @@ static BOOL loadRepositoryFile(repos_list **list)
 	return TRUE;
 }
 
-static repos_list *reverseRepositories(repos_list *list)
+static struct RepositoryDirectory *reverseRepositories(struct RepositoryDirectory *list)
 {
-	repos_list *first = NULL;
+	struct RepositoryDirectory *first = NULL;
 	while (list)
 	{
-		repos_list *next = list->next;
+		struct RepositoryDirectory *next = list->next;
 		list->next = first;
 		first = list;
 		list = next;
@@ -280,7 +281,7 @@ static repos_list *reverseRepositories(repos_list *list)
 	return first;
 }
 
-BOOL loadNativeRepositories(repos_list **list)
+BOOL loadNativeRepositories(struct RepositoryDirectory **list)
 {
 	if (!loadRepositoryFile(list))
 		return FALSE;
@@ -301,13 +302,13 @@ void discardRepositoryDraft(struct RepositoryDraft *draft)
 
 static BOOL writeRepositories(FILE *file, const void *data)
 {
-	for (const repos_list *entry = data; entry; entry = entry->next)
-		if (fprintf(file, "%s\n", entry->repo) < 0)
+	for (const struct RepositoryDirectory *entry = data; entry; entry = entry->next)
+		if (fprintf(file, "%s\n", entry->path) < 0)
 			return FALSE;
 	return TRUE;
 }
 
-BOOL saveRepositoryDraft(struct RepositoryDraft *draft, repos_list **active)
+BOOL saveRepositoryDraft(struct RepositoryDraft *draft, struct RepositoryDirectory **active)
 {
 	BPTR writer = Open(writeLock, MODE_NEWFILE);
 	if (!writer)

@@ -11,7 +11,7 @@
 #include "fileReplacement.h"
 #include "nativeSettings.h"
 
-#define DEFAULT_SETTINGS_FILE "gamelaunch.prefs"
+#define PREFERENCES_BASENAME "gamelaunch.prefs"
 
 enum { SMALL_WIDTH = 160, SMALL_HEIGHT = 128, LARGE_WIDTH = 320, LARGE_HEIGHT = 256 };
 
@@ -21,17 +21,24 @@ static const struct Preference
 	size_t offset;
 	int defaultValue;
 } preferences[] = {
-	{ "filter_use_enter", offsetof(gamelaunch_settings, filter_use_enter), TRUE },
-	{ "hide_side_panel", offsetof(gamelaunch_settings, hide_side_panel), FALSE },
-	{ "start_with_favorites", offsetof(gamelaunch_settings, start_with_favorites), FALSE },
-	{ "save_stats_on_exit", offsetof(gamelaunch_settings, save_stats_on_exit), TRUE },
-	{ "no_smart_spaces", offsetof(gamelaunch_settings, no_smart_spaces), FALSE },
-	{ "titles_from_dirs", offsetof(gamelaunch_settings, titles_from_dirs), TRUE },
-	{ "hide_screenshots", offsetof(gamelaunch_settings, hide_screenshots), TRUE },
-	{ "screenshot_width", offsetof(gamelaunch_settings, screenshot_width), SMALL_WIDTH },
-	{ "screenshot_height", offsetof(gamelaunch_settings, screenshot_height), SMALL_HEIGHT },
-	{ "use_metadata_title", offsetof(gamelaunch_settings, useMetadataTitle), TRUE },
-	{ "last_scan_setup", offsetof(gamelaunch_settings, lastScanSetup), 0 },
+	{ "filter_use_enter", offsetof(struct NativeSettings, searchOnEnter), TRUE },
+	{ "hide_side_panel", offsetof(struct NativeSettings, hideDetailsAtStartup), FALSE },
+	{ "start_with_favorites", offsetof(struct NativeSettings, startWithFavourites), FALSE },
+	{ "save_stats_on_exit", offsetof(struct NativeSettings, saveStatsOnExit), TRUE },
+	{ "no_smart_spaces", offsetof(struct NativeSettings, scan) +
+		offsetof(struct NativeScanPreferences, literalSpacing), FALSE },
+	{ "titles_from_dirs", offsetof(struct NativeSettings, scan) +
+		offsetof(struct NativeScanPreferences, drawerTitles), TRUE },
+	{ "hide_screenshots", offsetof(struct NativeSettings, screenshots) +
+		offsetof(struct NativeScreenshotPreferences, hidden), TRUE },
+	{ "screenshot_width", offsetof(struct NativeSettings, screenshots) +
+		offsetof(struct NativeScreenshotPreferences, width), SMALL_WIDTH },
+	{ "screenshot_height", offsetof(struct NativeSettings, screenshots) +
+		offsetof(struct NativeScreenshotPreferences, height), SMALL_HEIGHT },
+	{ "use_metadata_title", offsetof(struct NativeSettings, scan) +
+		offsetof(struct NativeScanPreferences, metadataTitles), TRUE },
+	{ "last_scan_setup", offsetof(struct NativeSettings, scan) +
+		offsetof(struct NativeScanPreferences, lastTitleMode), 0 },
 };
 
 static const struct PreferenceFiles
@@ -40,26 +47,28 @@ static const struct PreferenceFiles
 	const char *lock;
 } envarc = {
 	{
-		"ENVARC:" DEFAULT_SETTINGS_FILE,
-		"ENVARC:" DEFAULT_SETTINGS_FILE ".previous",
-		"ENVARC:" DEFAULT_SETTINGS_FILE ".pending",
+		"ENVARC:" PREFERENCES_BASENAME,
+		"ENVARC:" PREFERENCES_BASENAME ".previous",
+		"ENVARC:" PREFERENCES_BASENAME ".pending",
 	},
-	"ENVARC:" DEFAULT_SETTINGS_FILE ".lock",
+	"ENVARC:" PREFERENCES_BASENAME ".lock",
 }, program = {
 	{
-		"PROGDIR:" DEFAULT_SETTINGS_FILE,
-		"PROGDIR:" DEFAULT_SETTINGS_FILE ".previous",
-		"PROGDIR:" DEFAULT_SETTINGS_FILE ".pending",
+		"PROGDIR:" PREFERENCES_BASENAME,
+		"PROGDIR:" PREFERENCES_BASENAME ".previous",
+		"PROGDIR:" PREFERENCES_BASENAME ".pending",
 	},
-	"PROGDIR:" DEFAULT_SETTINGS_FILE ".lock",
+	"PROGDIR:" PREFERENCES_BASENAME ".lock",
 };
 
-int nativeScanSetup(const gamelaunch_settings *settings)
+int nativeScanSetup(const struct NativeSettings *settings)
 {
-	int bits = settings->useMetadataTitle ? 1 : 0;
-	if (settings->titles_from_dirs)
-		bits |= settings->no_smart_spaces ? 6 : 2;
-	return bits;
+	enum { METADATA_TITLES = 1, DRAWER_TITLES = 2, LITERAL_SPACING = 4 };
+	const struct NativeScanPreferences *scan = &settings->scan;
+	int mode = scan->metadataTitles ? METADATA_TITLES : 0;
+	if (scan->drawerTitles)
+		mode |= DRAWER_TITLES | (scan->literalSpacing ? LITERAL_SPACING : 0);
+	return mode;
 }
 
 static BOOL readInteger(const char *text, int *value)
@@ -77,7 +86,7 @@ static BOOL readInteger(const char *text, int *value)
 	return TRUE;
 }
 
-static void readPreferences(FILE *file, gamelaunch_settings *settings)
+static void readPreferences(FILE *file, struct NativeSettings *settings)
 {
 	char line[512];
 	while (fgets(line, sizeof(line), file))
@@ -112,7 +121,7 @@ static FILE *openPreferences(const struct PreferenceFiles *files)
 	return file ? file : fopen(files->paths.previous, "r");
 }
 
-void loadNativeSettings(gamelaunch_settings *settings)
+void loadNativeSettings(struct NativeSettings *settings)
 {
 	memset(settings, 0, sizeof(*settings));
 	for (size_t i = 0; i < sizeof(preferences) / sizeof(*preferences); i++)
@@ -128,17 +137,17 @@ void loadNativeSettings(gamelaunch_settings *settings)
 		readPreferences(file, settings);
 		fclose(file);
 	}
-	if (settings->screenshot_width <= 0)
-		settings->screenshot_width = SMALL_WIDTH;
-	if (settings->screenshot_height <= 0)
-		settings->screenshot_height = SMALL_HEIGHT;
-	if (!settings->lastScanSetup)
-		settings->lastScanSetup = nativeScanSetup(settings);
+	if (settings->screenshots.width <= 0)
+		settings->screenshots.width = SMALL_WIDTH;
+	if (settings->screenshots.height <= 0)
+		settings->screenshots.height = SMALL_HEIGHT;
+	if (!settings->scan.lastTitleMode)
+		settings->scan.lastTitleMode = nativeScanSetup(settings);
 }
 
 static BOOL writePreferences(FILE *file, const void *data)
 {
-	const gamelaunch_settings *settings = data;
+	const struct NativeSettings *settings = data;
 	for (size_t i = 0; i < sizeof(preferences) / sizeof(*preferences); i++)
 	{
 		const int *field = (const int *)((const char *)settings + preferences[i].offset);
@@ -173,7 +182,7 @@ static const struct ReplacementFiles preferenceFiles = {
 	.discard = discardPreference,
 };
 
-BOOL saveNativeSettings(const gamelaunch_settings *settings)
+BOOL saveNativeSettings(const struct NativeSettings *settings)
 {
 	const struct PreferenceFiles *files = &envarc;
 	FILE *file = openPreferences(files);
@@ -196,29 +205,29 @@ BOOL saveNativeSettings(const gamelaunch_settings *settings)
 	return result.replaced;
 }
 
-enum NativeScreenshotSize nativeScreenshotSize(const gamelaunch_settings *settings)
+enum NativeScreenshotSize nativeScreenshotSize(const struct NativeScreenshotPreferences *screenshots)
 {
-	if (settings->screenshot_width == SMALL_WIDTH && settings->screenshot_height == SMALL_HEIGHT)
+	if (screenshots->width == SMALL_WIDTH && screenshots->height == SMALL_HEIGHT)
 		return SCREENSHOT_SMALL;
-	if (settings->screenshot_width == LARGE_WIDTH && settings->screenshot_height == LARGE_HEIGHT)
+	if (screenshots->width == LARGE_WIDTH && screenshots->height == LARGE_HEIGHT)
 		return SCREENSHOT_LARGE;
 	return SCREENSHOT_CUSTOM;
 }
 
-struct NativeSettingsDraft nativeSettingsDraft(const gamelaunch_settings *settings)
+struct NativeSettingsDraft nativeSettingsDraft(const struct NativeSettings *settings)
 {
 	return (struct NativeSettingsDraft) {
-		.screenshotSize = nativeScreenshotSize(settings),
-		.width = settings->screenshot_width,
-		.height = settings->screenshot_height,
-		.filterUseEnter = settings->filter_use_enter != 0,
-		.saveStatsOnExit = settings->save_stats_on_exit != 0,
-		.addSmartSpaces = !settings->no_smart_spaces,
-		.titlesFromDirs = settings->titles_from_dirs != 0,
-		.showScreenshots = !settings->hide_screenshots,
-		.showDetailsAtStartup = !settings->hide_side_panel,
-		.startWithFavourites = settings->start_with_favorites != 0,
-		.useDataTitle = settings->useMetadataTitle != 0,
+		.screenshotSize = nativeScreenshotSize(&settings->screenshots),
+		.width = settings->screenshots.width,
+		.height = settings->screenshots.height,
+		.filterUseEnter = settings->searchOnEnter != 0,
+		.saveStatsOnExit = settings->saveStatsOnExit != 0,
+		.addSmartSpaces = !settings->scan.literalSpacing,
+		.titlesFromDirs = settings->scan.drawerTitles != 0,
+		.showScreenshots = !settings->screenshots.hidden,
+		.showDetailsAtStartup = !settings->hideDetailsAtStartup,
+		.startWithFavourites = settings->startWithFavourites != 0,
+		.useDataTitle = settings->scan.metadataTitles != 0,
 	};
 }
 
@@ -232,8 +241,8 @@ struct NativeSettingsControls nativeSettingsControls(const struct NativeSettings
 }
 
 /* Maps the positive dialog state back to the stored preference values. */
-BOOL applyNativeSettingsDraft(const gamelaunch_settings *current, const struct NativeSettingsDraft *draft,
-	gamelaunch_settings *edited)
+BOOL applyNativeSettingsDraft(const struct NativeSettings *current, const struct NativeSettingsDraft *draft,
+	struct NativeSettings *edited)
 {
 	int width = draft->width, height = draft->height;
 	switch (draft->screenshotSize)
@@ -251,21 +260,21 @@ BOOL applyNativeSettingsDraft(const gamelaunch_settings *current, const struct N
 			{
 				if (draft->showScreenshots)
 					return FALSE;
-				width = current->screenshot_width;
-				height = current->screenshot_height;
+				width = current->screenshots.width;
+				height = current->screenshots.height;
 			}
 			break;
 	}
 	*edited = *current;
-	edited->screenshot_width = width;
-	edited->screenshot_height = height;
-	edited->filter_use_enter = draft->filterUseEnter ? 1 : 0;
-	edited->save_stats_on_exit = draft->saveStatsOnExit ? 1 : 0;
-	edited->no_smart_spaces = draft->addSmartSpaces ? 0 : 1;
-	edited->titles_from_dirs = draft->titlesFromDirs ? 1 : 0;
-	edited->hide_screenshots = draft->showScreenshots ? 0 : 1;
-	edited->hide_side_panel = draft->showDetailsAtStartup ? 0 : 1;
-	edited->start_with_favorites = draft->startWithFavourites ? 1 : 0;
-	edited->useMetadataTitle = draft->useDataTitle ? 1 : 0;
+	edited->screenshots.width = width;
+	edited->screenshots.height = height;
+	edited->searchOnEnter = draft->filterUseEnter ? 1 : 0;
+	edited->saveStatsOnExit = draft->saveStatsOnExit ? 1 : 0;
+	edited->scan.literalSpacing = draft->addSmartSpaces ? 0 : 1;
+	edited->scan.drawerTitles = draft->titlesFromDirs ? 1 : 0;
+	edited->screenshots.hidden = draft->showScreenshots ? 0 : 1;
+	edited->hideDetailsAtStartup = draft->showDetailsAtStartup ? 0 : 1;
+	edited->startWithFavourites = draft->startWithFavourites ? 1 : 0;
+	edited->scan.metadataTitles = draft->useDataTitle ? 1 : 0;
 	return TRUE;
 }

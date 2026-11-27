@@ -40,6 +40,7 @@ test:
 	$(PYTHON) scripts/host-tests.py session-choices
 	$(PYTHON) scripts/host-tests.py file-replacement
 	$(PYTHON) scripts/host-tests.py game-launch
+	$(PYTHON) scripts/host-tests.py string-helpers
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests/winuae -p 'test_*.py'
 
 test-sanitize:

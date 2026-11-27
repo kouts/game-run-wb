@@ -8,7 +8,6 @@
 
 #include <proto/dos.h>
 
-#include "GameLaunchExtern.h"
 #include "savedListFile.h"
 #include "slavesList.h"
 

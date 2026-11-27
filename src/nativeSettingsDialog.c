@@ -87,7 +87,7 @@ static void updateControls(struct Window *window, const struct SettingsGadgets *
 	SetGadgetAttrs((struct Gadget *)gadgets->smartSpaces, window, NULL, GA_Disabled, !controls.smartSpacesEnabled, TAG_DONE);
 }
 
-static Object *createSettingsWindow(struct Window *parent, const gamelaunch_settings *settings,
+static Object *createSettingsWindow(struct Window *parent, const struct NativeSettings *settings,
 	struct SettingsGadgets *gadgets)
 {
 	const char *titles[] = { gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE_SLAVE), gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE_DRAWER), NULL };
@@ -167,7 +167,7 @@ static void settingsMessage(struct Window *window, const char *message)
 	EasyRequestArgs(window, &box, NULL, args);
 }
 
-BOOL editNativeSettings(struct Window *parent, gamelaunch_settings *settings)
+BOOL editNativeSettings(struct Window *parent, struct NativeSettings *settings)
 {
 	CheckBoxBase = OpenLibrary("gadgets/checkbox.gadget", 47);
 	if (!CheckBoxBase)
@@ -221,7 +221,7 @@ BOOL editNativeSettings(struct Window *parent, gamelaunch_settings *settings)
 			if (id != SETTINGS_SAVE && id != SETTINGS_USE)
 				continue;
 			struct NativeSettingsDraft draft = readDraft(&gadgets);
-			gamelaunch_settings edited;
+			struct NativeSettings edited;
 			if (!applyNativeSettingsDraft(settings, &draft, &edited))
 			{
 				settingsMessage(window, gameLaunchMessage(GLMSG_SETTINGS_ERROR_PREVIEW_DIMENSIONS));

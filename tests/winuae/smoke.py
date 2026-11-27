@@ -561,7 +561,7 @@ def verify_saved_list(shared, args):
             raise RuntimeError('GameLaunch did not exit cleanly before restarting with new settings')
         return
     if args.workflow == 'real-icon' and not filecmp.cmp(
-            SQRXZ / 'Sqrxz.info', shared / 'Sqrxz/Sqrxz.info', shallow=False):
+            SQRXZ / 'Sqrxz.info', shared / 'Sqrxz-after-cancel.info', shallow=False):
         raise RuntimeError('Game Launch Options changed the real Sqrxz icon after Cancel')
     if args.workflow == 'chipset':
         verify_chipset_library(shared, original, saved)
@@ -1115,7 +1115,7 @@ def instrument_game_edit(build, workflow):
         call = (f'\n\t\trecordGameEditGeometry(editor.window, (Object *[]){{{controls}, '
                 'gameEditButtons[EDIT_SAVE], gameEditButtons[EDIT_CANCEL]}, 6);')
         if workflow == 'real-icon' and controls.startswith('path, tooltypes'):
-            call += '\n\t\trecordIconTooltypes(editor.window, tooltypes.gadget);'
+            call = '\n\t\trecordIconTooltypes(editor.window, tooltypes.gadget);' + call
         if workflow == 'hidden-genres' and 'tooltypes.gadget' not in controls:
             call += '\n\t\trecordEditorGenres(editor.window, genreChoice, &choices);'
         if workflow == 'game-information' and controls == 'title, genre, favourite, hidden':
@@ -1749,6 +1749,7 @@ def stage_test(shared, plan):
             (shared / 'Sqrxz').mkdir()
             for file in ('Sqrxz.Slave', 'Sqrxz.info'):
                 shutil.copyfile(SQRXZ / file, shared / 'Sqrxz' / file)
+            build_probe(shared, 'game-edit-fixture')
         if args.workflow == 'real-whdload':
             setup = stage_real_whdload(shared, args.fault != 'whdload-no-filelog')
         if args.workflow == 'preview':
@@ -1812,6 +1813,9 @@ def stage_test(shared, plan):
         if args.workflow in ('game-edit', 'skipped-rows'):
             command += ('IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
                         'GameLaunchTest:game-edit-fixture VERIFY >>GameLaunchTest:probe.log\n')
+        if args.workflow == 'real-icon':
+            command += ('IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+                        'GameLaunchTest:game-edit-fixture VERIFY-SQRXZ >>GameLaunchTest:probe.log\n')
         if args.workflow == 'repositories':
             command += ('IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
                         'C:Wait 1\n'

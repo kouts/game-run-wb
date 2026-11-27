@@ -1,7 +1,7 @@
 /* Read the metadata fields used by repository scanning and Game Information. */
 
+#include <limits.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "gameMetadata.h"
@@ -46,18 +46,40 @@ static void readEntries(const char *path, enum MetadataLines mode, MetadataEntry
 static void scanEntry(void *data, const char *key, const char *value)
 {
 	slavesList *game = data;
-	if (!strcmp(key, "title"))
+	if (strcmp(key, "title") == 0)
 		strlcpy(game->title, value, sizeof(game->title));
-	else if (!strcmp(key, "chipset"))
+	else if (strcmp(key, "chipset") == 0)
 		strlcpy(game->chipset, value, sizeof(game->chipset));
-	else if (!strcmp(key, "genre"))
+	else if (strcmp(key, "genre") == 0)
 		strlcpy(game->genre, value, sizeof(game->genre));
-	else if (!strcmp(key, "year") && isNumeric(value))
-		game->year = atoi(value);
-	else if (!strcmp(key, "players") && isNumeric(value))
-		game->players = atoi(value);
-	else if (!strcmp(key, "exe") && !isSlaveFile(value))
-		strlcpy(game->path, value, sizeof(game->path));
+	else if (strcmp(key, "exe") == 0)
+	{
+		if (!isSlaveFile(value))
+			strlcpy(game->path, value, sizeof(game->path));
+	}
+	else
+	{
+		int *field;
+		if (strcmp(key, "year") == 0)
+			field = &game->year;
+		else if (strcmp(key, "players") == 0)
+			field = &game->players;
+		else
+			return;
+
+		/* Check each digit before accumulating it within the signed int range. */
+		const unsigned int maxValue = INT_MAX;
+		unsigned int number = 0;
+		for (const char *ch = value; *ch; ch++)
+		{
+			unsigned int digit = *ch - '0';
+			if (digit > 9 || number > maxValue / 10 ||
+			    (number == maxValue / 10 && digit > maxValue % 10))
+				return;
+			number = number * 10 + digit;
+		}
+		*field = (int)number;
+	}
 }
 
 static void infoEntry(void *data, const char *key, const char *value)
@@ -67,7 +89,7 @@ static void infoEntry(void *data, const char *key, const char *value)
 	if (!strcmp(key, "by"))
 		strlcpy(info->publisher, value, sizeof(info->publisher));
 	for (size_t i = 0; i < sizeof(linkKeys) / sizeof(*linkKeys); i++)
-		if (!strcmp(key, linkKeys[i]) && isNumeric(value) && strlen(value) < sizeof(info->linkIds[i]))
+		if (!strcmp(key, linkKeys[i]) && hasOnlyDecimalDigits(value) && strlen(value) < sizeof(info->linkIds[i]))
 			strcpy(info->linkIds[i], value);
 }
 

@@ -19,9 +19,11 @@
 #undef __NOLIBBASE__
 #include <reaction/reaction_macros.h>
 
-#include "GameLaunchExtern.h"
 #include "nativePreview.h"
 #include "strfuncs.h"
+
+#define GAME_SCREENSHOT_FILE "GameLaunch.iff"
+#define DEFAULT_SCREENSHOT_FILE "PROGDIR:" GAME_SCREENSHOT_FILE
 
 /* A 2-pixel allowance on each side keeps the SPACE_AreaBox at least as large as the preview. */
 enum { PREVIEW_FRAME = 4 };
@@ -224,9 +226,9 @@ void updateNativePreview(struct NativePreview *preview, struct Window *window, c
 }
 
 void configureNativePreview(struct NativePreview *preview, const struct Screen *screen,
-	Object *placement, const gamelaunch_settings *settings)
+	Object *placement, const struct NativeScreenshotPreferences *settings)
 {
-	if (settings->hide_screenshots)
+	if (settings->hidden)
 	{
 		releaseFallback(preview);
 		return;
@@ -248,8 +250,8 @@ void configureNativePreview(struct NativePreview *preview, const struct Screen *
 	if (maxHeight > screen->Height / 2)
 		maxHeight = screen->Height / 2;
 	BOOL small = nativeScreenshotSize(settings) == SCREENSHOT_SMALL;
-	ULONG width = small || settings->screenshot_width <= 0 ? SMALL_CANVAS_WIDTH : settings->screenshot_width;
-	ULONG height = small || settings->screenshot_height <= 0 ? SMALL_CANVAS_HEIGHT : settings->screenshot_height;
+	ULONG width = small || settings->width <= 0 ? SMALL_CANVAS_WIDTH : settings->width;
+	ULONG height = small || settings->height <= 0 ? SMALL_CANVAS_HEIGHT : settings->height;
 	if (width > maxWidth)
 		width = maxWidth;
 	if (height > maxHeight)

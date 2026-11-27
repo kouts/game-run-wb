@@ -25,42 +25,49 @@
 #include <ctype.h>
 #include <stddef.h>
 #include <string.h>
-#include <exec/types.h>
 
 #include "strfuncs.h"
 
 /*
- * strcasestr() implementation for AmigaOS
- *
- * This function finds the first occurrence of the substring needle in the
- * string haystack, ignoring the case of both arguments. The terminating
- * null bytes ('\0') are not compared.
- *
  * Cribbed from https://stackoverflow.com/a/45109082/5697 and renamed from
  * stristr() to strcasestr() to match GCC function of same name
  */
 char *strcasestr(const char *haystack, const char *needle)
 {
-	int c = tolower((unsigned char)*needle);
-	if (c == '\0')
+	const unsigned char *start = (const unsigned char *)haystack;
+	const unsigned char *pattern = (const unsigned char *)needle;
+	unsigned char first = *pattern++;
+	if (first == '\0')
 		return (char *)haystack;
 
-	for (; *haystack; haystack++) {
-		if (tolower((unsigned char)*haystack) == c) {
-			for (int i = 0;;) {
-				if (needle[++i] == '\0')
-					return (char *)haystack;
-				if (tolower((unsigned char)haystack[i]) != tolower((unsigned char)needle[i]))
-					break;
-			}
+	int foldedFirst = tolower(first);
+	unsigned char head;
+	for (; (head = *start) != '\0'; ++start)
+	{
+		if (head != first && tolower(head) != foldedFirst)
+			continue;
+
+		const unsigned char *candidate = start + 1;
+		const unsigned char *query = pattern;
+		for (;;)
+		{
+			unsigned char expected = *query++;
+			if (expected == '\0')
+				return (char *)start;
+
+			unsigned char byte = *candidate++;
+			/* At the end of the haystack, any later start has even fewer bytes. */
+			if (byte == '\0')
+				return NULL;
+			if (byte != expected && tolower(byte) != tolower(expected))
+				break;
 		}
 	}
-
 	return NULL;
 }
 
 /* Format directory titles such as "A10TankKiller2Disk". */
-void add_spaces_to_string(const char *input, char *result, int resultSize)
+void formatDirectoryTitle(const char *input, char *result, int resultSize)
 {
 	if (resultSize <= 0)
 		return;

@@ -20,14 +20,22 @@
   along with iGame. If not, see <http://www.gnu.org/licenses/>.
 */
 
-#ifndef _STR_FUNCS_H
-#define _STR_FUNCS_H
+#ifndef GAMELAUNCH_STRFUNCS_H
+#define GAMELAUNCH_STRFUNCS_H
 
-char *strcasestr(const char *, const char *);
-void add_spaces_to_string(const char *, char *, int);
-BOOL isStringEmpty(const char *);
-BOOL isNumeric(const char *);
-int strlcpy(char *, const char *, int);
-int strlcat(char *, const char *, int);
+#include <exec/types.h>
+
+/* Return the full source length. A positive capacity leaves a NUL terminator. */
+int strlcpy(char *destination, const char *source, int capacity);
+/* Return the bounded starting length plus the full source length.
+ * A destination without a NUL within capacity is left as-is. */
+int strlcat(char *destination, const char *source, int capacity);
+
+/* Find the first case-insensitive match. An empty query returns the input pointer. */
+char *strcasestr(const char *text, const char *query);
+/* Produce a display title from a drawer name within the output capacity. */
+void formatDirectoryTitle(const char *drawerName, char *title, int capacity);
+/* Every byte present must be an ASCII digit. An empty string is accepted. */
+BOOL hasOnlyDecimalDigits(const char *text);
 
 #endif
