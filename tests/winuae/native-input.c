@@ -1086,28 +1086,80 @@ static BOOL appTaskRunning(const struct WindowState *state)
 
 static BOOL exerciseAbout(struct IOStdReq *io, struct Screen *screen);
 
+enum { HIGHLIGHT_BAND_WIDTH = 8, HIGHLIGHT_BAND_HEIGHT = 3 };
+
+struct HighlightPens { LONG row, control; };
+
+static LONG readHighlightBand(struct RastPort *raster, WORD x, WORD y)
+{
+	LONG pen = ReadPixel(raster, x, y);
+	if (pen < 0)
+		return -1;
+	for (WORD dy = 0; dy < HIGHLIGHT_BAND_HEIGHT; dy++)
+		for (WORD dx = 0; dx < HIGHLIGHT_BAND_WIDTH; dx++)
+			if (ReadPixel(raster, x + dx, y + dy) != pen)
+				return -1;
+	return pen;
+}
+
+static struct HighlightPens readHighlightPens(struct Screen *screen, WORD x, WORD rowY, WORD controlY)
+{
+	WaitBlit();
+	struct HighlightPens pens = {
+		readHighlightBand(&screen->RastPort, x, rowY),
+		readHighlightBand(&screen->RastPort, x, controlY)
+	};
+	return pens;
+}
+
 static BOOL checkGameHighlight(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *state, WORD gameX, WORD firstRow)
 {
-	struct RastPort *raster = &screen->RastPort;
+	struct NativeGeometry geometry;
+	if (!readNativeGeometry(state, &geometry) || geometry.yearWidth <= 0 || geometry.playersWidth <= 0)
+	{
+		puts("FAIL: could not locate the Title column for the highlight check");
+		return FALSE;
+	}
+	/* Leave room for the ListBrowser scrollbar, dividers and cell padding. */
+	int listLeft = state->left + geometry.listLeft;
+	int bandX = listLeft + geometry.listWidth - geometry.yearWidth - geometry.playersWidth - 40;
+	int rowY = firstRow - 1;
+	int controlY = rowY + 2 * nativeRowHeight(state);
+	struct IntuiText longestTitle = { .ITextFont = screen->Font, .IText = (UBYTE *)"Alpha Mission" };
+	/* Both sampled rows must have blank space past the longest fixture title. */
+	if (bandX < listLeft + 16 + IntuiTextLength(&longestTitle) || bandX < 0 ||
+	    bandX + HIGHLIGHT_BAND_WIDTH > screen->Width ||
+	    rowY < state->top + geometry.listTop || rowY < 0 ||
+	    controlY + HIGHLIGHT_BAND_HEIGHT > state->top + geometry.listTop + geometry.listHeight ||
+	    controlY + HIGHLIGHT_BAND_HEIGHT > screen->Height)
+	{
+		puts("FAIL: fixture rows have no text-free highlight band inside the Title column");
+		return FALSE;
+	}
 	WORD titleX = state->left + state->width / 2;
 	WORD titleY = state->top + state->borderTop / 2;
 	if (!movePointer(io, screen, titleX, titleY))
 		return FALSE;
 	Delay(10);
-	LONG background = ReadPixel(raster, gameX, firstRow);
+	struct HighlightPens background = readHighlightPens(screen, bandX, rowY, controlY);
 	if (!click(io, screen, gameX, firstRow) || !expectTitle(screen, "GameLaunch - Alpha Mission") ||
 	    !movePointer(io, screen, titleX, titleY))
 		return FALSE;
 	Delay(10);
-	LONG selected = ReadPixel(raster, gameX, firstRow);
+	struct HighlightPens selected = readHighlightPens(screen, bandX, rowY, controlY);
 	if (!click(io, screen, nativeSearchX(state), nativeSearchY(state)) ||
 	    !movePointer(io, screen, titleX, titleY))
 		return FALSE;
 	Delay(10);
-	LONG unfocused = ReadPixel(raster, gameX, firstRow);
-	if (background < 0 || selected < 0 || unfocused < 0 ||
-	    background == selected || background == unfocused)
+	struct HighlightPens unfocused = readHighlightPens(screen, bandX, rowY, controlY);
+	if (background.control < 0 || background.control != selected.control || background.control != unfocused.control)
+	{
+		puts("FAIL: the unselected control row changed during the highlight check");
+		return FALSE;
+	}
+	if (background.row < 0 || selected.row < 0 || unfocused.row < 0 ||
+	    background.row == selected.row || background.row == unfocused.row)
 	{
 		puts("FAIL: the selected game row did not stay highlighted after focus moved");
 		return FALSE;
