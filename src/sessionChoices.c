@@ -160,24 +160,25 @@ static int compareGenres(const void *left, const void *right)
 	return strcmp(a->text, b->text);
 }
 
-static BOOL collectGenres(struct SessionChoiceList *genres, const slavesList *games)
+/* A null list leaves that choice type alone, including the optional genre file. */
+static BOOL collectChoices(struct SessionChoiceList *genres, struct SessionChoiceList *chipsets,
+	const slavesList *games)
 {
-	if (!addChoice(genres, unsetGenre))
+	if (genres && !addChoice(genres, unsetGenre))
 		return FALSE;
 	for (const slavesList *game = games; game; game = slavesListNext(game))
-		if (!game->deleted && !addChoice(genres, game->genre))
+	{
+		if (game->deleted)
+			continue;
+		if ((genres && game->genre[0] && !addChoice(genres, game->genre)) ||
+		    (chipsets && game->chipset[0] && !addChoice(chipsets, game->chipset)))
 			return FALSE;
+	}
+	if (!genres)
+		return TRUE;
 	if (!readGenreFile(genres))
 		return FALSE;
 	qsort(genres->values, genres->count, sizeof(*genres->values), compareGenres);
-	return TRUE;
-}
-
-static BOOL collectChipsets(struct SessionChoiceList *chipsets, const slavesList *games)
-{
-	for (const slavesList *game = games; game; game = slavesListNext(game))
-		if (!game->deleted && !addChoice(chipsets, game->chipset))
-			return FALSE;
 	return TRUE;
 }
 
@@ -193,7 +194,7 @@ BOOL refreshSessionChoices(struct SessionChoices *choices, const slavesList *gam
 {
 	BOOL needGenres = genresVisible || (!reloaded && choices->genresCurrent);
 	struct SessionChoiceList genres = {0}, chipsets = {0};
-	if ((needGenres && !collectGenres(&genres, games)) || !collectChipsets(&chipsets, games))
+	if (!collectChoices(needGenres ? &genres : NULL, &chipsets, games))
 	{
 		free(genres.values);
 		free(chipsets.values);
@@ -213,7 +214,7 @@ static BOOL ensureSessionGenres(struct SessionChoices *choices, const slavesList
 		return TRUE;
 
 	struct SessionChoiceList updated = {0};
-	if (!collectGenres(&updated, games))
+	if (!collectChoices(&updated, NULL, games))
 	{
 		free(updated.values);
 		return FALSE;

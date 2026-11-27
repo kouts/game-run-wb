@@ -24,6 +24,7 @@ int ferror(FILE *);
 
 static int allocationsBeforeFailure = -1;
 static int readsBeforeFailure = -1;
+static BOOL failSuggestionAllocation;
 static BOOL failEditor;
 
 char *choiceTestGets(char *line, int size, FILE *file)
@@ -32,6 +33,8 @@ char *choiceTestGets(char *line, int size, FILE *file)
 		return NULL;
 	if (readsBeforeFailure > 0)
 		readsBeforeFailure--;
+	if (failSuggestionAllocation)
+		allocationsBeforeFailure = 0;
 	return fgets(line, size, file);
 }
 
@@ -368,9 +371,13 @@ static void checkDeferredEditor(void)
 	expectChoices(&choices.chipsets, (const char *[]) { "OCS", NULL });
 	writeGenres("First Editor File\n");
 
+	/* Loading genres on demand must leave the current chipset choices alone. */
+	strcpy(game.chipset, "ECS");
 	struct GenreChoices editor;
 	assert(loadSessionGenreChoices(&choices, &game, &editor, game.genre, "Unknown"));
 	expectEditor(&editor, (const char *[]) { "Unknown", "First Editor File", "Initial", NULL }, 2);
+	expectChoices(&choices.chipsets, (const char *[]) { "OCS", NULL });
+	strcpy(game.chipset, "OCS");
 	free(editor.labels);
 
 	strcpy(game.genre, "Edited");
@@ -431,9 +438,13 @@ static void checkOptionalReadFailure(void)
 	expectSelected(&choices.chipsets, "ECS");
 	expectFilteredRows(&choices, &game, FALSE, (const char *[]) { "Playable", NULL });
 
-	allocationsBeforeFailure = 1;
+	/* Fail the first suggestion allocation regardless of the list allocation order. */
+	failSuggestionAllocation = TRUE;
 	assert(!refreshSessionChoices(&choices, &game, TRUE, TRUE));
+	assert(allocationsBeforeFailure == 0);
+	failSuggestionAllocation = FALSE;
 	allocationsBeforeFailure = -1;
+	assert(choices.genresCurrent && choices.genreFilterActive);
 	expectChoices(&choices.genres, (const char *[]) { "Installed", "Unknown", NULL });
 	expectSelected(&choices.genres, "Installed");
 	expectSelected(&choices.chipsets, "ECS");
