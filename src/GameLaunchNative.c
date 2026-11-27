@@ -115,7 +115,7 @@ struct NativeWindow
 	LONG sharedWidth, sharedHeight, spareWidth, spareHeight;
 	Object *footer;
 	ULONG sidebarWidth, libraryHeight, chipsetWidth, toggleWidth, usefulWidth, switchGap;
-	ULONG choiceWidth, searchWidth, textWidthMin;
+	ULONG groupChoiceWidth, genreChoiceWidth, searchWidth, textWidthMin;
 	const struct NativeScreenshotPreferences *screenshotPreferences;
 	struct ColumnInfo libraryColumns[2], genreColumns[2];
 	char title[WINDOW_TITLE_SIZE];
@@ -590,26 +590,24 @@ static void measureOpenLayout(struct NativeWindow *ui)
 static void applyWindowLimits(struct NativeWindow *ui)
 {
 	struct Window *window = ui->window;
-	if (ui->compact || !ui->limits[LAYOUT_COMPACT].MinWidth)
+	const struct LayoutLimits *compact = &ui->limits[LAYOUT_COMPACT];
+	const struct LayoutLimits *wide = &ui->limits[LAYOUT_WIDE];
+	if (ui->compact || !compact->MinWidth || compact->MinWidth > wide->MinWidth)
 		return;
-	ULONG width = ui->limits[LAYOUT_COMPACT].MinWidth;
-	ULONG height = ui->limits[LAYOUT_COMPACT].MinHeight;
-	if (width > ui->limits[LAYOUT_WIDE].MinWidth)
-		width = ui->limits[LAYOUT_WIDE].MinWidth;
-	if (height > ui->limits[LAYOUT_WIDE].MinHeight)
-		height = ui->limits[LAYOUT_WIDE].MinHeight;
-	WindowLimits(window, width + window->BorderLeft + window->BorderRight,
+	LONG height = compact->MinHeight < wide->MinHeight ? compact->MinHeight : wide->MinHeight;
+	WindowLimits(window, compact->MinWidth + window->BorderLeft + window->BorderRight,
 		height + window->BorderTop + window->BorderBottom, 0, 0);
 }
 
 /*
  * Startup and resizing share this decision. The wide layout needs its measured minimum plus room
- * for a usable search field and Title column, and a small margin above the compact minimum.
- * Height alone selects the compact layout only when that layout needs less height, so the window
- * never grows back into the wide layout.
+ * for a usable search field and Title column when the compact layout is narrower. A compact
+ * layout that needs more width can still fit on a short screen if it needs less height.
  */
 static LONG wideThreshold(const struct NativeWindow *ui)
 {
+	if (ui->limits[LAYOUT_COMPACT].MinWidth > ui->limits[LAYOUT_WIDE].MinWidth)
+		return ui->limits[LAYOUT_WIDE].MinWidth;
 	LONG threshold = ui->limits[LAYOUT_WIDE].MinWidth + ui->usefulWidth;
 	LONG compact = ui->limits[LAYOUT_COMPACT].MinWidth + ui->switchGap;
 	return threshold > compact ? threshold : compact;
@@ -619,6 +617,8 @@ static BOOL wantCompactLayout(const struct NativeWindow *ui, LONG width, LONG he
 {
 	const struct LayoutLimits *wide = &ui->limits[LAYOUT_WIDE];
 	const struct LayoutLimits *compact = &ui->limits[LAYOUT_COMPACT];
+	if (width < compact->MinWidth)
+		return compact->MinWidth <= wide->MinWidth;
 	return width < wideThreshold(ui) || (height < wide->MinHeight && compact->MinHeight < wide->MinHeight);
 }
 
@@ -697,17 +697,17 @@ static Object *newCompactChoices(struct NativeWindow *ui)
 	}
 	/*
 	 * The choices show "All games", "All genres" and "All chipsets" by default, so they need no
-	 * side labels. Fixed minimum widths keep long genre names and translations from widening the
-	 * compact layout. Longer choices are clipped in the box and shown in full in the pop-up.
+	 * side labels. Reserve room for the localized defaults. Longer choices are clipped in the
+	 * box and shown in full in the pop-up.
 	 */
 	Object *row = HLayoutObject,
 		LAYOUT_AddChild, group,
-		CHILD_MinWidth, ui->choiceWidth,
+		CHILD_MinWidth, ui->groupChoiceWidth,
 		LAYOUT_AddChild, genre,
-		CHILD_MinWidth, ui->choiceWidth,
+		CHILD_MinWidth, ui->genreChoiceWidth,
 		LAYOUT_AddChild, ui->list.chipsets,
 		CHILD_NoDispose, TRUE,
-		CHILD_MinWidth, ui->choiceWidth,
+		CHILD_MinWidth, ui->chipsetWidth,
 	End;
 	if (row)
 	{
@@ -956,7 +956,8 @@ static WORD numericColumnWidth(struct Screen *screen, enum GameLaunchMessageId t
 static void measureSidebar(struct NativeWindow *ui, struct Screen *screen)
 {
 	ULONG width = textWidth(screen, gameLaunchMessage(GLMSG_LIBRARY_HEADING));
-	const char *labels[] = { gameLaunchMessage(GLMSG_LIBRARY_GENRE_ANY), gameLaunchMessage(GLMSG_LIBRARY_GENRE_HEADING) };
+	const char *allGenres = gameLaunchMessage(GLMSG_LIBRARY_GENRE_ANY);
+	const char *labels[] = { allGenres, gameLaunchMessage(GLMSG_LIBRARY_GENRE_HEADING) };
 	for (size_t i = 0; i < LIBRARY_VIEW_COUNT; i++)
 		if (textWidth(screen, ui->list.libraryLabels[i]) > width)
 			width = textWidth(screen, ui->list.libraryLabels[i]);
@@ -981,8 +982,10 @@ static void measureSidebar(struct NativeWindow *ui, struct Screen *screen)
 	ui->usefulWidth = textWidth(screen, "nnnnnnnnnnnnnnnn");
 	/* The wide layout always starts a little above the compact minimum. */
 	ui->switchGap = textWidth(screen, "nnnn");
-	/* Compact choosers: about seven characters plus the pop-up glyph and frame. */
-	ui->choiceWidth = textWidth(screen, "nnnnnnn") + 28;
+	/* Both startup views, plus the pop-up glyph and frame. */
+	ui->groupChoiceWidth = largest(textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_ALL]),
+		textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_FAVOURITES])) + 28;
+	ui->genreChoiceWidth = textWidth(screen, allGenres) + 28;
 	ui->searchWidth = textWidth(screen, "nnnnnnnnnn");
 	/* Status and details text is clipped rather than widening the window. */
 	ui->textWidthMin = textWidth(screen, "nnnnnnnnnnnn");
