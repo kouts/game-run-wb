@@ -9,7 +9,7 @@ static BOOL smokeListNameValid(const char *name)
 	static const char *const reserved[] = {
 		"library-snapshots", "gamelaunch.lha", "run", "run-native-app", "fail-after-app",
 		"native-input", "native-input.c", "launch-clock.h", "snapshot-frame", "snapshot-frame.c",
-		"asl-picker.ppm", "asl-picker.log",
+		"asl-picker.ppm", "asl-picker.log", "add-game-picker.ppm", "add-game-picker.log",
 		"game-edit-fixture", "game-edit-fixture.c", "edits", "screenshots", "expected-slaves.txt", "rows.prefs",
 		"game-edit-controls.txt", "game-edit-setup.log", "native-geometry.txt", "rows.tsv", "probe.log",
 		"app.log", "app-result.txt", "app-result.tmp", "result.txt", "version.txt", "source.sha256",

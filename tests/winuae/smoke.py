@@ -55,6 +55,7 @@ SMOKE_LIBRARY_RESERVED = {
     'choice-request.txt', 'choice-response.txt', 'choice-states.tsv',
     'before-scan.csv', 'scan-reordered.csv', 'scan-updated.csv',
     'launch-clock.h', 'snapshot-frame', 'snapshot-frame.c', 'asl-picker.ppm', 'asl-picker.log',
+    'add-game-picker.ppm', 'add-game-picker.log',
     'game-edit-fixture', 'game-edit-fixture.c', 'edits', 'screenshots', 'expected-slaves.txt', 'rows.prefs',
     'game-edit-controls.txt', 'game-edit-setup.log', 'native-geometry.txt', 'rows.tsv', 'probe.log',
     'app.log', 'app-result.txt', 'app-result.tmp', 'result.txt', 'version.txt', 'source.sha256', 'guest-tools.txt',
@@ -1265,9 +1266,11 @@ def instrument_game_edit(build, workflow):
     ):
         if text.count(anchor) != 1:
             raise RuntimeError('Cannot attach the game editor geometry observer')
-        geometry = ('title, genre, genreChoice, hidden'
-                    if workflow in CHOICE_LOCALES and controls == 'title, genre, favourite, hidden'
-                    else controls)
+        geometry = controls
+        if workflow in CHOICE_LOCALES and controls == 'title, genre, favourite, hidden':
+            geometry = 'title, genre, genreChoice, hidden'
+        if workflow == 'game-edit' and controls == 'title, path, genre, genreChoice':
+            geometry = 'title, path, genre, gameEditButtons[EDIT_BROWSE]'
         call = (f'\n\t\trecordGameEditGeometry(editor.window, (Object *[]){{{geometry}, '
                 'gameEditButtons[EDIT_SAVE], gameEditButtons[EDIT_CANCEL]}, 6);')
         if workflow == 'real-icon' and controls.startswith('path, tooltypes'):

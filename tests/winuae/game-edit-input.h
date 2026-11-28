@@ -339,11 +339,12 @@ static BOOL waitForGameEditWindow(struct Screen *screen, const char *title, stru
 	return FALSE;
 }
 
-static BOOL cancelGameEditPicker(struct IOStdReq *io, struct Screen *screen, int positions[GE_COUNT][2])
+static BOOL cancelGameEditPicker(struct IOStdReq *io, struct Screen *screen, int positions[GE_COUNT][2],
+	int browse, const char *editorTitle, const char *capture)
 {
 	const char *title = "Choose a Game File";
 	struct WindowState picker, editor;
-	if (!clickGameEditControl(io, screen, positions, GE_THIRD) ||
+	if (!clickGameEditControl(io, screen, positions, browse) ||
 	    !waitForGameEditWindow(screen, title, &picker))
 		return FALSE;
 	if (picker.top + picker.height > screen->Height)
@@ -354,21 +355,23 @@ static BOOL cancelGameEditPicker(struct IOStdReq *io, struct Screen *screen, int
 			return FALSE;
 	}
 	/* Capture the visible requester before sending the Cancel click. */
-	if (SystemTagList("GameLaunchTest:snapshot-frame GameLaunchTest:asl-picker.ppm ACTIVE "
-	                   "\"Choose a Game File\" >GameLaunchTest:asl-picker.log", NULL) != 0)
+	char command[180];
+	snprintf(command, sizeof(command), "GameLaunchTest:snapshot-frame GameLaunchTest:%s.ppm ACTIVE "
+		"\"Choose a Game File\" >GameLaunchTest:%s.log", capture, capture);
+	if (SystemTagList(command, NULL) != 0)
 		return FALSE;
-	printf("Picker was %d,%d %dx%d, border bottom %d, input classes %08lx\n",
-	       picker.left, picker.top, picker.width, picker.height, picker.borderBottom, picker.inputEvents);
+	printf("%s picker was %d,%d %dx%d, border bottom %d, input classes %08lx\n",
+	       editorTitle, picker.left, picker.top, picker.width, picker.height, picker.borderBottom, picker.inputEvents);
 	return click(io, screen, picker.left + picker.width * 8 / 9,
 	             picker.top + picker.height - picker.borderBottom - 8) &&
-		waitForGameEditClose(screen, title) && waitForGameEditWindow(screen, editPropertiesTitle, &editor);
+		waitForGameEditClose(screen, title) && waitForGameEditWindow(screen, editorTitle, &editor);
 }
 
 static BOOL editPropertiesFixture(struct IOStdReq *io, struct Screen *screen, BOOL save)
 {
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x19, editPropertiesTitle, positions) ||
-	    (!save && !cancelGameEditPicker(io, screen, positions)) ||
+	    (!save && !cancelGameEditPicker(io, screen, positions, GE_THIRD, editPropertiesTitle, "asl-picker")) ||
 	    !replaceGameEditField(io, screen, positions, GE_FIRST, editOldPath, editNewPath) ||
 	    !gameEditKey(io, 0x44, 0))
 		return FALSE;
@@ -384,6 +387,7 @@ static BOOL addGameEditFixture(struct IOStdReq *io, struct Screen *screen, BOOL 
 {
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x20, editAddTitle, positions) ||
+	    (!save && !cancelGameEditPicker(io, screen, positions, GE_FOURTH, editAddTitle, "add-game-picker")) ||
 	    (!save && !checkCsvValidation(io, screen, positions, "", editAddTitle, "csv-add-alert")) ||
 	    !replaceGameEditField(io, screen, positions, GE_FIRST, "", "added") ||
 	    !replaceGameEditField(io, screen, positions, GE_SECOND, "", "gamelaunchtest:edits/extra") ||
@@ -539,7 +543,7 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const c
 		puts("FAIL: Add a Standalone Game didn't save the executable and list the new title");
 		return FALSE;
 	}
-	puts("PASS: Add a Standalone Game saves the title, executable and genre");
+	puts("PASS: Add a Standalone Game opens ASL and saves the title, executable and genre");
 	if (!verifyEditedGameView(io, screen, library))
 		return FALSE;
 	if (!waitForGameEditMain(screen, &main, "GameLaunch - renamed") ||

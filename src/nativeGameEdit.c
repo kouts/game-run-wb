@@ -26,6 +26,7 @@
 
 #include "nativeLocale.h"
 
+#include "gameList.h"
 #include "gameMetadata.h"
 #include "nativeGameEdit.h"
 #include "repository.h"
@@ -109,13 +110,16 @@ static void closeEditor(struct GameEditor *editor)
 }
 
 /* Every editor owns its layout and a separate IDCMP port. */
-#define EditorWindow(title, width, height) \
-	WindowObject, WA_Title, title, WA_InnerWidth, width, WA_InnerHeight, height, \
-		WA_Activate, TRUE, WA_DragBar, TRUE, WA_CloseGadget, TRUE, \
-		WA_AutoAdjust, TRUE, WA_CustomScreen, parent->WScreen, \
-		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY, \
-		WINDOW_RefWindow, parent, WINDOW_Position, WPOS_CENTERWINDOW, \
-		WINDOW_Layout, VLayoutObject, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE
+static Object *editorWindow(struct Window *parent, const char *title, ULONG width, ULONG height, Object *layout)
+{
+	return WindowObject, WA_Title, title, WA_InnerWidth, width, WA_InnerHeight, height,
+		WA_Activate, TRUE, WA_DragBar, TRUE, WA_CloseGadget, TRUE,
+		WA_AutoAdjust, TRUE, WA_CustomScreen, parent->WScreen,
+		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY,
+		WINDOW_RefWindow, parent, WINDOW_Position, WPOS_CENTERWINDOW,
+		WINDOW_Layout, layout,
+	End;
+}
 
 static ULONG nextEditorAction(struct GameEditor *editor)
 {
@@ -137,6 +141,14 @@ static ULONG nextEditorAction(struct GameEditor *editor)
 			return EDIT_CANCEL;
 		}
 	}
+}
+
+static Object *editorActions(enum GameLaunchMessageId save, enum GameLaunchMessageId cancel)
+{
+	return HLayoutObject,
+		LAYOUT_AddChild, Button(gameLaunchMessage(save), EDIT_SAVE),
+		LAYOUT_AddChild, Button(gameLaunchMessage(cancel), EDIT_CANCEL),
+	End;
 }
 
 static Object *readOnlyField(const char *value)
@@ -233,14 +245,9 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, struct S
 	snprintf(players, sizeof(players), "%d", game->players);
 	snprintf(plays, sizeof(plays), "%d", game->playCount);
 	char display[GAME_TITLE_CAPACITY];
-	const char *original = game->customTitle[0] ? game->customTitle : game->title;
-	if (!game->customTitle[0] && game->instance > 0)
-	{
-		snprintf(display, sizeof(display), "%s [%d]", game->title, game->instance);
-		original = display;
-	}
+	const char *original = gameListTitle(game, display, sizeof(display));
 	Object *title, *genre, *genreChoice, *favourite, *hidden;
-	Object *window = EditorWindow(gameLaunchMessage(GLMSG_GAME_INFO_TITLE), 380, 206),
+	Object *layout = VLayoutObject, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
 		LAYOUT_AddChild, title = StringObject,
 			GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_TITLE_CAPACITY, STRINGA_TextVal, original, End,
 		Label(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
@@ -273,11 +280,9 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, struct S
 			hol ? LAYOUT_AddChild : TAG_IGNORE, hol ? Button(linkNames[1], EDIT_HOL) : NULL,
 			pouet ? LAYOUT_AddChild : TAG_IGNORE, pouet ? Button(linkNames[2], EDIT_POUET) : NULL,
 		End) : NULL,
-		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_GAME_EDIT_SAVE), EDIT_SAVE),
-			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_GAME_EDIT_CANCEL), EDIT_CANCEL),
-		End,
-	End, End;
+		LAYOUT_AddChild, editorActions(GLMSG_GAME_EDIT_SAVE, GLMSG_GAME_EDIT_CANCEL),
+	End;
+	Object *window = editorWindow(parent, gameLaunchMessage(GLMSG_GAME_INFO_TITLE), 380, 206, layout);
 
 	struct GameEditor editor = { 0 };
 	BOOL saved = FALSE;
@@ -351,12 +356,17 @@ static BOOL pickGameFile(struct Window *window, Object *field)
 	return chosen;
 }
 
-static Object *pathField(const char *initial, struct PathBuffers *buffers)
+static Object *browseRow(Object **path, const char *initial, struct PathBuffers *buffers,
+	enum GameLaunchMessageId label)
 {
-	return StringObject,
-		GA_ID, EDIT_PATH, GA_TabCycle, TRUE, GA_RelVerify, TRUE,
-		STRINGA_Buffer, buffers->contents, STRINGA_WorkBuffer, buffers->work, STRINGA_UndoBuffer, buffers->undo,
-		STRINGA_MaxChars, GAME_PATH_CAPACITY, STRINGA_TextVal, initial,
+	return HLayoutObject,
+		LAYOUT_AddChild, *path = StringObject,
+			GA_ID, EDIT_PATH, GA_TabCycle, TRUE, GA_RelVerify, TRUE,
+			STRINGA_Buffer, buffers->contents, STRINGA_WorkBuffer, buffers->work, STRINGA_UndoBuffer, buffers->undo,
+			STRINGA_MaxChars, GAME_PATH_CAPACITY, STRINGA_TextVal, initial,
+		End,
+		Label(gameLaunchMessage(label)),
+		LAYOUT_AddChild, Button("...", EDIT_BROWSE), CHILD_WeightedWidth, 0,
 	End;
 }
 
@@ -539,23 +549,18 @@ BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
 	struct PathBuffers buffers = { 0 };
 	struct TooltypeEditor tooltypes = { 0 };
 	Object *path;
-	Object *window = EditorWindow(gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TITLE), 432, library ? 200 : 82),
+	Object *layout = VLayoutObject, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
 		LAYOUT_AddChild, readOnlyField(game->customTitle[0] ? game->customTitle : game->title),
 		Label(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
-		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, path = pathField(game->path, &buffers),
-			Label(gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_FILE)),
-			LAYOUT_AddChild, Button("...", EDIT_BROWSE), CHILD_WeightedWidth, 0,
-		End, CHILD_WeightedHeight, 0,
+		LAYOUT_AddChild, browseRow(&path, game->path, &buffers, GLMSG_LAUNCH_OPTIONS_FILE),
+		CHILD_WeightedHeight, 0,
 		library ? LAYOUT_AddChild : TAG_IGNORE, library ? (tooltypes.gadget = NewObject(__TEXTEDITOR_GetClass(library), NULL,
 			GA_TabCycle, TRUE, GA_TEXTEDITOR_WrapBorder, 0, GA_TEXTEDITOR_ReadOnly, TRUE,
 		End) : NULL,
 		library ? CHILD_Label : TAG_IGNORE, library ? (LabelObject, LABEL_Text, gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TOOLTYPES), End) : NULL,
-		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_GAME_EDIT_SAVE), EDIT_SAVE),
-			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_GAME_EDIT_CANCEL), EDIT_CANCEL),
-		End, CHILD_WeightedHeight, 0,
-	End, End;
+		LAYOUT_AddChild, editorActions(GLMSG_GAME_EDIT_SAVE, GLMSG_GAME_EDIT_CANCEL), CHILD_WeightedHeight, 0,
+	End;
+	Object *window = editorWindow(parent, gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TITLE), 432, library ? 200 : 82, layout);
 	struct GameEditor editor = { 0 };
 	BOOL saved = FALSE;
 	if (openEditor(&editor, parent, window) && loadTooltypes(editor.window, &tooltypes, game->path))
@@ -608,14 +613,11 @@ struct GameRecord *addNativeGame(struct Window *parent, struct SessionChoices *s
 	}
 	struct PathBuffers buffers = { 0 };
 	Object *title, *genre, *path, *genreChoice;
-	Object *window = EditorWindow(gameLaunchMessage(GLMSG_ADD_GAME_TITLE), 408, 100),
+	Object *layout = VLayoutObject, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
 		LAYOUT_AddChild, title = StringObject,
 			GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_TITLE_CAPACITY, End,
 		Label(gameLaunchMessage(GLMSG_ADD_GAME_GAME_TITLE)),
-		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, path = pathField("", &buffers), Label(gameLaunchMessage(GLMSG_ADD_GAME_FILE)),
-			LAYOUT_AddChild, Button("...", EDIT_BROWSE), CHILD_WeightedWidth, 0,
-		End,
+		LAYOUT_AddChild, browseRow(&path, "", &buffers, GLMSG_ADD_GAME_FILE),
 		LAYOUT_AddChild, HLayoutObject,
 			LAYOUT_AddChild, genre = StringObject,
 				GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_GENRE_CAPACITY, End,
@@ -625,11 +627,9 @@ struct GameRecord *addNativeGame(struct Window *parent, struct SessionChoices *s
 				CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, choices.labels, CHOOSER_MaxLabels, SHRT_MAX, End,
 			CHILD_WeightedWidth, 0,
 		End,
-		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_ADD_GAME_ADD), EDIT_SAVE),
-			LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_ADD_GAME_CANCEL), EDIT_CANCEL),
-		End,
-	End, End;
+		LAYOUT_AddChild, editorActions(GLMSG_ADD_GAME_ADD, GLMSG_ADD_GAME_CANCEL),
+	End;
+	Object *window = editorWindow(parent, gameLaunchMessage(GLMSG_ADD_GAME_TITLE), 408, 100, layout);
 	struct GameEditor editor = { 0 };
 	struct GameRecord *added = NULL;
 	if (openEditor(&editor, parent, window))
