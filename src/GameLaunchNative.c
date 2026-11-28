@@ -740,34 +740,24 @@ static BOOL addLayoutControls(struct NativeWindow *ui, BOOL compact)
 		return FALSE;
 	}
 	ui->compact = compact;
+	ui->headerRows[0] = HLayoutObject,
+		LAYOUT_AddChild, searchCaption,
+		CHILD_WeightedWidth, 0,
+		LAYOUT_AddChild, ui->list.search,
+		CHILD_NoDispose, TRUE,
+		CHILD_MinWidth, ui->searchWidth,
+		/* The compact layout ends the tag list before the wide chipset controls. */
+		compact ? TAG_DONE : LAYOUT_AddChild, chipsetCaption,
+		CHILD_WeightedWidth, 0,
+		LAYOUT_AddChild, ui->list.chipsets,
+		CHILD_NoDispose, TRUE,
+		CHILD_WeightedWidth, 0,
+		CHILD_MinWidth, ui->chipsetWidth,
+	End;
 	if (compact)
-	{
-		ui->headerRows[0] = HLayoutObject,
-			LAYOUT_AddChild, searchCaption,
-			CHILD_WeightedWidth, 0,
-			LAYOUT_AddChild, ui->list.search,
-			CHILD_NoDispose, TRUE,
-			CHILD_MinWidth, ui->searchWidth,
-		End;
 		ui->headerRows[1] = ui->headerRows[0] ? newCompactChoices(ui) : NULL;
-	}
 	else
-	{
-		ui->headerRows[0] = HLayoutObject,
-			LAYOUT_AddChild, searchCaption,
-			CHILD_WeightedWidth, 0,
-			LAYOUT_AddChild, ui->list.search,
-			CHILD_NoDispose, TRUE,
-			CHILD_MinWidth, ui->searchWidth,
-			LAYOUT_AddChild, chipsetCaption,
-			CHILD_WeightedWidth, 0,
-			LAYOUT_AddChild, ui->list.chipsets,
-			CHILD_NoDispose, TRUE,
-			CHILD_WeightedWidth, 0,
-			CHILD_MinWidth, ui->chipsetWidth,
-		End;
 		ui->sidebar = ui->headerRows[0] ? newSidebar(ui) : NULL;
-	}
 	for (int row = 0; row < 2; row++)
 		if (ui->headerRows[row])
 			SetGadgetAttrs((struct Gadget *)ui->header, NULL, NULL,
