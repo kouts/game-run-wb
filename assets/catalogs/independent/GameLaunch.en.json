@@ -140,12 +140,6 @@
       ],
       "context": "Compact details line. The value is a stored genre or the localized unspecified-genre fallback."
     },
-    "details.hide": {
-      "id": 10021,
-      "text": "Hide Details",
-      "printf": [],
-      "context": "Main window button that collapses the details pane."
-    },
     "details.players": {
       "id": 10022,
       "text": "Players - %ld",
@@ -162,7 +156,7 @@
       "id": 10023,
       "text": "Show Details",
       "printf": [],
-      "context": "Main window button that expands the details pane."
+      "context": "Checkable View menu command. Checked while the current window shows the details pane."
     },
     "details.year": {
       "id": 10024,
@@ -295,12 +289,6 @@
       "text": "Could not open the GameLaunch guide.",
       "printf": [],
       "context": "AmigaGuide failed to open. The cause may be the guide file or the AmigaGuide library."
-    },
-    "launch.button": {
-      "id": 10045,
-      "text": "Play",
-      "printf": [],
-      "context": "Main window button to start the selected title. Available only while a game is selected."
     },
     "launch.error.start": {
       "id": 10046,
@@ -502,9 +490,9 @@
     },
     "menu.manage_library.hidden_only": {
       "id": 10078,
-      "text": "Show Hidden Games Only",
+      "text": "Hidden Games Only",
       "printf": [],
-      "context": "Checkable toggle between the ordinary and hidden-only game lists. Existing shortcut is right Amiga + H."
+      "context": "Checkable View menu command for the hidden-only library view. Right Amiga+H."
     },
     "menu.manage_library.scan": {
       "id": 10079,
@@ -553,6 +541,12 @@
       "text": "Settings...",
       "printf": [],
       "context": "Item in the GameLaunch menu that opens the settings dialog. Existing shortcut is right Amiga + T."
+    },
+    "menu.view.title": {
+      "id": 10137,
+      "text": "View",
+      "printf": [],
+      "context": "Main window menu for session-only details visibility and the hidden-games view."
     },
     "menu.workbench.about": {
       "id": 10088,
@@ -741,12 +735,6 @@
       "printf": [],
       "context": "Custom preview height in pixels."
     },
-    "settings.preview.show": {
-      "id": 10117,
-      "text": "Show game previews",
-      "printf": [],
-      "context": "Show the image area in game details. Its image may come from a screenshot, an icon or the bundled fallback."
-    },
     "settings.preview.size": {
       "id": 10118,
       "text": "Preview Size",
@@ -755,9 +743,9 @@
     },
     "settings.preview.size.custom": {
       "id": 10119,
-      "text": "Custom Size",
+      "text": "Custom",
       "printf": [],
-      "context": "Preview preset at chooser index 2. Enables width and height when previews are enabled."
+      "context": "Preview preset at chooser index 2. Enables width and height fields."
     },
     "settings.preview.size.large": {
       "id": 10120,
@@ -767,7 +755,7 @@
     },
     "settings.preview.size.small": {
       "id": 10121,
-      "text": "Small (160 x 128)",
+      "text": "Small (120 x 96)",
       "printf": [],
       "context": "Preview preset at chooser index 0, with width and height in pixels."
     },
@@ -791,7 +779,7 @@
     },
     "settings.startup.show_details": {
       "id": 10125,
-      "text": "Open with details visible",
+      "text": "Show Details at startup",
       "printf": [],
       "context": "Show the details pane at startup. The preview itself has a separate setting."
     },
@@ -800,12 +788,6 @@
       "text": "GameLaunch Settings",
       "printf": [],
       "context": "Settings dialog title. Also used on Settings alerts."
-    },
-    "settings.titles.prefer_metadata": {
-      "id": 10127,
-      "text": "Use the title from metadata when available",
-      "printf": [],
-      "context": "Checkbox giving a title from gamelaunch.data priority during scans."
     },
     "settings.titles.source": {
       "id": 10128,
@@ -827,7 +809,7 @@
     },
     "settings.titles.space_drawer_names": {
       "id": 10131,
-      "text": "Add spaces to titles based on drawer names",
+      "text": "Add spaces to drawer titles",
       "printf": [],
       "context": "Checkbox for automatic insertion of spaces in titles derived from drawer names. It does not rename drawers."
     },

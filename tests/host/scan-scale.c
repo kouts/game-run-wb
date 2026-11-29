@@ -346,7 +346,7 @@ static void checkRetitleWithinBucket(void)
 	writeEntry("SameBucket", "gamelaunch.data", "title=QA\n");
 	loadSavedRow("17;\"AQ\";\"Unknown\";\"SameBucket/A.slave\";0;0;0;0;0;\"\";0;0;\"\";\n");
 
-	struct NativeSettings settings = { .scan.metadataTitles = TRUE };
+	struct NativeSettings settings = { 0 };
 	assert(scan("SameBucket", &settings, "same-bucket-retitle", 2, REPOSITORY_SAVE_REQUEST) == 0);
 	const struct GameRecord *first = liveGameLibrary.first;
 	assert(first && !strcmp(first->title, "QA") && first->instance == 17);
@@ -359,7 +359,7 @@ static void checkMixedScans(unsigned int entries)
 	char root[32];
 	snprintf(root, sizeof(root), "Mixed-%u", entries);
 	buildMixedTree(root, entries);
-	struct NativeSettings settings = { .scan.drawerTitles = TRUE, .scan.literalSpacing = TRUE, .scan.metadataTitles = TRUE };
+	struct NativeSettings settings = { .scan.drawerTitles = TRUE, .scan.literalSpacing = TRUE };
 	assert(scan(root, &settings, "mixed-first", entries, REPOSITORY_SAVE_REQUEST) == 0);
 	assert(comparisons.titles <= entries);
 	assert(gameCount() == entries + 1); /* One non-slave executable. */
@@ -442,7 +442,7 @@ static void checkScanFailures(void)
 static void checkRequiredAllocationRecovery(void)
 {
 	const char *row = "17;\"Recovery\";\"Unknown\";\"Recovery/A.slave\";0;0;0;0;0;\"\";0;0;\"\";\n";
-	const struct NativeSettings initial = { .scan.metadataTitles = TRUE };
+	const struct NativeSettings initial = { 0 };
 	assert(mkdir("Recovery", 0700) == 0);
 	writeEntry("Recovery", "A.slave", "");
 	writeEntry("Recovery", "B.slave", "");

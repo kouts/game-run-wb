@@ -22,23 +22,23 @@ SUITES = {
     'saved-list-file': ('src/savedListFile.c', 'src/libraryGames.c', 'src/libraryCsv.c', 'src/fileReplacement.c',
                         'src/fileReplacementDos.c', 'src/strfuncs.c',
                         'tests/host/saved-list-file.c'),
-    'repository': ('src/repository.c', 'src/gameMetadata.c', 'src/libraryGames.c',
+    'repository': ('src/formatText.c', 'src/repository.c', 'src/gameMetadata.c', 'src/libraryGames.c',
                    'src/libraryCsv.c', 'src/textSearch.c',
                    'src/nativeSettings.c', 'src/fileReplacement.c', 'src/strfuncs.c',
                    'tests/host/repository.c', 'tests/host/scan-scale.c'),
-    'repository-draft': ('src/repositoryDraft.c', 'src/fileReplacement.c', 'src/fileReplacementDos.c',
+    'repository-draft': ('src/formatText.c', 'src/repositoryDraft.c', 'src/fileReplacement.c', 'src/fileReplacementDos.c',
                          'src/textSearch.c', 'src/strfuncs.c', 'tests/host/repository-draft.c'),
     'file-replacement': ('src/fileReplacement.c', 'tests/host/file-replacement.c'),
-    'game-list': ('src/gameList.c', 'src/sessionChoices.c', 'src/textSearch.c', 'tests/host/game-list.c'),
-    'session-choices': ('src/sessionChoices.c', 'src/gameList.c', 'src/textSearch.c',
+    'game-list': ('src/formatText.c', 'src/gameList.c', 'src/sessionChoices.c', 'src/textSearch.c', 'tests/host/game-list.c'),
+    'session-choices': ('src/formatText.c', 'src/sessionChoices.c', 'src/gameList.c', 'src/textSearch.c',
                         'src/libraryGames.c', 'src/libraryCsv.c', 'src/strfuncs.c',
                         'tests/host/session-choices.c'),
-    'game-launch': ('src/gameLaunch.c', 'src/textSearch.c', 'src/strfuncs.c',
+    'game-launch': ('src/formatText.c', 'src/gameLaunch.c', 'src/textSearch.c', 'src/strfuncs.c',
                     'tests/host/game-launch.c'),
-    'native-settings': ('src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/native-settings.c'),
+    'native-settings': ('src/formatText.c', 'src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/native-settings.c'),
     'string-helpers': ('src/strfuncs.c', 'src/textSearch.c', 'tests/host/string-helpers.c'),
 }
-FLAGS = ('-std=c99', '-Wall', '-Wextra', '-Werror', '-Itests/host/include', '-Isrc')
+FLAGS = ('-D__saveds=', '-std=c99', '-Wall', '-Wextra', '-Werror', '-Itests/host/include', '-Isrc')
 
 
 def env_words(name, default=''):
@@ -62,7 +62,7 @@ def recipe(name):
                     '-Dcalloc=savedListTestCalloc', '-Drealloc=savedListTestRealloc']
     if name == 'repository-draft':
         command += ['-Dmalloc=repositoryTestMalloc', '-Dfopen=repositoryTestOpen',
-                    '-Dfprintf=repositoryTestPrint', '-Dfflush=repositoryTestFlush']
+                    '-Dfputc=repositoryTestPutChar', '-Dfflush=repositoryTestFlush']
     if name == 'native-settings':
         unity = subprocess.check_output([sys.executable, UNITY], cwd=ROOT, text=True).strip()
         command += [f'-I{unity}/src']

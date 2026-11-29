@@ -4,6 +4,7 @@
 #include <clib/alib_protos.h>
 #include <datatypes/pictureclass.h>
 #include <gadgets/space.h>
+#include <dos/dosextens.h>
 #include <intuition/cghooks.h>
 #include <intuition/imageclass.h>
 #include <workbench/icon.h>
@@ -224,7 +225,14 @@ void updateNativePreview(struct NativePreview *preview, struct Window *window, c
 	/* An empty selection shows the text-only details, so nothing is decoded until a game is chosen. */
 	clearPreview(preview);
 	if (game)
+	{
+		/* Browsing an offline game should use the fallback instead of an insert-volume requester. */
+		struct Process *process = (struct Process *)FindTask(NULL);
+		APTR oldWindow = process->pr_WindowPtr;
+		process->pr_WindowPtr = (APTR)~0UL;
 		loadGamePreview(preview, window, game);
+		process->pr_WindowPtr = oldWindow;
+	}
 	struct gpRender render = { GM_RENDER, NULL, window->RPort, GREDRAW_REDRAW };
 	DoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);
 }
@@ -232,11 +240,6 @@ void updateNativePreview(struct NativePreview *preview, struct Window *window, c
 void configureNativePreview(struct NativePreview *preview, const struct Screen *screen,
 	Object *placement, const struct NativeScreenshotPreferences *settings)
 {
-	if (settings->hidden)
-	{
-		releaseFallback(preview);
-		return;
-	}
 	if (!SpaceBase)
 		SpaceBase = OpenLibrary("gadgets/space.gadget", 45);
 	if (!DataTypesBase)

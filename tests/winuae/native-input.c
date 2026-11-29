@@ -1208,18 +1208,22 @@ static BOOL captureLayout(const char *path)
 #include "saved-list-input.h"
 #include "smoke-list-input.h"
 
-static BOOL expectMainMenus(struct Screen *screen)
+static BOOL pickFirstMenuItem(struct IOStdReq *io, struct Screen *screen,
+	const char *menuTitle, const char *itemLabel, char shortcut);
+
+static BOOL expectMainMenus(struct Screen *screen, BOOL viewMenu)
 {
 	static const char *const labels[][5] = {
 		{ "GameLaunch", "About GameLaunch...", "Open Guide", "Settings...", "Quit" },
 		{ "Game", "Play", "Edit Game Information...", "Launch Options...", "Open Game Drawer" },
-		{ "Library", "Scan for WHDLoad Games", "Scan Drawers...", "Add Game...", "Show Hidden Games Only" },
+		{ "Library", "Scan for WHDLoad Games", "Scan Drawers...", "Add Game...", NULL },
+		{ "View", "Show Details", "Hidden Games Only", NULL, NULL },
 	};
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
 	const struct Menu *menu = window && window->WScreen == screen ? window->MenuStrip : NULL;
 	BOOL matches = TRUE;
-	for (size_t group = 0; matches && group < sizeof(labels) / sizeof(labels[0]); group++)
+	for (size_t group = 0; matches && group < (viewMenu ? 4 : 3); group++)
 	{
 		if (!menu || strcmp(menu->MenuName, labels[group][0]))
 		{
@@ -1229,8 +1233,13 @@ static BOOL expectMainMenus(struct Screen *screen)
 		const struct MenuItem *item = menu->FirstItem;
 		for (size_t i = 1; matches && i < sizeof(labels[0]) / sizeof(labels[0][0]); i++)
 		{
+			const char *label = labels[group][i];
+			if (!viewMenu && group == 2 && i == 4)
+				label = "Show Hidden Games Only";
+			if (!label)
+				break;
 			matches = item && (item->Flags & ITEMTEXT) && item->ItemFill &&
-				!strcmp(((const struct IntuiText *)item->ItemFill)->IText, labels[group][i]);
+				!strcmp(((const struct IntuiText *)item->ItemFill)->IText, label);
 			if (matches)
 				item = item->NextItem;
 		}
@@ -1239,7 +1248,7 @@ static BOOL expectMainMenus(struct Screen *screen)
 	}
 	UnlockIBase(lock);
 	matches = matches && !menu;
-	puts(matches ? "PASS: GameLaunch, Game and Library menus have the expected commands" :
+	puts(matches ? "PASS: main menus have the expected commands" :
 		"FAIL: main menu headings or commands differ from the expected order");
 	return matches;
 }
@@ -1263,6 +1272,24 @@ static BOOL waitForDetailsState(struct Screen *screen, const struct WindowState 
 static BOOL exerciseFooterDetails(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *window, const struct NativeGeometry *opened)
 {
+	if (opened->detailsX == 0)
+	{
+		struct NativeGeometry current = *opened;
+		for (int i = 0; i < 2; i++)
+		{
+			WORD listHeight = current.listHeight;
+			if (!pickFirstMenuItem(io, screen, "View", "Show Details", 0) ||
+			    !waitForDetailsState(screen, window, !current.detailsShown, &current))
+				return FALSE;
+			if (current.detailsShown ? current.listHeight >= listHeight : current.listHeight <= listHeight)
+			{
+				puts("FAIL: toggling Details did not reflow the game list");
+				return FALSE;
+			}
+		}
+		puts("PASS: View > Show Details reflowed the game list");
+		return TRUE;
+	}
 	if (opened->detailsShown < 0 || opened->detailsX <= 0 || opened->detailsX >= opened->launchX ||
 	    abs(opened->detailsY - opened->launchY) > 1)
 	{
@@ -1428,11 +1455,17 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		return FALSE;
 	if (!click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, "GameLaunch - Dune II") ||
 	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectTitle(screen, "GameLaunch - Dune [1]"))
+	{
+		printf("Selection probe coordinates %d,%d, row height %d\n", x, firstRow, rowHeight);
+		captureLayout("GameLaunchTest:failed-selection.ppm");
 		return FALSE;
+	}
 	puts("PASS: loaded the saved game list");
 	if (!mode[0] && !captureLayout("GameLaunchTest:gamelaunch-wide.ppm"))
 		return FALSE;
-	if (!mode[0] && !expectMainMenus(screen))
+	struct NativeGeometry menus = { 0 };
+	if (!mode[0] && (!readNativeGeometry(&state, &menus) ||
+	    !expectMainMenus(screen, menus.detailsX == 0)))
 		return FALSE;
 
 	if (!strcmp(mode, "scan"))
@@ -1640,9 +1673,6 @@ static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
 {
 	return pressMenuKey(io, KEY_SCAN) && dismissOfflineRepositoryWarning(io, screen);
 }
-
-static BOOL pickFirstMenuItem(struct IOStdReq *io, struct Screen *screen,
-	const char *menuTitle, const char *itemLabel, char shortcut);
 
 static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen)
 {
@@ -1880,7 +1910,7 @@ static BOOL findFirstMenuTarget(struct Screen *screen, const char *menuTitle,
 	const struct Window *window = IntuitionBase->ActiveWindow;
 	target->item = NULL;
 	if (window && window->WScreen == screen && (window->IDCMPFlags & IDCMP_MENUPICK) && window->Title &&
-	    !strcmp(window->Title, "GameLaunch"))
+	    (!strcmp(window->Title, "GameLaunch") || !strncmp(window->Title, "GameLaunch -", 12)))
 	{
 		for (const struct Menu *menu = window->MenuStrip; menu; menu = menu->NextMenu)
 		{

@@ -40,20 +40,25 @@ def instrument_app(path):
     movement = '\tif (moveNativeList(&ui->list, ui->window, move))'
     load = '\tenum SavedListLoadResult loadResult = loadSavedList(&session.savedList);'
     source = path.read_text()
+    single_layout = 'static Object *newChoiceRow(' in source
     window_failure = ('gameLaunchMessage(GLMSG_STARTUP_ERROR_WINDOW)' if 'nativeLocale.h' in source else
                       'GetMBString(MSG_NativeWindowFailed)')
-    first_window = f'\t\tfprintf(stderr, "GameLaunch: %s\\n", {window_failure});\n'
+    print_error = 'formatFile' if '#include "formatText.h"' in source else 'fprintf'
+    first_window = f'\t\t{print_error}(stderr, "GameLaunch: %s\\n", {window_failure});\n'
     first_window += '\t\tgoto cleanup;\n\t}\n'
     legacy_sort = '\tsortNativeList(list, window);'
     run_start = legacy_sort if legacy_sort in source else '\tstruct NativeListView *list = &ui->list;'
+    if single_layout:
+        run_start = '\tstruct Window *window = ui->window;\n' + run_start
     ready = run_start
     if run_start == legacy_sort:
         ready = ('\tULONG sortStart = uiPerfStamp();\n' + legacy_sort +
                  '\n\tuiPerfRecord(UI_LIST_ATTACH_SORT, sortStart);')
     record = 'struct GameRecord' if '#include "libraryGames.h"' in source else 'slavesList'
-    details_rethink = f'\trethinkLayout(ui);\n\tconst {record} *game ='
+    rethink = '\tDoMethod(ui->object, WM_RETHINK);' if single_layout else '\trethinkLayout(ui);'
+    details_rethink = f'{rethink}\n\tconst {record} *game ='
     details_layout = ((details_rethink, '\tULONG detailsStart = uiPerfStamp();\n'
-                       '\trethinkLayout(ui);\n\tuiPerfRecord(UI_PREVIEW_LAYOUT, detailsStart);\n'
+                       f'{rethink}\n\tuiPerfRecord(UI_PREVIEW_LAYOUT, detailsStart);\n'
                        f'\tconst {record} *game ='),) if details_rethink in source else ()
     instrument(path, (
         ('struct NativeSession\n', '#include "ui-perf-capture.h"\n\nstruct NativeSession\n'),
@@ -74,7 +79,8 @@ def instrument_app(path):
         ('\n\t}\n\ndone:\n\tif (statsChanged)',
          '\n\t\tif (signals & probeSignal)\n\t\t\tuiPerfCommands(ui);\n\t}\n\ndone:\n\tif (statsChanged)'),
     ))
-    path.write_text(measure_layout_mode(path.read_text()))
+    if not single_layout:
+        path.write_text(measure_layout_mode(path.read_text()))
 
 
 def instrument_list(path):
@@ -466,6 +472,11 @@ def instrument_sources(work, memory_sampling=True, codec_phases=False):
         shutil.copyfile(smoke.TESTS / name, work / 'src' / name)
     for name in ('library-record-dump.h', 'library-record-view.h'):
         shutil.copyfile(smoke.TESTS.parent / name, work / 'src' / name)
+    app = work / 'src/GameLaunchNative.c'
+    if 'static Object *newChoiceRow(' in app.read_text():
+        capture = work / 'src/ui-perf-capture.h'
+        text = capture.read_text()
+        capture.write_text(text.replace('(ui->list.group ? ui->list.group : ui->list.library)', 'ui->list.group'))
     if not memory_sampling:
         phases = work / 'src/ui-perf-phases.h'
         phases.write_text('#define UI_PERF_NO_MEMORY_SAMPLING\n' + phases.read_text())

@@ -59,7 +59,10 @@ static void writeSettingsControls(void)
 	{
 		struct Gadget *gadget = (struct Gadget *)observedSettingsFields[i];
 		if (!gadget)
-			break;
+		{
+			fputs("0 0 -1\n", file); /* A retired control keeps its fixture slot. */
+			continue;
+		}
 		fprintf(file, "%d %d %d\n", observedSettingsWindow->LeftEdge + gadget->LeftEdge + gadget->Width / 2,
 			observedSettingsWindow->TopEdge + gadget->TopEdge + gadget->Height / 2,
 			settingsControlState(observedSettingsFields[i]));
@@ -142,8 +145,9 @@ static BOOL openSettingsProbe(struct IOStdReq *io, struct Screen *screen,
 		if (snapshotWindow(screen, &dialog, settingsWindowTitle) && readSettingsControls(controls))
 		{
 			for (int i = 0; i < PREF_COUNT; i++)
-				if (controls[i][PREF_X] < dialog.left || controls[i][PREF_X] >= dialog.left + dialog.width ||
-				    controls[i][PREF_Y] < dialog.top || controls[i][PREF_Y] >= dialog.top + dialog.height)
+				if (!((i == PREF_METADATA || i == PREF_SCREENSHOTS) && controls[i][PREF_STATE] == -1) &&
+				    (controls[i][PREF_X] < dialog.left || controls[i][PREF_X] >= dialog.left + dialog.width ||
+				     controls[i][PREF_Y] < dialog.top || controls[i][PREF_Y] >= dialog.top + dialog.height))
 				{
 					printf("FAIL: settings control '%s' is outside its window\n", settingsControlNames[i]);
 					return FALSE;
@@ -239,7 +243,8 @@ static BOOL expectSettingsStates(int controls[PREF_COUNT][PREF_FIELDS],
 	const struct SettingsState *expected, size_t count, const char *context)
 {
 	for (size_t i = 0; i < count; i++)
-		if (controls[expected[i].control][PREF_STATE] != expected[i].value)
+		if (controls[expected[i].control][PREF_STATE] != -1 &&
+		    controls[expected[i].control][PREF_STATE] != expected[i].value)
 		{
 			printf("FAIL: %s showed '%s' as %d, expected %d\n", context,
 				settingsControlNames[expected[i].control],
@@ -459,7 +464,11 @@ static BOOL exerciseSettings(struct IOStdReq *io, struct Screen *screen)
 	puts("PASS: Use applied live search for this session");
 	static const struct SettingsState used[] = { { PREF_FILTER, 0 } };
 	if (!openSettingsProbe(io, screen, controls) ||
-	    !expectSettingsStates(controls, used, 1, "Settings after Use") ||
+	    !expectSettingsStates(controls, used, 1, "Settings after Use"))
+		return FALSE;
+	BOOL previewsInDetails = controls[PREF_SCREENSHOTS][PREF_STATE] == -1;
+	if ((previewsInDetails &&
+	     !chooseSettingsOption(io, screen, controls, PREF_SCREENSHOT_SIZE, 1, 3)) ||
 	    !clickSettingsControl(io, screen, controls, PREF_SAVE) ||
 	    !waitForSettingsClose(screen) || !readSettingsPreferences(contents, sizeof(contents)) ||
 	    !strstr(contents, "filter_use_enter=0\n"))
@@ -468,6 +477,13 @@ static BOOL exerciseSettings(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	}
 	puts("PASS: Save persisted live search in ENVARC:gamelaunch.prefs");
+	if (previewsInDetails)
+	{
+		static const char *const large[] = { "screenshot_width=320\n", "screenshot_height=256\n" };
+		if (!expectSavedPreferences(large, 2, "Saving the Large preset"))
+			return FALSE;
+		puts("PASS: Settings saved the Large preview dimensions");
+	}
 	if (!pressMenuKey(io, 0x10))
 		return FALSE;
 	struct WindowState main;
@@ -504,13 +520,18 @@ static BOOL expectScanTitle(struct IOStdReq *io, struct Screen *screen, const ch
 static BOOL exerciseTitleSettings(struct IOStdReq *io, struct Screen *screen)
 {
 	int controls[PREF_COUNT][PREF_FIELDS];
-	if (!expectTitle(screen, "GameLaunch") || !expectScanTitle(io, screen, "Metadata Title"))
+	if (!expectTitle(screen, "GameLaunch") || !expectScanTitle(io, screen, "Metadata Title") ||
+	    !openSettingsProbe(io, screen, controls))
+		return FALSE;
+	BOOL automaticMetadata = controls[PREF_METADATA][PREF_STATE] == -1;
+	if (automaticMetadata && !DeleteFile("GameLaunchTest:TitleFixture/FastLane/gamelaunch.data"))
 		return FALSE;
 	const int changed[] = { PREF_METADATA, PREF_SMART, PREF_TITLE_SOURCE };
 	const char *titles[] = { "Fast Lane", "FastLane", "Slave Header Title" };
-	for (int i = 0; i < 3; i++)
+	int first = automaticMetadata ? 1 : 0;
+	for (int i = first; i < 3; i++)
 	{
-		if (!openSettingsProbe(io, screen, controls))
+		if (i != first && !openSettingsProbe(io, screen, controls))
 			return FALSE;
 		if (changed[i] == PREF_TITLE_SOURCE)
 		{
@@ -523,7 +544,7 @@ static BOOL exerciseTitleSettings(struct IOStdReq *io, struct Screen *screen)
 		    !expectScanTitle(io, screen, titles[i]))
 			return FALSE;
 	}
-	puts("PASS: metadata, smart spaces and slave title settings changed the same scanned game");
+	puts("PASS: metadata and configured fallback titles updated the same scanned game");
 	return TRUE;
 }
 
@@ -636,18 +657,20 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	int controls[PREF_COUNT][PREF_FIELDS];
 	ULONG largeHeight, smallHeight;
 	/* Previews load only for a selected game. The title tests leave the scanned game selected. */
-	if (!expectTitle(screen, settingsGameTitle) || !expectPreview("hidden"))
+	if (!expectTitle(screen, settingsGameTitle) || !openPreviewSettingsProbe(io, screen, controls))
+		return FALSE;
+	BOOL previewsInDetails = controls[PREF_SCREENSHOTS][PREF_STATE] == -1;
+	if (!expectPreview(previewsInDetails ? "default" : "hidden"))
 		return FALSE;
 	static const struct SettingsState session[] = {
 		{ PREF_FILTER, 1 }, { PREF_TITLE_SOURCE, 0 }, { PREF_SMART, 0 }, { PREF_METADATA, 0 },
 		{ PREF_SCREENSHOTS, 0 }, { PREF_SCREENSHOT_SIZE, 0 }, { PREF_DETAILS, 1 },
 	};
-	if (!openPreviewSettingsProbe(io, screen, controls) ||
-	    !expectSettingsStates(controls, session, sizeof(session) / sizeof(session[0]),
+	if (!expectSettingsStates(controls, session, sizeof(session) / sizeof(session[0]),
 		"Settings after the title changes"))
 		return FALSE;
 	puts("PASS: positive settings controls reflected the session title and display values");
-	if (!setPreviewVisibility(io, screen, TRUE))
+	if (!previewsInDetails && !setPreviewVisibility(io, screen, TRUE))
 		return FALSE;
 	if (!chooseSettingsOption(io, screen, controls, PREF_SCREENSHOT_SIZE, 1, 3) ||
 	    remove("GameLaunchTest:preview-state.txt") != 0 ||
@@ -658,7 +681,7 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	    !expectUsableLayout(screen, "large preview"))
 		return FALSE;
 	static const char *const large[] = {
-		"screenshot_width=320\n", "screenshot_height=256\n", "hide_screenshots=0\n", "hide_side_panel=0\n",
+		"screenshot_width=320\n", "screenshot_height=256\n", "hide_side_panel=0\n",
 	};
 	if (!expectSavedPreferences(large, sizeof(large) / sizeof(large[0]), "Saving the large preview"))
 		return FALSE;
@@ -682,6 +705,16 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	}
 	puts("PASS: switching to the small preset resized the preview immediately");
+
+	if (previewsInDetails)
+	{
+		static const char *const startup[] = { "hide_side_panel=1\n", "screenshot_width=160\n" };
+		return openPreviewSettingsProbe(io, screen, controls) &&
+			clickSettingsControl(io, screen, controls, PREF_DETAILS) &&
+			clickSettingsControl(io, screen, controls, PREF_SAVE) &&
+			waitForSettingsClose(screen) &&
+			expectSavedPreferences(startup, sizeof(startup) / sizeof(startup[0]), "Saving startup Details");
+	}
 
 	if (!openPreviewSettingsProbe(io, screen, controls) ||
 	    !setPreviewVisibility(io, screen, FALSE))

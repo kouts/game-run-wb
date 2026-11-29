@@ -2,7 +2,6 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,11 +17,11 @@
 #include "strfuncs.h"
 
 #undef fopen
-#undef fprintf
+#undef fputc
 #undef fflush
 #undef malloc
 FILE *fopen(const char *, const char *);
-int fprintf(FILE *, const char *, ...);
+int fputc(int, FILE *);
 int fflush(FILE *);
 void *malloc(size_t);
 
@@ -223,15 +222,11 @@ FILE *repositoryTestOpen(const char *path, const char *mode)
 	return file;
 }
 
-int repositoryTestPrint(FILE *file, const char *format, ...)
+int repositoryTestPutChar(int byte, FILE *file)
 {
 	if (saveFault == STAGE_WRITE)
-		return -1;
-	va_list arguments;
-	va_start(arguments, format);
-	int result = vfprintf(file, format, arguments);
-	va_end(arguments);
-	return result;
+		return EOF;
+	return fputc(byte, file);
 }
 
 int repositoryTestFlush(FILE *file)

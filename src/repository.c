@@ -296,7 +296,7 @@ static LONG registerGame(struct ScanIndex *index, char *path, char *drawerName, 
 	struct GameRecord *game = findScanGame(index, path, pathHash);
 	if (game)
 	{
-		if (isSlaveFile(path) && (metadata || (!settings->metadataTitles && refreshTitles)))
+		if (isSlaveFile(path) && (metadata || refreshTitles))
 			retitleRegisteredGame(index, game, metadata, drawerName, settings);
 		return 0;
 	}
@@ -415,8 +415,7 @@ static LONG scanDrawer(struct ScanIndex *index, struct ScanPrefix *scratch, BPTR
 	if (!error)
 	{
 		strlcpy(names->drawerName, info->fib_FileName, sizeof(names->drawerName));
-		BOOL probeMetadata = settings->metadataTitles &&
-			makePath(names->path, names->drawer, GAME_METADATA_FILE);
+		BOOL probeMetadata = makePath(names->path, names->drawer, GAME_METADATA_FILE);
 		if (probeMetadata && scratch && !scratch->inUse)
 		{
 			prefix = scratch;
@@ -555,7 +554,7 @@ static LONG scanRepository(struct ScanIndex *index, const char *path, const stru
 	if (!lock)
 		return IoErr();
 
-	LONG diskType = settings->metadataTitles ? repositoryDiskType(lock) : 0;
+	LONG diskType = repositoryDiskType(lock);
 	struct ScanPrefix scratch;
 	scratch.inUse = FALSE;
 	struct ScanPrefix *prefix = (diskType == ID_INTER_FFS_DISK || diskType == ID_LONG_FFS_DISK) ? &scratch : NULL;

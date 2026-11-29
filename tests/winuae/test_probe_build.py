@@ -68,8 +68,13 @@ class ProbeInstrumentationTests(unittest.TestCase):
                 self.assertEqual((work / 'src' / record_view).read_bytes(),
                                  (smoke.TESTS.parent / record_view).read_bytes())
                 for source, header in includes.items():
-                    self.assertIn(f'#include "{header}"', (work / 'src' / source).read_text())
-                    self.assertEqual((work / 'src' / header).read_bytes(), (smoke.TESTS / header).read_bytes())
+                    app = (work / 'src' / source).read_text()
+                    self.assertIn(f'#include "{header}"', app)
+                    expected = (smoke.TESTS / header).read_bytes()
+                    if header == 'ui-perf-capture.h' and 'static Object *newChoiceRow(' in app:
+                        expected = expected.replace(
+                            b'(ui->list.group ? ui->list.group : ui->list.library)', b'ui->list.group')
+                    self.assertEqual((work / 'src' / header).read_bytes(), expected)
 
     def test_checkout_sources_accept_the_probes(self):
         self.assert_probes_instrument(None)

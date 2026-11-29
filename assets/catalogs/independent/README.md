@@ -7,7 +7,10 @@ reordering entries. Give new keys unused IDs and reserve retired IDs. Change
 The native binary requires that exact version. Keep English display text in
 printable ASCII for Workbench fonts.
 
-ID 10087 is reserved for the retired standalone Settings menu heading.
+IDs 10021 and 10045 are reserved for the retired Hide Details and Play
+footer buttons. ID 10087 is reserved for the retired Settings menu heading.
+IDs 10117 and 10127 are reserved for the retired preview visibility and
+metadata title checkboxes.
 
 Start with `translation.example.json` and use the keys and context in the
 English source. Save translations as UTF-8 JSON, with the language key from

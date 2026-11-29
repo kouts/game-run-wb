@@ -5,7 +5,6 @@
 
 struct NativeScanPreferences
 {
-	int metadataTitles;
 	int drawerTitles;
 	int literalSpacing;
 	/* Title options recorded after the last successful scan. */
@@ -16,7 +15,6 @@ struct NativeScreenshotPreferences
 {
 	int width;
 	int height;
-	int hidden;
 };
 
 struct NativeSettings
@@ -36,18 +34,12 @@ struct NativeSettingsDraft
 {
 	enum NativeScreenshotSize screenshotSize;
 	int width, height;
-	BOOL filterUseEnter, saveStatsOnExit, addSmartSpaces, titlesFromDirs, showScreenshots,
-		showDetailsAtStartup, startWithFavourites, useDataTitle;
-};
-
-struct NativeSettingsControls
-{
-	BOOL presetEnabled, dimensionsEnabled, smartSpacesEnabled;
+	BOOL filterUseEnter, saveStatsOnExit, addSmartSpaces, titlesFromDirs,
+		showDetailsAtStartup, startWithFavourites;
 };
 
 enum NativeScreenshotSize nativeScreenshotSize(const struct NativeScreenshotPreferences *screenshots);
 struct NativeSettingsDraft nativeSettingsDraft(const struct NativeSettings *settings);
-struct NativeSettingsControls nativeSettingsControls(const struct NativeSettingsDraft *draft);
 BOOL applyNativeSettingsDraft(const struct NativeSettings *current, const struct NativeSettingsDraft *draft,
 	struct NativeSettings *edited);
 

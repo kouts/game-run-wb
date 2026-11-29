@@ -1084,7 +1084,8 @@ def instrument_settings(build, preview_preset=False):
     shutil.copyfile(TESTS / 'settings-input.h', source.with_name('settings-input.h'))
     text = source.read_text(encoding='utf-8')
     defines = '#define GAMELAUNCH_SETTINGS_GEOMETRY\n'
-    if preview_preset:
+    legacy = 'SETTINGS_SCREENSHOTS' in text
+    if preview_preset and legacy:
         defines += '#define GAMELAUNCH_PREVIEW_PRESET_CONTROL\n'
         end_update = ('\tSetGadgetAttrs((struct Gadget *)gadgets->smartSpaces, window, NULL, '
                       'GA_Disabled, !controls.smartSpacesEnabled, TAG_DONE);\n')
@@ -1092,6 +1093,7 @@ def instrument_settings(build, preview_preset=False):
             raise RuntimeError('Cannot attach the preview preset observer')
         text = text.replace(end_update, end_update +
                             '\trecordPreviewPresetControl(window, gadgets->showScreenshots, gadgets->shotSize);\n')
+    legacy_fields = 'gadgets.useData, gadgets.showScreenshots' if legacy else 'NULL, NULL'
     for anchor, replacement in (
         ('struct SettingsGadgets\n',
          defines + '#include "settings-input.h"\n\nstruct SettingsGadgets\n'),
@@ -1099,7 +1101,7 @@ def instrument_settings(build, preview_preset=False):
          '\tupdateControls(window, &gadgets);\n'
          '\tObject *controls[] = { gadgets.filter, (Object *)settingsButtons[SETTINGS_SAVE],\n'
          '\t\t(Object *)settingsButtons[SETTINGS_USE], (Object *)settingsButtons[SETTINGS_CANCEL],\n'
-         '\t\tgadgets.titles, gadgets.smartSpaces, gadgets.useData, gadgets.showScreenshots, gadgets.shotSize,\n'
+         f'\t\tgadgets.titles, gadgets.smartSpaces, {legacy_fields}, gadgets.shotSize,\n'
          '\t\tgadgets.showDetails };\n'
          '\trecordSettingsGeometry(window, controls, sizeof(controls) / sizeof(controls[0]));\n\tULONG signals'),
     ):
@@ -1691,6 +1693,24 @@ def instrument_native_geometry(build):
 
 '''
     text = source.read_text(encoding='utf-8')
+    if 'static Object *newChoiceRow(' in text:
+        recorder = (recorder
+            .replace('(ui->compact ? ui->list.group : ui->list.library)', 'ui->list.group')
+            .replace('(ui->compact ? ui->list.genreChooser : ui->list.genres)', 'ui->list.genreChooser')
+            .replace('ui->compact,', 'TRUE,')
+            .replace('\t\tfclose(file);', '''		const struct Window *window = ui->window;
+		fprintf(file, "limits %d %d screen %d %d borders %d %d %d %d\\n",
+			window->MinWidth, window->MinHeight, window->WScreen->Width, window->WScreen->Height,
+			window->BorderLeft, window->BorderRight, window->BorderTop, window->BorderBottom);
+		fclose(file);'''))
+    if 'CMD_TOGGLE_DETAILS' in text:
+        recorder = (recorder
+            .replace('\tconst struct Gadget *launch = (const struct Gadget *)ui->launch;\n', '')
+            .replace('\tconst struct Gadget *details = (const struct Gadget *)ui->detailsToggle;\n', '')
+            .replace('launch->LeftEdge + launch->Width / 2', '0')
+            .replace('launch->TopEdge + launch->Height / 2', '0')
+            .replace('details->LeftEdge + details->Width / 2', '0')
+            .replace('details->TopEdge + details->Height / 2', '0'))
     wait = '\t\tif (Wait(windowSignal | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)'
     if text.count(anchor) != 1 or text.count(wait) != 1:
         raise RuntimeError('Cannot attach the native layout observer')
@@ -1708,8 +1728,22 @@ def instrument_native_geometry(build):
 
 def instrument_native_choices(build):
     source = build / 'src/GameLaunchNative.c'
-    shutil.copyfile(TESTS / 'choice-observer.h', source.with_name('choice-observer.h'))
+    observer = source.with_name('choice-observer.h')
+    shutil.copyfile(TESTS / 'choice-observer.h', observer)
     text = source.read_text(encoding='utf-8')
+    if 'static Object *newChoiceRow(' in text:
+        choices = observer.read_text(encoding='utf-8')
+        choices = (choices
+            .replace('(ui->compact ? view->genreChooser : view->genres)', 'view->genreChooser')
+            .replace('ui->compact ? view->genreChooser : view->genres', 'view->genreChooser')
+            .replace('ui->compact ? view->group : view->library', 'view->group')
+            .replace('ui->compact,', 'TRUE,'))
+        observer.write_text(choices, encoding='utf-8')
+    if 'CMD_TOGGLE_DETAILS' in text:
+        choices = observer.read_text(encoding='utf-8')
+        choices = choices.replace('\tconst struct Gadget *launch = (const struct Gadget *)ui->launch;\n', '')
+        choices = choices.replace('(launch->Flags & GFLG_DISABLED) != 0', 'game == NULL')
+        observer.write_text(choices, encoding='utf-8')
     for anchor, extra in (
         ('static BOOL refreshList(', '#include "choice-observer.h"\n\n'),
         ('\t\tshowGameCount(ui);\n\t\tshowGame(ui, nativeListSelection(&ui->list));',

@@ -21,13 +21,12 @@
 
 static struct Library *CheckBoxBase;
 
-enum { SETTINGS_SAVE = 1, SETTINGS_USE, SETTINGS_CANCEL, SETTINGS_TITLES,
-       SETTINGS_SCREENSHOTS, SETTINGS_SIZE };
+enum { SETTINGS_SAVE = 1, SETTINGS_USE, SETTINGS_CANCEL, SETTINGS_TITLES, SETTINGS_SIZE };
 
 struct SettingsGadgets
 {
-	Object *filter, *saveStats, *smartSpaces, *titles, *showScreenshots, *shotSize,
-	       *width, *height, *showDetails, *favourites, *useData;
+	Object *filter, *saveStats, *smartSpaces, *titles, *shotSize,
+	       *width, *height, *showDetails, *favourites;
 };
 
 static Object *settingsCheck(ULONG id, enum GameLaunchMessageId label, BOOL checked)
@@ -71,21 +70,18 @@ static struct NativeSettingsDraft readDraft(const struct SettingsGadgets *gadget
 		.saveStatsOnExit = checked(gadgets->saveStats),
 		.addSmartSpaces = checked(gadgets->smartSpaces),
 		.titlesFromDirs = choice(gadgets->titles, CHOOSER_Selected) != 0,
-		.showScreenshots = checked(gadgets->showScreenshots),
 		.showDetailsAtStartup = checked(gadgets->showDetails),
 		.startWithFavourites = checked(gadgets->favourites),
-		.useDataTitle = checked(gadgets->useData),
 	};
 }
 
 static void updateControls(struct Window *window, const struct SettingsGadgets *gadgets)
 {
-	struct NativeSettingsDraft draft = readDraft(gadgets);
-	struct NativeSettingsControls controls = nativeSettingsControls(&draft);
-	SetGadgetAttrs((struct Gadget *)gadgets->shotSize, window, NULL, GA_Disabled, !controls.presetEnabled, TAG_DONE);
-	SetGadgetAttrs((struct Gadget *)gadgets->width, window, NULL, GA_Disabled, !controls.dimensionsEnabled, TAG_DONE);
-	SetGadgetAttrs((struct Gadget *)gadgets->height, window, NULL, GA_Disabled, !controls.dimensionsEnabled, TAG_DONE);
-	SetGadgetAttrs((struct Gadget *)gadgets->smartSpaces, window, NULL, GA_Disabled, !controls.smartSpacesEnabled, TAG_DONE);
+	BOOL preset = choice(gadgets->shotSize, CHOOSER_Selected) != SCREENSHOT_CUSTOM;
+	SetGadgetAttrs((struct Gadget *)gadgets->width, window, NULL, GA_Disabled, preset, TAG_DONE);
+	SetGadgetAttrs((struct Gadget *)gadgets->height, window, NULL, GA_Disabled, preset, TAG_DONE);
+	SetGadgetAttrs((struct Gadget *)gadgets->smartSpaces, window, NULL,
+		GA_Disabled, !choice(gadgets->titles, CHOOSER_Selected), TAG_DONE);
 }
 
 static Object *createSettingsWindow(struct Window *parent, const struct NativeSettings *settings,
@@ -108,8 +104,6 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 			LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
 			LAYOUT_AddChild, VLayoutObject,
 				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_PREVIEWS),
-				LAYOUT_AddChild, gadgets->showScreenshots = settingsCheck(SETTINGS_SCREENSHOTS,
-					GLMSG_SETTINGS_PREVIEW_SHOW, draft.showScreenshots),
 				LAYOUT_AddChild, HLayoutObject,
 					LAYOUT_AddChild, gadgets->shotSize = ChooserObject,
 						GA_ID, SETTINGS_SIZE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
@@ -136,8 +130,6 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 				End,
 				LAYOUT_AddChild, gadgets->smartSpaces = settingsCheck(0, GLMSG_SETTINGS_TITLES_SPACE_DRAWER_NAMES,
 					draft.addSmartSpaces),
-				LAYOUT_AddChild, gadgets->useData = settingsCheck(0, GLMSG_SETTINGS_TITLES_PREFER_METADATA,
-					draft.useDataTitle),
 			End,
 			LAYOUT_AddChild, VLayoutObject,
 				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_BEHAVIOUR),
@@ -217,7 +209,7 @@ BOOL editNativeSettings(struct Window *parent, struct NativeSettings *settings)
 			ULONG id = event & WMHI_GADGETMASK;
 			if (id == SETTINGS_CANCEL)
 				goto done;
-			if (id == SETTINGS_SCREENSHOTS || id == SETTINGS_TITLES || id == SETTINGS_SIZE)
+			if (id == SETTINGS_TITLES || id == SETTINGS_SIZE)
 				updateControls(window, &gadgets);
 			if (id != SETTINGS_SAVE && id != SETTINGS_USE)
 				continue;

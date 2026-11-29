@@ -31,14 +31,10 @@ static const struct Preference
 		offsetof(struct NativeScanPreferences, literalSpacing), FALSE },
 	{ "titles_from_dirs", offsetof(struct NativeSettings, scan) +
 		offsetof(struct NativeScanPreferences, drawerTitles), TRUE },
-	{ "hide_screenshots", offsetof(struct NativeSettings, screenshots) +
-		offsetof(struct NativeScreenshotPreferences, hidden), TRUE },
 	{ "screenshot_width", offsetof(struct NativeSettings, screenshots) +
 		offsetof(struct NativeScreenshotPreferences, width), SMALL_WIDTH },
 	{ "screenshot_height", offsetof(struct NativeSettings, screenshots) +
 		offsetof(struct NativeScreenshotPreferences, height), SMALL_HEIGHT },
-	{ "use_metadata_title", offsetof(struct NativeSettings, scan) +
-		offsetof(struct NativeScanPreferences, metadataTitles), TRUE },
 	{ "last_scan_setup", offsetof(struct NativeSettings, scan) +
 		offsetof(struct NativeScanPreferences, lastTitleMode), 0 },
 };
@@ -67,7 +63,8 @@ int nativeScanSetup(const struct NativeSettings *settings)
 {
 	enum { METADATA_TITLES = 1, DRAWER_TITLES = 2, LITERAL_SPACING = 4 };
 	const struct NativeScanPreferences *scan = &settings->scan;
-	int mode = scan->metadataTitles ? METADATA_TITLES : 0;
+	/* Keep the metadata bit in the stored scan mode for existing preferences. */
+	int mode = METADATA_TITLES;
 	if (scan->drawerTitles)
 		mode |= DRAWER_TITLES | (scan->literalSpacing ? LITERAL_SPACING : 0);
 	return mode;
@@ -226,19 +223,8 @@ struct NativeSettingsDraft nativeSettingsDraft(const struct NativeSettings *sett
 		.saveStatsOnExit = settings->saveStatsOnExit != 0,
 		.addSmartSpaces = !settings->scan.literalSpacing,
 		.titlesFromDirs = settings->scan.drawerTitles != 0,
-		.showScreenshots = !settings->screenshots.hidden,
 		.showDetailsAtStartup = !settings->hideDetailsAtStartup,
 		.startWithFavourites = settings->startWithFavourites != 0,
-		.useDataTitle = settings->scan.metadataTitles != 0,
-	};
-}
-
-struct NativeSettingsControls nativeSettingsControls(const struct NativeSettingsDraft *draft)
-{
-	return (struct NativeSettingsControls) {
-		.presetEnabled = draft->showScreenshots,
-		.dimensionsEnabled = draft->showScreenshots && draft->screenshotSize == SCREENSHOT_CUSTOM,
-		.smartSpacesEnabled = draft->titlesFromDirs,
 	};
 }
 
@@ -259,24 +245,17 @@ BOOL applyNativeSettingsDraft(const struct NativeSettings *current, const struct
 			break;
 		default:
 			if (width <= 0 || height <= 0)
-			{
-				if (draft->showScreenshots)
-					return FALSE;
-				width = current->screenshots.width;
-				height = current->screenshots.height;
-			}
+				return FALSE;
 			break;
 	}
-	*edited = *current;
+	edited->scan.lastTitleMode = current->scan.lastTitleMode;
 	edited->screenshots.width = width;
 	edited->screenshots.height = height;
 	edited->searchOnEnter = draft->filterUseEnter ? 1 : 0;
 	edited->saveStatsOnExit = draft->saveStatsOnExit ? 1 : 0;
 	edited->scan.literalSpacing = draft->addSmartSpaces ? 0 : 1;
 	edited->scan.drawerTitles = draft->titlesFromDirs ? 1 : 0;
-	edited->screenshots.hidden = draft->showScreenshots ? 0 : 1;
 	edited->hideDetailsAtStartup = draft->showDetailsAtStartup ? 0 : 1;
 	edited->startWithFavourites = draft->startWithFavourites ? 1 : 0;
-	edited->scan.metadataTitles = draft->useDataTitle ? 1 : 0;
 	return TRUE;
 }

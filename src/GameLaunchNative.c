@@ -69,8 +69,9 @@ LONG __stack = 32768;
 /* Gadget IDs and menu user data share the window's action switch. */
 enum WindowAction {
 	/* Test drivers rely on the first five gadget IDs. */
-	GID_SEARCH = 1, GID_GAMES, GID_LIBRARY, GID_GENRE, GID_CHIPSET, GID_DETAILS, GID_LAUNCH,
-	CMD_SHOW_ABOUT,
+	GID_SEARCH = 1, GID_GAMES, GID_LIBRARY, GID_GENRE, GID_CHIPSET,
+	/* IDs 6 and 7 belonged to the footer gadgets. Keep the existing menu IDs. */
+	CMD_SHOW_ABOUT = 8,
 	CMD_OPEN_GUIDE,
 	CMD_QUIT,
 	CMD_PLAY_SELECTED,
@@ -81,7 +82,8 @@ enum WindowAction {
 	CMD_ADD_STANDALONE_GAME,
 	CMD_EDIT_GAME_INFO,
 	CMD_TOGGLE_HIDDEN_ONLY,
-	CMD_OPEN_SETTINGS
+	CMD_OPEN_SETTINGS,
+	CMD_TOGGLE_DETAILS
 };
 enum { KEY_UP = 0x4c, KEY_DOWN = 0x4d, KEY_RIGHT = 0x4e, KEY_LEFT = 0x4f,
 	KEY_RETURN = 0x44, KEY_ENTER = 0x43 };
@@ -99,13 +101,13 @@ struct NativeWindow
 	struct Window *window;
 	struct NativeListView list;
 	struct NativePreview preview;
-	Object *previewPlacement, *status, *launch;
-	Object *details, *detailsToggle, *detailsStrip, *detailsPage;
+	Object *previewPlacement, *status;
+	Object *details, *detailsStrip, *detailsPage;
 	Object *detailTitle, *detailLines[DETAIL_LINES];
 	/* The details page shows the prompt for an empty selection and the game otherwise. */
 	ULONG detailsPageShown;
 	BOOL detailsShown, searchFocused, hintShown;
-	ULONG chipsetWidth, toggleWidth, groupChoiceWidth, genreChoiceWidth, searchWidth, textWidthMin;
+	ULONG chipsetWidth, groupChoiceWidth, genreChoiceWidth, searchWidth, textWidthMin;
 	const struct NativeScreenshotPreferences *screenshotPreferences;
 	char title[WINDOW_TITLE_SIZE];
 	char statusText[GAME_TITLE_CAPACITY];
@@ -472,7 +474,6 @@ static void showGame(struct NativeWindow *ui, const struct GameRecord *game)
 	}
 	else
 		SetAttrs(ui->object, WA_Title, appTitle, TAG_DONE);
-	SetGadgetAttrs((struct Gadget *)ui->launch, ui->window, NULL, GA_Disabled, game == NULL, TAG_DONE);
 	if (ui->detailsShown)
 		showSelectedDetails(ui, game);
 }
@@ -637,8 +638,6 @@ static BOOL showDetails(struct NativeWindow *ui, struct Screen *screen, BOOL sho
 			LAYOUT_AddChild, strip, CHILD_WeightedHeight, 0, CHILD_CacheDomain, FALSE, TAG_DONE);
 		ui->detailsShown = TRUE;
 	}
-	SetGadgetAttrs((struct Gadget *)ui->detailsToggle, ui->window, NULL,
-		GA_Text, gameLaunchMessage(shown ? GLMSG_DETAILS_HIDE : GLMSG_DETAILS_SHOW), TAG_DONE);
 	return TRUE;
 }
 
@@ -674,11 +673,6 @@ static void measureControls(struct NativeWindow *ui, struct Screen *screen)
 {
 	/* Labels arrive after the list loads, so reserve room for the default and the pop-up glyph. */
 	ui->chipsetWidth = textWidth(screen, gameLaunchMessage(GLMSG_LIBRARY_CHIPSET_ANY)) + 40;
-	/* The details toggle alternates between two labels. */
-	ui->toggleWidth = textWidth(screen, gameLaunchMessage(GLMSG_DETAILS_SHOW));
-	if (textWidth(screen, gameLaunchMessage(GLMSG_DETAILS_HIDE)) > ui->toggleWidth)
-		ui->toggleWidth = textWidth(screen, gameLaunchMessage(GLMSG_DETAILS_HIDE));
-	ui->toggleWidth += 16;
 	/* Both startup views, plus the pop-up glyph and frame. */
 	ULONG allGames = textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_ALL]);
 	ULONG favourites = textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_FAVOURITES]);
@@ -775,28 +769,6 @@ static Object *newChoiceRow(struct NativeWindow *ui)
 	});
 }
 
-static Object *newFooter(struct NativeWindow *ui)
-{
-	ui->status = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_STATUS_LOADING), FALSE);
-	ui->detailsToggle = ButtonObject,
-		GA_ID, GID_DETAILS,
-		GA_RelVerify, TRUE,
-		GA_Text, gameLaunchMessage(GLMSG_DETAILS_SHOW),
-	End;
-	ui->launch = ButtonObject,
-		GA_ID, GID_LAUNCH,
-		GA_RelVerify, TRUE,
-		GA_Disabled, TRUE,
-		GA_Text, gameLaunchMessage(GLMSG_LAUNCH_BUTTON),
-	End;
-	return newOwnedLayout((struct TagItem[]){
-		LayoutChild(ui->status), { CHILD_MinWidth, ui->textWidthMin },
-		LayoutChild(ui->detailsToggle), { CHILD_WeightedWidth, 0 }, { CHILD_MinWidth, ui->toggleWidth },
-		LayoutChild(ui->launch), { CHILD_WeightedWidth, 0 },
-		{ TAG_DONE, 0 },
-	});
-}
-
 static Object *newRootLayout(struct NativeWindow *ui)
 {
 	if (!prepareNativeListChoices(&ui->list))
@@ -828,7 +800,8 @@ static Object *newRootLayout(struct NativeWindow *ui)
 		LayoutChild(header), { CHILD_WeightedHeight, 0 },
 		LayoutChild(body),
 		LayoutChild(ui->details), { CHILD_WeightedHeight, 0 },
-		LayoutChild(newFooter(ui)), { CHILD_WeightedHeight, 0 },
+		LayoutChild(ui->status = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_STATUS_LOADING), FALSE)),
+		{ CHILD_WeightedHeight, 0 }, { CHILD_MinWidth, ui->textWidthMin },
 		{ TAG_DONE, 0 },
 	});
 	/* The details strip changes the root's minimum when it is toggled. */
@@ -1107,18 +1080,17 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					}
 					break;
 
-				case GID_DETAILS:
+				case CMD_TOGGLE_DETAILS:
 					if (!setDetailsVisible(ui, !ui->detailsShown))
 						return FALSE;
 					break;
 
 				case CMD_PLAY_SELECTED:
-				case GID_LAUNCH:
 				{
 					struct GameRecord *game = nativeListSelection(list);
-					if (!game && action == CMD_PLAY_SELECTED)
+					if (!game)
 						showError(window, gameLaunchMessage(GLMSG_ALERT_SELECTION_REQUIRED));
-					else if (game && launchGame(window, game, session))
+					else if (launchGame(window, game, session))
 						statsChanged = TRUE;
 					break;
 				}
@@ -1200,6 +1172,23 @@ int main(void)
 	ui.list.state.searchOnEnter = session.settings.searchOnEnter != 0;
 	ui.list.groupIndex = session.settings.startWithFavourites ? LIBRARY_VIEW_FAVOURITES : LIBRARY_VIEW_ALL;
 
+	/* The layout is measured with the font of the screen the window opens on. */
+	screen = LockPubScreen(NULL);
+	ULONG innerWidth = 0, innerHeight = 0;
+	if (screen)
+	{
+		if (!allocateNativeListColumns(&ui.list, numericColumnWidth(screen, GLMSG_LIBRARY_COLUMN_YEAR),
+		    numericColumnWidth(screen, GLMSG_LIBRARY_COLUMN_PLAYERS)))
+		{
+			formatFile(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+			goto cleanup;
+		}
+		measureControls(&ui, screen);
+		ui.layout = newRootLayout(&ui);
+	}
+	/* Fit the details strip before setting the View menu's initial checkmark. */
+	BOOL sized = ui.layout && chooseOpeningLayout(&ui, screen, !session.settings.hideDetailsAtStartup,
+		&innerWidth, &innerHeight);
 	struct NewMenu menus[] = {
 		{ NM_TITLE, (STRPTR)appTitle },
 		WINDOW_MENU_ITEM(GLMSG_MENU_WORKBENCH_ABOUT, GL_SHORTCUT_ABOUT, CMD_SHOW_ABOUT, 0),
@@ -1216,28 +1205,15 @@ int main(void)
 		WINDOW_MENU_ITEM(GLMSG_MENU_MANAGE_LIBRARY_SCAN, GL_SHORTCUT_SCAN, CMD_SCAN_LIBRARY, 0),
 		WINDOW_MENU_ITEM(GLMSG_MENU_MANAGE_LIBRARY_SCAN_DRAWERS, GL_SHORTCUT_SCAN_DRAWERS, CMD_EDIT_SCAN_DRAWERS, 0),
 		WINDOW_MENU_ITEM(GLMSG_MENU_MANAGE_LIBRARY_ADD_GAME, GL_SHORTCUT_ADD_GAME, CMD_ADD_STANDALONE_GAME, 0),
+		{ NM_TITLE, (STRPTR)gameLaunchMessage(GLMSG_MENU_VIEW_TITLE) },
+		WINDOW_MENU_ITEM(GLMSG_DETAILS_SHOW, NULL, CMD_TOGGLE_DETAILS,
+			CHECKIT | MENUTOGGLE | (ui.detailsShown ? CHECKED : 0)),
 		WINDOW_MENU_ITEM(GLMSG_MENU_MANAGE_LIBRARY_HIDDEN_ONLY, GL_SHORTCUT_HIDDEN_ONLY,
 			CMD_TOGGLE_HIDDEN_ONLY, CHECKIT | MENUTOGGLE),
 		{ NM_END }
 	};
 
-	/* The layout is measured with the font of the screen the window opens on. */
-	screen = LockPubScreen(NULL);
-	ULONG innerWidth = 0, innerHeight = 0;
-	if (screen)
-	{
-		if (!allocateNativeListColumns(&ui.list, numericColumnWidth(screen, GLMSG_LIBRARY_COLUMN_YEAR),
-		    numericColumnWidth(screen, GLMSG_LIBRARY_COLUMN_PLAYERS)))
-		{
-			formatFile(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
-			goto cleanup;
-		}
-		measureControls(&ui, screen);
-		ui.layout = newRootLayout(&ui);
-	}
-	/* Reserve the details strip before WM_OPEN sizes the window and lays out the panes. */
-	if (ui.layout && chooseOpeningLayout(&ui, screen, !session.settings.hideDetailsAtStartup,
-	    &innerWidth, &innerHeight))
+	if (sized)
 		ui.object = WindowObject,
 			WA_Title, appTitle,
 			WA_PubScreen, screen,

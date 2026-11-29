@@ -447,7 +447,7 @@ static void checkMetadataLookahead(void)
 		lookaheadTest.failExNextAt = cases[i].failNext;
 		if (cases[i].flags & LOOK_FAIL_METADATA)
 			scanTestSetAllocFailure(SCAN_TEST_GAME, 0, 2);
-		struct NativeSettings settings = { .scan.metadataTitles = TRUE, .scan.drawerTitles = TRUE, .scan.literalSpacing = TRUE };
+		struct NativeSettings settings = { .scan.drawerTitles = TRUE, .scan.literalSpacing = TRUE };
 		unsigned int mallocBefore = scanTestMallocCalls();
 		struct RepositoryScanResult result = scanRepositories(NULL, cases[i].root, &settings, NULL);
 		unsigned int allocations = scanTestMallocCalls() - mallocBefore;
@@ -476,11 +476,6 @@ static void checkMetadataLookahead(void)
 		assert(!strcmp(rows, cases[i].rows));
 		gameLibraryClear(&liveGameLibrary);
 	}
-	memset(&lookaheadTest, 0, sizeof(lookaheadTest));
-	lookaheadTest.root = "LookVoid";
-	struct NativeSettings metadataDisabled = {0};
-	assert(scanRepositories(NULL, lookaheadTest.root, &metadataDisabled, NULL).error == 0);
-	assert(lookaheadTest.infoCalls == 0 && lookaheadTest.metadataLocks == 0 && lookaheadTest.nextCalls == 1);
 	memset(&lookaheadTest, 0, sizeof(lookaheadTest));
 }
 
@@ -578,7 +573,7 @@ static void checkSlaveTitle(unsigned int version, BOOL magic, unsigned int offse
 
 static void checkMetadataAndRetry(void)
 {
-	struct NativeSettings settings = { .scan.metadataTitles = TRUE, .scan.drawerTitles = TRUE };
+	struct NativeSettings settings = { .scan.drawerTitles = TRUE };
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	const struct GameRecord *untagged = liveGameLibrary.first;
 	assert(untagged && !untagged->next && !strcmp(untagged->title, "Ready"));
@@ -613,13 +608,12 @@ static void checkMetadataAndRetry(void)
 	assert(game->favourite == 1 && game->playCount == 8 && game->hidden == 1);
 	assert(game->recentlyPlayed == 1 && game->year == 1994 && game->players == 3);
 
-	settings.scan.metadataTitles = FALSE;
-	settings.scan.lastTitleMode = nativeScanSetup(&settings);
+	assert(unlink("Repo/Ready/gamelaunch.data") == 0);
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(game->title, "Metadata Title"));
 	settings.scan.lastTitleMode = 7;
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
-	assert(!strcmp(game->title, "Ready") && !game->next);
+	assert(!strcmp(game->title, "Ready") && !strcmp(game->customTitle, "Custom Title") && !game->next);
 	gameLibraryClear(&liveGameLibrary);
 }
 
@@ -664,12 +658,6 @@ static void checkScanOutcomes(void)
 	assert(result.error == 0 && result.save == REPOSITORY_SAVE_REQUEST);
 	assert(settings.scan.lastTitleMode == nativeScanSetup(&settings) && liveGameLibrary.first);
 	assert(!strcmp(liveGameLibrary.first->title, "Ready"));
-	settings.scan.metadataTitles = TRUE;
-	result = scanRepositories(NULL, "Repo/Ready", &settings, NULL);
-	assert(result.error == 0 && result.save == REPOSITORY_SAVE_REQUEST);
-	assert(!strcmp(liveGameLibrary.first->title, "Metadata Title"));
-	gameLibraryClear(&liveGameLibrary);
-	settings.scan.metadataTitles = FALSE;
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
 	strcpy(liveGameLibrary.first->title, "Edited");
 	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
@@ -715,7 +703,7 @@ static void checkCanonicalChildPaths(void)
 static void checkProgressPreservesDosError(void)
 {
 	lookaheadTest.root = "LookVoid";
-	struct NativeSettings settings = { .scan.metadataTitles = TRUE };
+	struct NativeSettings settings = { 0 };
 	const char *const names[] = { "LookVoid" };
 	struct DrawerProgress progress = { .names = names, .count = 1 };
 	const struct RepositoryScanProgress hook = { recordDrawer, &progress };
