@@ -540,8 +540,9 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 		PAGE_Current, page,
 	End : NULL;
 	Object *strip = pages ? newNativeClassObject(LayoutBase,
-		LAYOUT_BevelStyle, BVS_GROUP,
 		LAYOUT_SpaceOuter, TRUE,
+		LAYOUT_TopSpacing, 6,
+		LAYOUT_BottomSpacing, 6,
 		LAYOUT_AddChild, pages,
 	End : NULL;
 	if (!strip)
