@@ -173,7 +173,7 @@ def run_suite(name, scan_scale=False):
 def prepare_native_headers():
     # Use the pinned NDK with its portable prototypes. VBCC still builds the app.
     subprocess.run([str(ROOT / 'scripts/run-vbcc.sh'), str(ROOT), 'make', '-f', 'Makefile.docker',
-                    'build/GameLaunch_message_data.h'], check=True)
+                    'build/GameLaunch_message_data.h', 'build/productIdentity.h'], check=True)
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='clangd-ndk-') as ndk:
         relative = Path(ndk).relative_to(ROOT)
         subprocess.run([str(ROOT / 'scripts/run-vbcc.sh'), str(ROOT), 'sh', '-c',

@@ -38,7 +38,7 @@ def commit_sources(repository):
              '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', *args],
             check=True, capture_output=True, text=True).stdout.strip()
 
-    for name in ('src/main.c', 'assets/data', 'Makefile.docker'):
+    for name in ('src/main.c', 'assets/data', 'Makefile.docker', 'config/product.mk'):
         path = repository / name
         path.parent.mkdir(exist_ok=True)
         path.write_text('committed\n', encoding='ascii')
@@ -102,6 +102,7 @@ class ProbeBuildTests(unittest.TestCase):
 
     def test_revision_excludes_checkout_changes(self):
         (self.repository / 'src/main.c').write_text('edited\n', encoding='ascii')
+        (self.repository / 'config/product.mk').write_text('edited\n', encoding='ascii')
         (self.repository / 'src/generated.h').write_text('generated\n', encoding='ascii')
         pinned, current = self.work / 'pinned', self.work / 'current'
         pinned.mkdir()
@@ -110,9 +111,10 @@ class ProbeBuildTests(unittest.TestCase):
         self.assertIsNone(probe_build.stage_sources(current))
         self.assertEqual((pinned / 'src/main.c').read_text(), 'committed\n')
         self.assertFalse((pinned / 'src/generated.h').exists())
-        for name in ('assets/data', 'Makefile.docker'):
+        for name in ('assets/data', 'Makefile.docker', 'config/product.mk'):
             self.assertEqual((pinned / name).read_text(), 'committed\n')
         self.assertEqual((current / 'src/main.c').read_text(), 'edited\n')
+        self.assertEqual((current / 'config/product.mk').read_text(), 'edited\n')
         self.assertEqual((current / 'src/generated.h').read_text(), 'generated\n')
 
     def test_unknown_revision_is_rejected(self):

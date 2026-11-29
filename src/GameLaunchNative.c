@@ -89,7 +89,7 @@ enum { KEY_UP = 0x4c, KEY_DOWN = 0x4d, KEY_RIGHT = 0x4e, KEY_LEFT = 0x4f,
 enum { SEARCH_MIN_CHARS = 3 };
 enum { DETAIL_LINES = 4, DETAIL_LINE_SIZE = GAME_GENRE_CAPACITY + 48 };
 
-static const char appTitle[] = "GameLaunch";
+static const char appTitle[] = APP_DISPLAY_NAME;
 
 enum { WINDOW_TITLE_SIZE = sizeof(appTitle) + 3 + GAME_TITLE_CAPACITY };
 
@@ -192,7 +192,7 @@ static void showGuide(struct Window *window)
 	if (AmigaGuideBase)
 	{
 		struct NewAmigaGuide request = { 0 };
-		request.nag_Name = "PROGDIR:GameLaunch.guide";
+		request.nag_Name = "PROGDIR:" APP_FILE_STEM ".guide";
 		request.nag_Screen = window->WScreen;
 		AMIGAGUIDECONTEXT guide = OpenAmigaGuideA(&request, NULL);
 		if (guide)

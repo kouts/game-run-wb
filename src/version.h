@@ -1,5 +1,7 @@
 /* GameLaunch version, source revision and target CPU stamps. */
 
+#include "productIdentity.h"
+
 #define GAMELAUNCH_VERSION "1.0.0"
 
 #ifndef RELEASE_DATE
@@ -18,5 +20,5 @@
 #define GAMELAUNCH_STRINGIFY(value) GAMELAUNCH_STRINGIFY_VALUE(value)
 
 #ifndef VERSION
-#define VERSION "$VER: GameLaunch " GAMELAUNCH_VERSION
+#define VERSION "$VER: " APP_DISPLAY_NAME " " GAMELAUNCH_VERSION
 #endif

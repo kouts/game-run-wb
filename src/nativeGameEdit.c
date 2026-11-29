@@ -34,6 +34,7 @@
 #include "repository.h"
 #include "sessionChoices.h"
 #include "libraryGames.h"
+#include "productIdentity.h"
 #include "strfuncs.h"
 #undef SetGadgetAttrs
 
@@ -80,7 +81,7 @@ extern Class *__TEXTEDITOR_GetClass(void *);
 static void editMessage(struct Window *window, const char *message)
 {
 	struct EasyStruct request = {
-		.es_StructSize = sizeof(request), .es_Title = "GameLaunch",
+		.es_StructSize = sizeof(request), .es_Title = APP_DISPLAY_NAME,
 		.es_TextFormat = "%s", .es_GadgetFormat = (STRPTR)gameLaunchMessage(GLMSG_ACKNOWLEDGE_OK)
 	};
 	ULONG args[] = { (ULONG)message };

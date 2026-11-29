@@ -5,6 +5,8 @@ RELEASE_DATE ?= $(shell date +%F)
 SOURCE_REVISION ?= unrecorded
 VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE) -DSOURCE_REVISION=$(SOURCE_REVISION)
 
+include config/product.mk
+
 .PHONY: all GameLaunch.native release-native FORCE
 all: GameLaunch.native build/GameLaunch.000
 
@@ -47,6 +49,9 @@ build/.vbcc-link: FORCE
 build/.vbcc-date: FORCE
 	$(call track-inputs,$(call quote,$(RELEASE_DATE)) $(call quote,$(SOURCE_REVISION)))
 
+build/productIdentity.h: FORCE
+	$(call track-inputs,$(call quote,#define APP_DISPLAY_NAME "$(APP_DISPLAY_NAME)") $(call quote,#define APP_FILE_STEM "$(APP_FILE_STEM)"))
+
 # Merge the small-data and BSS hunks using the pinned SDK's link recipe.
 $(size_link_config): $(VBCC)/config/aos68k build/.vbcc-image Makefile.docker
 	@mkdir -p $(dir $@)
@@ -76,6 +81,7 @@ catalogs := $(patsubst $(translation_dir)/%.json,build/catalogs/%/GameLaunch.cat
 message_data := build/GameLaunch_message_data.h
 
 $(call native_objects,GameLaunchNative.o nativeControls.o nativeGameEdit.o nativeRepositories.o nativeSettingsDialog.o): src/nativeControls.h
+$(call native_objects,GameLaunchNative.o nativeLocale.o nativeGameEdit.o): build/productIdentity.h
 $(call native_objects,nativeLocale.o): src/nativeLocale.h $(message_data)
 $(call native_objects,GameLaunchNative.o): private VERSION_FLAGS = $(VERS_FLAGS) -DGAMELAUNCH_TARGET_CPU=$(notdir $(@D))
 $(call native_objects,GameLaunchNative.o): build/.vbcc-date src/nativeLocale.h $(message_data) src/gameLaunchShortcuts.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \

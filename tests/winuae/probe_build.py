@@ -13,6 +13,7 @@ import smoke
 SOURCE_DRAWERS = ('src', 'assets')
 CATALOG_BUILDER = 'scripts/build-catalog.py'
 BUILD_FILE = 'Makefile.docker'
+PRODUCT_CONFIG = 'config/product.mk'
 # CPU: (make target, binary written by that target)
 CPU_TARGETS = {
     '68020': ('GameLaunch.native', 'build/GameLaunch'),
@@ -38,10 +39,12 @@ def stage_sources(work, source_rev=None):
         for name in SOURCE_DRAWERS:
             shutil.copytree(smoke.ROOT / name, work / name)
         shutil.copyfile(smoke.ROOT / BUILD_FILE, work / BUILD_FILE)
-        builder = smoke.ROOT / CATALOG_BUILDER
-        if builder.is_file():
-            (work / builder.parent.name).mkdir()
-            shutil.copyfile(builder, work / CATALOG_BUILDER)
+        for name in (CATALOG_BUILDER, PRODUCT_CONFIG):
+            source = smoke.ROOT / name
+            if source.is_file():
+                destination = work / name
+                destination.parent.mkdir(exist_ok=True)
+                shutil.copyfile(source, destination)
         return None
     try:
         found = git('rev-parse', '--verify', '--quiet', '--end-of-options', f'{source_rev}^{{commit}}')
@@ -49,8 +52,9 @@ def stage_sources(work, source_rev=None):
         raise RuntimeError(f'Unknown source revision {source_rev!r}') from None
     commit = found.decode().strip()
     paths = [*SOURCE_DRAWERS, BUILD_FILE]
-    if git('ls-tree', '--name-only', commit, '--', CATALOG_BUILDER):
-        paths.append(CATALOG_BUILDER)
+    for name in (CATALOG_BUILDER, PRODUCT_CONFIG):
+        if git('ls-tree', '--name-only', commit, '--', name):
+            paths.append(name)
     archive = git('archive', '--format=tar', commit, '--', *paths)
     safe = {'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:

@@ -1845,6 +1845,8 @@ def stage_build(build, shared, plan):
         shutil.copytree(ROOT / name, build / name,
                         ignore=shutil.ignore_patterns('*.o', '*.catalog'))
     shutil.copyfile(ROOT / 'Makefile.docker', build / 'Makefile.docker')
+    (build / 'config').mkdir()
+    shutil.copyfile(ROOT / 'config/product.mk', build / 'config/product.mk')
     (build / 'scripts').mkdir()
     shutil.copyfile(ROOT / 'scripts/build-catalog.py', build / 'scripts/build-catalog.py')
     if args.workflow in ('settings', 'title-settings'):
@@ -2648,7 +2650,7 @@ def checkout_state():
         revision = run('git', 'rev-parse', 'HEAD', cwd=ROOT, text=True,
                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip()
         changes = run('git', 'status', '--porcelain', '--untracked-files=normal', '--',
-                      'src', 'assets', 'Makefile.docker', 'scripts', 'LICENSE',
+                      'src', 'assets', 'config/product.mk', 'Makefile.docker', 'scripts', 'LICENSE',
                       cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
     except (OSError, subprocess.CalledProcessError):
         return None, None

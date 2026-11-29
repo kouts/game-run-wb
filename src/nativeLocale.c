@@ -8,6 +8,7 @@ enum MessageUsage { MESSAGE_PLAIN, MESSAGE_PRINTF, MESSAGE_REQUESTER_BUTTON, MES
 
 #define GAMELAUNCH_MESSAGE_TABLE
 #include "nativeLocale.h"
+#include "productIdentity.h"
 
 struct LocaleBase *LocaleBase;
 static struct Catalog *gameLaunchCatalog;
@@ -24,7 +25,7 @@ void openNativeLocale(void)
 	};
 	LocaleBase = (struct LocaleBase *)OpenLibrary((CONST_STRPTR)"locale.library", 38);
 	if (LocaleBase)
-		gameLaunchCatalog = OpenCatalogA(NULL, (CONST_STRPTR)"GameLaunch.catalog", tags);
+		gameLaunchCatalog = OpenCatalogA(NULL, (CONST_STRPTR)APP_FILE_STEM ".catalog", tags);
 }
 
 void closeNativeLocale(void)

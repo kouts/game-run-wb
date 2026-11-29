@@ -13,7 +13,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cp -R -- src assets Makefile.docker LICENSE "$build/"
+cp -R -- src assets config Makefile.docker LICENSE "$build/"
 mkdir -- "$build/scripts"
 cp -- scripts/package-release.sh scripts/build-catalog.py "$build/scripts/"
 ./scripts/run-vbcc.sh "$build" make -f Makefile.docker release-native
