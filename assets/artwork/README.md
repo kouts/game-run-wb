@@ -1,6 +1,6 @@
-# Launch Pad artwork
+# GameRunWB artwork
 
-The original preview placeholder and the Workbench icon were made for Launch Pad in
+The original preview placeholder and the Workbench icon were made for GameRunWB in
 November 2026.
 
 ## Historical preview placeholder

@@ -1,4 +1,4 @@
-# Launch Pad messages and translations
+# GameRunWB messages and translations
 
 `messages.en.json` holds the English fallback, explicit numeric IDs, ordered
 C printf arguments, and translator context. Keep existing IDs when editing or
@@ -42,7 +42,7 @@ expects the draft at `build/french.json` with at least one translated key.
 
 ```sh
 ./scripts/run-vbcc.sh "$PWD" python3 scripts/build-catalog.py catalog \
-    build/french.json build/draft-catalogs/french/LaunchPad.catalog
+    build/french.json build/draft-catalogs/french/GameRunWB.catalog
 ```
 
 For a reviewed translation, use its language key for its filename in
@@ -52,9 +52,9 @@ their native catalogs under `Catalogs/<Workbench language>/`. Verify the archive
 and the resulting menu and requester layout with the intended Workbench locale
 and font.
 
-## Launch Pad translation drafts
+## GameRunWB translation drafts
 
-`drafts/` holds six translations of the Launch Pad English messages. Each JSON
+`drafts/` holds six translations of the GameRunWB English messages. Each JSON
 file records its translator and wording reviewer.
 
 | Drafts | Translator | Wording reviewer for native validation |
