@@ -24,7 +24,7 @@ PHASES = ('list', 'detach-free', 'visit-alloc', 'attach-sort', 'selection', 'cho
           'startup-ready', 'preview-layout', 'layout-mode')
 IMAGE_WORK = ('default-load', 'game-load', 'default-decode', 'game-decode', 'icon-attempt')
 LIST_WORK = ('list', 'detach-free', 'visit-alloc', 'attach-sort', 'row-alloc')
-DEFAULT_FALLBACK = smoke.ROOT / 'assets/GameLaunch.iff'
+DEFAULT_FALLBACK = smoke.HISTORICAL_PREVIEW
 ROOT_PATH = 'SYS:ScanBench/UiLibrary'
 UI_STARTUP_MAX_ROWS = 5000  # Matches ui-perf-wire-input.h.
 PREFERENCES = ('hide_side_panel=0\nhide_screenshots=0\n'
@@ -497,7 +497,8 @@ def main():
     bench.add_machine_argument(parser)
     parser.add_argument('--driver', type=Path, help='prebuilt native-input')
     workloads = parser.add_mutually_exclusive_group(required=True)
-    workloads.add_argument('--rows', type=int, choices=(1000, 3000), help='fixed warm interaction fixture')
+    workloads.add_argument('--rows', type=int, choices=(1000, 3000),
+                           help='fixed warm fixture for historical probes that render a fallback IFF')
     workloads.add_argument('--startup-empty', action='store_true',
                            help='measure startup with no saved list or preferences')
     workloads.add_argument('--startup-csv', type=Path,

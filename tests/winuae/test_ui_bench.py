@@ -41,7 +41,7 @@ class UIBenchmarkTests(unittest.TestCase):
                 self.assertEqual([i for i, row in enumerate(rows, 1) if row[4] == '1'],
                                  list(range(4, size + 1, 4)))
                 self.assertEqual((work / 'GameLaunch.iff').read_bytes(),
-                                 (smoke.ROOT / 'assets/GameLaunch.iff').read_bytes())
+                                 smoke.HISTORICAL_PREVIEW.read_bytes())
                 self.assertTrue((work / 'UiLibrary/0002/GameLaunch.iff').is_file())
                 self.assertTrue((work / 'UiLibrary/0003/Run.info').is_file())
                 self.assertFalse((work / 'UiLibrary/0004').exists())
@@ -295,7 +295,7 @@ class UIBenchmarkTests(unittest.TestCase):
             'gamelaunch.prefs', 'gamelaunch.prefs.previous', 'gamelaunch.prefs.pending', 'gamelaunch.prefs.lock',
             'repos.prefs', 'repos.prefs.previous', 'repos.prefs.next', 'repos.prefs.lock',
         )
-        invalid = ('', '.gamelaunch-save', 'X' * 31, '../other', 'SYS:other', 'other/name', 'name with spaces',
+        invalid = ('', '.gameslist-save', 'X' * 31, '../other', 'SYS:other', 'other/name', 'name with spaces',
                    'name;"', 'é', 'GAMESLIST.CSV', 'Gameslist.csv')
         valid = ('gameslist.csv', 'Gameslist.v2-bin', 'GameLaunch.prefs.previous.bin', 'X' * 30)
 

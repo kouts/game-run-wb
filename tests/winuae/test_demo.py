@@ -41,5 +41,5 @@ class DemoTests(unittest.TestCase):
         self.assertEqual((shared / 'gamelaunch.prefs').read_text(), 'start_with_favorites=0\n')
         self.assertEqual({file.name for file in shared.iterdir()}, {
             'GameLaunch', 'gameslist.csv', 'gamelaunch.prefs', 'repos.prefs',
-            'genres', 'GameLaunch.iff', 'GameLaunch.guide', 'run', 'launch-app',
+            'genres', 'GameLaunch.guide', 'run', 'launch-app',
         })

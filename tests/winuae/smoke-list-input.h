@@ -59,7 +59,7 @@ static BOOL smokeListPresent(const char *path)
 
 static BOOL smokeStagingAbsent(void)
 {
-	BPTR drawer = Lock(SMOKE_LIST_DRAWER ".gamelaunch-save", SHARED_LOCK);
+	BPTR drawer = Lock(SMOKE_LIST_DRAWER ".gameslist-save", SHARED_LOCK);
 	LONG error = IoErr();
 	if (drawer)
 		UnLock(drawer);

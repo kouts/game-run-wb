@@ -2,7 +2,7 @@
 #define GAMELAUNCH_SAVED_LIST_FILE_H
 
 #define SAVED_LIST_FILE "PROGDIR:gameslist.csv"
-#define SAVED_LIST_UPDATE_DRAWER "PROGDIR:.gamelaunch-save"
+#define SAVED_LIST_UPDATE_DRAWER "PROGDIR:.gameslist-save"
 
 struct SavedListSession
 {

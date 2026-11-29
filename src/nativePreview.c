@@ -29,7 +29,7 @@
 /* The icon.library vector uses A4 for tags. The library stub preserves VBCC's small-data base. */
 #undef GetIconRectangleA
 
-#define GAME_SCREENSHOT_FILE "GameLaunch.iff"
+#define GAME_SCREENSHOT_FILE "preview.iff"
 
 /* Allow for the read-only bevel around the preview slot. */
 enum { PREVIEW_FRAME = 8 };

@@ -5,11 +5,11 @@ November 2026.
 
 ## Historical preview placeholder
 
-`GameLaunch-fallback-source.png` is the editable source for
-`../GameLaunch.iff`, which is retained for historical benchmarks. The joystick
-design came from an image generator,
-working from a brief for original 16-bit-style pixel art with a play
-symbol, restrained blue and teal colors, and a flat dark background.
+`historical-preview-source.png` is the editable source for the
+[historical preview fixture](../../tests/winuae/fixtures/historical-preview.iff).
+The joystick design came from an image generator working from a brief for
+original 16-bit-style pixel art with a play symbol, restrained blue and teal
+colors, and a flat dark background.
 
 The image is resized to 160 × 128, reduced to 16 colors, and saved
 as an eight-plane ILBM with ByteRun1 compression so the Amiga picture

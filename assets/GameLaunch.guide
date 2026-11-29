@@ -79,7 +79,7 @@ The first chooser switches between All Games, Favourites, Recently Played, Most 
 
 After an edit or scan, each filter keeps its selection while the selected value is available. Otherwise it switches to All. Games with an empty genre appear as Unspecified.
 
-Click the Title, Year, or Players column to sort by it. When Details is visible, selecting a row shows the game's information beside the preview frame. GameLaunch looks for GameLaunch.iff in the game's drawer, then tries the game's icon. The frame centres the image, or shows No preview when neither is available. A narrow frame shows N/A.
+Click the Title, Year, or Players column to sort by it. When Details is visible, selecting a row shows the game's information beside the preview frame. GameLaunch looks for preview.iff in the game's drawer, then tries the game's icon. The frame centres the image, or shows No preview when neither is available. A narrow frame shows N/A.
 
 Use @{b}View > Show Details@{ub} to open or collapse Details. Return in Find Titles submits a search. Return or Enter with the game list active starts the selected title.
 
@@ -185,7 +185,7 @@ Write year and players as decimal numbers. Set exe to the file name of a standal
 
 Scans use the title line when it is present. A WHDLoad game without a metadata title gets its title from @{b}Default Title Source@{ub}. A game without a metadata genre uses the default genre. Rescanning keeps titles you edited yourself.
 
-To give a game a screenshot, put the picture in its drawer and name it GameLaunch.iff. Turn on @{b}View > Show Details@{ub} and select the game to see it.
+To give a game a screenshot, put the picture in its drawer and name it preview.iff. Turn on @{b}View > Show Details@{ub} and select the game to see it.
 @ENDNODE
 
 @NODE "TROUBLE" "Troubleshooting"
@@ -228,7 +228,7 @@ GameLaunch keeps these files in its own drawer.
 * gamelaunch.prefs holds the settings. It can be in ENVARC: instead.
 @{lindent 3}
 
-A game's own drawer can hold gamelaunch.data with information about the game and GameLaunch.iff with its screenshot.
+A game's own drawer can hold gamelaunch.data with information about the game and preview.iff with its screenshot.
 
 To back up your setup, quit GameLaunch and copy gameslist.csv, repos.prefs, genres, and gamelaunch.prefs. GameLaunch reads ENVARC:gamelaunch.prefs before the copy in its own drawer.
 

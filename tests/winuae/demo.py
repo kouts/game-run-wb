@@ -63,7 +63,7 @@ def stage_control(shared, inputs):
     for name, filename in CONTROL_INPUTS.items():
         if name in inputs:
             shutil.copyfile(inputs[name], shared / filename)
-    for name in ('genres', 'GameLaunch.iff', 'GameLaunch.guide'):
+    for name in ('genres', 'GameLaunch.guide'):
         shutil.copyfile(smoke.ROOT / 'assets' / name, shared / name)
     for name, contents in (('run', RUN_SCRIPT), ('launch-app', LAUNCH_APP),
                            ('gamelaunch.prefs', PREFERENCES), ('repos.prefs', bench.REPOSITORIES)):

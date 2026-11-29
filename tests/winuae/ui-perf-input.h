@@ -272,7 +272,9 @@ static BOOL checkUiStartupFiles(const char *library, const char *filename)
 		"ENVARC:gamelaunch.prefs.pending", "ENVARC:gamelaunch.prefs.lock",
 		"SYS:ScanBench/gamelaunch.prefs", "SYS:ScanBench/gamelaunch.prefs.previous",
 		"SYS:ScanBench/gamelaunch.prefs.pending", "SYS:ScanBench/gamelaunch.prefs.lock",
-		"SYS:ScanBench/repos.prefs", "SYS:ScanBench/.gamelaunch-save",
+		"SYS:ScanBench/repos.prefs", "SYS:ScanBench/.gameslist-save",
+		/* Also check the staging path used by probes built from 8feb915. */
+		"SYS:ScanBench/.gamelaunch-save",
 	};
 	char path[SAVED_LIST_PATH_SIZE];
 	BOOL launchCsv = !strcmp(library, "launch-csv");

@@ -39,11 +39,6 @@ static BOOL previewStateHasLine(const char *marker)
 	return found;
 }
 
-static BOOL usesPreviewLabel(void)
-{
-	return previewStateHasLine("text-fallback\n");
-}
-
 static BOOL expectPreviewLabel(const char *expected)
 {
 	for (int attempt = 0; attempt < 50; attempt++)
@@ -261,46 +256,18 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 		return FALSE;
 	puts("PASS: the custom preview scaled wide and tall screenshots to fit");
 	puts("PASS: the smaller screenshot replaced the larger one and cleared the exposed area");
-	if (usesPreviewLabel())
-	{
-		BOOL slot = previewStateHasLine("preview-slot\n");
-		const char *label = slot ? "No preview" : "No preview available";
-		if (!click(io, screen, listX, firstRow + 2 * rowHeight) ||
-		    !recordPreviewPixels(screen, "unavailable", "missing", NULL) ||
-		    !expectPreviewLabel(label) ||
-		    (slot && !checkPreviewPlaceholder(screen, &box)) ||
-		    !captureLayout("GameLaunchTest:preview-unavailable.ppm") ||
-		    !filterPreviewRows(io, screen, FALSE) ||
-		    !recordPreviewPixels(screen, "unselected", "missing", NULL) ||
-		    !expectPreviewLabel("") || !filterPreviewRows(io, screen, TRUE))
-			return FALSE;
-		puts("PASS: a selected game without a preview shows the label and clearing the selection removes it");
-		struct WindowState state;
-		return snapshot(screen, &state) &&
-			click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2);
-	}
-	if (!Rename("GameLaunchTest:GameLaunch.iff", "GameLaunchTest:default-off.iff"))
-	{
-		puts("FAIL: could not remove the staged fallback screenshot");
-		return FALSE;
-	}
+	BOOL slot = previewStateHasLine("preview-slot\n");
+	const char *label = slot ? "No preview" : "No preview available";
 	if (!click(io, screen, listX, firstRow + 2 * rowHeight) ||
-	    !recordPreviewPixels(screen, "no-fallback", "missing", NULL))
+	    !recordPreviewPixels(screen, "unavailable", "missing", NULL) ||
+	    !expectPreviewLabel(label) ||
+	    (slot && !checkPreviewPlaceholder(screen, &box)) ||
+	    !captureLayout("GameLaunchTest:preview-unavailable.ppm") ||
+	    !filterPreviewRows(io, screen, FALSE) ||
+	    !recordPreviewPixels(screen, "unselected", "missing", NULL) ||
+	    !expectPreviewLabel("") || !filterPreviewRows(io, screen, TRUE))
 		return FALSE;
-	WaitBlit();
-	if (ReadPixel(raster, x, y) != background)
-	{
-		puts("FAIL: the previous screenshot remained visible with no preview available");
-		return FALSE;
-	}
-	puts("PASS: the preview went blank when no screenshot, icon, or fallback was available");
-	if (!filterPreviewRows(io, screen, FALSE) ||
-	    !recordPreviewPixels(screen, "no-fallback-unselected", "missing", NULL) ||
-	    !Rename("GameLaunchTest:default-off.iff", "GameLaunchTest:GameLaunch.iff") ||
-	    !filterPreviewRows(io, screen, TRUE) ||
-	    !click(io, screen, listX, firstRow + 2 * rowHeight) ||
-	    !recordPreviewPixels(screen, "restored-default", "default", NULL))
-		return FALSE;
+	puts("PASS: a selected game without a preview shows the label and clearing the selection removes it");
 	struct WindowState state;
 	return snapshot(screen, &state) &&
 		click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2);
@@ -309,12 +276,11 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 static BOOL checkReselectedPreviewAssets(struct IOStdReq *io, struct Screen *screen,
 	WORD listX, WORD firstRow, WORD rowHeight)
 {
-	const char *image = "GameLaunchTest:Preview Image/GameLaunch.iff";
+	const char *image = "GameLaunchTest:Preview Image/preview.iff";
 	const char *removed = "GameLaunchTest:preview-image.off";
 	const char *original = "GameLaunchTest:preview-original.iff";
 	const char *replacement = "GameLaunchTest:preview-replacement.iff";
 	WORD iconRow = firstRow + rowHeight;
-	const char *missing = usesPreviewLabel() ? "missing" : "default";
 	if (!click(io, screen, listX, firstRow) ||
 	    !expectPreviewGeometry("image", NULL, 80, 48, 64) ||
 	    !Rename(image, original) || !Rename(replacement, image))
@@ -327,7 +293,7 @@ static BOOL checkReselectedPreviewAssets(struct IOStdReq *io, struct Screen *scr
 		return FALSE;
 	if (!Rename(image, removed) ||
 	    !click(io, screen, listX, iconRow) || !expectPreview("icon") ||
-	    !click(io, screen, listX, firstRow) || !expectPreview(missing) ||
+	    !click(io, screen, listX, firstRow) || !expectPreview("missing") ||
 	    !Rename(removed, image) ||
 	    !click(io, screen, listX, iconRow) || !expectPreview("icon") ||
 	    !click(io, screen, listX, firstRow) || !expectPreview("image"))
@@ -339,7 +305,7 @@ static BOOL checkReselectedPreviewAssets(struct IOStdReq *io, struct Screen *scr
 		return FALSE;
 	Delay(50);
 	if (!click(io, screen, listX, iconRow) ||
-	    !recordPreviewPixels(screen, "reselected-icon-missing", missing, NULL) ||
+	    !recordPreviewPixels(screen, "reselected-icon-missing", "missing", NULL) ||
 	    !Rename(hidden, icon))
 		return FALSE;
 	Delay(50);
@@ -358,9 +324,8 @@ static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen)
 	if (!click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 		return FALSE;
 	Delay(5);
-	BOOL label = usesPreviewLabel();
 	const char *missing = previewStateHasLine("preview-slot\n") ? "No preview" : "No preview available";
-	const char *sources[] = { "image", "icon", label ? "missing" : "default" };
+	const char *sources[] = { "image", "icon", "missing" };
 	WORD x = nativeGameX(&state);
 	WORD y = nativeFirstRowY(&state);
 	if (!checkPreviewReplacement(io, screen, x, y, nativeRowHeight(&state)))
@@ -370,7 +335,7 @@ static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen)
 	{
 		if (!click(io, screen, x, y + i * nativeRowHeight(&state)) || !expectPreview(sources[i]) ||
 		    !recordPreviewPixels(screen, sources[i], sources[i], NULL) ||
-		    (label && !expectPreviewLabel(i == 2 ? missing : "")))
+		    !expectPreviewLabel(i == 2 ? missing : ""))
 			return FALSE;
 	}
 	puts("PASS: preview drew the scaled file and icon and used the missing-preview state");

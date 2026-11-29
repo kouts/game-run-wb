@@ -51,7 +51,7 @@ troubleshooting. [AmigaGuide source](assets/GameLaunch.guide)
 | `genres` | Genre suggestions | GameLaunch drawer |
 | `gamelaunch.prefs` | Settings | `ENVARC:` or GameLaunch drawer |
 | `gamelaunch.data` | Optional metadata | Game drawer |
-| `GameLaunch.iff` | Optional screenshot | Game drawer |
+| `preview.iff` | Optional screenshot | Game drawer |
 
 To back up your setup, quit GameLaunch and copy the first four files.
 GameLaunch uses the preferences file in `ENVARC:` first when it exists.

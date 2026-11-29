@@ -81,9 +81,9 @@ Set these paths in WSL. The test directory must be an absolute path that
 Windows can reach, with no spaces in it.
 
 ```sh
-export GAMELAUNCH_WINUAE_BASE="$PWD/tmp/winuae"
-export GAMELAUNCH_WINUAE_EXE='C:\path\to\WinUAE\winuae64.exe'
-export GAMELAUNCH_AMITOOLS_DIR=/path/to/amitools
+export WINUAE_BASE="$PWD/tmp/winuae"
+export WINUAE_EXE='C:\path\to\WinUAE\winuae64.exe'
+export AMITOOLS_DIR=/path/to/amitools
 ```
 
 - Save `baseline.uae` in the test directory. Use a PAL A1200 profile with a
@@ -128,7 +128,7 @@ with `enter-search`, `live-search`, `genre`, `chipset`, or `hidden-view`. The
 native `game-edit` workflow saves the edited list and opens it again.
 
 To check scanning against real games, extract 200 WHDLoad archives that you
-own into `$GAMELAUNCH_WINUAE_BASE/whdload-fixtures/games-200`, one drawer
+own into `$WINUAE_BASE/whdload-fixtures/games-200`, one drawer
 per archive, with 203 `.slave` files outside their data drawers. The runner
 copies 100 drawers into each of two repositories and checks every saved
 slave path.
@@ -139,9 +139,9 @@ make smoke SMOKE_ARGS='--native --workflow real-repositories'
 
 ### Packaged checks
 
-Optional guest tools go in `$GAMELAUNCH_WINUAE_BASE/guest-tools`, or in
+Optional guest tools go in `$WINUAE_BASE/guest-tools`, or in
 another Windows-accessible directory without spaces named by
-`GAMELAUNCH_GUEST_TOOLS`. The packaged checks need Amiga LhA at `C/LhA`
+`WINUAE_GUEST_TOOLS`. The packaged checks need Amiga LhA at `C/LhA`
 under that directory.
 
 Pass the exact release archive with `--archive`. `--workbench-start` opens
@@ -372,7 +372,7 @@ passthrough while retaining onboard IDE.
 
 ```sh
 . ~/.config/gamelaunch/winuae.env
-fixture="$GAMELAUNCH_WINUAE_BASE/demo-fixture"
+fixture="$WINUAE_BASE/demo-fixture"
 a600_profile=/path/to/a600-68000.47.111.template.uae
 
 python3 tests/winuae/smoke.py --native --launch whdload --time-launch \
@@ -399,7 +399,8 @@ requires play count 5 and last-played flag 1. Deferred mode requires the
 original bytes with count 4 and flag 0. Both modes must finish with count 5
 and flag 1. All 13 fields are covered by the complete byte comparison. The
 report records all three CSV hashes and fingerprints the staged `genres`
-and `GameLaunch.iff`. For the real workload, `launch_inputs.workload`
+and the historical fallback fixture. The benchmark stages that fixture
+as `GameLaunch.iff` for older binaries. For the real workload, `launch_inputs.workload`
 also records the source CSV hash and the count of real and dispatch records.
 
 For a matching startup check, build a UI probe from the same source

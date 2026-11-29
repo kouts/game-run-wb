@@ -28,24 +28,26 @@ from benchmark_rows import (CSV_LIST, RECORD_TOOL_TIMEOUT, build_csv_record_tool
                             normalized_snapshot, record_rows, saved_list_name, snapshot_name, verify_csv_framing)
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOLS = Path(os.environ.get('GAMELAUNCH_AMITOOLS_DIR', Path.home() / '.local/share/gamelaunch-test-tools/amitools'))
+TOOLS = Path(os.environ.get('AMITOOLS_DIR', Path.home() / '.local/share/gamelaunch-test-tools/amitools'))
 XDFTOOL = TOOLS / 'bin/xdftool'
-BASE = Path(os.environ.get('GAMELAUNCH_WINUAE_BASE', Path.home() / '.local/share/gamelaunch-test-tools/winuae')).expanduser()
+BASE = Path(os.environ.get('WINUAE_BASE', Path.home() / '.local/share/gamelaunch-test-tools/winuae')).expanduser()
 RUN_MARKER = '.gamelaunch-smoke-run'
 RUN_MARKER_CONTENT = b'GameLaunch WinUAE smoke run\n'
 KEEP_MARKER = '.keep-artifacts'
 RUN_RETENTION_DAYS = 7
 RUN_RETENTION_LIMIT = 5
-GUEST_TOOLS = Path(os.environ.get('GAMELAUNCH_GUEST_TOOLS', BASE / 'guest-tools')).expanduser()
-EXE = os.environ.get('GAMELAUNCH_WINUAE_EXE', r'C:\Program Files\WinUAE\winuae64.exe')
+GUEST_TOOLS = Path(os.environ.get('WINUAE_GUEST_TOOLS', BASE / 'guest-tools')).expanduser()
+EXE = os.environ.get('WINUAE_EXE', r'C:\Program Files\WinUAE\winuae64.exe')
 VBCC = ROOT / 'scripts/run-vbcc.sh'
 OPENURL_LIBRARY = 'Libs/openurl.library'
 CORE_CHECKS = ('window', 'close', 'keyboard', 'hidden')
 PACKAGE_DRAWER = 'GameLaunch'
 PREFERENCES_FILE = 'gamelaunch.prefs'
 METADATA_FILE = 'gamelaunch.data'
-SCREENSHOT_FILE = 'GameLaunch.iff'
-SAVED_LIST_UPDATE_DRAWER = '.gamelaunch-save'
+SCREENSHOT_FILE = 'preview.iff'
+SAVED_LIST_UPDATE_DRAWER = '.gameslist-save'
+HISTORICAL_PREVIEW_NAME = 'GameLaunch.iff'
+HISTORICAL_PREVIEW = TESTS / 'fixtures/historical-preview.iff'
 DAMAGED_LIBRARY_WORKFLOWS = ('skipped-rows', 'rejected-snapshot')
 SAVED_LIST_TRACE_FAILURE = 'FAIL: could not record a saved-list attempt'
 SMOKE_STORAGE_WORKFLOWS = ('game-edit', 'search-suite', 'real-repositories', *DAMAGED_LIBRARY_WORKFLOWS)
@@ -136,7 +138,7 @@ LAUNCH_REFERENCE = 'launch-expected.records'
 LAUNCH_LIBRARY_NAME = 'launch-library-name'
 PAIRED_LAUNCH_UI = 'launch-ui-report.json'
 PAIRED_LAUNCH_CONTROL = 'launch-ui-control'
-LAUNCH_BENCH_ASSETS = ('genres', 'GameLaunch.iff')
+LAUNCH_BENCH_ASSETS = ('genres', HISTORICAL_PREVIEW_NAME)
 LAUNCH_BENCH_FILES = ('gameslist.csv', 'launch.prefs', 'run', 'run-native-app', 'native-input', 'launch-fixture',
                       *LAUNCH_BENCH_ASSETS)
 LAUNCH_REVISION = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9._/+~-]*')
@@ -342,7 +344,7 @@ def verify_package(shared, args):
         raise RuntimeError('The release manifest describes a different archive')
     hashes = manifest['files']
     # Retained archives can contain the former notices and fallback picture.
-    expected.update(hashes.keys() & {'HISTORICAL-NOTICES', 'GameLaunch.iff'})
+    expected.update(hashes.keys() & {'HISTORICAL-NOTICES', HISTORICAL_PREVIEW_NAME})
     catalogs = set(hashes) - expected
     if not expected.issubset(hashes) or any(
             not re.fullmatch(r'Catalogs/[^/]+/GameLaunch\.catalog', name) for name in catalogs):
@@ -2078,7 +2080,6 @@ def stage_test(shared, plan):
                 drawer.mkdir()
                 (drawer / filename).touch()
             files = ROOT / 'assets'
-            (shared / SCREENSHOT_FILE).write_bytes(solid_ilbm(160, 128))
             (shared / 'Preview Image' / SCREENSHOT_FILE).write_bytes(solid_ilbm(160, 96))
             (shared / 'preview-replacement.iff').write_bytes(solid_ilbm(80, 64))
             (shared / 'Preview Small' / SCREENSHOT_FILE).write_bytes(solid_ilbm(16, 24))
@@ -3045,8 +3046,8 @@ def prepare_launch_image(args, work, shared, disk):
     if ' ' in config_win:
         raise RuntimeError('Test workspace path contains spaces; adjust argument quoting first')
     config.write_bytes(profile.encode('cp1252'))
-    for name in LAUNCH_BENCH_ASSETS:
-        shutil.copyfile(ROOT / 'assets' / name, shared / name)
+    shutil.copyfile(ROOT / 'assets/genres', shared / 'genres')
+    shutil.copyfile(HISTORICAL_PREVIEW, shared / HISTORICAL_PREVIEW_NAME)
     machine = machine_record(template, args.launch_machine)
     settings = profile_settings(template)
     machine['profile_settings'].update({key: settings[key][-1]
