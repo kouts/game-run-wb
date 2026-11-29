@@ -34,6 +34,34 @@ class CatalogBuilderTests(unittest.TestCase):
         self.languages = BUILDER.load_languages()
         _, self.file_stem = BUILDER.product_values()
 
+    def test_identity_uses_the_explicit_config_and_keeps_an_unchanged_header(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'product.mk'
+            header = Path(directory) / 'productIdentity.h'
+            config.write_text(
+                "APP_DISPLAY_NAME := Launch Pad's # comment\nAPP_FILE_STEM := LaunchPad\n",
+                encoding='ascii',
+            )
+            with mock.patch.dict(os.environ, APP_DISPLAY_NAME='Other launcher'):
+                self.assertEqual(BUILDER.product_values(config), ("Launch Pad's", 'LaunchPad'))
+                command = [sys.executable, str(ROOT / 'scripts/build-catalog.py'),
+                           'identity', '--config', str(config), '--header', str(header)]
+                subprocess.run(command, check=True)
+                self.assertEqual(header.read_bytes(),
+                                 b'#define APP_DISPLAY_NAME "Launch Pad\'s"\n'
+                                 b'#define APP_FILE_STEM "LaunchPad"\n')
+                before = header.stat().st_mtime_ns
+                subprocess.run(command, check=True)
+                self.assertEqual(header.stat().st_mtime_ns, before)
+
+    def test_identity_rejects_unsafe_display_names_and_stems(self):
+        for name in (r'Launch\Pad', 'Launch "Pad"', 'Launch %s', 'Launch @{b}', 'Launch $Pad'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'APP_DISPLAY_NAME'):
+                BUILDER.validate_product_values(name, 'LaunchPad')
+        for stem in ('Launch Pad', '../LaunchPad', 'Launch/Pad'):
+            with self.subTest(stem=stem), self.assertRaisesRegex(ValueError, 'APP_FILE_STEM'):
+                BUILDER.validate_product_values('Launch Pad', stem)
+
     def french_catalog_fixture(self):
         fver = iff_chunk(b'FVER', f'$VER: {self.file_stem}.catalog {self.version}.0\0'.encode('ascii'))
         lang = iff_chunk(b'LANG', b'fran\xe7ais\0')

@@ -2,9 +2,7 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-IFS=$'\t' read -r APP_DISPLAY_NAME APP_FILE_STEM < <(
-    awk -F ' := ' '$1 == "APP_DISPLAY_NAME" { name = $2 } $1 == "APP_FILE_STEM" { stem = $2 } END { printf "%s\t%s\n", name, stem }' config/product.mk
-)
+APP_FILE_STEM=$(python3 scripts/build-catalog.py identity --config config/product.mk --stem)
 
 build=$(mktemp -d)
 staged=

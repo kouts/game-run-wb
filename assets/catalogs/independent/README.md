@@ -64,7 +64,7 @@ file records its translator and wording reviewer.
 
 Build a draft-only package from a disposable source copy with
 `make -f Makefile.docker release-native translation_dir=assets/catalogs/independent/drafts`
-inside the pinned VBCC image. Keep its `GameLaunch.lha.manifest.json` alongside
+inside the pinned VBCC image. Keep the matching `.lha.manifest.json` alongside
 the archive for exact package checks. Move sources to `translations/` after
 native locale checks and maintainer approval.
 
@@ -73,4 +73,4 @@ native locale checks and maintainer approval.
 The original catalog credits name Amiguy (French), Martin Cornelius (German),
 George Sokianos (Greek), Samir Hawamdeh (Italian), Pedro Cotter (Portuguese),
 and Serkan Dursun (Turkish). Jens Maus authored the former catalog converter.
-The [GameLaunch guide](../../GameLaunch.guide) lists the contributor credits.
+The [AmigaGuide source](../../launcher.guide) lists the contributor credits.

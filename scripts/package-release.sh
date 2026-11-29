@@ -23,6 +23,7 @@ from pathlib import Path
 import sys
 
 display_name, file_stem, source, destination = sys.argv[1:]
+display_name = display_name.strip()
 guide = Path(source).read_text(encoding='latin-1')
 guide = guide.replace('{app_name}', display_name)
 guide = guide.replace('{app_stem}', file_stem)

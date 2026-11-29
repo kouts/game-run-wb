@@ -190,7 +190,7 @@ To give a game a screenshot, put the picture in its drawer and name it preview.i
 
 @NODE "TROUBLE" "Troubleshooting"
 @{lindent 3}
-@{b}The {app_name} drawer is missing in Workbench@{ub}
+@{b}The {app_stem} drawer is missing in Workbench@{ub}
 Choose @{b}Window > Show > All Files@{ub} in the drawer where you unpacked the archive.
 
 @{b}Use the Workbench icon on a 68000@{ub}

@@ -22,20 +22,26 @@ BYTE_CODESETS = {'iso-8859-1': 4, 'iso-8859-7': 10, 'iso-8859-9': 12}
 APP_NAME_TOKEN = '{app_name}'
 
 
-def product_values():
+def validate_product_values(name, stem):
+    if (not name or not name.isascii() or not name.isprintable()
+        or any(char in name for char in '"\\$%@{}')):
+        raise ValueError('APP_DISPLAY_NAME must be printable ASCII without " \\ $ % @ { or }')
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', stem):
+        raise ValueError('APP_FILE_STEM must be a simple filename stem')
+    return name, stem
+
+
+def product_values(config=None):
     values = {}
-    for line in PRODUCT.read_text(encoding='ascii').splitlines():
+    for line in (config or PRODUCT).read_text(encoding='ascii').splitlines():
         match = re.fullmatch(r'([A-Z_]+)\s*:=\s*(.*?)\s*(?:#.*)?', line.strip())
         if match:
             values[match.group(1)] = match.group(2)
-    values['APP_DISPLAY_NAME'] = os.environ.get('APP_DISPLAY_NAME', values.get('APP_DISPLAY_NAME', ''))
-    if (not values['APP_DISPLAY_NAME'] or not values['APP_DISPLAY_NAME'].isascii()
-        or not values['APP_DISPLAY_NAME'].isprintable()):
-        raise ValueError('APP_DISPLAY_NAME must be printable ASCII')
-    values['APP_FILE_STEM'] = os.environ.get('APP_FILE_STEM', values.get('APP_FILE_STEM', ''))
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', values['APP_FILE_STEM']):
-        raise ValueError('APP_FILE_STEM must be a simple filename stem')
-    return values['APP_DISPLAY_NAME'], values['APP_FILE_STEM']
+    name, stem = validate_product_values(values.get('APP_DISPLAY_NAME', ''), values.get('APP_FILE_STEM', ''))
+    if config is not None:
+        return name, stem
+    return validate_product_values(os.environ.get('APP_DISPLAY_NAME', name).strip(),
+                                   os.environ.get('APP_FILE_STEM', stem).strip())
 
 
 def render_app_name(text, app_name):
@@ -363,6 +369,11 @@ def stage_catalogs(destination, catalogs, languages, file_stem=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
+    identity = commands.add_parser('identity', help='read the product identity')
+    identity.add_argument('--config', type=Path)
+    identity_output = identity.add_mutually_exclusive_group()
+    identity_output.add_argument('--stem', action='store_true')
+    identity_output.add_argument('--header', type=Path)
     check = commands.add_parser('check', help='validate English and supplied reviewed translation files')
     check.add_argument('translations', type=Path, nargs='*')
     header = commands.add_parser('header', help='generate the C message IDs and fallback table')
@@ -378,6 +389,18 @@ def main():
     args = parser.parse_args()
 
     try:
+        if args.command == 'identity':
+            app_name, file_stem = product_values(args.config)
+            if args.header:
+                data = (f'#define APP_DISPLAY_NAME {json.dumps(app_name)}\n'
+                        f'#define APP_FILE_STEM {json.dumps(file_stem)}\n').encode('ascii')
+                if not args.header.is_file() or args.header.read_bytes() != data:
+                    write_header(args.header, data)
+            elif args.stem:
+                print(file_stem)
+            else:
+                print(json.dumps([app_name, file_stem]))
+            return
         app_name, file_stem = product_values()
         version, messages = load_english(app_name)
         languages = load_languages()

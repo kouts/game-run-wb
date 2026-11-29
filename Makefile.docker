@@ -6,6 +6,7 @@ SOURCE_REVISION ?= unrecorded
 VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE) -DSOURCE_REVISION=$(SOURCE_REVISION)
 
 include config/product.mk
+override APP_FILE_STEM := $(strip $(APP_FILE_STEM))
 export APP_DISPLAY_NAME APP_FILE_STEM
 
 .PHONY: all native-68020 native-68000 release-native FORCE
@@ -52,8 +53,8 @@ build/.vbcc-link: FORCE
 build/.vbcc-date: build/productIdentity.h FORCE
 	$(call track-inputs,$(call quote,$(RELEASE_DATE)) $(call quote,$(SOURCE_REVISION)) $(call quote,$(APP_DISPLAY_NAME)) $(call quote,$(APP_FILE_STEM)))
 
-build/productIdentity.h: FORCE
-	$(call track-inputs,$(call quote,#define APP_DISPLAY_NAME "$(APP_DISPLAY_NAME)") $(call quote,#define APP_FILE_STEM "$(APP_FILE_STEM)"))
+build/productIdentity.h: scripts/build-catalog.py FORCE
+	python3 scripts/build-catalog.py identity --header "$@"
 
 # Merge the small-data and BSS hunks using the pinned SDK's link recipe.
 $(size_link_config): $(VBCC)/config/aos68k build/.vbcc-image Makefile.docker
