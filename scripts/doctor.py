@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check local GameLaunch development prerequisites without building or booting."""
+"""Check local launcher development prerequisites without building or booting."""
 
 import argparse
 import os

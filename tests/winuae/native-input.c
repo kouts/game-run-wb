@@ -1,4 +1,4 @@
-/* Drive the normal GameLaunch executable through Intuition on the test guest. */
+/* Drive the normal launcher executable through Intuition on the test guest. */
 #include <ctype.h>
 #include <devices/input.h>
 #include <devices/inputevent.h>
@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "product-identity.h"
-#include "gameLaunchShortcuts.h"
+#include "shortcuts.h"
 #include "launch-clock.h"
 
 struct IntuitionBase *IntuitionBase;
@@ -207,7 +207,7 @@ static BOOL checkLaunchMode(struct Screen *screen, struct WindowState *state, BO
 	if (state->ownerType == NT_PROCESS && (state->ownerCli == 0) == workbenchStart)
 	{
 		if (waited)
-			puts("Resolved the GameLaunch window's DOS process after it became visible");
+			puts("Resolved the launcher window's DOS process after it became visible");
 		return TRUE;
 	}
 	printf("FAIL: expected a %s process for '%s', IDCMP port %s, owner '%s', type %u, CLI 0x%lx\n",
@@ -435,7 +435,7 @@ static BOOL selectRepository(struct IOStdReq *io, struct Screen *screen, const s
 	Delay(8);
 	if (requester.top > 40)
 	{
-		/* Keep the ASL buttons on screen when the larger GameLaunch window was moved down. */
+		/* Keep the ASL buttons on screen when the larger launcher window was moved down. */
 		if (!dragVertically(io, screen, requester.left + requester.width / 2,
 		    requester.top + requester.borderTop / 2, 16 - requester.top))
 			return FALSE;
@@ -540,12 +540,12 @@ static BOOL expectLaunchError(struct IOStdReq *io, struct Screen *screen)
 			           error.top + error.height - error.borderBottom - 8))
 				return FALSE;
 			Delay(10);
-			puts("PASS: GameLaunch reported the launch error");
+			puts("PASS: launcher reported the launch error");
 			return TRUE;
 		}
 		Delay(5);
 	}
-	puts("FAIL: GameLaunch did not show a launch error");
+	puts("FAIL: launcher did not show a launch error");
 	return FALSE;
 }
 
@@ -606,7 +606,7 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 		struct WindowState error;
 		if (snapshotWindow(screen, &error, APP_DISPLAY_NAME " Error"))
 		{
-			puts("FAIL: GameLaunch reported a real WHDLoad launch error");
+			puts("FAIL: launcher reported a real WHDLoad launch error");
 			return FALSE;
 		}
 		FILE *marker = fopen("LauncherTest:whdload-return.txt", "r");
@@ -625,12 +625,12 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 				{
 					if (!snapshot(screen, &window))
 					{
-						puts("PASS: WHDLoad returned to GameLaunch and Quit closed its window");
+						puts("PASS: WHDLoad returned to launcher and Quit closed its window");
 						return TRUE;
 					}
 					Delay(5);
 				}
-				puts("FAIL: GameLaunch did not close after WHDLoad returned");
+				puts("FAIL: launcher did not close after WHDLoad returned");
 				return FALSE;
 			}
 		}
@@ -653,7 +653,7 @@ static BOOL pressPackagedLaunchDown(struct IOStdReq *io, struct Screen *screen, 
 			return press(io, IECLASS_RAWKEY, KEY_DOWN, FALSE) && press(io, IECLASS_RAWKEY, KEY_DOWN, TRUE);
 		Delay(4);
 	}
-	puts("FAIL: GameLaunch did not regain keyboard input after Help");
+	puts("FAIL: launcher did not regain keyboard input after Help");
 	return FALSE;
 }
 
@@ -665,7 +665,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	{
 		if (retry == 150)
 		{
-			puts("FAIL: GameLaunch window did not open for launch test");
+			puts("FAIL: launcher window did not open for launch test");
 			return FALSE;
 		}
 		Delay(5);
@@ -673,7 +673,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	if (workbenchStart && !checkLaunchMode(screen, &main, TRUE))
 		return FALSE;
 	if (workbenchStart)
-		puts("PASS: GameLaunch started as a Workbench process");
+		puts("PASS: launcher started as a Workbench process");
 	Delay(50);
 	BOOL packaged = !strcmp(mode, "packaged-launch");
 	BOOL packagedWHDLoad = packaged && !strcmp(scenario, "whdload");
@@ -776,7 +776,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 			       main.left, main.top, main.width, main.height);
 			return FALSE;
 		}
-		puts("PASS: GameLaunch started the fixture launcher");
+		puts("PASS: launcher started the fixture launcher");
 	}
 
 	if (!click(io, screen, main.left + 8, main.top + main.borderTop / 2))
@@ -787,7 +787,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 			return TRUE;
 		Delay(5);
 	}
-	puts("FAIL: GameLaunch did not close after launch");
+	puts("FAIL: launcher did not close after launch");
 	return FALSE;
 }
 
@@ -845,7 +845,7 @@ static BOOL exerciseSort(struct IOStdReq *io, struct Screen *screen, struct Wind
 	Delay(10);
 	if (!snapshot(screen, state))
 		return TRUE;
-	puts("FAIL: GameLaunch did not close after sorting");
+	puts("FAIL: launcher did not close after sorting");
 	return FALSE;
 }
 
@@ -956,7 +956,7 @@ static BOOL exerciseFavourites(struct IOStdReq *io, struct Screen *screen, struc
 	Delay(10);
 	if (!snapshot(screen, state))
 		return TRUE;
-	puts("FAIL: GameLaunch did not close after filtering");
+	puts("FAIL: launcher did not close after filtering");
 	return FALSE;
 }
 
@@ -1024,7 +1024,7 @@ static BOOL exercisePlayHistory(struct IOStdReq *io, struct Screen *screen, stru
 	Delay(10);
 	if (!snapshot(screen, state))
 		return TRUE;
-	puts("FAIL: GameLaunch did not close after play-history filtering");
+	puts("FAIL: launcher did not close after play-history filtering");
 	return FALSE;
 }
 
@@ -1421,7 +1421,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		visible = found;
 		if (retry == 150)
 		{
-			puts("FAIL: GameLaunch window did not become ready");
+			puts("FAIL: launcher window did not become ready");
 			return FALSE;
 		}
 		Delay(5);
@@ -1450,7 +1450,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		{
 			if (retry == 100)
 			{
-				puts("FAIL: GameLaunch's Workbench task did not exit after Quit");
+				puts("FAIL: launcher's Workbench task did not exit after Quit");
 				return FALSE;
 			}
 			Delay(5);
@@ -1458,13 +1458,13 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		struct WindowState current;
 		if (snapshot(screen, &current))
 		{
-			puts("FAIL: packaged GameLaunch still has an open window after Quit");
+			puts("FAIL: packaged launcher still has an open window after Quit");
 			return FALSE;
 		}
 		printf("PASS: the package opened from %s with an empty game list\n",
 		       workbenchStart ? "Workbench" : "Shell");
 		if (workbenchStart)
-			puts("PASS: GameLaunch's Workbench task exited after Quit");
+			puts("PASS: launcher's Workbench task exited after Quit");
 		return TRUE;
 	}
 
@@ -1546,7 +1546,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		return FALSE;
 	}
 	puts("PASS: loaded the saved game list");
-	if (!mode[0] && !captureLayout("LauncherTest:gamelaunch-wide.ppm"))
+	if (!mode[0] && !captureLayout("LauncherTest:launcher-wide.ppm"))
 		return FALSE;
 	struct NativeGeometry menus = { 0 };
 	if (!mode[0] && (!readNativeGeometry(&state, &menus) ||
@@ -1622,7 +1622,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		return FALSE;
 	}
 	struct NativeGeometry compact;
-	if (!mode[0] && !captureLayout("LauncherTest:gamelaunch-compact.ppm"))
+	if (!mode[0] && !captureLayout("LauncherTest:launcher-compact.ppm"))
 		return FALSE;
 	if (!settledNativeGeometry(screen, &resized, &compact) || !compact.compact ||
 	    compact.searchWidth < compact.listWidth / 2 ||
@@ -1854,7 +1854,7 @@ static BOOL exerciseTitleStorage(struct IOStdReq *io, struct Screen *screen)
 	    !saveRebuiltTitle(io, screen, ordinary, custom) || !expectRebuiltTitle(custom, &identity) ||
 	    !saveRebuiltTitle(io, screen, custom, ordinary) || !expectRebuiltTitle(ordinary, &identity))
 		return FALSE;
-	FILE *metadata = fopen("LauncherTest:First Repository/gamelaunch.data", "w");
+	FILE *metadata = fopen("LauncherTest:First Repository/" APP_METADATA_FILE, "w");
 	if (!metadata)
 		return FALSE;
 	BOOL wrote = fputs("title=Repository Altered\n", metadata) >= 0;

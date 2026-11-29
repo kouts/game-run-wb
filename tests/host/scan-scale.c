@@ -209,15 +209,15 @@ static void buildMixedTree(const char *root, unsigned int entries)
 	writeEntry(drawer, "A.slave", "");
 	writeEntry(drawer, "B.slave", "");
 	writeEntry(drawer, "Tool", "");
-	writeEntry(drawer, "gamelaunch.data", "title=Shared\ngenre=Action\nchipset=ECS\nyear=1990\nplayers=2\nexe=Tool\n");
+	writeEntry(drawer, "game-metadata.txt", "title=Shared\ngenre=Action\nchipset=ECS\nyear=1990\nplayers=2\nexe=Tool\n");
 	snprintf(drawer, sizeof(drawer), "%s/01-Next", root);
 	assert(mkdir(drawer, 0700) == 0);
 	writeEntry(drawer, "Run.slave", "");
-	writeEntry(drawer, "gamelaunch.data", "title=Shared\n");
+	writeEntry(drawer, "game-metadata.txt", "title=Shared\n");
 	snprintf(drawer, sizeof(drawer), "%s/02-Lower", root);
 	assert(mkdir(drawer, 0700) == 0);
 	writeEntry(drawer, "Run.slave", "");
-	writeEntry(drawer, "gamelaunch.data", "title=shared\nexe=MissingTool\n");
+	writeEntry(drawer, "game-metadata.txt", "title=shared\nexe=MissingTool\n");
 	snprintf(drawer, sizeof(drawer), "%s/00-Alpha/Data", root);
 	assert(mkdir(drawer, 0700) == 0);
 	writeEntry(drawer, "Skip.slave", "");
@@ -240,7 +240,7 @@ static void buildMixedTree(const char *root, unsigned int entries)
 		assert(mkdir(drawer, 0700) == 0);
 		writeEntry(drawer, "Game.slave", "");
 		if (i % 10 == 5)
-			writeEntry(drawer, "gamelaunch.data", "genre=Platform\nchipset=AGA\n");
+			writeEntry(drawer, "game-metadata.txt", "genre=Platform\nchipset=AGA\n");
 	}
 }
 
@@ -346,7 +346,7 @@ static void checkRetitleWithinBucket(void)
 	assert(mkdir("SameBucket", 0700) == 0);
 	writeEntry("SameBucket", "A.slave", "");
 	writeEntry("SameBucket", "B.slave", "");
-	writeEntry("SameBucket", "gamelaunch.data", "title=QA\n");
+	writeEntry("SameBucket", "game-metadata.txt", "title=QA\n");
 	loadSavedRow("17;\"AQ\";\"Unknown\";\"SameBucket/A.slave\";0;0;0;0;0;\"\";0;0;\"\";\n");
 
 	struct NativeSettings settings = { 0 };
@@ -450,7 +450,7 @@ static void checkRequiredAllocationRecovery(void)
 	writeEntry("Recovery", "A.slave", "");
 	writeEntry("Recovery", "B.slave", "");
 	writeEntry("Recovery", "C.slave", "");
-	writeEntry("Recovery", "gamelaunch.data", "title=Recovery\n");
+	writeEntry("Recovery", "game-metadata.txt", "title=Recovery\n");
 	loadSavedRow(row);
 	struct NativeSettings settings = initial;
 	assert(scan("Recovery", &settings, "allocation-reference", 3, REPOSITORY_SAVE_REQUEST) == 0);

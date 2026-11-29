@@ -268,13 +268,13 @@ static BOOL checkUiStartupPath(const char *path, BOOL expected)
 static BOOL checkUiStartupFiles(const char *library, const char *filename)
 {
 	static const char *const absent[] = {
-		"ENVARC:gamelaunch.prefs.previous",
-		"ENVARC:gamelaunch.prefs.pending", "ENVARC:gamelaunch.prefs.lock",
-		"SYS:ScanBench/gamelaunch.prefs", "SYS:ScanBench/gamelaunch.prefs.previous",
-		"SYS:ScanBench/gamelaunch.prefs.pending", "SYS:ScanBench/gamelaunch.prefs.lock",
+		"ENVARC:" APP_PREFERENCES_FILE ".previous",
+		"ENVARC:" APP_PREFERENCES_FILE ".pending", "ENVARC:" APP_PREFERENCES_FILE ".lock",
+		"SYS:ScanBench/" APP_PREFERENCES_FILE, "SYS:ScanBench/" APP_PREFERENCES_FILE ".previous",
+		"SYS:ScanBench/" APP_PREFERENCES_FILE ".pending", "SYS:ScanBench/" APP_PREFERENCES_FILE ".lock",
 		"SYS:ScanBench/repos.prefs", "SYS:ScanBench/.gameslist-save",
 		/* Also check the staging path used by probes built from 8feb915. */
-		"SYS:ScanBench/.gamelaunch-save",
+		"SYS:ScanBench/.launcher-save",
 	};
 	char path[SAVED_LIST_PATH_SIZE];
 	BOOL launchCsv = !strcmp(library, "launch-csv");
@@ -283,7 +283,7 @@ static BOOL checkUiStartupFiles(const char *library, const char *filename)
 	if ((!present && strcmp(library, "empty")) || !savedListPath(path, filename) ||
 	    (launch && (launchCsv != !strcmp(filename, CSV_LIST_NAME))))
 		return FALSE;
-	if (!checkUiStartupPath("ENVARC:gamelaunch.prefs", launch))
+	if (!checkUiStartupPath("ENVARC:" APP_PREFERENCES_FILE, launch))
 		return FALSE;
 	for (unsigned int i = 0; i < sizeof(absent) / sizeof(absent[0]); i++)
 		if (!checkUiStartupPath(absent[i], FALSE))

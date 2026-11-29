@@ -1,4 +1,4 @@
-/* GameLaunch bounded string operations and decimal input checking. */
+/* bounded string operations and decimal input checking. */
 
 #include <string.h>
 

@@ -1,4 +1,4 @@
-/* GameLaunch text helper declarations. */
+/* text helper declarations. */
 
 #ifndef STRFUNCS_H
 #define STRFUNCS_H

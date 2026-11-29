@@ -5,7 +5,7 @@
 
 #include "libraryGames.h"
 
-#define GAME_METADATA_FILE "gamelaunch.data"
+#define GAME_METADATA_FILE "game-metadata.txt"
 
 struct GameInfoMetadata
 {

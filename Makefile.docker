@@ -15,7 +15,7 @@ native-68020: build/$(APP_FILE_STEM)
 native-68000: build/$(APP_FILE_STEM).000
 
 native_modules = fileReplacementDos gameMetadata nativePools fileReplacement libraryCsv textSearch \
-	repository sessionChoices gameList gameLaunch strfuncs nativeGameEdit nativeListView nativeSettings \
+	repository sessionChoices gameList launch strfuncs nativeGameEdit nativeListView nativeSettings \
 	formatText nativeLocale libraryGames nativeControls savedListFile nativeSettingsDialog \
 	nativeMain nativeRepositories repositoryDraft nativePreview
 # Keep cross-module calls within signed 16-bit PC-relative reach. These
@@ -86,14 +86,14 @@ $(call native_objects,nativeMain.o nativeControls.o nativeGameEdit.o nativeRepos
 $(call native_objects,nativeMain.o nativeLocale.o nativeGameEdit.o): build/productIdentity.h
 $(call native_objects,nativeLocale.o): src/nativeLocale.h $(message_data)
 $(call native_objects,nativeMain.o): private VERSION_FLAGS = $(VERS_FLAGS) -DAPP_TARGET_CPU=$(notdir $(@D))
-$(call native_objects,nativeMain.o): build/.vbcc-date src/nativeLocale.h $(message_data) src/gameLaunchShortcuts.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
+$(call native_objects,nativeMain.o): build/.vbcc-date src/nativeLocale.h $(message_data) src/shortcuts.h src/strfuncs.h src/repository.h src/savedListFile.h src/launch.h src/version.h \
 	src/nativeSettings.h src/nativeRepositories.h src/repositoryDraft.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h src/sessionChoices.h
 $(call native_objects,libraryCsv.o): src/libraryCodec.h src/strfuncs.h
 $(call native_objects,sessionChoices.o): src/sessionChoices.h
 $(call native_objects,strfuncs.o): src/strfuncs.h
 $(call native_objects,repository.o): src/repository.h src/repositoryDraft.h src/gameMetadata.h src/nativeSettings.h src/strfuncs.h
 $(call native_objects,savedListFile.o): src/fileReplacement.h src/savedListFile.c src/savedListFile.h src/libraryCodec.h
-$(call native_objects,gameLaunch.o): src/gameLaunch.c src/gameLaunch.h src/repository.h src/nativeSettings.h src/strfuncs.h
+$(call native_objects,launch.o): src/launch.c src/launch.h src/repository.h src/nativeSettings.h src/strfuncs.h
 $(call native_objects,nativeSettings.o): src/nativeSettings.h src/fileReplacement.h
 $(call native_objects,nativeSettingsDialog.o): src/nativeSettings.h src/nativeLocale.h $(message_data)
 $(call native_objects,nativeRepositories.o): src/nativeRepositories.h src/repositoryDraft.h src/nativeLocale.h $(message_data) src/strfuncs.h
@@ -107,7 +107,7 @@ $(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h src
 $(call native_objects,gameMetadata.o): src/gameMetadata.h src/repository.h src/nativeSettings.h src/strfuncs.h
 $(call native_objects,gameList.o): src/gameList.h src/strfuncs.h src/sessionChoices.h
 $(call native_objects,nativeMain.o libraryGames.o libraryCsv.o sessionChoices.o repository.o \
-	gameLaunch.o nativeRepositories.o repositoryDraft.o nativeGameEdit.o nativePreview.o \
+	launch.o nativeRepositories.o repositoryDraft.o nativeGameEdit.o nativePreview.o \
 	nativeListView.o gameMetadata.o gameList.o): src/libraryGames.h
 $(call native_objects,textSearch.o): src/strfuncs.h
 $(call native_objects,fileReplacement.o fileReplacementDos.o): src/fileReplacement.h

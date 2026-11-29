@@ -33,7 +33,7 @@ SUITES = {
     'session-choices': ('src/formatText.c', 'src/sessionChoices.c', 'src/gameList.c', 'src/textSearch.c',
                         'src/libraryGames.c', 'src/libraryCsv.c', 'src/strfuncs.c',
                         'tests/host/session-choices.c'),
-    'game-launch': ('src/formatText.c', 'src/gameLaunch.c', 'src/textSearch.c', 'src/strfuncs.c',
+    'game-launch': ('src/formatText.c', 'src/launch.c', 'src/textSearch.c', 'src/strfuncs.c',
                     'tests/host/game-launch.c'),
     'native-settings': ('src/formatText.c', 'src/nativeSettings.c', 'src/fileReplacement.c', 'tests/host/native-settings.c'),
     'string-helpers': ('src/strfuncs.c', 'src/textSearch.c', 'tests/host/string-helpers.c'),
@@ -148,7 +148,7 @@ def verify_scan_records(work):
 
 def run_suite(name, scan_scale=False):
     command, sources = recipe(name)
-    with tempfile.TemporaryDirectory(prefix=f'gamelaunch-{name}-') as directory:
+    with tempfile.TemporaryDirectory(prefix=f'whd-launcher-{name}-') as directory:
         work = Path(directory)
         binary = work / name
         subprocess.run([*command, *sources, *env_words('LDFLAGS'), '-o', str(binary)],

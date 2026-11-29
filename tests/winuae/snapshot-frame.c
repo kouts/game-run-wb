@@ -124,7 +124,7 @@ done:
 
 int main(int argc, char **argv)
 {
-	const char *output = argc > 1 ? argv[1] : "LauncherTest:gamelaunch-window.ppm";
+	const char *output = argc > 1 ? argv[1] : "LauncherTest:launcher-window.ppm";
 	BOOL active = argc >= 3 && !strcmp(argv[2], "ACTIVE");
 	const char *expectedTitle = active && argc == 4 ? argv[3] : NULL;
 	struct Screen *screen = NULL;

@@ -1,5 +1,5 @@
-#ifndef GAME_LAUNCH_SHORTCUTS_H
-#define GAME_LAUNCH_SHORTCUTS_H
+#ifndef LAUNCH_SHORTCUTS_H
+#define LAUNCH_SHORTCUTS_H
 
 /* Intuition menu equivalents and the raw keys used by the US-keymap guest. */
 #define GL_SHORTCUT_QUIT "Q"

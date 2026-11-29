@@ -1,6 +1,6 @@
-# Contributing to GameLaunch
+# Contributing to Launch Pad
 
-GameLaunch has to keep working with existing game lists, repositories,
+Launch Pad has to keep working with existing game lists, repositories,
 genres, and preferences. When you change the interface, say what you tested
 and on which AmigaOS version. A small synthetic fixture is welcome when it
 helps reproduce a problem. ROMs, system disks, personal libraries, and guest
@@ -23,8 +23,8 @@ development scripts are in `scripts/`.
 | `make test-sanitize` | Run the host suites with Clang AddressSanitizer and UndefinedBehaviorSanitizer enabled for C.                |
 | `make lint`          | Check C functions and catalog references locally. Requires Cppcheck and Docker.                              |
 | `make compdb`        | Generate `build/compile_commands.json` from the host test recipes.                                           |
-| `make build`         | Build `build/GameLaunch` for 68020 and `build/GameLaunch.000` for 68000.                                     |
-| `make package`       | Build the distributable `build/GameLaunch.lha`.                                                              |
+| `make build`         | Build `build/LaunchPad` for 68020 and `build/LaunchPad.000` for 68000.                                     |
+| `make package`       | Build the distributable `build/LaunchPad.lha`.                                                              |
 
 Cppcheck diagnostics from `make lint` are advisory, but unused catalog
 messages fail the check. To use a different Cppcheck, run
@@ -116,7 +116,7 @@ guest disk and staged build for diagnosis.
 ### Native behavior checks
 
 The search suite runs live and Enter-only search in one guest boot. It
-restarts GameLaunch with fresh data for each case and keeps the results
+restarts Launch Pad with fresh data for each case and keeps the results
 under their case names.
 
 ```sh
@@ -145,7 +145,7 @@ another Windows-accessible directory without spaces named by
 under that directory.
 
 Pass the exact release archive with `--archive`. `--workbench-start` opens
-GameLaunch from the shipped icon on the AmigaOS 3.2.2.1 baseline and checks
+Launch Pad from the shipped icon on the AmigaOS 3.2.2.1 baseline and checks
 Help and Quit.
 
 The release build uses short PC-relative calls for selected modules. If vlink
@@ -155,7 +155,7 @@ timing probes automatically use long calls to leave room for instrumentation.
 
 ```sh
 make package
-make smoke SMOKE_ARGS='--native --packaged --workbench-start --archive build/GameLaunch.lha'
+make smoke SMOKE_ARGS='--native --packaged --workbench-start --archive build/LaunchPad.lha'
 ```
 
 ### Run storage and the manual demo
@@ -180,7 +180,7 @@ python3 tests/winuae/demo.py \
   --profile /path/to/bench.uae \
   --image /path/to/real-203.hdf \
   --fixture /path/to/real-203-gameslist.csv \
-  --binary build/GameLaunch
+  --binary build/LaunchPad
 ```
 
 The demo prints the path of the captured window and leaves WinUAE open.
@@ -201,9 +201,9 @@ disk calibration runners take `--machine`.
 
 | `--machine`              | Required hardware                                           | Binary           |
 | ------------------------ | ----------------------------------------------------------- | ---------------- |
-| `a1200-68020` (default)  | A1200 68020, `cpu_multiplier=4`, enough Fast RAM            | `GameLaunch`     |
-| `a600-68000`             | A600 ECS 68000, `cpu_multiplier=2`, 2 MiB Chip, 4 MiB Fast  | `GameLaunch.000` |
-| `a600-68000-constrained` | A600 ECS 68000, `cpu_multiplier=2`, 1 MiB Chip, no Fast     | `GameLaunch.000` |
+| `a1200-68020` (default)  | A1200 68020, `cpu_multiplier=4`, enough Fast RAM            | `LaunchPad`     |
+| `a600-68000`             | A600 ECS 68000, `cpu_multiplier=2`, 2 MiB Chip, 4 MiB Fast  | `LaunchPad.000` |
+| `a600-68000-constrained` | A600 ECS 68000, `cpu_multiplier=2`, 1 MiB Chip, no Fast     | `LaunchPad.000` |
 
 An A600 profile must also set `cpu_compatible=true`,
 `blitter_cycle_exact=true`, `immediate_blits=false`, `chipset=ecs`,
@@ -224,21 +224,21 @@ outside Git.
 ```sh
 python3 tests/winuae/bench.py --profile bench.uae --image library.hdf \
   --expected-paths expected-slaves.txt \
-  --build baseline=/path/to/baseline/GameLaunch \
-  --build candidate=/path/to/candidate/GameLaunch \
+  --build baseline=/path/to/baseline/LaunchPad \
+  --build candidate=/path/to/candidate/LaunchPad \
   --same-csv baseline candidate
 ```
 
 The expected-paths file lists one `BENCH:Games/...` guest path per line.
 Each sample starts with the same scan preferences and a fresh copy of the
 IDE image verified against the recorded digest before staging. The default
-supports regular GameLaunch builds and measures an empty-start scan from
+supports regular Launch Pad builds and measures an empty-start scan from
 shortcut submission to first shared access to the saved CSV. It checks the
 complete path set and records observed
 memory lows through that checkpoint. Each build gets five samples by default.
 
 Use `--ready` with current scan probes to also measure the native list
-refresh. The driver focuses GameLaunch and waits for its event loop to
+refresh. The driver focuses Launch Pad and waits for its event loop to
 acknowledge an active window, a clear requester, and an enabled scan menu.
 It submits Right-Amiga+R once. The probe must acknowledge the native menu
 dispatch within five guest seconds. The app publishes save commitment after
@@ -296,7 +296,7 @@ and reuses the original driver and the completed samples. A retry uses
 a fresh image copy in its own artifact directory.
 
 To measure sequential reads and writes, use a separate image copy. To see
-where scan time goes, build a GameLaunch phase probe from an isolated source
+where scan time goes, build a Launch Pad phase probe from an isolated source
 copy.
 
 ```sh
@@ -309,7 +309,7 @@ Build the probe again with `--timer-only` to estimate the overhead of the
 detailed probe. Run probes apart from the release binaries, and add
 `--probe BUILD` to require phase records from each probe build. Detailed
 probes report directory calls one by one. Add `--use-metadata` to include
-the `gamelaunch.data` lookup and parsing.
+the `game-metadata.txt` lookup and parsing.
 WinUAE timings describe the saved profile and the host they ran on.
 Hardware figures need the same workload on the same physical machine.
 
@@ -336,7 +336,7 @@ builds, with the CSV format unchanged.
 ## Launch latency benchmarks
 
 `smoke.py --native --launch whdload --time-launch` runs the WHDLoad
-fixture through the native UI on a disposable IDE image. GameLaunch loads
+fixture through the native UI on a disposable IDE image. Launch Pad loads
 the staged CSV from `SYS:LaunchBench`. The Stage 2 real-library workload,
 `real-203-plus-dispatch-v1`, prepends `! Stage 2 Launch Fixture` to the
 CSV supplied by `--launch-library`. The CSV must contain 203 visible,
@@ -348,7 +348,7 @@ from a separate drawer. The driver
 confirms the exact window title for the selected fixture and
 reads the guest E-clock just before injecting Return. The fixture reads
 the same clock at the start of `main`, before parsing arguments or reading
-the saved list. The interval includes input delivery, GameLaunch's dispatch
+the saved list. The interval includes input delivery, Launch Pad's dispatch
 and the fixture's executable startup. In save-before-launch mode it also
 includes the IDE save.
 
@@ -371,18 +371,18 @@ rejects host execution hooks and disables host drive mapping and native SCSI
 passthrough while retaining onboard IDE.
 
 ```sh
-. ~/.config/gamelaunch/winuae.env
+. ~/.config/launchpad/winuae.env
 fixture="$WINUAE_BASE/demo-fixture"
 a600_profile=/path/to/a600-68000.47.111.template.uae
 
 python3 tests/winuae/smoke.py --native --launch whdload --time-launch \
   --launch-machine a1200-68020 --launch-profile "$fixture/bench.uae" \
-  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference/build/GameLaunch" \
+  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference/build/LaunchPad" \
   --launch-library "$fixture/gameslist.csv"
 
 python3 tests/winuae/smoke.py --native --launch whdload --time-launch \
   --launch-machine a600-68000 --launch-profile "$a600_profile" \
-  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference/build/GameLaunch.000" \
+  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference/build/LaunchPad.000" \
   --launch-library "$fixture/gameslist.csv"
 ```
 
@@ -398,10 +398,11 @@ after exit. At entry, immediate mode
 requires play count 5 and last-played flag 1. Deferred mode requires the
 original bytes with count 4 and flag 0. Both modes must finish with count 5
 and flag 1. All 13 fields are covered by the complete byte comparison. The
-report records all three CSV hashes and fingerprints the staged `genres`
-and the historical fallback fixture. The benchmark stages that fixture
-as `GameLaunch.iff` for older binaries. For the real workload, `launch_inputs.workload`
-also records the source CSV hash and the count of real and dispatch records.
+report records all three CSV hashes and fingerprints the staged `genres`.
+Run a retained prebuilt binary with the runner from its source revision if
+it requires historical guest fixtures. For the real workload,
+`launch_inputs.workload` also records the source CSV hash and the count of
+real and dispatch records.
 
 For a matching startup check, build a UI probe from the same source
 revision and pass the same profile, HDF and source CSV. This example covers
@@ -490,8 +491,8 @@ repositories, genres, and preferences.
 - Increment `MINOR` for compatible features or deprecations.
 - Increment `PATCH` for compatible bug fixes.
 
-For GameLaunch 1.0.0, build from the reviewed source revision, verify
-`GameLaunch.lha` in WinUAE, and publish that same file with the matching
+For Launch Pad 1.0.0, build from the reviewed source revision, verify
+`LaunchPad.lha` in WinUAE, and publish that same file with the matching
 source archive. Tag the revision the build came from. Put a `SOURCE_REVISION` file with
 the commit hash in the source archive, so About can identify builds made
 from an unpacked source tree. Keep the tested LhA and

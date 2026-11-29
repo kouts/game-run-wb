@@ -1,11 +1,11 @@
-/* Private messages between the instrumented GameLaunch and the input driver. */
+/* Private messages between the instrumented launcher and the input driver. */
 #ifndef UI_PERF_WIRE_H
 #define UI_PERF_WIRE_H
 
 #include <exec/ports.h>
 
-/* Retained probe binaries and drivers share this port name. */
-#define UI_PERF_PORT "GameLaunch test UI performance"
+/* The instrumented app and its driver share this port. */
+#define UI_PERF_PORT "launcher test UI performance"
 #define UI_PERF_PATH "SYS:ScanBench/UiLibrary/"
 enum { UI_PERF_MAX_ROWS = 3000, UI_STARTUP_MAX_ROWS = 5000 };
 enum UiPerfCommand {

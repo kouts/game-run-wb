@@ -115,13 +115,13 @@ BPTR Lock(const char *path, LONG mode)
 		if (!strncmp(path, lookaheadTest.root, length) && path[length] == '/')
 		{
 			const char *entry = path + length + 1;
-			if (!strcmp(entry, "gamelaunch.data"))
+			if (!strcmp(entry, "game-metadata.txt"))
 			{
 				if (!lookaheadTest.metadataLocks)
 					lookaheadTest.probeAt = lookaheadTest.nextCalls;
 				lookaheadTest.metadataLocks++;
 			}
-			if (!strcmp(entry, "Child/gamelaunch.data"))
+			if (!strcmp(entry, "Child/game-metadata.txt"))
 				lookaheadTest.childMetadataLocks++;
 			if ((lookaheadTest.flags & LOOK_BLOCK_CHILD) && !strcmp(entry, "Child"))
 			{
@@ -260,7 +260,7 @@ BOOL ExNext(BPTR handle, struct FileInfoBlock *info)
 		if (observed && (lookaheadTest.flags & LOOK_REVERSE))
 			index = lock->count - 1 - index;
 		name = lock->entries[index]->d_name;
-	} while (observed && (lookaheadTest.flags & LOOK_HIDE_LOWER) && !strcmp(name, "gamelaunch.data"));
+	} while (observed && (lookaheadTest.flags & LOOK_HIDE_LOWER) && !strcmp(name, "game-metadata.txt"));
 	char path[640];
 	assert(strlcpy(info->fib_FileName, name, sizeof(info->fib_FileName)) <
 		(int)sizeof(info->fib_FileName));
@@ -271,7 +271,7 @@ BOOL ExNext(BPTR handle, struct FileInfoBlock *info)
 	if (alternateDirectorySpelling && !strcmp(path, "Canonical/GameTitle"))
 		strcpy(info->fib_FileName, "GAMETITLE");
 	info->fib_DirEntryType = S_ISDIR(status.st_mode) ? ST_USERDIR : ST_FILE;
-	if (observed && (lookaheadTest.flags & LOOK_LINK) && !strcmp(name, "gamelaunch.data"))
+	if (observed && (lookaheadTest.flags & LOOK_LINK) && !strcmp(name, "game-metadata.txt"))
 		info->fib_DirEntryType = ST_LINKDIR;
 	if (relativeTest.syntax && !strcmp(lock->path, "Relative/Syntax"))
 	{
@@ -395,16 +395,16 @@ static void checkMetadataLookahead(void)
 	assert(mkdir("LookMeta/Child", 0700) == 0);
 	writeLookaheadFile("LookMeta/Child/B.slave", "");
 	writeLookaheadFile("LookMeta/Tool", "");
-	writeLookaheadFile("LookMeta/gamelaunch.data", "title=Shared\nexe=Tool\n");
-	writeLookaheadFile("LookMissing/gamelaunch.data", "title=Shared\nexe=Missing\n");
-	writeLookaheadFile("LookAlias/GAMELAUNCH.DATA", "title=Alias\nexe=Tool\n");
+	writeLookaheadFile("LookMeta/game-metadata.txt", "title=Shared\nexe=Tool\n");
+	writeLookaheadFile("LookMissing/game-metadata.txt", "title=Shared\nexe=Missing\n");
+	writeLookaheadFile("LookAlias/GAME-METADATA.TXT", "title=Alias\nexe=Tool\n");
 	writeLookaheadFile("LookAlias/Tool", "");
 	/* Simulate a case-insensitive alias by hiding its lowercase host link from ExNext. */
-	assert(symlink("GAMELAUNCH.DATA", "LookAlias/gamelaunch.data") == 0);
-	writeLookaheadFile("LookCase/GAMELAUNCH.DATA", "title=Wrong\n");
-	assert(mkdir("LookDrawer/gamelaunch.data", 0700) == 0);
-	writeLookaheadFile("LookDrawer/gamelaunch.data/Nested.slave", "");
-	writeLookaheadFile("LookEmpty/gamelaunch.data", "");
+	assert(symlink("GAME-METADATA.TXT", "LookAlias/game-metadata.txt") == 0);
+	writeLookaheadFile("LookCase/GAME-METADATA.TXT", "title=Wrong\n");
+	assert(mkdir("LookDrawer/game-metadata.txt", 0700) == 0);
+	writeLookaheadFile("LookDrawer/game-metadata.txt/Nested.slave", "");
+	writeLookaheadFile("LookEmpty/game-metadata.txt", "");
 	writeLookaheadFile("LookLimit/B.slave", "");
 	writeLookaheadFile("LookLimit/C.slave", "");
 	writeLookaheadFile("LookLimit/D.slave", "");
@@ -428,7 +428,7 @@ static void checkMetadataLookahead(void)
 		{ "LookMissing", "missing exe", "A.slave|Shared|0\n", 0, 0, 1, 2, 3, 0 },
 		{ "LookAlias", "uppercase alias", "A.slave|Alias|0\n", LOOK_HIDE_LOWER, 0, 1, 2, 4, 0 },
 		{ "LookCase", "uppercase lock miss", "A.slave|LookCase|0\n", 0, 0, 1, 2, 3, 0 },
-		{ "LookDrawer", "metadata drawer", "A.slave|LookDrawer|0\ngamelaunch.data/Nested.slave|gamelaunch.data|0\n",
+		{ "LookDrawer", "metadata drawer", "A.slave|LookDrawer|0\ngame-metadata.txt/Nested.slave|game-metadata.txt|0\n",
 		  0, 0, 2, 2, 3, 0 },
 		{ "LookDrawer", "metadata link", "A.slave|LookDrawer|0\n", LOOK_LINK, 0, 1, 2, 3, 0 },
 		{ "LookEmpty", "empty metadata", "A.slave|LookEmpty|0\n", 0, 0, 1, 2, 3, 0 },
@@ -588,7 +588,7 @@ static void checkMetadataAndRetry(void)
 	assert(untagged && !untagged->next && !strcmp(untagged->title, "Ready"));
 	gameLibraryClear(&liveGameLibrary);
 
-	FILE *file = fopen("Repo/Ready/gamelaunch.data", "w");
+	FILE *file = fopen("Repo/Ready/game-metadata.txt", "w");
 	assert(file);
 	assert(fputs("title=Metadata Title\r\ngenre=Platform\r\nchipset=ECS\r\n"
 	             "year=abc\r\nplayers=2\r\nexe=invalid.slave\r\ntitle=", file) != EOF);
@@ -617,7 +617,7 @@ static void checkMetadataAndRetry(void)
 	assert(game->favourite == 1 && game->playCount == 8 && game->hidden == 1);
 	assert(game->recentlyPlayed == 1 && game->year == 1994 && game->players == 3);
 
-	assert(unlink("Repo/Ready/gamelaunch.data") == 0);
+	assert(unlink("Repo/Ready/game-metadata.txt") == 0);
 	assert(scanTestRoot("Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(game->title, "Metadata Title"));
 	settings.scan.lastTitleMode = 7;

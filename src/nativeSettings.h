@@ -45,7 +45,7 @@ BOOL applyNativeSettingsDraft(const struct NativeSettings *current, const struct
 
 struct Window;
 
-/* Reads ENVARC:gamelaunch.prefs, then PROGDIR:gamelaunch.prefs, checking the
+/* Reads ENVARC:whd-launcher.prefs, then PROGDIR:whd-launcher.prefs, checking the
    previous copy at each location when the primary file cannot be opened. */
 void loadNativeSettings(struct NativeSettings *settings);
 BOOL saveNativeSettings(const struct NativeSettings *settings);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a GameLaunch timing probe in an isolated checkout copy."""
+"""Build a launcher timing probe in an isolated checkout copy."""
 
 import argparse
 from functools import partial
@@ -175,7 +175,7 @@ def main():
     probe_build.add_build_arguments(parser)
     parser.add_argument('--timer-only', action='store_true', help='measure outer scan and save spans only')
     args = parser.parse_args()
-    probe_build.build(args, 'gamelaunch-scan-probe-', partial(instrument_sources, timer_only=args.timer_only))
+    probe_build.build(args, 'launcher-scan-probe-', partial(instrument_sources, timer_only=args.timer_only))
 
 
 if __name__ == '__main__':

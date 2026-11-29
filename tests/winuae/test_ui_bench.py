@@ -40,9 +40,9 @@ class UIBenchmarkTests(unittest.TestCase):
                 self.assertFalse(any('alphx' in row[1].lower() for row in rows))
                 self.assertEqual([i for i, row in enumerate(rows, 1) if row[4] == '1'],
                                  list(range(4, size + 1, 4)))
-                self.assertEqual((work / 'GameLaunch.iff').read_bytes(),
+                self.assertEqual((work / smoke.HISTORICAL_PREVIEW_NAME).read_bytes(),
                                  smoke.HISTORICAL_PREVIEW.read_bytes())
-                self.assertTrue((work / 'UiLibrary/0002/GameLaunch.iff').is_file())
+                self.assertTrue((work / f'UiLibrary/0002/{smoke.SCREENSHOT_FILE}').is_file())
                 self.assertTrue((work / 'UiLibrary/0003/Run.info').is_file())
                 self.assertFalse((work / 'UiLibrary/0004').exists())
 
@@ -98,7 +98,7 @@ class UIBenchmarkTests(unittest.TestCase):
             fallback = work / 'baseline.iff'
             fallback.write_bytes(smoke.solid_ilbm(160, 128))
             write_fixture(work, 1000, fallback)
-            self.assertEqual((work / 'GameLaunch.iff').read_bytes(), fallback.read_bytes())
+            self.assertEqual((work / smoke.HISTORICAL_PREVIEW_NAME).read_bytes(), fallback.read_bytes())
 
     def test_startup_stages_only_the_requested_library(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -134,9 +134,9 @@ class UIBenchmarkTests(unittest.TestCase):
                     run, launch = [(folder / name).read_text(encoding='ascii') for name in ('run', 'launch-app')]
                     self.assertIn(f'ui-startup-files {kind} >LauncherTest:startup-files.log', run)
                     self.assertIn(f'ui-startup {rows} >LauncherTest:ui-driver.log', run)
-                    self.assertNotIn('Copy SYS:ScanBench/gamelaunch.prefs', run)
+                    self.assertNotIn(f'Copy SYS:ScanBench/{smoke.PREFERENCES_FILE}', run)
                     self.assertLess(run.index('ui-startup-files'), run.index('C:Run'))
-                    self.assertLess(launch.index('GameLaunch >'), launch.index('ui-startup-files'))
+                    self.assertLess(launch.index('launcher >'), launch.index('ui-startup-files'))
                     self.assertLess(launch.index('ui-startup-files'), launch.index('Echo 0 >'))
                     self.assertEqual('LauncherTest:saved.csv' in launch, source is not None)
                     with patch('ui_bench.bench.install_startup') as hook, patch('ui_bench.smoke.disk_tool') as tool:
@@ -145,7 +145,7 @@ class UIBenchmarkTests(unittest.TestCase):
                     hook.assert_called_once_with(disk, startup)
                     commands = tool.call_args.args
                     self.assertEqual('ScanBench/gameslist.csv' in commands, source is not None)
-                    self.assertNotIn('ScanBench/gamelaunch.prefs', commands)
+                    self.assertNotIn(f'ScanBench/{smoke.PREFERENCES_FILE}', commands)
                     self.assertNotIn('ScanBench/repos.prefs', commands)
 
     def test_startup_csv_counts_native_visible_rows_up_to_the_probe_limit(self):
@@ -291,13 +291,14 @@ class UIBenchmarkTests(unittest.TestCase):
 
     def test_host_and_guest_agree_on_saved_list_filenames(self):
         reserved = (
-            'GameLaunch', 'GameLaunch.iff', 'genres', 'UiLibrary',
-            'gamelaunch.prefs', 'gamelaunch.prefs.previous', 'gamelaunch.prefs.pending', 'gamelaunch.prefs.lock',
+            smoke.PACKAGE_DRAWER, smoke.HISTORICAL_PREVIEW_NAME, 'launcher', 'genres', 'UiLibrary',
+            smoke.PREFERENCES_FILE, f'{smoke.PREFERENCES_FILE}.previous', f'{smoke.PREFERENCES_FILE}.pending',
+            f'{smoke.PREFERENCES_FILE}.lock',
             'repos.prefs', 'repos.prefs.previous', 'repos.prefs.next', 'repos.prefs.lock',
         )
         invalid = ('', '.gameslist-save', 'X' * 31, '../other', 'SYS:other', 'other/name', 'name with spaces',
                    'name;"', 'é', 'GAMESLIST.CSV', 'Gameslist.csv')
-        valid = ('gameslist.csv', 'Gameslist.v2-bin', 'GameLaunch.prefs.previous.bin', 'X' * 30)
+        valid = ('gameslist.csv', 'Gameslist.v2-bin', f'{smoke.PREFERENCES_FILE}.previous.v2', 'X' * 30)
 
         with tempfile.TemporaryDirectory() as directory:
             probe = Path(directory) / 'saved-list-path'
@@ -306,7 +307,7 @@ class UIBenchmarkTests(unittest.TestCase):
                 *shlex.split(os.environ.get('CFLAGS', '')),
                 '-I', str(smoke.TESTS), '-I', str(smoke.ROOT / 'tests/host/include'),
                 '-x', 'c', '-', *shlex.split(os.environ.get('LDFLAGS', '')), '-o', str(probe),
-            ], input=b'''#include <exec/types.h>
+            ], input=smoke.probe_identity_header().encode('ascii') + b'''#include <exec/types.h>
 #include <stdio.h>
 #include <string.h>
 #include "saved-list-input.h"

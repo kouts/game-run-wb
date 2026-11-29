@@ -1,6 +1,6 @@
 #include "formatText.h"
 
-/* Genre and chipset choices derived from the current GameLaunch library. */
+/* Genre and chipset choices derived from the current library. */
 
 #include <stdio.h>
 #include <stdlib.h>

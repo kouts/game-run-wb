@@ -176,7 +176,7 @@ static BOOL copyChoiceLibrary(const char *stage)
 
 static BOOL changeChipsetMetadata(void)
 {
-	FILE *file = fopen("LauncherTest:Repository With Spaces/Fixture Game/gamelaunch.data", "w");
+	FILE *file = fopen("LauncherTest:Repository With Spaces/Fixture Game/" APP_METADATA_FILE, "w");
 	if (!file)
 		return FALSE;
 	BOOL written = fputs("title=OCS Pilot\nchipset=CDTV\n", file) >= 0;

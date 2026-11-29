@@ -112,7 +112,7 @@
     "settings.apply_for_session": "Benutzen",
     "settings.error.checkbox": "checkbox.gadget konnte nicht geöffnet werden.",
     "settings.error.preview_dimensions": "Breite und Höhe der Vorschau müssen größer als null sein.",
-    "settings.error.save": "gamelaunch.prefs konnte nicht gespeichert werden.",
+    "settings.error.save": "whd-launcher.prefs konnte nicht gespeichert werden.",
     "settings.group.behaviour": "Verhalten",
     "settings.group.previews": "Vorschau",
     "settings.group.titles": "Spieltitel",

@@ -6,8 +6,9 @@ static BOOL savedListNameValid(const char *name)
 {
 	/* Keep in sync with the host guard in benchmark_rows.py. */
 	static const char *const reserved[] = {
-		"gamelaunch", "gamelaunch.iff", "genres", "uilibrary",
-		"gamelaunch.prefs", "gamelaunch.prefs.previous", "gamelaunch.prefs.pending", "gamelaunch.prefs.lock",
+		APP_FILE_STEM_LOWER, APP_FILE_STEM_LOWER ".iff", "launcher", "genres", "uilibrary",
+		APP_PREFERENCES_FILE, APP_PREFERENCES_FILE ".previous", APP_PREFERENCES_FILE ".pending",
+		APP_PREFERENCES_FILE ".lock",
 		"repos.prefs", "repos.prefs.previous", "repos.prefs.next", "repos.prefs.lock",
 	};
 	char folded[SAVED_LIST_NAME_LIMIT + 1];

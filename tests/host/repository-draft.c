@@ -41,12 +41,12 @@ static struct Process process = { .pr_WindowPtr = &process };
 static const struct {
 	const char *path, *name;
 } drawers[] = {
-	{ "PROGDIR:", "Install:Tools/GameLaunch" },
+	{ "PROGDIR:", "Install:Tools/WHD Launcher" },
 	{ "", "Work:Current" },
 	{ "Games", "Work:Current/Games" },
 	{ ":Games", "Work:Games" },
 	{ "PROGDIR:/Games", "Install:Tools/Games" },
-	{ "PROGDIR:Games", "Install:Tools/GameLaunch/Games" },
+	{ "PROGDIR:Games", "Install:Tools/WHD Launcher/Games" },
 	{ "Shelf:ready", "Shelf:Ready" },
 	{ "Shelf:Ready", "Shelf:Ready" },
 	{ "Shelf:broken", NULL },

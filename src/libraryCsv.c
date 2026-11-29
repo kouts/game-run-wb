@@ -1,4 +1,4 @@
-/* GameLaunch codec for the existing semicolon-delimited library file. */
+/* codec for the existing semicolon-delimited library file. */
 
 #include <errno.h>
 #include <stdio.h>

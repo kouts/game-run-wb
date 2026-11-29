@@ -207,7 +207,7 @@ static BOOL openRepositoriesEditor(struct IOStdReq *io, struct Screen *screen)
 		}
 		if (snapshotWindow(screen, &dialog, APP_DISPLAY_NAME " Error"))
 		{
-			puts("FAIL: the active Scan Drawers shortcut opened GameLaunch Error");
+			puts("FAIL: the active Scan Drawers shortcut opened launcher Error");
 			return FALSE;
 		}
 		Delay(GAME_EDIT_POLL_TICKS);
@@ -722,7 +722,7 @@ static BOOL exerciseRepositories(struct IOStdReq *io, struct Screen *screen)
 	    !exerciseRepositorySave(io, screen, &state) || !repositoryGamesAreUnscanned())
 		return FALSE;
 	/* Keep the typed volume offline until Save. Scan a missing drawer
-	 * under the assign so only GameLaunch's scan error needs dismissal. */
+	 * under the assign so only launcher's scan error needs dismissal. */
 	if (SystemTags("C:Assign OFFLINE: LauncherTest:", TAG_DONE) != 0)
 	{
 		puts("FAIL: could not assign the offline fixture volume before Scan");

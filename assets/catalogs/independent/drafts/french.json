@@ -112,7 +112,7 @@
     "settings.apply_for_session": "Utiliser",
     "settings.error.checkbox": "Impossible d'ouvrir checkbox.gadget.",
     "settings.error.preview_dimensions": "La largeur et la hauteur de l'aperçu doivent être supérieures à zéro.",
-    "settings.error.save": "Impossible d'enregistrer gamelaunch.prefs.",
+    "settings.error.save": "Impossible d'enregistrer whd-launcher.prefs.",
     "settings.group.behaviour": "Comportement",
     "settings.group.previews": "Aperçus",
     "settings.group.titles": "Titres des jeux",

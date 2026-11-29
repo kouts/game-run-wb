@@ -107,7 +107,7 @@ static const char *const settingsControlNames[PREF_COUNT] = {
 };
 static const char settingsWindowTitle[] = APP_DISPLAY_NAME " Settings";
 static const char settingsGeometryFile[] = "LauncherTest:settings-controls.txt";
-static const char settingsPreferencesFile[] = "ENVARC:gamelaunch.prefs";
+static const char settingsPreferencesFile[] = "ENVARC:" APP_PREFERENCES_FILE;
 static const char settingsGameTitle[] = APP_DISPLAY_NAME " - Slave Header Title";
 
 struct SettingsState
@@ -352,7 +352,7 @@ static BOOL expectSettingsQuery(struct IOStdReq *io, struct Screen *screen, BOOL
 static BOOL exerciseFailedSettingsSave(struct IOStdReq *io, struct Screen *screen,
 	const char *baseline)
 {
-	const char *pending = "ENVARC:gamelaunch.prefs.pending";
+	const char *pending = "ENVARC:" APP_PREFERENCES_FILE ".pending";
 	BPTR drawer = CreateDir(pending);
 	if (!drawer)
 	{
@@ -419,7 +419,7 @@ static BOOL exerciseSettings(struct IOStdReq *io, struct Screen *screen)
 	if (!expectTitle(screen, APP_DISPLAY_NAME) || !readSettingsPreferences(baseline, sizeof(baseline)) ||
 	    !strstr(baseline, "filter_use_enter=1\n"))
 	{
-		puts("FAIL: settings test requires filter_use_enter=1 in ENVARC:gamelaunch.prefs");
+		puts("FAIL: settings test requires filter_use_enter=1 in the preferences file");
 		return FALSE;
 	}
 	/* Only filter_use_enter is staged, so the remaining controls show the defaults. */
@@ -474,10 +474,10 @@ static BOOL exerciseSettings(struct IOStdReq *io, struct Screen *screen)
 	    !waitForSettingsClose(screen) || !readSettingsPreferences(contents, sizeof(contents)) ||
 	    !strstr(contents, "filter_use_enter=0\n"))
 	{
-		puts("FAIL: Save did not persist live search in ENVARC:gamelaunch.prefs");
+		puts("FAIL: Save did not persist live search in the preferences file");
 		return FALSE;
 	}
-	puts("PASS: Save persisted live search in ENVARC:gamelaunch.prefs");
+	puts("PASS: Save persisted live search in the preferences file");
 	if (previewsInDetails)
 	{
 		static const char *const large[] = { "screenshot_width=320\n", "screenshot_height=256\n" };
@@ -494,7 +494,7 @@ static BOOL exerciseSettings(struct IOStdReq *io, struct Screen *screen)
 			return TRUE;
 		Delay(4);
 	}
-	puts("FAIL: GameLaunch did not close after saving preferences");
+	puts("FAIL: launcher did not close after saving preferences");
 	return FALSE;
 }
 
@@ -525,7 +525,7 @@ static BOOL exerciseTitleSettings(struct IOStdReq *io, struct Screen *screen)
 	    !openSettingsProbe(io, screen, controls))
 		return FALSE;
 	BOOL automaticMetadata = controls[PREF_METADATA][PREF_STATE] == -1;
-	if (automaticMetadata && !DeleteFile("LauncherTest:TitleFixture/FastLane/gamelaunch.data"))
+	if (automaticMetadata && !DeleteFile("LauncherTest:TitleFixture/FastLane/" APP_METADATA_FILE))
 		return FALSE;
 	const int changed[] = { PREF_METADATA, PREF_SMART, PREF_TITLE_SOURCE };
 	const char *titles[] = { "Fast Lane", "FastLane", "Slave Header Title" };

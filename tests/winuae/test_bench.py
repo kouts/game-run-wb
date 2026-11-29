@@ -199,7 +199,7 @@ class MachineTests(unittest.TestCase):
 
     def test_binary_target_must_run_on_the_machine(self):
         with tempfile.TemporaryDirectory() as directory:
-            binary = Path(directory) / 'GameLaunch'
+            binary = Path(directory) / 'launcher'
             binary.write_bytes(b'\0%s 68020\n%s: 9db4892\0')
             self.assertEqual(bench.check_binary_cpu(binary, 'a1200-68020'), '68020')
             with self.assertRaisesRegex(ValueError, 'built for the 68020'):
@@ -309,9 +309,9 @@ class BenchmarkTests(unittest.TestCase):
 
     def test_profile_restores_empty_device_field_for_unc_disk(self):
         template = PROFILE.replace('rw,:', 'rw,')
-        disk = r'\\wsl.localhost\Ubuntu\gamelaunch\bench.hdf'
+        disk = r'\\wsl.localhost\Ubuntu\launcher\bench.hdf'
         escaped_disk = disk.replace('\\', '\\\\')
-        rendered = render_profile(template, disk, r'\\wsl.localhost\Ubuntu\gamelaunch\control')
+        rendered = render_profile(template, disk, r'\\wsl.localhost\Ubuntu\launcher\control')
         self.assertIn(f'hardfile2=rw,:{disk},0,0,0,512,0,,ide0_mainboard', rendered)
         self.assertIn(f'uaehf0=hdf,rw,:"{escaped_disk}",', rendered)
         self.assertEqual(rendered.count('CTL:LauncherTest:'), 2)

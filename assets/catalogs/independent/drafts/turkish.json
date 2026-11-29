@@ -112,7 +112,7 @@
     "settings.apply_for_session": "Uygula",
     "settings.error.checkbox": "checkbox.gadget açılamadı.",
     "settings.error.preview_dimensions": "Her iki önizleme boyutu da sıfırdan büyük olmalı.",
-    "settings.error.save": "gamelaunch.prefs kaydedilemedi.",
+    "settings.error.save": "whd-launcher.prefs kaydedilemedi.",
     "settings.group.behaviour": "Davranış",
     "settings.group.previews": "Önizlemeler",
     "settings.group.titles": "Oyun başlıkları",

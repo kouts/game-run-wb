@@ -1,8 +1,9 @@
-"""Stage GameLaunch sources and build an instrumented probe for one CPU."""
+"""Stage launcher sources and build an instrumented probe for one CPU."""
 
 import io
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
@@ -15,11 +16,23 @@ SOURCE_DRAWERS = ('src', 'assets')
 CATALOG_BUILDER = 'scripts/build-catalog.py'
 BUILD_FILE = 'Makefile.docker'
 PRODUCT_CONFIG = 'config/product.mk'
-# CPU: (make target, binary written by that target)
-CPU_TARGETS = {
-    '68020': ('GameLaunch.native', 'build/GameLaunch'),
-    '68000': ('build/GameLaunch.000', 'build/GameLaunch.000'),
-}
+CPU_TARGETS = ('68020', '68000')
+
+
+def native_target(work, cpu):
+    makefile = (work / BUILD_FILE).read_text()
+    if 'native-68020:' in makefile:
+        _, stem = product_identity(work / PRODUCT_CONFIG)
+        target = f'native-{cpu}'
+    else:
+        # Retained source archives declare their own target and basename.
+        legacy = re.search(r'^([\w.-]+)\.native:\s+build/\1(?:\s|$)', makefile, re.M)
+        if not legacy:
+            raise RuntimeError('Cannot identify the retained native build target')
+        stem = legacy[1]
+        target = f'{stem}.native' if cpu == '68020' else f'build/{stem}.000'
+    binary = f'build/{stem}.000' if cpu == '68000' else f'build/{stem}'
+    return target, binary
 
 
 def add_build_arguments(parser):
@@ -65,14 +78,10 @@ def stage_sources(work, source_rev=None):
 
 def build(args, prefix, instrument):
     """Instrument a scratch copy of the sources and write the probe binary to args.output."""
-    target, binary = CPU_TARGETS[args.cpu]
     with tempfile.TemporaryDirectory(prefix=prefix) as directory:
         work = Path(directory)
         commit = stage_sources(work, args.source_rev)
-        if 'native-68020:' in (work / BUILD_FILE).read_text():
-            _, stem = product_identity(work / PRODUCT_CONFIG)
-            target = f'native-{args.cpu}'
-            binary = f'build/{stem}.000' if args.cpu == '68000' else f'build/{stem}'
+        target, binary = native_target(work, args.cpu)
         instrument(work)
         # An inherited SOURCE_REVISION must not label pinned sources as another revision.
         env = {**os.environ, 'SOURCE_REVISION': commit[:12]} if commit else None

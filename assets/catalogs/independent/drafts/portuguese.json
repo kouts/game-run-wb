@@ -112,7 +112,7 @@
     "settings.apply_for_session": "Usar",
     "settings.error.checkbox": "Não foi possível abrir checkbox.gadget.",
     "settings.error.preview_dimensions": "As duas dimensões da pré-visualização têm de ser maiores que zero.",
-    "settings.error.save": "Não foi possível guardar gamelaunch.prefs.",
+    "settings.error.save": "Não foi possível guardar whd-launcher.prefs.",
     "settings.group.behaviour": "Comportamento",
     "settings.group.previews": "Pré-visualizações",
     "settings.group.titles": "Títulos dos jogos",

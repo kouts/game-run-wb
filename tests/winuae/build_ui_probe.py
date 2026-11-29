@@ -45,11 +45,12 @@ def instrument_app(path):
     window_failure = (f'{lookup}(GLMSG_STARTUP_ERROR_WINDOW)' if 'nativeLocale.h' in source else
                       'GetMBString(MSG_NativeWindowFailed)')
     print_error = 'formatFile' if '#include "formatText.h"' in source else 'fprintf'
-    error_format = 'APP_DISPLAY_NAME ": %s\\n"'
-    if error_format not in source:
-        error_format = '"GameLaunch: %s\\n"'
-    first_window = f'\t\t{print_error}(stderr, {error_format}, {window_failure});\n'
-    first_window += '\t\tgoto cleanup;\n\t}\n'
+    errors = re.findall(
+        rf'^\t\t{print_error}\(stderr, [^\n]+, {re.escape(window_failure)}\);\n'
+        r'\t\tgoto cleanup;\n\t\}\n', source, re.M)
+    if len(errors) != 1:
+        raise RuntimeError('Cannot identify the native window error boundary')
+    first_window = errors[0]
     legacy_sort = '\tsortNativeList(list, window);'
     run_start = legacy_sort if legacy_sort in source else '\tstruct NativeListView *list = &ui->list;'
     if single_layout:
@@ -506,7 +507,7 @@ def main():
     parser.add_argument('--codec-phases', action='store_true',
                         help='record detailed codec diagnostics and a scratch write on startup runs')
     args = parser.parse_args()
-    probe_build.build(args, 'gamelaunch-ui-probe-',
+    probe_build.build(args, 'launcher-ui-probe-',
                       partial(instrument_sources, memory_sampling=not args.no_memory_sampling,
                               codec_phases=args.codec_phases))
 

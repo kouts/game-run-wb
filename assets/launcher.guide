@@ -63,7 +63,7 @@ You need AmigaOS 3.2.2 or later and Amiga LhA. Install WHDLoad separately and pu
 3. Choose @{b}Save Drawers@{ub} to remember the list. Choose @{b}Scan@{ub} to search the displayed drawers and their subdrawers. The status line shows scan progress and returns to the game count when the library is ready.
 4. Double-click a title to play. You can also select it and choose @{b}Game > Play@{ub}, or press Return or Enter while the game list is active.
 
-To add a standalone game or demo, choose @{b}Library > Add Game...@{ub}. Enter a title and type the Game File path or use @{b}Browse...@{ub} to pick the executable. You can enter or choose a genre before selecting @{b}Add@{ub}. A scan also finds standalone games declared in gamelaunch.data.
+To add a standalone game or demo, choose @{b}Library > Add Game...@{ub}. Enter a title and type the Game File path or use @{b}Browse...@{ub} to pick the executable. You can enter or choose a genre before selecting @{b}Add@{ub}. A scan also finds standalone games declared in game-metadata.txt.
 
 @{" Browse your library " LINK "MAINWIN" 0}
 @{" Manage drawers to scan " LINK "REPOS" 0}
@@ -151,7 +151,7 @@ Choose @{b}{app_name} > Settings...@{ub}.
 
 @{b}Save@{ub} applies the settings and stores them. @{b}Use@{ub} applies them until you quit. @{b}Cancel@{ub} drops your changes.
 
-If ENVARC:gamelaunch.prefs exists, Save updates it. Otherwise {app_name} saves gamelaunch.prefs in its own drawer.
+If ENVARC:whd-launcher.prefs exists, Save updates it. Otherwise {app_name} saves whd-launcher.prefs in its own drawer.
 @ENDNODE
 
 @NODE "REPOS" "Drawers to Scan"
@@ -169,7 +169,7 @@ Choose @{b}Enter Path...@{ub} to type a path or assign directly, including a pat
 
 @NODE "METADATA" "Add metadata and screenshots"
 @{lindent 3}
-A game's drawer can hold a plain text file called gamelaunch.data with details about the game. Put each key on its own line, followed by an equals sign and the value. This example describes a two-player AGA game.
+A game's drawer can hold a plain text file called game-metadata.txt with details about the game. Put each key on its own line, followed by an equals sign and the value. This example describes a two-player AGA game.
 
 @{lindent 6}
 title=Game title
@@ -225,12 +225,12 @@ Keep {app_stem}.guide, {app_stem}.info and genres next to the executable. Keep t
 * gameslist.csv holds the saved game list, including favourites and play history.
 * repos.prefs lists the game drawers to scan.
 * genres holds the supplied genre suggestions. Add your own suggestions with one name per line, up to 31 bytes each. Lines starting with # are comments. Genres already assigned to games also appear in the editor and the filter. Chipset choices come from the games in the library.
-* gamelaunch.prefs holds the settings. It can be in ENVARC: instead.
+* whd-launcher.prefs holds the settings. It can be in ENVARC: instead.
 @{lindent 3}
 
-A game's own drawer can hold gamelaunch.data with information about the game and preview.iff with its screenshot.
+A game's own drawer can hold game-metadata.txt with information about the game and preview.iff with its screenshot.
 
-To back up your setup, quit {app_name} and copy gameslist.csv, repos.prefs, genres, and gamelaunch.prefs. {app_name} reads ENVARC:gamelaunch.prefs before the copy in its own drawer.
+To back up your setup, quit {app_name} and copy gameslist.csv, repos.prefs, genres, and whd-launcher.prefs. {app_name} reads ENVARC:whd-launcher.prefs before the copy in its own drawer.
 
 When a genre name matches an All or Unspecified choice, {app_name} puts a number in brackets before the action caption and keeps the original saved name. In gameslist.csv, the reserved genre Unknown is shown as Unspecified.
 @ENDNODE

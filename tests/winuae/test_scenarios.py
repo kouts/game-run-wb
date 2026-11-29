@@ -200,10 +200,10 @@ class ScenarioTests(unittest.TestCase):
                 if name == 'chipset':
                     game = shared / smoke.SCAN_DRAWER / 'Fixture Game'
                     self.assertTrue((game / 'Space Test.slave').is_file())
-                    self.assertEqual((game / 'gamelaunch.data').read_text(), 'title=OCS Pilot\nchipset=OCS\n')
+                    self.assertEqual((game / smoke.METADATA_FILE).read_text(), 'title=OCS Pilot\nchipset=OCS\n')
                     reorder = shared / smoke.SCAN_DRAWER / 'Other Game'
                     self.assertTrue((reorder / 'Reorder.slave').is_file())
-                    self.assertEqual((reorder / 'gamelaunch.data').read_text(), 'title=ECS Pilot\nchipset=AGA\n')
+                    self.assertEqual((reorder / smoke.METADATA_FILE).read_text(), 'title=ECS Pilot\nchipset=AGA\n')
                     self.assertEqual((shared / 'genres').read_text(), 'File Solo\n')
                     self.assertTrue((shared / 'Wrong Scope.slave').is_file())
                     self.assertEqual((shared / 'repos.prefs').read_text(), f'{smoke.SCAN_REPOSITORY}\n')
@@ -234,7 +234,7 @@ class ScenarioTests(unittest.TestCase):
             self.assertIn(f'C:Rename {prefix}app-result.tmp {prefix}app-result.txt', app)
             steps.extend((
                 f'C:Copy {prefix}original.csv LauncherTest:gameslist.csv',
-                f'C:Copy {prefix}rows.prefs ENVARC:gamelaunch.prefs',
+                f'C:Copy {prefix}rows.prefs ENVARC:{smoke.PREFERENCES_FILE}',
                 'IF EXISTS LauncherTest:native-geometry.txt',
                 'C:Delete LauncherTest:native-geometry.txt',
                 f'C:Run >NIL: Execute {prefix}run-native-app',
@@ -273,7 +273,7 @@ class ScenarioTests(unittest.TestCase):
                 smoke.verify_guest_result(plan, self.shared, result)
             smoke.report_run(plan, self.work, self.shared, 'checkout', False, caught.exception, None)
 
-        self.assertIn('PASS: GameLaunch matched all 6 enter-search states', output.getvalue())
+        self.assertIn(f'PASS: {smoke.APP_DISPLAY_NAME} matched all 6 enter-search states', output.getvalue())
         report = json.loads((self.work / 'result.json').read_text())
         self.assertEqual(report['outcome'], 'FAIL')
         self.assertEqual(report['error'], 'live-search: Launcher modified the saved game list')
@@ -337,7 +337,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_storage_rejects_collisions_and_incompatible_workflows(self):
         storage = self.opaque_storage({}, b'\x00')
-        for filename in ('../games.store', 'gameslist.csv', 'GaMeLaUnCh.PrEfS', 'NATIVE-GEOMETRY.TXT',
+        for filename in ('../games.store', 'gameslist.csv', smoke.PREFERENCES_FILE.upper(), 'NATIVE-GEOMETRY.TXT',
                          'live-search', smoke.ARCHIVE_FILENAME, 'NATIVE-INPUT', 'library-snapshots',
                          'product-identity.h'):
             with self.subTest(filename=filename), contextlib.redirect_stderr(io.StringIO()):
@@ -416,7 +416,7 @@ class ScenarioTests(unittest.TestCase):
         result = smoke.wait_for_guest(plan, self.shared, guest)
         self.assertEqual(result, 'PASS')
         trace.write_text(hidden)
-        with self.assertRaisesRegex(RuntimeError, 'restored: GameLaunch did not record a row list'):
+        with self.assertRaisesRegex(RuntimeError, 'restored: launcher did not record a row list'):
             smoke.verify_guest_result(plan, self.shared, result)
         trace.write_text(hidden + restored.replace('Dune II\tDune [1]', 'Dune [1]\tDune II'))
         with self.assertRaisesRegex(RuntimeError, 'restored, row 2'):
@@ -429,7 +429,7 @@ class ScenarioTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             smoke.verify_guest_result(plan, self.shared, result)
         self.assertEqual(output.getvalue().splitlines(),
-                         ['PASS: GameLaunch matched all 2 hidden-view states', 'Result: PASS'])
+                         [f'PASS: {smoke.APP_DISPLAY_NAME} matched all 2 hidden-view states', 'Result: PASS'])
 
     def test_observed_genre_rows_preserve_identity_across_layouts(self):
         steps = {
@@ -542,7 +542,7 @@ class ScenarioTests(unittest.TestCase):
         stage.assert_called_once_with(self.shared)
         saved = self.shared / 'gameslist.csv'
         self.assertEqual(saved.read_bytes(), b'')
-        self.assertIn('C:Copy LauncherTest:rows.prefs ENVARC:gamelaunch.prefs', (self.shared / 'run').read_text())
+        self.assertIn(f'C:Copy LauncherTest:rows.prefs ENVARC:{smoke.PREFERENCES_FILE}', (self.shared / 'run').read_text())
 
         rows = [f'0;"Game";"Unknown";"{path}";0;0;0;0;0;\n' for path in paths]
         (self.shared / smoke.LIBRARY_SNAPSHOTS / 'saves.log').write_bytes(b'S')
@@ -628,7 +628,7 @@ class ScenarioTests(unittest.TestCase):
         plan, = self.plans('--native', '--workflow', 'search-suite')
         (self.shared / smoke.ARCHIVE_FILENAME).write_bytes(b'opaque fixture')
         executable = b'unpacked app'
-        (self.shared / 'GameLaunch').write_bytes(executable)
+        (self.shared / smoke.PACKAGE_DRAWER).write_bytes(executable)
         with contextlib.redirect_stdout(io.StringIO()):
             smoke.report_run(plan, self.work, self.shared, 'checkout', False, None, None)
         report = json.loads((self.work / 'result.json').read_text())

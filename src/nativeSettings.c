@@ -1,6 +1,6 @@
 #include "formatText.h"
 
-/* ReAction preferences are stored as key=value lines in gamelaunch.prefs. */
+/* ReAction preferences are stored as key=value lines in whd-launcher.prefs. */
 
 #include <ctype.h>
 #include <errno.h>
@@ -13,7 +13,7 @@
 #include "fileReplacement.h"
 #include "nativeSettings.h"
 
-#define PREFERENCES_BASENAME "gamelaunch.prefs"
+#define PREFERENCES_BASENAME "whd-launcher.prefs"
 
 enum { SMALL_WIDTH = 160, SMALL_HEIGHT = 128, LARGE_WIDTH = 320, LARGE_HEIGHT = 256 };
 

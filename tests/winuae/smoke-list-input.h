@@ -17,7 +17,7 @@ static BOOL smokeListNameValid(const char *name)
 		"game-edit-fixture", "game-edit-fixture.c", "edits", "screenshots", "expected-slaves.txt", "rows.prefs",
 		"game-edit-controls.txt", "game-edit-setup.log", "native-geometry.txt", "rows.tsv", "probe.log",
 		"app.log", "app-result.txt", "app-result.tmp", "result.txt", "version.txt", "source.sha256",
-		"guest-tools.txt", "capture.log", "gamelaunch-window.ppm", "live-search", "enter-search",
+		"guest-tools.txt", "capture.log", "launcher-window.ppm", "live-search", "enter-search",
 		"benchmark-memory-input.h", "game-edit-input.h", "preview-input.h", "repositories-input.h",
 		"saved-list-input.h", "scan-bench-input.h", "scan-phases-status-input.h", "search-input.h",
 		"settings-input.h", "skipped-rows-input.h", "smoke-list-input.h", "ui-list-raster-input.h",

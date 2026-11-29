@@ -19,7 +19,7 @@ int main(void)
         return 10;
     }
     window = OpenWindowTags(NULL,
-        WA_Title, (ULONG)"GameLaunch automated window probe",
+        WA_Title, (ULONG)"launcher automated window probe",
         WA_Width, 320,
         WA_Height, 100,
         WA_DragBar, TRUE,

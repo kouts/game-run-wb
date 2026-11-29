@@ -1,5 +1,5 @@
 {
-  "name": "gamelaunch",
+  "name": "launcher-release-tools",
   "private": true,
   "type": "module",
   "devDependencies": {

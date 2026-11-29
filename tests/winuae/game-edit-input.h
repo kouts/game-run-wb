@@ -223,7 +223,7 @@ static BOOL waitForGameEditMain(struct Screen *screen, struct WindowState *main,
 		Delay(GAME_EDIT_POLL_TICKS);
 	}
 	if (!found)
-		puts("FAIL: the GameLaunch parent window was unavailable");
+		puts("FAIL: the launcher parent window was unavailable");
 	else
 		printf("FAIL: expected input-ready '%s', got '%s' (active %d, requester %d, IDCMP 0x%lx)\n",
 			expected ? expected : APP_DISPLAY_NAME " parent", main->title, main->active,
@@ -325,7 +325,7 @@ static BOOL waitForGameEditClose(struct Screen *screen, const char *title)
 			return TRUE;
 		Delay(GAME_EDIT_POLL_TICKS);
 	}
-	printf("FAIL: %s stayed open\n", title ? title : "the GameLaunch parent");
+	printf("FAIL: %s stayed open\n", title ? title : "the launcher parent");
 	return FALSE;
 }
 
@@ -358,7 +358,7 @@ static BOOL checkCsvValidation(struct IOStdReq *io, struct Screen *screen,
 		{
 			char command[180];
 			snprintf(command, sizeof(command),
-				"LauncherTest:snapshot-frame LauncherTest:%s.ppm ACTIVE \"GameLaunch\" "
+				"LauncherTest:snapshot-frame LauncherTest:%s.ppm ACTIVE \"launcher\" "
 				">LauncherTest:%s.log", capture, capture);
 			if (SystemTagList(command, NULL) != 0 ||
 			    !click(io, screen, alert.left + alert.width / 2,
@@ -480,7 +480,7 @@ static BOOL selectHiddenGenreAlpha(struct IOStdReq *io, struct Screen *screen)
 			return gameEditKey(io, 0x4d, 0) && expectTitle(screen, APP_DISPLAY_NAME " - alpha");
 		Delay(4);
 	}
-	puts("FAIL: the GameLaunch parent did not become active with its requester released");
+	puts("FAIL: the launcher parent did not become active with its requester released");
 	return FALSE;
 }
 

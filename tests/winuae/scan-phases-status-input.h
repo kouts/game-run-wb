@@ -4,7 +4,7 @@
 #include <devices/timer.h>
 #include <exec/ports.h>
 
-#define SCAN_BENCH_PORT "GameLaunch/scan-bench-v3"
+#define SCAN_BENCH_PORT "launcher/scan-bench-v3"
 #define SCAN_BENCH_ENABLE "LauncherTest:scan-ready-mode"
 #define SCAN_BENCH_ROWS "LauncherTest:scan-rows.bin"
 

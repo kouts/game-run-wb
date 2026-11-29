@@ -1,4 +1,4 @@
-/* GameLaunch title search and drawer-name formatting. */
+/* title search and drawer-name formatting. */
 
 #include <ctype.h>
 #include <stddef.h>

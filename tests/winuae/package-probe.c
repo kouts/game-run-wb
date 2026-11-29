@@ -1,4 +1,4 @@
-/* Check the extracted GameLaunch package and the disposable guest. */
+/* Check the extracted launcher package and the disposable guest. */
 #include "product-identity.h"
 #include <stdio.h>
 #include <string.h>
@@ -17,7 +17,7 @@ static BOOL checkToolIcon(void)
 	IconBase = OpenLibrary("icon.library", 37);
 	if (!IconBase)
 		return FALSE;
-	struct DiskObject *icon = GetDiskObject("GameLaunchApp:" APP_FILE_STEM);
+	struct DiskObject *icon = GetDiskObject("LauncherApp:" APP_FILE_STEM);
 	BOOL valid = icon && icon->do_Type == WBTOOL && !icon->do_DefaultTool &&
 		(!icon->do_ToolTypes || !icon->do_ToolTypes[0]) &&
 		(icon->do_Gadget.Flags & GFLG_GADGHIGHBITS) == GFLG_GADGHIMAGE &&
@@ -46,10 +46,10 @@ int main(int argc, char **argv)
 {
 	if (!checkToolIcon())
 	{
-		puts("FAIL: installed GameLaunch tool icon is missing its normal or selected image");
+		puts("FAIL: installed launcher tool icon is missing its normal or selected image");
 		return RETURN_ERROR;
 	}
-	puts("PASS: GameLaunch has a Workbench tool icon with two images and no tooltypes");
+	puts("PASS: launcher has a Workbench tool icon with two images and no tooltypes");
 	struct Library *mui = OpenLibrary("muimaster.library", 0);
 	if (mui)
 	{

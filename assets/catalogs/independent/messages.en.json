@@ -540,7 +540,7 @@
       "id": 10086,
       "text": "Settings...",
       "printf": [],
-      "context": "Item in the GameLaunch menu that opens the settings dialog. Existing shortcut is right Amiga + T."
+      "context": "Item in the application menu that opens the settings dialog. Existing shortcut is right Amiga + T."
     },
     "menu.view.title": {
       "id": 10137,
@@ -564,7 +564,7 @@
       "id": 10090,
       "text": "Quit",
       "printf": [],
-      "context": "Exit GameLaunch. Existing shortcut is right Amiga + Q."
+      "context": "Exit the application. Existing shortcut is right Amiga + Q."
     },
     "scan.error.code": {
       "id": 10091,
@@ -701,7 +701,7 @@
     },
     "settings.error.save": {
       "id": 10111,
-      "text": "Could not save gamelaunch.prefs.",
+      "text": "Could not save whd-launcher.prefs.",
       "printf": [],
       "context": "Settings Save failed. Preserve the filename."
     },

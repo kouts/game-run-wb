@@ -27,7 +27,7 @@ REPOSITORIES = 'BENCH:Games\n'
 DEFAULT_MACHINE = 'a1200-68020'
 PAL_ECLOCK = 709379
 PAL_VBLANK_HZ = 50
-SCAN_READY_PROTOCOL = b'GameLaunch/scan-bench-v3'
+SCAN_READY_PROTOCOL = b'launcher/scan-bench-v3'
 SCAN_DISPATCH_SECONDS = 5
 SCAN_DEADLINE_SECONDS = 1800
 SCAN_OBSERVATION_MAX_SECONDS = 1
@@ -53,13 +53,12 @@ EXTRA_MEMORY = re.compile(r'fastmem_size_k|(?:fastmem\d+|z3mem\d*|a3000mem|mbres
 RECORDED_SETTINGS = ('cpu_model', 'cpu_speed', 'cpu_multiplier', 'cachesize', 'cycle_exact', 'chipset',
                      'chipset_compatible', 'chipmem_size', 'fastmem_size', 'bogomem_size', 'z3mem_size',
                      'cpuboard_type')
-STARTUP = (b'\nIF EXISTS LauncherTest:run\n' + smoke.HISTORICAL_TEST_ASSIGN +
-           b'  Execute LauncherTest:run\nEndIF\n')
-RUN_SCRIPT = '''FailAt 21
+STARTUP = b'\nIF EXISTS LauncherTest:run\n  Execute LauncherTest:run\nEndIF\n'
+RUN_SCRIPT = f'''FailAt 21
 Version FULL >LauncherTest:versions.txt
 Version scsi.device FULL >>LauncherTest:versions.txt
 Info >LauncherTest:volumes.txt
-Copy SYS:ScanBench/gamelaunch.prefs ENVARC:gamelaunch.prefs
+Copy SYS:ScanBench/{smoke.PREFERENCES_FILE} ENVARC:{smoke.PREFERENCES_FILE}
 C:Run >NIL: Execute LauncherTest:launch-app
 LauncherTest:native-input scan-bench >LauncherTest:scan.log
 IF WARN
@@ -76,7 +75,7 @@ EndIF
 LAUNCH_APP = '''FailAt 21
 Stack 65536
 CD SYS:ScanBench
-SYS:ScanBench/GameLaunch >LauncherTest:app.log
+SYS:ScanBench/launcher >LauncherTest:app.log
 Echo "$RC" >LauncherTest:app-rc.txt
 '''
 GUEST_SCRIPTS = {'run': RUN_SCRIPT, 'launch-app': LAUNCH_APP, 'repos.prefs': REPOSITORIES}
@@ -157,7 +156,7 @@ def add_machine_argument(parser):
 
 
 def check_binary_cpu(binary, machine):
-    """Return the CPU target in GameLaunch's About text, if present, after checking the machine can run it."""
+    """Return the CPU target in launcher's About text, if present, after checking the machine can run it."""
     targets = set(re.findall(rb'%s (680[0-9]0)\n%s: ', binary.read_bytes()))
     cpu = targets.pop().decode('ascii') if len(targets) == 1 else None
     if cpu and int(cpu) > int(MACHINES[machine]['cpu_model']):
@@ -258,9 +257,9 @@ def prepare_image(source, disk, binary, shared, startup, *, image_digest=None, f
     copy_image(source, disk, image_digest)
     install_startup(disk, startup)
     smoke.disk_tool(disk, 'open', 'part=0', '+', 'makedir', 'ScanBench', '+',
-                    'write', str(binary), 'ScanBench/GameLaunch', '+',
+                    'write', str(binary), 'ScanBench/launcher', '+',
                     'write', str(shared / 'repos.prefs'), 'ScanBench/repos.prefs', '+',
-                    'write', str(shared / 'gamelaunch.prefs'), 'ScanBench/gamelaunch.prefs', '+',
+                    'write', str(shared / smoke.PREFERENCES_FILE), f'ScanBench/{smoke.PREFERENCES_FILE}', '+',
                     'write', str(smoke.ROOT / 'assets/genres'), 'ScanBench/genres')
     fixture = shared / snapshot_name('starting-gameslist', filename)
     if fixture.is_file():
@@ -539,7 +538,7 @@ def run_guest(args, template, driver, binary, expected_paths, destination, prefe
         _, staged_records_digest = normalized_snapshot(tool, staged)
         if staged_records_digest != fixture_records_digest:
             raise ValueError(f'{staged}: staged rescan fixture does not decode to the CSV reference records')
-    (shared / 'gamelaunch.prefs').write_text(preferences, encoding='ascii')
+    (shared / smoke.PREFERENCES_FILE).write_text(preferences, encoding='ascii')
     shutil.copyfile(driver, shared / 'native-input')
     with disposable_disk(disk, args.keep_artifacts) as guest:
         prepare_image(args.image, disk, binary, shared, destination / 'startup-sequence', image_digest=image_digest,

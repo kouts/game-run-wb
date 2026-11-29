@@ -23,17 +23,18 @@ from threading import current_thread, main_thread
 import time
 import zlib
 
-from product_identity import product_identity
+from product_identity import (APP_DISPLAY_NAME, APP_FILE_STEM, APP_METADATA_FILE, APP_PREFERENCES_FILE,
+                              APP_PREVIEW_FILE)
 from scenarios import CHOICE_LOCALES, FIXTURE, ROW_FIXTURES, SEARCH_CHECKS, TESTS, plan_scenarios
 from benchmark_rows import (CSV_LIST, RECORD_TOOL_TIMEOUT, build_csv_record_tool, dump_records,
                             normalized_snapshot, record_rows, saved_list_name, snapshot_name, verify_csv_framing)
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOLS = Path(os.environ.get('AMITOOLS_DIR', Path.home() / '.local/share/gamelaunch-test-tools/amitools'))
+TOOLS = Path(os.environ.get('AMITOOLS_DIR', Path.home() / '.local/share/amiga-test-tools'))
 XDFTOOL = TOOLS / 'bin/xdftool'
-BASE = Path(os.environ.get('WINUAE_BASE', Path.home() / '.local/share/gamelaunch-test-tools/winuae')).expanduser()
-RUN_MARKER = '.gamelaunch-smoke-run'
-RUN_MARKER_CONTENT = b'GameLaunch WinUAE smoke run\n'
+BASE = Path(os.environ.get('WINUAE_BASE', Path.home() / '.local/share/amiga-test-tools/winuae')).expanduser()
+RUN_MARKER = '.launcher-smoke-run'
+RUN_MARKER_CONTENT = b'launcher WinUAE smoke run\n'
 KEEP_MARKER = '.keep-artifacts'
 RUN_RETENTION_DAYS = 7
 RUN_RETENTION_LIMIT = 5
@@ -42,18 +43,16 @@ EXE = os.environ.get('WINUAE_EXE', r'C:\Program Files\WinUAE\winuae64.exe')
 VBCC = ROOT / 'scripts/run-vbcc.sh'
 OPENURL_LIBRARY = 'Libs/openurl.library'
 CORE_CHECKS = ('window', 'close', 'keyboard', 'hidden')
-APP_DISPLAY_NAME, PACKAGE_DRAWER = product_identity(ROOT / 'config/product.mk')
+PACKAGE_DRAWER = APP_FILE_STEM
 WORKBENCH_ICON = ROOT / 'assets/launcher.info'
 CATALOG_FILENAME = f'{PACKAGE_DRAWER}.catalog'
 ARCHIVE_FILENAME = f'{PACKAGE_DRAWER}.lha'
-PREFERENCES_FILE = 'gamelaunch.prefs'
-METADATA_FILE = 'gamelaunch.data'
+PREFERENCES_FILE = APP_PREFERENCES_FILE
+METADATA_FILE = APP_METADATA_FILE
 SCREENSHOT_FILE = 'preview.iff'
 SAVED_LIST_UPDATE_DRAWER = '.gameslist-save'
-HISTORICAL_PREVIEW_NAME = 'GameLaunch.iff'
+HISTORICAL_PREVIEW_NAME = APP_PREVIEW_FILE
 HISTORICAL_PREVIEW = TESTS / 'fixtures/historical-preview.iff'
-# Older prebuilt probes refer to the shared mount by its former assign.
-HISTORICAL_TEST_ASSIGN = b'  C:Assign GameLaunchTest: LauncherTest:\n'
 DAMAGED_LIBRARY_WORKFLOWS = ('skipped-rows', 'rejected-snapshot')
 SAVED_LIST_TRACE_FAILURE = 'FAIL: could not record a saved-list attempt'
 SMOKE_STORAGE_WORKFLOWS = ('game-edit', 'search-suite', 'real-repositories', *DAMAGED_LIBRARY_WORKFLOWS)
@@ -71,7 +70,7 @@ SMOKE_LIBRARY_RESERVED = {
     'game-edit-fixture', 'game-edit-fixture.c', 'edits', 'screenshots', 'expected-slaves.txt', 'rows.prefs',
     'game-edit-controls.txt', 'game-edit-setup.log', 'native-geometry.txt', 'rows.tsv', 'probe.log',
     'app.log', 'app-result.txt', 'app-result.tmp', 'result.txt', 'version.txt', 'source.sha256', 'guest-tools.txt',
-    'capture.log', 'gamelaunch-window.ppm', *SEARCH_CHECKS,
+    'capture.log', 'launcher-window.ppm', *SEARCH_CHECKS,
     *(path.name.casefold() for path in TESTS.glob('*-input.h')),
 }
 PACKAGE_CATALOGS = {
@@ -278,7 +277,7 @@ def verify_launch(shared, saved, case, save_on_exit, total=2):
     verify_launch_log(shared, case, save_on_exit)
     if saved_rows(saved) != launch_rows(case, played=case not in ('missing', 'no-icon'), total=total):
         raise RuntimeError('Launch play count or other saved records did not match')
-    print('PASS: launcher output and persisted stats match', flush=True)
+    print(f'PASS: {APP_DISPLAY_NAME} output and persisted stats match', flush=True)
 
 
 def verify_timed_launch(shared, args):
@@ -309,7 +308,7 @@ def verify_timed_launch(shared, args):
             raise RuntimeError('The saved launch CSV bytes did not match the expected stats update')
         if args.launch_library:
             verify_launch_log(shared, args.launch, args.save_stats_on_exit)
-            print('PASS: launcher arguments and complete CSV bytes match', flush=True)
+            print(f'PASS: {APP_DISPLAY_NAME} arguments and complete CSV bytes match', flush=True)
         else:
             verify_launch(shared, after, args.launch, args.save_stats_on_exit, args.launch_rows)
 
@@ -620,7 +619,7 @@ def verify_saved_list(shared, args):
         for check in CORE_CHECKS:
             status = (shared / f'{check}-app-result.txt').read_text(encoding='ascii').strip()
             if status != 'PASS':
-                raise RuntimeError(f'GameLaunch exited with a failure status during the {check} check')
+                raise RuntimeError(f'{APP_DISPLAY_NAME} exited with a failure status during the {check} check')
     if args.launch:
         if args.time_launch:
             verify_timed_launch(shared, args)
@@ -688,7 +687,7 @@ def verify_saved_list(shared, args):
                 b'BENCH:Empty\nBENCH:Games\nLauncherTest:Added\nRTEST:\nOFFLINE:Archive\n'):
             raise RuntimeError('Save Drawers did not persist the exact scanned draft')
         if (shared / 'first-app-result.txt').read_text(encoding='ascii').strip() != 'PASS':
-            raise RuntimeError('GameLaunch did not exit cleanly before reopening repositories after restart')
+            raise RuntimeError(f'{APP_DISPLAY_NAME} did not exit cleanly before reopening repositories after restart')
         return
     if args.workflow in ('scan-repositories', 'title-storage'):
         expected = saved_rows(original) if args.workflow == 'scan-repositories' else []
@@ -706,7 +705,7 @@ def verify_saved_list(shared, args):
         if saved_rows(saved) != [expected]:
             raise RuntimeError('Title settings changed the wrong record or created a duplicate')
         if (shared / 'first-app-result.txt').read_text().strip() != 'PASS':
-            raise RuntimeError('GameLaunch did not exit cleanly before restarting with new settings')
+            raise RuntimeError(f'{APP_DISPLAY_NAME} did not exit cleanly before restarting with new settings')
         return
     if args.workflow == 'real-icon' and not filecmp.cmp(
             SQRXZ / 'Sqrxz.info', shared / 'Sqrxz-after-cancel.info', shallow=False):
@@ -944,17 +943,25 @@ def stage_guest_tools(disk, shared, args):
         print('Staged guest tools:\n  ' + '\n  '.join(staged), flush=True)
 
 
+def probe_identity_header():
+    return (
+        f'#define APP_DISPLAY_NAME {json.dumps(APP_DISPLAY_NAME)}\n'
+        f'#define APP_FILE_STEM {json.dumps(PACKAGE_DRAWER)}\n'
+        f'#define APP_FILE_STEM_LOWER {json.dumps(PACKAGE_DRAWER.lower())}\n'
+        f'#define APP_PREFERENCES_FILE {json.dumps(PREFERENCES_FILE)}\n'
+        f'#define APP_METADATA_FILE {json.dumps(METADATA_FILE)}\n'
+        f'#define SMOKE_PACKAGE_ARCHIVE {json.dumps(ARCHIVE_FILENAME.lower())}\n'
+    )
+
+
 def build_probe(shared, source, *, wait_for_window=False):
     shutil.copyfile(TESTS / f'{source}.c', shared / f'{source}.c')
-    if source in ('native-input', 'snapshot-frame', 'package-probe'):
-        (shared / 'product-identity.h').write_text(
-            f'#define APP_DISPLAY_NAME {json.dumps(APP_DISPLAY_NAME)}\n'
-            f'#define APP_FILE_STEM {json.dumps(PACKAGE_DRAWER)}\n'
-            f'#define SMOKE_PACKAGE_ARCHIVE {json.dumps(ARCHIVE_FILENAME.lower())}\n', encoding='ascii')
+    if source in ('native-input', 'snapshot-frame', 'package-probe', 'launch-fixture'):
+        (shared / 'product-identity.h').write_text(probe_identity_header(), encoding='ascii')
     if source in ('native-input', 'launch-fixture'):
         shutil.copyfile(TESTS / 'launch-clock.h', shared / 'launch-clock.h')
     if source == 'native-input':
-        shutil.copyfile(ROOT / 'src/gameLaunchShortcuts.h', shared / 'gameLaunchShortcuts.h')
+        shutil.copyfile(ROOT / 'src/shortcuts.h', shared / 'shortcuts.h')
         for header in TESTS.glob('*-input.h'):
             shutil.copyfile(header, shared / header.name)
     if source == 'launch-fixture':
@@ -971,7 +978,7 @@ def stage_app_script(shared, fault, workbench_start=False, packaged=False, deskt
     output = 'LauncherTest:' if case is None else f'LauncherTest:{case}/'
     status = output + ('app-result.txt' if case is None else 'app-result.tmp')
     member = f'{PACKAGE_DRAWER}.000' if package_cpu == '68000' else PACKAGE_DRAWER
-    executable = f'LauncherTest:{PACKAGE_DRAWER}/{member}' if packaged else 'LauncherTest:GameLaunch'
+    executable = f'LauncherTest:{PACKAGE_DRAWER}/{member}' if packaged else f'LauncherTest:{PACKAGE_DRAWER}'
     launch = f'C:WBLoad {executable}' if workbench_start else executable
     if desktop_start:
         build_probe(shared, 'workbench-start')
@@ -979,7 +986,7 @@ def stage_app_script(shared, fault, workbench_start=False, packaged=False, deskt
     on_success = ''
     if fault == 'app-exit':
         # Let the standard app handle its UI, then return an error from the launch command.
-        (directory / 'fail-after-app').write_text('FailAt 21\nLauncherTest:GameLaunch\nQuit 10\n',
+        (directory / 'fail-after-app').write_text(f'FailAt 21\n{executable}\nQuit 10\n',
                                                  encoding='ascii')
         launch = f'Execute {output}fail-after-app'
     elif fault == 'changed-fixture':
@@ -1016,7 +1023,7 @@ def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, ti
     fixture_mode = 'SETUP_KEEP_APP_ICON' if keep_app_icon else 'SETUP'
     stop_on_error = 'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
     return (
-        'C:Copy LauncherTest:launch.prefs ENVARC:gamelaunch.prefs\n'
+        f'C:Copy LauncherTest:launch.prefs ENVARC:{PREFERENCES_FILE}\n'
         + (stop_on_error if timed else '')
         + f'LauncherTest:launch-fixture {fixture_mode} >LauncherTest:launch-setup.log\n'
         + stop_on_error
@@ -1029,7 +1036,7 @@ def stage_timed_launch(shared, filename=CSV_LIST):
     prefs_after = ''
     if filename != CSV_LIST:
         prefs_after = (
-            '    C:Copy ENVARC:gamelaunch.prefs LauncherTest:launch-prefs-after\n'
+            f'    C:Copy ENVARC:{PREFERENCES_FILE} LauncherTest:launch-prefs-after\n'
             '    IF WARN\n'
             '      C:Echo FAIL >LauncherTest:app-result.txt\n'
             '      Quit 10\n'
@@ -1039,7 +1046,7 @@ def stage_timed_launch(shared, filename=CSV_LIST):
         'FailAt 21\n'
         'Stack 65536\n'
         f'CD {LAUNCH_BENCH_DRAWER}\n'
-        f'{LAUNCH_BENCH_DRAWER}/GameLaunch >LauncherTest:app.log\n'
+        f'{LAUNCH_BENCH_DRAWER}/{PACKAGE_DRAWER} >LauncherTest:app.log\n'
         'IF NOT WARN\n'
         f'  C:Copy {library} LauncherTest:{after}\n'
         '  IF NOT WARN\n'
@@ -1050,7 +1057,7 @@ def stage_timed_launch(shared, filename=CSV_LIST):
         'ENDIF\n'
         'C:Echo FAIL >LauncherTest:app-result.txt\n', encoding='ascii')
     return (
-        f'C:Assign GameLaunchApp: {LAUNCH_BENCH_DRAWER}\n'
+        f'C:Assign LauncherApp: {LAUNCH_BENCH_DRAWER}\n'
         f'C:Copy {library} LauncherTest:{before}\n'
         'IF WARN\n'
         '  C:Echo FAIL >LauncherTest:result.txt\n'
@@ -1076,7 +1083,7 @@ def stage_real_whdload(shared, file_log):
     return stop_on_error.join((
         'C:Version C:WHDLoad FILE >LauncherTest:whdload-version.txt\n',
         'C:Copy LauncherTest:whdload.prefs S:WHDLoad.prefs\n',
-        'C:Copy LauncherTest:launch.prefs ENVARC:gamelaunch.prefs\n',
+        f'C:Copy LauncherTest:launch.prefs ENVARC:{PREFERENCES_FILE}\n',
         f'LauncherTest:whdload-options{option}\n',
         '',
     ))
@@ -1099,7 +1106,7 @@ def verify_real_whdload(shared, saved, fixture):
     expected = saved_rows(fixture)
     expected[0][5:7] = ['1', '1']
     if saved_rows(saved) != expected:
-        raise RuntimeError('Returning to the launcher did not persist the expected play count')
+        raise RuntimeError(f'Returning to {APP_DISPLAY_NAME} did not persist the expected play count')
     for name in ('Sqrxz.Slave', 'Disk.1'):
         if not filecmp.cmp(SQRXZ / name, shared / 'Sqrxz' / name, shallow=False):
             raise RuntimeError(f'Sqrxz changed its original {name}')
@@ -1183,12 +1190,24 @@ def instrument_repositories(build, *, scan_dialog=False):
 
 
 def catalog_lookup_name(source):
-    return 'catalogMessage' if 'catalogMessage(' in source else 'gameLaunchMessage'
+    calls = set(re.findall(r'\b([A-Za-z_]\w*)\(GLMSG_LIBRARY_ERROR_SAVE\)', source))
+    if len(calls) == 1:
+        return calls.pop()
+    if not calls and 'GetMBString(MSG_ListSaveFailed)' in source:
+        return 'GetMBString'
+    raise RuntimeError('Cannot identify the native catalog lookup')
 
 
 def native_main_source(build):
     source = build / 'src/nativeMain.c'
-    return source if source.is_file() else build / 'src/GameLaunchNative.c'
+    if source.is_file():
+        return source
+    # Find the entry point in retained sources by the event loop we instrument.
+    candidates = [path for path in (build / 'src').glob('*.c')
+                  if 'static BOOL runWindow(struct NativeWindow *ui,' in path.read_text()]
+    if len(candidates) != 1:
+        raise RuntimeError('Cannot identify the retained native main source')
+    return candidates[0]
 
 
 def stage_record_dump(src):
@@ -1682,7 +1701,7 @@ def verify_damaged_library(shared, args):
     if rejected:
         expected, warning, status = [], 'Could not read the saved game list.', 'FAIL'
         if (shared / 'saved-list-attempts.log').exists():
-            raise RuntimeError('GameLaunch attempted to save after rejecting the snapshot')
+            raise RuntimeError(f'{APP_DISPLAY_NAME} attempted to save after rejecting the snapshot')
     else:
         expected = smoke_csv_records(shared, TESTS / 'fixtures/game-edit-gameslist.csv')
         warning = 'Some entries could not be read. Saved game list unchanged.'
@@ -1694,7 +1713,7 @@ def verify_damaged_library(shared, args):
     if (shared / 'saved-list-warning.log').read_bytes() != warning.encode('ascii') + b'\n':
         raise RuntimeError(f'Expected exactly one saved-list requester with the message {warning!r}')
     if read_guest_status(shared / 'app-result.txt') != status:
-        raise RuntimeError(f'Expected GameLaunch to exit with {status} after the damaged library')
+        raise RuntimeError(f'Expected {APP_DISPLAY_NAME} to exit with {status} after the damaged library')
 
 
 def stage_search_suite(shared, args, capture):
@@ -1855,7 +1874,7 @@ def instrument_native_choices(build):
 def stage_build(build, shared, plan):
     args, source = plan.options, plan.build
     if source.binary:
-        shutil.copyfile(source.binary, shared / 'GameLaunch')
+        shutil.copyfile(source.binary, shared / PACKAGE_DRAWER)
         return ''
     if source.archive:
         return stage_native_package(build, shared, source.archive)
@@ -1911,7 +1930,7 @@ def stage_build(build, shared, plan):
     if cpu is not None:
         machine = 'a600-68000' if cpu == '68000' else 'a1200-68020'
         launch_binary_record(executable, machine, allow_unrecorded=True)
-    shutil.copyfile(executable, shared / 'GameLaunch')
+    shutil.copyfile(executable, shared / PACKAGE_DRAWER)
     return ''
 
 
@@ -1942,7 +1961,7 @@ def stage_test(shared, plan):
             if args.time_launch and args.storage:
                 stage_encoded_launch(shared, args)
                 setup += (
-                    'C:Copy ENVARC:gamelaunch.prefs LauncherTest:launch-prefs-before\n'
+                    f'C:Copy ENVARC:{PREFERENCES_FILE} LauncherTest:launch-prefs-before\n'
                     'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
                 )
         elif args.workflow == 'real-repositories':
@@ -2118,14 +2137,14 @@ def stage_test(shared, plan):
             install_data = (f'C:Copy LauncherTest:gameslist.csv LauncherTest:{PACKAGE_DRAWER}/gameslist.csv\n'
                             if args.launch else '')
             setup = (extract + install_data +
-                     f'C:Assign GameLaunchApp: LauncherTest:{PACKAGE_DRAWER}\n'
+                     f'C:Assign LauncherApp: LauncherTest:{PACKAGE_DRAWER}\n'
                      f'LauncherTest:package-probe{language} >LauncherTest:package.log\n'
                      'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n' +
                      setup)
         elif args.time_launch:
             setup = stage_timed_launch(shared, filename) + setup
         elif args.launch:
-            setup = 'C:Assign GameLaunchApp: LauncherTest:\n' + setup
+            setup = 'C:Assign LauncherApp: LauncherTest:\n' + setup
         capture = ''
         if args.capture or args.workflow in ('game-edit', 'game-information') or \
                 args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
@@ -2209,15 +2228,15 @@ def verify_rows(shared, name):
     rows = read_rows(shared)
     for stage, (genre, chipset, titles) in steps.items():
         if stage not in rows:
-            raise RuntimeError(f'{stage}: GameLaunch did not record a row list')
+            raise RuntimeError(f'{stage}: launcher did not record a row list')
         actual_genre, actual_chipset, actual_titles = rows[stage]
         if (actual_genre, actual_chipset) != (genre, chipset):
             raise RuntimeError(f'{stage}: expected (genre, chipset) {(genre, chipset)}, '
-                               f'GameLaunch recorded {(actual_genre, actual_chipset)}')
+                               f'{APP_DISPLAY_NAME} recorded {(actual_genre, actual_chipset)}')
         for row, (expected, observed) in enumerate(zip_longest(titles, actual_titles), 1):
             if expected != observed:
-                raise RuntimeError(f'{stage}, row {row}: expected {expected!r}, GameLaunch {observed!r}')
-    print(f'PASS: GameLaunch matched all {len(steps)} {name} states')
+                raise RuntimeError(f'{stage}, row {row}: expected {expected!r}, launcher {observed!r}')
+    print(f'PASS: {APP_DISPLAY_NAME} matched all {len(steps)} {name} states')
 
 
 def read_choice_states(path):
@@ -2386,9 +2405,9 @@ def verify_search_suite(shared, completed, args=None):
 def parse_options(argv):
     parser = argparse.ArgumentParser(description=__doc__,
                                      epilog='Use "smoke.py prune --help" to clean up past runs.')
-    parser.add_argument('--native', action='store_true', help='run GameLaunch through its ReAction UI')
+    parser.add_argument('--native', action='store_true', help='run launcher through its ReAction UI')
     scenario = parser.add_mutually_exclusive_group()
-    scenario.add_argument('--launch', choices=LAUNCH_TARGETS, help='launch a fixture with GameLaunch')
+    scenario.add_argument('--launch', choices=LAUNCH_TARGETS, help='launch a fixture with launcher')
     parser.add_argument('--time-launch', action='store_true', help='measure Return to WHDLoad fixture entry')
     launch_workload = parser.add_mutually_exclusive_group()
     launch_workload.add_argument('--launch-rows', type=int, choices=LAUNCH_BENCH_ROWS,
@@ -2397,7 +2416,7 @@ def parse_options(argv):
                                  help='real 203-game CSV to stage with one dispatch record')
     parser.add_argument('--launch-profile', type=Path, help='trusted local timed launch IDE profile template')
     parser.add_argument('--launch-image', type=Path, help='timed launch IDE image')
-    parser.add_argument('--launch-binary', type=Path, help='timed launch CPU-specific GameLaunch executable')
+    parser.add_argument('--launch-binary', type=Path, help=f'timed launch CPU-specific {APP_DISPLAY_NAME} executable')
     parser.add_argument('--launch-ui-report', type=Path,
                         help='passing UI report with its sibling control directory for the matching encoded real library')
     parser.add_argument('--launch-machine', choices=('a1200-68020', 'a600-68000', 'a600-68000-constrained'),
@@ -2405,7 +2424,7 @@ def parse_options(argv):
     parser.add_argument('--save-stats-on-exit', action='store_true',
                         help='check deferred saving instead of saving before launch')
     parser.add_argument('--workbench-start', action='store_true',
-                        help='start the launcher from its Workbench tool icon')
+                        help=f'start the {APP_DISPLAY_NAME} from its Workbench tool icon')
     parser.add_argument('--fixture', type=Path, help='override the native gameslist.csv fixture')
     parser.add_argument('--storage', nargs=2, metavar=('FILENAME', 'TOOL'),
                         help='candidate saved-library filename and host record decoder')
@@ -2420,10 +2439,10 @@ def parse_options(argv):
                         help='directory containing baseline.hdf and baseline.uae for stock AmigaOS 3.2')
     parser.add_argument('--native-baseline', type=Path,
                         help='baseline.hdf and baseline.uae directory for an unpackaged native workflow')
-    parser.add_argument('--capture', action='store_true', help='save the launcher window image in the run directory')
+    parser.add_argument('--capture', action='store_true', help=f'save the {APP_DISPLAY_NAME} window image in the run directory')
     parser.add_argument('--keep-artifacts', action='store_true',
                         help='keep the disposable disk, build, and staged repository copies')
-    scenario.add_argument('--close-gadget', action='store_true', help='exit GameLaunch via its close gadget')
+    scenario.add_argument('--close-gadget', action='store_true', help=f'exit {APP_DISPLAY_NAME} via its close gadget')
     scenario.add_argument('--scan', action='store_true', help='scan a synthetic repository through ASL')
     scenario.add_argument('--sort', action='store_true', help='verify column header sorting')
     scenario.add_argument('--favourites', action='store_true', help='verify Favourites with search and sorting')
@@ -2599,7 +2618,7 @@ def run_scenarios(args, plans):
     try:
         run_plans(plans, members)
         label = 'CSV' if smoke_library_name(args) == CSV_LIST else 'library'
-        print(f'PASS: GameLaunch reopened the edited {label} without changing its bytes')
+        print(f'PASS: {APP_DISPLAY_NAME} reopened the edited {label} without changing its bytes')
     except BaseException as exc:
         failure = exc
         raise
@@ -2684,7 +2703,7 @@ def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_erro
     archive = shared / f'{PACKAGE_DRAWER}.lha'
     packaged = plan.options.packaged
     member = f'{PACKAGE_DRAWER}.000' if getattr(plan.options, 'native_cpu', None) == '68000' else PACKAGE_DRAWER
-    binary = shared / PACKAGE_DRAWER / member if packaged else shared / 'GameLaunch'
+    binary = shared / PACKAGE_DRAWER / member if packaged else shared / PACKAGE_DRAWER
     report = {
         'kind': 'guest',
         'scenario': plan.name,
@@ -2822,7 +2841,7 @@ def verify_paired_launch_ui(path, control, shared, inputs, args):
         raise ValueError('Paired launch UI has a different machine')
     artifacts = ui_bench.launch_ui_artifact_digests(control)
     expected_artifacts = {
-        'GameLaunch': binary['sha256'], CSV_LIST: inputs['fixtures_sha256'][CSV_LIST],
+        PACKAGE_DRAWER: binary['sha256'], CSV_LIST: inputs['fixtures_sha256'][CSV_LIST],
         ui_bench.STARTUP_REFERENCE: storage['records_sha256'],
         **dict.fromkeys(('starting-gameslist.raw', 'startup-before.raw', 'saved.raw'), storage['fixture_sha256']),
         **dict.fromkeys((ui_bench.STARTUP_PREFS, 'startup-prefs-before', 'startup-prefs-after'), prefs_digest),
@@ -2880,7 +2899,7 @@ def verify_encoded_launch(shared, args, inputs, before, dispatch, after):
         if (shared / f'launch-prefs-{stage}').read_bytes() != prefs:
             raise RuntimeError(f'Guest launch preferences did not match {stage} the run')
     verify_launch_log(shared, args.launch, args.save_stats_on_exit, encoded=True)
-    print('PASS: launcher arguments and complete encoded launch records match', flush=True)
+    print(f'PASS: {APP_DISPLAY_NAME} arguments and complete encoded launch records match', flush=True)
     return hashes
 
 
@@ -2902,7 +2921,7 @@ def read_launch_inputs(path, args):
                                        for key in RECORDED_SETTINGS if key in expected)):
         raise ValueError('machine and binary metadata must match the timed launch profile')
     if not recorded_launch_revision(binary['revision']):
-        raise ValueError('binary metadata must include a recorded GameLaunch source revision')
+        raise ValueError('binary metadata must include a recorded launcher source revision')
     expected_workload = launch_workload(args, path.parent)
     if any(workload.get(key) != value for key, value in expected_workload.items()):
         raise ValueError('workload metadata must match the timed launch workload')
@@ -2912,7 +2931,7 @@ def read_launch_inputs(path, args):
     if smoke_library_name(args) != CSV_LIST:
         if inputs.get('storage') != encoded_launch_inputs(path.parent, args):
             raise ValueError('Encoded metadata must match the staged fixture and decoder')
-        if binary['sha256'] != sha256(path.with_name('GameLaunch')):
+        if binary['sha256'] != sha256(path.with_name(PACKAGE_DRAWER)):
             raise ValueError('The staged launch binary changed during the run')
         if args.launch_library:
             report = path.with_name(PAIRED_LAUNCH_UI)
@@ -3011,14 +3030,14 @@ def launch_binary_record(binary, machine, *, allow_unrecorded=False):
     data = binary.read_bytes()
     builds = set(re.findall(rb'%s (680[0-9]0)\n%s: ([^\x00\r\n]*)\n\n', data))
     if len(builds) != 1:
-        raise ValueError(f'{binary} must embed one GameLaunch build CPU and source revision')
+        raise ValueError(f'{binary} must embed one launcher build CPU and source revision')
     cpu_bytes, revision_bytes = builds.pop()
     cpu = cpu_bytes.decode('ascii')
     if cpu != expected_cpu:
-        raise ValueError(f'{binary} must identify itself as a {expected_cpu} GameLaunch build (found {cpu})')
+        raise ValueError(f'{binary} must identify itself as a {expected_cpu} launcher build (found {cpu})')
     revision = revision_bytes.decode('ascii', errors='replace')
     if not recorded_launch_revision(revision) and not (allow_unrecorded and revision == 'unrecorded'):
-        raise ValueError(f'{binary} must embed a recorded GameLaunch source revision')
+        raise ValueError(f'{binary} must embed a recorded launcher source revision')
     return {'cpu': cpu, 'revision': revision, 'sha256': hashlib.sha256(data).hexdigest()}
 
 
@@ -3055,7 +3074,7 @@ def render_launch_profile(template, disk, shared, machine):
 def prepare_launch_image(args, work, shared, disk):
     from bench import copy_image, emulator_hash, install_startup, machine_record, profile_settings, sha256
 
-    binary = launch_binary_record(shared / 'GameLaunch', args.launch_machine)
+    binary = launch_binary_record(shared / PACKAGE_DRAWER, args.launch_machine)
     template_bytes = args.launch_profile.read_bytes()
     template = template_bytes.decode('cp1252')
     profile = render_launch_profile(template, windows_path(disk), windows_path(shared), args.launch_machine)
@@ -3097,7 +3116,7 @@ def prepare_launch_image(args, work, shared, disk):
     install_startup(disk, work / 'startup-sequence')
     directory = LAUNCH_BENCH_DRAWER.split(':', 1)[1]
     commands = ['open', 'part=0', '+', 'makedir', directory]
-    payload = [('GameLaunch', 'GameLaunch'), (staged, filename)]
+    payload = [(PACKAGE_DRAWER, PACKAGE_DRAWER), (staged, filename)]
     payload.extend((name, name) for name in LAUNCH_BENCH_ASSETS)
     for source, name in payload:
         commands.extend(('+', 'write', str(shared / source), f'{directory}/{name}'))
@@ -3132,7 +3151,7 @@ def prepare_guest(plan, work, shared):
     if data.count(marker) != 1:
         raise RuntimeError('Baseline startup sequence does not contain exactly one LoadWB line')
     startup.write_bytes(data.replace(marker, marker +
-        b'C:Wait 3\nIF EXISTS LauncherTest:run\n' + HISTORICAL_TEST_ASSIGN +
+        b'C:Wait 3\nIF EXISTS LauncherTest:run\n'
         b'  Execute LauncherTest:run\nEndIF\n'))
     disk_tool(disk, 'rename', 'S/Startup-Sequence', 'S/Original-Startup-Sequence',
               '+', 'write', str(startup), 'S/Startup-Sequence')

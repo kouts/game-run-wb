@@ -15,20 +15,20 @@
 #include <proto/icon.h>
 #include <workbench/workbench.h>
 
-#include "gameLaunch.h"
+#include "launch.h"
 #include "repository.h"
 #include "strfuncs.h"
 
-struct GameLaunch
+struct LaunchRequest
 {
 	BPTR drawer;
 	BOOL whdload;
 	char command[2048];
 };
 
-enum LaunchPreparation { LAUNCH_READY, LAUNCH_MISSING, LAUNCH_UNAVAILABLE };
+enum LaunchPreparation { PREPARE_READY, PREPARE_MISSING, PREPARE_UNAVAILABLE };
 
-static BOOL appendQuoted(struct GameLaunch *launch, const char *value)
+static BOOL appendQuoted(struct LaunchRequest *launch, const char *value)
 {
 	char *end = launch->command + strlen(launch->command);
 	const char *limit = launch->command + sizeof(launch->command) - 1;
@@ -50,7 +50,7 @@ static BOOL appendQuoted(struct GameLaunch *launch, const char *value)
 	return TRUE;
 }
 
-static BOOL appendToolType(struct GameLaunch *launch, const char *toolType)
+static BOOL appendToolType(struct LaunchRequest *launch, const char *toolType)
 {
 	/* NewIcons stores image data in IM tooltypes. */
 	if (!strncmp(toolType, "IM", 2))
@@ -104,7 +104,7 @@ static BOOL appendToolType(struct GameLaunch *launch, const char *toolType)
 	return strlcpy(end, value, valueSpace) < valueSpace;
 }
 
-static BOOL matchingIconOptions(struct GameLaunch *launch, const char *slaveName)
+static BOOL matchingIconOptions(struct LaunchRequest *launch, const char *slaveName)
 {
 	struct FileInfoBlock *info = AllocDosObject(DOS_FIB, NULL);
 	if (!info)
@@ -162,13 +162,13 @@ static const char *workbenchCommand(void)
 	return NULL;
 }
 
-static enum LaunchPreparation prepareGameLaunch(const char *path, struct GameLaunch *launch)
+static enum LaunchPreparation prepareLaunch(const char *path, struct LaunchRequest *launch)
 {
 	launch->drawer = 0;
 	launch->whdload = isSlaveFile(path);
 	BPTR file = Lock(path, SHARED_LOCK);
 	if (!file)
-		return LAUNCH_MISSING;
+		return PREPARE_MISSING;
 
 	BOOL ready;
 	if (launch->whdload)
@@ -202,10 +202,10 @@ static enum LaunchPreparation prepareGameLaunch(const char *path, struct GameLau
 		UnLock(launch->drawer);
 		launch->drawer = 0;
 	}
-	return ready ? LAUNCH_READY : LAUNCH_UNAVAILABLE;
+	return ready ? PREPARE_READY : PREPARE_UNAVAILABLE;
 }
 
-static BOOL runGameLaunch(struct GameLaunch *launch)
+static BOOL runLaunch(struct LaunchRequest *launch)
 {
 	BPTR previous = 0;
 	if (launch->drawer)
@@ -244,32 +244,32 @@ static BOOL runGameLaunch(struct GameLaunch *launch)
 	return success;
 }
 
-static void countGameLaunch(struct GameRecord *game)
+static void countLaunch(struct GameRecord *game)
 {
 	game->recentlyPlayed = 1;
 	if (game->playCount < INT_MAX)
 		game->playCount++;
 }
 
-struct GameLaunchResult launchNativeGame(struct GameRecord *game, BOOL saveOnExit,
-	const struct GameLaunchHooks *hooks)
+struct LaunchResult dispatchGame(struct GameRecord *game, BOOL saveOnExit,
+	const struct LaunchHooks *hooks)
 {
-	struct GameLaunch launch;
-	enum LaunchPreparation prepared = prepareGameLaunch(game->path, &launch);
-	if (prepared != LAUNCH_READY)
-		return (struct GameLaunchResult) {
-			.status = prepared == LAUNCH_MISSING ? GAME_LAUNCH_MISSING : GAME_LAUNCH_UNAVAILABLE,
+	struct LaunchRequest launch;
+	enum LaunchPreparation prepared = prepareLaunch(game->path, &launch);
+	if (prepared != PREPARE_READY)
+		return (struct LaunchResult) {
+			.status = prepared == PREPARE_MISSING ? LAUNCH_MISSING : LAUNCH_UNAVAILABLE,
 		};
 
 	/* Match MUI by counting dispatched attempts, including a failed launcher. */
-	countGameLaunch(game);
+	countLaunch(game);
 	if (!saveOnExit)
 		hooks->saveStats(hooks->context);
 	hooks->setBusy(hooks->context, TRUE);
-	BOOL success = runGameLaunch(&launch);
+	BOOL success = runLaunch(&launch);
 	hooks->setBusy(hooks->context, FALSE);
-	return (struct GameLaunchResult) {
-		.status = success ? GAME_LAUNCH_SUCCEEDED : GAME_LAUNCH_FAILED,
+	return (struct LaunchResult) {
+		.status = success ? LAUNCH_SUCCEEDED : LAUNCH_FAILED,
 		.saveOnExit = saveOnExit,
 	};
 }

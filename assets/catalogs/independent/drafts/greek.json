@@ -112,7 +112,7 @@
     "settings.apply_for_session": "Χρήση",
     "settings.error.checkbox": "Δεν ήταν δυνατό το άνοιγμα του checkbox.gadget.",
     "settings.error.preview_dimensions": "Και οι δύο διαστάσεις προεπισκόπησης πρέπει να είναι μεγαλύτερες από μηδέν.",
-    "settings.error.save": "Δεν ήταν δυνατή η αποθήκευση του gamelaunch.prefs.",
+    "settings.error.save": "Δεν ήταν δυνατή η αποθήκευση του whd-launcher.prefs.",
     "settings.group.behaviour": "Συμπεριφορά",
     "settings.group.previews": "Προεπισκοπήσεις",
     "settings.group.titles": "Τίτλοι παιχνιδιών",

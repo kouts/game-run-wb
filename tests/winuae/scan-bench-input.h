@@ -59,7 +59,7 @@ static BOOL confirmScanBenchFocus(void)
 			Delay(SCAN_POLL_VBLANKS);
 		}
 	}
-	puts("FAIL: scan focus was not acknowledged by the GameLaunch event loop");
+	puts("FAIL: scan focus was not acknowledged by the launcher event loop");
 	return FALSE;
 }
 
@@ -85,7 +85,7 @@ static BOOL captureScanBenchRows(void)
 			Delay(SCAN_POLL_VBLANKS);
 		}
 	}
-	puts("FAIL: scan row capture did not receive a reply from GameLaunch");
+	puts("FAIL: scan row capture did not receive a reply from launcher");
 	return FALSE;
 }
 
@@ -131,7 +131,7 @@ static BOOL waitForScanBenchWindow(struct Screen *screen, struct WindowState *st
 	UnlockIBase(lock);
 	for (unsigned int i = 0; i < count; i++)
 		printf("Window: %s\n", titles[i]);
-	puts("FAIL: GameLaunch window did not become ready");
+	puts("FAIL: launcher window did not become ready");
 	return FALSE;
 }
 
@@ -228,7 +228,7 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 	if (!waitForScanBenchWindow(screen, &state) ||
 	    !click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 	{
-		puts("FAIL: could not focus the GameLaunch window");
+		puts("FAIL: could not focus the launcher window");
 		return FALSE;
 	}
 
@@ -381,7 +381,7 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 			return FALSE;
 		Delay(50);
 	}
-	puts("FAIL: GameLaunch did not close after saving");
+	puts("FAIL: launcher did not close after saving");
 	return FALSE;
 
 failed:

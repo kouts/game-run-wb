@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "product-identity.h"
 #include "launch-clock.h"
 #include "saved-list-input.h"
 
@@ -51,7 +52,7 @@ static BOOL dispatchLibraryName(char name[SAVED_LIST_NAME_LIMIT + 2])
 
 static BOOL captureDispatchLibrary(const char *name, BOOL encoded)
 {
-	char path[sizeof("GameLaunchApp:") + SAVED_LIST_NAME_LIMIT] = "GameLaunchApp:";
+	char path[sizeof("LauncherApp:") + SAVED_LIST_NAME_LIMIT] = "LauncherApp:";
 	strcat(path, name);
 	FILE *source = fopen(path, "rb");
 	if (!source)
@@ -131,14 +132,14 @@ static int setup(BOOL keepAppIcon)
 		putTestIcon("LauncherTest:Launch Drawer/Failure Icon", WBPROJECT, failureToolTypes) &&
 		putTestIcon("LauncherTest:Launch Drawer/Cancel Icon", WBPROJECT, cancelToolTypes) &&
 		putTestIcon("LauncherTest:Launch Drawer/Workbench Game", WBTOOL, NULL) &&
-		(keepAppIcon || putTestIcon("LauncherTest:GameLaunch", WBTOOL, NULL));
+		(keepAppIcon || putTestIcon("LauncherTest:" APP_FILE_STEM, WBTOOL, NULL));
 	CloseLibrary(IconBase);
 	return saved ? 0 : 10;
 }
 
 static int savedPlays(void)
 {
-	FILE *file = fopen("GameLaunchApp:gameslist.csv", "r");
+	FILE *file = fopen("LauncherApp:gameslist.csv", "r");
 	if (!file)
 		return -1;
 

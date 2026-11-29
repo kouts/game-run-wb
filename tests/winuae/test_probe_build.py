@@ -18,8 +18,8 @@ FAKE_VBCC = '''#!/bin/sh
 cd "$1" || exit
 mkdir build
 case "$5" in
-GameLaunch.native) binary=build/GameLaunch ;;
-build/GameLaunch.000) binary=$5 ;;
+launcher.native) binary=build/launcher ;;
+build/launcher.000) binary=$5 ;;
 *) exit 2 ;;
 esac
 printf '%s %s\\n' "$5" "${SOURCE_REVISION-unset}" > "$binary"
@@ -41,7 +41,8 @@ def commit_sources(repository):
     for name in ('src/main.c', 'assets/data', 'Makefile.docker', 'config/product.mk'):
         path = repository / name
         path.parent.mkdir(exist_ok=True)
-        path.write_text('committed\n', encoding='ascii')
+        contents = 'launcher.native: build/launcher\n' if name == 'Makefile.docker' else 'committed\n'
+        path.write_text(contents, encoding='ascii')
     git('init', '--quiet')
     git('add', '.')
     git('commit', '--quiet', '-m', 'sources')
@@ -112,8 +113,9 @@ class ProbeBuildTests(unittest.TestCase):
         self.assertIsNone(probe_build.stage_sources(current))
         self.assertEqual((pinned / 'src/main.c').read_text(), 'committed\n')
         self.assertFalse((pinned / 'src/generated.h').exists())
-        for name in ('assets/data', 'Makefile.docker', 'config/product.mk'):
+        for name in ('assets/data', 'config/product.mk'):
             self.assertEqual((pinned / name).read_text(), 'committed\n')
+        self.assertEqual((pinned / 'Makefile.docker').read_text(), 'launcher.native: build/launcher\n')
         self.assertEqual((current / 'src/main.c').read_text(), 'edited\n')
         self.assertEqual((current / 'config/product.mk').read_text(), 'edited\n')
         self.assertEqual((current / 'src/generated.h').read_text(), 'generated\n')
@@ -128,10 +130,10 @@ class ProbeBuildTests(unittest.TestCase):
         vbcc.chmod(0o755)
         output = self.work / 'probe'
         cases = (
-            ([], 'GameLaunch.native inherited'),
-            (['--cpu', '68020'], 'GameLaunch.native inherited'),
-            (['--cpu', '68000'], 'build/GameLaunch.000 inherited'),
-            (['--cpu', '68000', '--source-rev', 'HEAD'], f'build/GameLaunch.000 {self.commit[:12]}'),
+            ([], 'launcher.native inherited'),
+            (['--cpu', '68020'], 'launcher.native inherited'),
+            (['--cpu', '68000'], 'build/launcher.000 inherited'),
+            (['--cpu', '68000', '--source-rev', 'HEAD'], f'build/launcher.000 {self.commit[:12]}'),
         )
         for builder in BUILDERS:
             for arguments, built in cases:

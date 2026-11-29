@@ -1,6 +1,6 @@
 #include "formatText.h"
 
-/* Membership, search and refresh rules for the GameLaunch game list. */
+/* Membership, search and refresh rules for the game list. */
 
 #include <stdio.h>
 #include <string.h>

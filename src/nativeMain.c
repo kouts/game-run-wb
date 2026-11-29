@@ -1,6 +1,6 @@
 #include "formatText.h"
 
-/* GameLaunch ReAction frontend for AmigaOS 3.2. */
+/* ReAction frontend for AmigaOS 3.2. */
 
 #include <limits.h>
 #include <stdio.h>
@@ -33,8 +33,8 @@
 
 #include "nativeLocale.h"
 
-#include "gameLaunch.h"
-#include "gameLaunchShortcuts.h"
+#include "launch.h"
+#include "shortcuts.h"
 #include "nativeGameEdit.h"
 #include "nativeListView.h"
 #include "nativePreview.h"
@@ -338,10 +338,10 @@ static void showLaunchBusy(void *context, BOOL busy)
 static BOOL launchGame(struct Window *window, struct GameRecord *game, struct NativeSession *session)
 {
 	struct LaunchFeedback feedback = { .window = window, .savedList = &session->savedList };
-	const struct GameLaunchHooks hooks = { saveLaunchStats, showLaunchBusy, &feedback };
-	struct GameLaunchResult result = launchNativeGame(game, session->settings.saveStatsOnExit, &hooks);
-	if (result.status != GAME_LAUNCH_SUCCEEDED)
-		showError(window, catalogMessage(result.status == GAME_LAUNCH_MISSING ?
+	const struct LaunchHooks hooks = { saveLaunchStats, showLaunchBusy, &feedback };
+	struct LaunchResult result = dispatchGame(game, session->settings.saveStatsOnExit, &hooks);
+	if (result.status != LAUNCH_SUCCEEDED)
+		showError(window, catalogMessage(result.status == LAUNCH_MISSING ?
 			GLMSG_GAME_FILE_ERROR_ACCESS : GLMSG_LAUNCH_ERROR_START));
 	return result.saveOnExit;
 }

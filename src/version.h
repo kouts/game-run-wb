@@ -1,4 +1,4 @@
-/* GameLaunch version, source revision and target CPU stamps. */
+/* version, source revision and target CPU stamps. */
 
 #include "productIdentity.h"
 

@@ -29,7 +29,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
         self.image = self.shared / 'image.hdf'
         self.image.write_bytes(b'fixture image')
         self.profile = self.shared / 'ide.uae'
-        self.binary = self.shared / 'GameLaunch'
+        self.binary = self.shared / smoke.PACKAGE_DRAWER
         self.argv = ('--native', '--launch', 'whdload', '--time-launch',
                      '--launch-profile', str(self.profile), '--launch-image', str(self.image),
                      '--launch-binary', str(self.binary))
@@ -111,7 +111,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
         with patch.object(smoke, 'build_probe', side_effect=lambda directory, name: (directory / name).touch()):
             setup = smoke.stage_launch(self.shared, 'whdload', True, total=203, timed=True)
         self.assertEqual(setup.splitlines()[:6], [
-            'C:Copy LauncherTest:launch.prefs ENVARC:gamelaunch.prefs',
+            f'C:Copy LauncherTest:launch.prefs ENVARC:{smoke.PREFERENCES_FILE}',
             'IF WARN', '  C:Echo FAIL >LauncherTest:result.txt', '  Quit 10', 'ENDIF',
             'LauncherTest:launch-fixture SETUP >LauncherTest:launch-setup.log',
         ])
@@ -313,7 +313,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
                                   (startup / 'run').read_text())
                     prefs = (startup / 'launch.prefs').read_bytes()
                     for name, data in {
-                        'GameLaunch': self.binary.read_bytes(), 'result.txt': b'PASS\n', 'app-rc.txt': b'0\n',
+                        smoke.PACKAGE_DRAWER: self.binary.read_bytes(), 'result.txt': b'PASS\n', 'app-rc.txt': b'0\n',
                         'saved.raw': before_bytes, 'startup-before.raw': before_bytes,
                         'startup-prefs-before': prefs, 'startup-prefs-after': prefs,
                         'ui-driver.log': (f'UI_STARTUP_VERIFIED 204 rows, empty selection\n'

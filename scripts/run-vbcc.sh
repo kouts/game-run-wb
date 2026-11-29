@@ -7,9 +7,9 @@ source=$(CDPATH='' cd -- "$1" && pwd)
 shift
 image=$(cat "$project/config/vbcc-image")
 stamp=VBCC_IMAGE_STAMP
-# Archived makefiles use the former stamp variable for incremental builds.
-if [ -f "$source/Makefile.docker" ] && grep -q 'GAMELAUNCH_VBCC_IMAGE' "$source/Makefile.docker"; then
-	stamp=GAMELAUNCH_VBCC_IMAGE
+if [ -f "$source/Makefile.docker" ]; then
+	build_stamp=$(sed -n '/^build\/\.vbcc-image:/{n;s/.*quote,\$(\([A-Za-z_][A-Za-z0-9_]*\)).*/\1/p;}' "$source/Makefile.docker")
+	stamp=${build_stamp:-$stamp}
 fi
 exec "${DOCKER:-docker}" run --rm --user "$(id -u):$(id -g)" \
 	-e "$stamp=$image" -e RELEASE_DATE -e SOURCE_REVISION -e NATIVE_CFLAGS -e NATIVE_LDFLAGS \

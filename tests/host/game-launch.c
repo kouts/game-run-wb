@@ -8,7 +8,7 @@
 #include <proto/exec.h>
 #include <proto/icon.h>
 
-#include "gameLaunch.h"
+#include "launch.h"
 #include "repository.h"
 #include "strfuncs.h"
 
@@ -131,16 +131,16 @@ static void setBusy(void *context, BOOL busy)
 	record(busy ? 'B' : 'C');
 }
 
-static void checkLaunch(BOOL deferred, enum GameLaunchStatus status, const char *sequence,
+static void checkLaunch(BOOL deferred, enum LaunchStatus status, const char *sequence,
 	const char *expectedCommand)
 {
 	struct GameRecord game = { .playCount = deferred ? INT_MAX : 4 };
 	strcpy(game.path, path);
-	const struct GameLaunchHooks hooks = { saveStats, setBusy, &game };
+	const struct LaunchHooks hooks = { saveStats, setBusy, &game };
 	command[0] = events[0] = '\0';
 	eventCount = 0;
-	const struct GameLaunchResult actual = launchNativeGame(&game, deferred, &hooks);
-	BOOL dispatched = status == GAME_LAUNCH_SUCCEEDED || status == GAME_LAUNCH_FAILED;
+	const struct LaunchResult actual = dispatchGame(&game, deferred, &hooks);
+	BOOL dispatched = status == LAUNCH_SUCCEEDED || status == LAUNCH_FAILED;
 	assert(actual.status == status);
 	assert(actual.saveOnExit == (deferred && dispatched));
 	assert(game.recentlyPlayed == dispatched);
@@ -152,16 +152,16 @@ static void checkLaunch(BOOL deferred, enum GameLaunchStatus status, const char 
 int main(void)
 {
 	missing = TRUE;
-	checkLaunch(FALSE, GAME_LAUNCH_MISSING, "", "");
+	checkLaunch(FALSE, LAUNCH_MISSING, "", "");
 	missing = FALSE;
 	cannotResolvePath = TRUE;
-	checkLaunch(FALSE, GAME_LAUNCH_UNAVAILABLE, "", "");
+	checkLaunch(FALSE, LAUNCH_UNAVAILABLE, "", "");
 	cannotResolvePath = FALSE;
 	haveLoader = TRUE;
-	checkLaunch(FALSE, GAME_LAUNCH_SUCCEEDED, "SBDC", "C:WBLoad \"Games:Fixture Drawer/Tool***\"name\"");
+	checkLaunch(FALSE, LAUNCH_SUCCEEDED, "SBDC", "C:WBLoad \"Games:Fixture Drawer/Tool***\"name\"");
 	exitStatus = 10;
 	haveLoader = FALSE;
-	checkLaunch(TRUE, GAME_LAUNCH_FAILED, "BDC", "Run >NIL: \"Games:Fixture Drawer/Tool***\"name\"");
+	checkLaunch(TRUE, LAUNCH_FAILED, "BDC", "Run >NIL: \"Games:Fixture Drawer/Tool***\"name\"");
 	puts("PASS: missing launch, command quoting, stats timing and failed dispatch cleanup");
 	return 0;
 }

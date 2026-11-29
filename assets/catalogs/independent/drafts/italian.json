@@ -112,7 +112,7 @@
     "settings.apply_for_session": "Usa",
     "settings.error.checkbox": "Impossibile aprire checkbox.gadget.",
     "settings.error.preview_dimensions": "Entrambe le dimensioni dell'anteprima devono essere maggiori di zero.",
-    "settings.error.save": "Impossibile salvare gamelaunch.prefs.",
+    "settings.error.save": "Impossibile salvare whd-launcher.prefs.",
     "settings.group.behaviour": "Comportamento",
     "settings.group.previews": "Anteprime",
     "settings.group.titles": "Titoli dei giochi",

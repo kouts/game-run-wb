@@ -39,7 +39,7 @@ RUN_DRIVER = '''\
 C:Run >NIL: Execute LauncherTest:launch-app
 LauncherTest:native-input {mode} {rows} >LauncherTest:ui-driver.log
 '''
-RUN_SCRIPT = RUN_SETUP + 'Copy SYS:ScanBench/gamelaunch.prefs ENVARC:gamelaunch.prefs\n' + RUN_DRIVER + '''\
+RUN_SCRIPT = RUN_SETUP + f'Copy SYS:ScanBench/{smoke.PREFERENCES_FILE} ENVARC:{smoke.PREFERENCES_FILE}\n' + RUN_DRIVER + '''\
 IF WARN
   Echo FAIL >LauncherTest:result.txt
 ELSE
@@ -67,7 +67,7 @@ LAUNCH_UI_ARTIFACTS = (
     *LAUNCH_UI_ROWS.values(), 'launch-ui-selection.path', 'ui-driver.log', 'startup-files.log',
     'result.txt', 'app-rc.txt', STARTUP_PREFS, 'startup-prefs-before', 'startup-prefs-after',
     CSV_LIST, STARTUP_REFERENCE, 'starting-gameslist.raw', 'startup-before.raw', 'saved.raw',
-    'GameLaunch', *smoke.LAUNCH_BENCH_ASSETS,
+    smoke.PACKAGE_DRAWER, *smoke.LAUNCH_BENCH_ASSETS,
 )
 
 
@@ -100,15 +100,15 @@ def stage_startup(folder, fixture, tool, *, filename=CSV_LIST, launch_library=No
         smoke.stage_real_launch_csv(folder, launch_library)
         preferences = smoke.launch_preferences(save_on_exit, real_library=True)
         (folder / STARTUP_PREFS).write_text(preferences, encoding='ascii')
-        shutil.copyfile(DEFAULT_FALLBACK, folder / 'GameLaunch.iff')
+        shutil.copyfile(DEFAULT_FALLBACK, folder / smoke.HISTORICAL_PREVIEW_NAME)
         if filename != CSV_LIST:
             if fixture is None or csv_tool is None:
                 raise ValueError('Encoded launch UI requires a fixture and a CSV control decoder')
             shutil.copyfile(smoke.ROOT / 'assets/genres', folder / 'genres')
             reference = dump_records(csv_tool, folder / CSV_LIST)
-        setup += '''C:Copy LauncherTest:launch.prefs ENVARC:gamelaunch.prefs
+        setup += f'''C:Copy LauncherTest:launch.prefs ENVARC:{smoke.PREFERENCES_FILE}
 IF NOT WARN
-  C:Copy ENVARC:gamelaunch.prefs LauncherTest:startup-prefs-before
+  C:Copy ENVARC:{smoke.PREFERENCES_FILE} LauncherTest:startup-prefs-before
 ENDIF
 IF WARN
   Echo FAIL >LauncherTest:result.txt
@@ -163,7 +163,7 @@ ENDIF
         launch += (f'C:Copy SYS:ScanBench/{CODEC_SNAPSHOT} LauncherTest:{CODEC_SNAPSHOT}\n'
                    + app_failed)
     if launch_library:
-        launch += 'C:Copy ENVARC:gamelaunch.prefs LauncherTest:startup-prefs-after\n' + app_failed
+        launch += f'C:Copy ENVARC:{smoke.PREFERENCES_FILE} LauncherTest:startup-prefs-after\n' + app_failed
     launch += 'Echo 0 >LauncherTest:app-rc.txt\n'
     (folder / 'run').write_text(run, encoding='ascii')
     (folder / 'launch-app').write_text(launch, encoding='ascii')
@@ -177,15 +177,15 @@ def prepare_startup_image(source, disk, binary, folder, startup, *, image_digest
         smoke.ROOT / 'assets/genres')
     commands = [
         'makedir', 'ScanBench', '+',
-        'write', str(binary), 'ScanBench/GameLaunch', '+',
+        'write', str(binary), 'ScanBench/launcher', '+',
         'write', str(genres), 'ScanBench/genres',
     ]
     staged = staged_library(folder, filename)
     if staged.is_file():
         commands.extend(('+', 'write', str(staged), f'ScanBench/{filename}'))
-    fallback = folder / 'GameLaunch.iff'
+    fallback = folder / smoke.HISTORICAL_PREVIEW_NAME
     if fallback.is_file():
-        commands.extend(('+', 'write', str(fallback), 'ScanBench/GameLaunch.iff'))
+        commands.extend(('+', 'write', str(fallback), f'ScanBench/{smoke.HISTORICAL_PREVIEW_NAME}'))
     smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
 
 
@@ -198,15 +198,15 @@ def write_fixture(folder, rows, fallback=DEFAULT_FALLBACK):
             title = f'{group} {i:04d}'
             path = f'{ROOT_PATH}/{i:04d}/Run.slave'
             output.write(f'0;"{title}";"Arcade";"{path}";{int(i % 4 == 0)};0;0;0;0;"";0;1;"OCS";\n')
-    (folder / 'gamelaunch.prefs').write_text(PREFERENCES, encoding='ascii')
+    (folder / smoke.PREFERENCES_FILE).write_text(PREFERENCES, encoding='ascii')
     (folder / 'repos.prefs').write_text(f'{ROOT_PATH}\n', encoding='ascii')
-    shutil.copyfile(fallback, folder / 'GameLaunch.iff')
+    shutil.copyfile(fallback, folder / smoke.HISTORICAL_PREVIEW_NAME)
     (folder / 'UiLibrary').mkdir()
     for i in (1, 2, 3):
         drawer = folder / 'UiLibrary' / f'{i:04d}'
         drawer.mkdir()
         (drawer / 'Run.slave').touch()
-    (folder / 'UiLibrary/0002/GameLaunch.iff').write_bytes(smoke.solid_ilbm(160, 96))
+    (folder / f'UiLibrary/0002/{smoke.SCREENSHOT_FILE}').write_bytes(smoke.solid_ilbm(160, 96))
     shutil.copyfile(smoke.WORKBENCH_ICON, folder / 'UiLibrary/0003/Run.info')
 
 
@@ -221,7 +221,7 @@ def install_fixture(disk, folder, *, filename=CSV_LIST):
     guest = 'ScanBench'
     commands = [
         'write', str(staged_library(folder, filename)), f'{guest}/{filename}', '+',
-        'write', str(folder / 'GameLaunch.iff'), f'{guest}/GameLaunch.iff', '+',
+        'write', str(folder / smoke.HISTORICAL_PREVIEW_NAME), f'{guest}/{smoke.HISTORICAL_PREVIEW_NAME}', '+',
         'makedir', f'{guest}/UiLibrary',
     ]
     for drawer in sorted((folder / 'UiLibrary').iterdir()):
@@ -489,7 +489,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True, type=Path, help='calibrated IDE template')
     parser.add_argument('--image', required=True, type=Path, help='disposable-copy RDB input')
-    parser.add_argument('--probe', required=True, type=Path, help='instrumented GameLaunch binary')
+    parser.add_argument('--probe', required=True, type=Path, help='instrumented launcher binary')
     parser.add_argument('--no-memory-sampling', action='store_true',
                         help='require a probe built with --no-memory-sampling')
     parser.add_argument('--codec-phases', choices=CODEC_FILENAMES,
@@ -577,7 +577,7 @@ def main():
     shared.mkdir()
     probe = args.probe
     if args.startup_launch_library:
-        probe = shared / 'GameLaunch'
+        probe = shared / smoke.PACKAGE_DRAWER
         shutil.copyfile(args.probe, probe)
         binary = smoke.launch_binary_record(probe, args.machine)
         binary_cpu = binary['cpu']
@@ -638,7 +638,7 @@ def main():
             workload = smoke.real_launch_workload(shared)
             details.update(workload=workload['id'], launch_workload=workload, app_revision=binary['revision'],
                            save_stats_on_exit=args.save_stats_on_exit)
-            assets += (STARTUP_PREFS, 'GameLaunch.iff')
+            assets += (STARTUP_PREFS, smoke.HISTORICAL_PREVIEW_NAME)
             if args.storage:
                 details['ui_artifact_sha256'] = launch_ui_artifact_digests(shared)
         else:
@@ -646,8 +646,8 @@ def main():
                 'startup-csv' if args.startup_csv else 'startup-empty')
     else:
         details = verify_warm(shared, rows, args.check_raster, tool, filename=filename)
-        assets += (CSV_LIST, 'gamelaunch.prefs', 'repos.prefs', 'GameLaunch.iff',
-                   'UiLibrary/0002/GameLaunch.iff', 'UiLibrary/0003/Run.info')
+        assets += (CSV_LIST, smoke.PREFERENCES_FILE, 'repos.prefs', smoke.HISTORICAL_PREVIEW_NAME,
+                   f'UiLibrary/0002/{smoke.SCREENSHOT_FILE}', 'UiLibrary/0003/Run.info')
     staged = staged_library(shared, filename).name
     if (shared / staged).is_file() and staged not in assets:
         assets += (staged,)

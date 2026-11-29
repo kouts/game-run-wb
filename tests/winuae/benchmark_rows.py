@@ -6,13 +6,16 @@ import re
 import subprocess
 import sys
 
+from product_identity import APP_FILE_STEM, APP_PREFERENCES_FILE, APP_PREVIEW_FILE
+
 
 CSV_LIST = 'gameslist.csv'
 RECORD_TOOL_TIMEOUT = 30
 # Keep in sync with the guest guard in saved-list-input.h.
 RESERVED_NAMES = {
-    'gamelaunch', 'gamelaunch.iff', 'genres', 'uilibrary',
-    'gamelaunch.prefs', 'gamelaunch.prefs.previous', 'gamelaunch.prefs.pending', 'gamelaunch.prefs.lock',
+    APP_FILE_STEM.lower(), APP_PREVIEW_FILE.lower(), 'launcher', 'genres', 'uilibrary',
+    APP_PREFERENCES_FILE, APP_PREFERENCES_FILE + '.previous', APP_PREFERENCES_FILE + '.pending',
+    APP_PREFERENCES_FILE + '.lock',
     'repos.prefs', 'repos.prefs.previous', 'repos.prefs.next', 'repos.prefs.lock',
 }
 TEXT_FIELDS = (1, 2, 3, 9, 12)

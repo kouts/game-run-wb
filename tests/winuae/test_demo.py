@@ -38,9 +38,9 @@ class DemoTests(unittest.TestCase):
         shared = self.work / 'control'
         demo.stage_control(shared, {'fixture': self.fixture, 'binary': binary})
         self.assertEqual((shared / 'gameslist.csv').read_bytes(), self.fixture.read_bytes())
-        self.assertEqual((shared / 'GameLaunch').read_bytes(), binary.read_bytes())
-        self.assertEqual((shared / 'gamelaunch.prefs').read_text(), 'start_with_favorites=0\n')
+        self.assertEqual((shared / smoke.PACKAGE_DRAWER).read_bytes(), binary.read_bytes())
+        self.assertEqual((shared / smoke.PREFERENCES_FILE).read_text(), 'start_with_favorites=0\n')
         self.assertEqual({file.name for file in shared.iterdir()}, {
-            'GameLaunch', 'gameslist.csv', 'gamelaunch.prefs', 'repos.prefs',
+            smoke.PACKAGE_DRAWER, 'gameslist.csv', smoke.PREFERENCES_FILE, 'repos.prefs',
             'genres', f'{smoke.PACKAGE_DRAWER}.guide', 'run', 'launch-app',
         })

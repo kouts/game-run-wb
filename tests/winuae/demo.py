@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open GameLaunch with the real 203-game fixture in a disposable WinUAE guest."""
+"""Open launcher with the real 203-game fixture in a disposable WinUAE guest."""
 
 import argparse
 import csv
@@ -14,12 +14,12 @@ import smoke
 
 
 GAME_COUNT = 203
-CONTROL_INPUTS = {'binary': 'GameLaunch', 'fixture': 'gameslist.csv', 'snapshot': 'snapshot-frame'}
+CONTROL_INPUTS = {'binary': smoke.PACKAGE_DRAWER, 'fixture': 'gameslist.csv', 'snapshot': 'snapshot-frame'}
 PREFERENCES = 'start_with_favorites=0\n'
-RUN_SCRIPT = '''FailAt 21
+RUN_SCRIPT = f'''FailAt 21
 C:Version >LauncherTest:version.txt
 C:Info >LauncherTest:volumes.txt
-C:Copy LauncherTest:gamelaunch.prefs ENVARC:gamelaunch.prefs >LauncherTest:setup.log
+C:Copy LauncherTest:{smoke.PREFERENCES_FILE} ENVARC:{smoke.PREFERENCES_FILE} >LauncherTest:setup.log
 IF WARN
   C:Echo FAIL >LauncherTest:capture-result.txt
   Quit 10
@@ -33,10 +33,10 @@ ELSE
   C:Echo PASS >LauncherTest:capture-result.txt
 ENDIF
 '''
-LAUNCH_APP = '''FailAt 21
+LAUNCH_APP = f'''FailAt 21
 Stack 65536
 CD LauncherTest:
-LauncherTest:GameLaunch >LauncherTest:app.log
+LauncherTest:{smoke.PACKAGE_DRAWER} >LauncherTest:app.log
 C:Echo "$RC" >LauncherTest:app-rc.txt
 '''
 
@@ -70,18 +70,18 @@ def stage_control(shared, inputs):
     guide = guide.replace(b'{app_stem}', smoke.PACKAGE_DRAWER.encode('ascii'))
     (shared / f'{smoke.PACKAGE_DRAWER}.guide').write_bytes(guide)
     for name, contents in (('run', RUN_SCRIPT), ('launch-app', LAUNCH_APP),
-                           ('gamelaunch.prefs', PREFERENCES), ('repos.prefs', bench.REPOSITORIES)):
+                           (smoke.PREFERENCES_FILE, PREFERENCES), ('repos.prefs', bench.REPOSITORIES)):
         (shared / name).write_text(contents, encoding='ascii')
 
 
 def wait_for_capture(shared, guest, timeout):
     marker = shared / 'capture-result.txt'
     app_status = shared / 'app-rc.txt'
-    frame = shared / 'gamelaunch-window.ppm'
+    frame = shared / 'launcher-window.ppm'
 
     def capture_complete():
         if app_status.is_file() and (code := app_status.read_text(encoding='ascii').strip()):
-            raise RuntimeError(f'GameLaunch exited before the capture (status {code}). See {shared / "app.log"}')
+            raise RuntimeError(f'launcher exited before the capture (status {code}). See {shared / "app.log"}')
         status = marker.read_text(encoding='ascii').strip() if marker.is_file() else ''
         if status == 'FAIL':
             raise RuntimeError(f'Guest setup or window capture failed. See logs in {shared}')
@@ -144,7 +144,7 @@ def run_demo(inputs, timeout, keep_artifacts):
                 bench.write_report(work, report)
                 if smoke.powershell(guest.identity + ' { "RUNNING" }; exit 0') != 'RUNNING':
                     raise RuntimeError('WinUAE exited before the manual session')
-                print(f'GameLaunch window captured: {frame}', flush=True)
+                print(f'launcher window captured: {frame}', flush=True)
                 print(f'Inspect the capture for visible rows, an empty search field and Total {rows} games.',
                       flush=True)
                 print('WinUAE is open for manual use. Close it when finished.', flush=True)
@@ -166,7 +166,7 @@ def main():
     parser.add_argument('--profile', type=Path, required=True, help='IDE benchmark .uae template')
     parser.add_argument('--image', type=Path, required=True, help='RDB hardfile with the real BENCH: library')
     parser.add_argument('--fixture', type=Path, required=True, help='203-row saved list for the image')
-    parser.add_argument('--binary', type=Path, required=True, help='GameLaunch executable')
+    parser.add_argument('--binary', type=Path, required=True, help='launcher executable')
     parser.add_argument('--snapshot', type=Path, help='prebuilt snapshot-frame executable (default: build it)')
     parser.add_argument('--whdload', type=Path, help='optional WHDLoad command to install in the guest copy')
     parser.add_argument('--timeout', type=int, default=120, help='window capture timeout in seconds')

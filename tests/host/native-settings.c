@@ -8,13 +8,13 @@
 #include "nativeSettings.h"
 #include "unity.h"
 
-static const char global[] = "ENVARC:gamelaunch.prefs";
-static const char local[] = "PROGDIR:gamelaunch.prefs";
-static const char localPrevious[] = "PROGDIR:gamelaunch.prefs.previous";
-static const char localPending[] = "PROGDIR:gamelaunch.prefs.pending";
-static const char localLock[] = "PROGDIR:gamelaunch.prefs.lock";
-static const char previous[] = "ENVARC:gamelaunch.prefs.previous";
-static const char pending[] = "ENVARC:gamelaunch.prefs.pending";
+static const char global[] = "ENVARC:whd-launcher.prefs";
+static const char local[] = "PROGDIR:whd-launcher.prefs";
+static const char localPrevious[] = "PROGDIR:whd-launcher.prefs.previous";
+static const char localPending[] = "PROGDIR:whd-launcher.prefs.pending";
+static const char localLock[] = "PROGDIR:whd-launcher.prefs.lock";
+static const char previous[] = "ENVARC:whd-launcher.prefs.previous";
+static const char pending[] = "ENVARC:whd-launcher.prefs.pending";
 static const char localFixture[] = "filter_use_enter=0\nstart_with_favorites=1";
 static const char editedFixture[] = "save_stats_on_exit=0\r\nuse_metadata_title=0\r\nhide_screenshots=1\r\n"
 	"titles_from_dirs=0\r\nno_smart_spaces=1\r\nscreenshot_width=272\r\n"
