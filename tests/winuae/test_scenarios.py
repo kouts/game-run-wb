@@ -773,11 +773,13 @@ class ScenarioTests(unittest.TestCase):
                 lines.append(f'R\t{path}\t{row[0]}\t{row[1].decode("latin-1")}\t{row[10]}\t{row[11]}')
             if selection:
                 path = f'Games:Genres/{selection}.slave'
-                lines += [f'S\t{paths.index(path)}\t0\t{path}\t0', 'D\tGenre - ' + labels[genre]]
+                lines += [f'S\t{paths.index(path)}\t0\t{path}\t0', 'D\tGenre: ' + labels[genre]]
             else:
                 lines += ['S\t-1\t1\t\t-1', 'D\t']
         text = '\n'.join(lines) + '\n'
         trace.write_text(text, encoding='latin-1')
+        smoke.verify_choice_locale_trace(self.shared, language, reopen, {'before': records})
+        trace.write_text(text.replace('D\tGenre: ', 'D\tGenre - '), encoding='latin-1')
         smoke.verify_choice_locale_trace(self.shared, language, reopen, {'before': records})
         trace.write_text(text.replace('G\t3\t0\tUnknown\t', 'G\t3\t0\tUnspecified\t', 1), encoding='latin-1')
         with self.assertRaisesRegex(RuntimeError, 'incorrect live genre captions or value'):

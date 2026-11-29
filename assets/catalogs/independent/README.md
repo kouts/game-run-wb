@@ -24,6 +24,10 @@ and keep their exact conversions (`%s`, `%d`, `%ld`). Use `%%` for a literal
 percent in formatted text. Plain labels have no percent directives. A
 requester button label represents a single button and omits the `|` separator.
 
+End field captions with a colon, using the spacing customary for the
+language. Use a colon between a caption and its value in display lines.
+Keep checkboxes, section headings, and action labels free of trailing colons.
+
 `languages.json` gives each language's Workbench drawer name, target encoding,
 and FlexCat code set. French, German, Italian, and Portuguese use ISO-8859-1
 (code set 4). Greek uses ISO-8859-7 (10) and Turkish uses ISO-8859-9 (12).

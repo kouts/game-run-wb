@@ -3,7 +3,7 @@
   "messages": {
     "about.cpu_label": {
       "id": 10000,
-      "text": "CPU target",
+      "text": "CPU target:",
       "printf": [],
       "context": "Label in About next to the CPU target supplied by the build."
     },
@@ -52,19 +52,19 @@
     },
     "add_game.file": {
       "id": 10008,
-      "text": "Game File",
+      "text": "Game File:",
       "printf": [],
       "context": "Editable path to the game file in Add Game and Game Launch Options."
     },
     "add_game.game_title": {
       "id": 10009,
-      "text": "Game Title",
+      "text": "Game Title:",
       "printf": [],
       "context": "Required title field on the standalone-game form."
     },
     "add_game.genre": {
       "id": 10010,
-      "text": "Genre",
+      "text": "Genre:",
       "printf": [],
       "context": "Editable genre on the standalone-game form, with a chooser."
     },
@@ -112,7 +112,7 @@
     },
     "details.chipset": {
       "id": 10018,
-      "text": "Chipset - %s",
+      "text": "Chipset: %s",
       "printf": [
         {
           "name": "chipset",
@@ -130,7 +130,7 @@
     },
     "details.genre": {
       "id": 10020,
-      "text": "Genre - %s",
+      "text": "Genre: %s",
       "printf": [
         {
           "name": "genre",
@@ -148,7 +148,7 @@
     },
     "details.players": {
       "id": 10022,
-      "text": "Players - %ld",
+      "text": "Players: %ld",
       "printf": [
         {
           "name": "players",
@@ -166,7 +166,7 @@
     },
     "details.year": {
       "id": 10024,
-      "text": "Year - %ld",
+      "text": "Year: %ld",
       "printf": [
         {
           "name": "year",
@@ -178,7 +178,7 @@
     },
     "game.chipset": {
       "id": 10025,
-      "text": "Chipset",
+      "text": "Chipset:",
       "printf": [],
       "context": "Read-only chipset field label in Game Information."
     },
@@ -208,7 +208,7 @@
     },
     "game_edit.game_title": {
       "id": 10030,
-      "text": "Game Title",
+      "text": "Game Title:",
       "printf": [],
       "context": "Editable field in Game Information and read-only field in Launch Options."
     },
@@ -256,7 +256,7 @@
     },
     "game_info.genre": {
       "id": 10037,
-      "text": "Genre",
+      "text": "Genre:",
       "printf": [],
       "context": "Editable genre in Game Information, with a chooser."
     },
@@ -268,19 +268,19 @@
     },
     "game_info.play_count": {
       "id": 10039,
-      "text": "Play Count",
+      "text": "Play Count:",
       "printf": [],
       "context": "Read-only recorded launch-attempt count in Game Information."
     },
     "game_info.players": {
       "id": 10040,
-      "text": "Players",
+      "text": "Players:",
       "printf": [],
       "context": "Read-only player count in the Game Information editor."
     },
     "game_info.publisher": {
       "id": 10041,
-      "text": "Publisher",
+      "text": "Publisher:",
       "printf": [],
       "context": "Read-only publisher from game metadata."
     },
@@ -292,7 +292,7 @@
     },
     "game_info.year": {
       "id": 10043,
-      "text": "Year",
+      "text": "Year:",
       "printf": [],
       "context": "Read-only known release year, displayed in a separate numeric field."
     },
@@ -328,7 +328,7 @@
     },
     "launch_options.tooltypes": {
       "id": 10051,
-      "text": "Icon Tooltypes",
+      "text": "Icon Tooltypes:",
       "printf": [],
       "context": "Label above the editor for Workbench icon tooltypes. Use familiar Amiga terminology."
     },
@@ -731,13 +731,13 @@
     },
     "settings.preview.height": {
       "id": 10116,
-      "text": "Height",
+      "text": "Height:",
       "printf": [],
       "context": "Custom preview height in pixels."
     },
     "settings.preview.size": {
       "id": 10118,
-      "text": "Preview Size",
+      "text": "Preview Size:",
       "printf": [],
       "context": "Label for the Small, Large and Custom Size chooser."
     },
@@ -761,7 +761,7 @@
     },
     "settings.preview.width": {
       "id": 10122,
-      "text": "Width",
+      "text": "Width:",
       "printf": [],
       "context": "Custom preview width in pixels."
     },
@@ -791,7 +791,7 @@
     },
     "settings.titles.source": {
       "id": 10128,
-      "text": "Default Title Source",
+      "text": "Default Title Source:",
       "printf": [],
       "context": "Caption for the fallback title-source chooser in Settings."
     },

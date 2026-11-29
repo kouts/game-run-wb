@@ -546,6 +546,7 @@ def verify_choice_locale_trace(shared, language, reopen, records):
     unset = '[1] ' + unset
     values = ['', 'Keine Angabe', 'Non précisé', 'Unknown', 'Unspecified']
     labels = [all_caption, *values[1:3], unset, values[4]]
+    genre_caption = 'Genre : ' if language == 'french' else 'Genre: '
     stages = [
         ('wide-all', 0, ''), ('unset-filter', 3, ''), ('blank', 3, 'Blank'), ('legacy', 3, 'Legacy'),
         ('compact-unset', 3, 'Legacy'), ('french-filter', 2, ''), ('french', 2, 'French'),
@@ -587,8 +588,10 @@ def verify_choice_locale_trace(shared, language, reopen, records):
         expected_path = f'Games:Genres/{selected}.slave' if selected else ''
         if path != expected_path or disabled != (not selected) or instance != (0 if selected else -1):
             raise RuntimeError(f'{context}: unexpected selected row {state["S"]!r}')
+        # Also accept the caption emitted by historical source and package fixtures.
+        detail_captions = (genre_caption + labels[genre], 'Genre - ' + labels[genre])
         if selected and (not 0 <= index < len(state['rows']) or state['rows'][index][0] != path or
-                         state['D'] != 'Genre - ' + labels[genre]):
+                         state['D'] not in detail_captions):
             raise RuntimeError(f'{context}: selected row or its genre caption does not match')
 
     if not reopen:
