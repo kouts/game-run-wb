@@ -522,6 +522,7 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 		return NULL;
 	}
 	Object *game = newNativeClassObject(LayoutBase,
+		LAYOUT_InnerSpacing, 6,
 		LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 			LAYOUT_AddChild, parts[0], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
 			LAYOUT_AddChild, parts[1], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
@@ -540,9 +541,7 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 		PAGE_Current, page,
 	End : NULL;
 	Object *strip = pages ? newNativeClassObject(LayoutBase,
-		LAYOUT_SpaceOuter, TRUE,
 		LAYOUT_TopSpacing, 6,
-		LAYOUT_BottomSpacing, 6,
 		LAYOUT_AddChild, pages,
 	End : NULL;
 	if (!strip)
