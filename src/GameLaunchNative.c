@@ -99,8 +99,8 @@ struct NativeWindow
 	struct Window *window;
 	struct NativeListView list;
 	struct NativePreview preview;
-	Object *previewPlacement, *status;
-	Object *details, *detailsStrip, *detailsPage;
+	Object *status;
+	Object *details, *detailsPage;
 	Object *detailTitle, *detailLines[DETAIL_LINES];
 	/* The details page shows the prompt for an empty selection and the game otherwise. */
 	ULONG detailsPageShown;
@@ -361,6 +361,7 @@ static void setText(struct Window *window, Object *gadget, const char *text)
 }
 
 enum { DETAILS_PROMPT, DETAILS_GAME };
+enum { DETAILS_TOP_SPACING = 6 };
 
 /* Only a change between the prompt and a game redraws the whole pane. OM_UPDATE renders the page. */
 static void showDetailsPage(struct NativeWindow *ui, ULONG page)
@@ -491,18 +492,11 @@ static BOOL refreshList(struct NativeWindow *ui, enum GameListEvent event, const
 	return TRUE;
 }
 
-static void removeChild(struct NativeWindow *ui, Object *parent, Object **child)
-{
-	if (*child)
-		SetGadgetAttrs((struct Gadget *)parent, ui->window, NULL, LAYOUT_RemoveChild, *child, TAG_DONE);
-	*child = NULL;
-}
-
 /*
- * The strip pages between a prompt centred over the whole pane and the game page. The game page
+ * Both pages keep the same top inset. The prompt centres over the pane and the game page
  * holds the preview beside the game title and detail lines.
  */
-static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
+static Object *newDetailsPage(struct NativeWindow *ui, struct Screen *screen, ULONG page)
 {
 	Object *parts[DETAIL_LINES + 2] = { newTextLine(ui->detailTitleText, TRUE) };
 	BOOL created = parts[0] != NULL;
@@ -522,6 +516,7 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 		return NULL;
 	}
 	Object *game = newNativeClassObject(LayoutBase,
+		LAYOUT_TopSpacing, DETAILS_TOP_SPACING,
 		LAYOUT_InnerSpacing, 6,
 		LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 			LAYOUT_AddChild, parts[0], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
@@ -533,6 +528,7 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 	End;
 	/* A long translated prompt is clipped rather than widening the window. */
 	Object *prompt = game ? newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+		LAYOUT_TopSpacing, DETAILS_TOP_SPACING,
 		LAYOUT_AddChild, parts[DETAIL_LINES + 1], CHILD_MinWidth, ui->textWidthMin,
 	End : NULL;
 	Object *pages = prompt ? PageObject,
@@ -540,41 +536,31 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 		PAGE_Add, game,
 		PAGE_Current, page,
 	End : NULL;
-	Object *strip = pages ? newNativeClassObject(LayoutBase,
-		LAYOUT_TopSpacing, 6,
-		LAYOUT_AddChild, pages,
-	End : NULL;
-	if (!strip)
+	if (!pages)
 	{
-		/* Each group owns its children once created. */
-		if (pages)
-			DisposeObject(pages);
-		else
-		{
-			DisposeObject(prompt ? prompt : parts[DETAIL_LINES + 1]);
-			if (game)
-				DisposeObject(game);
-		}
+		DisposeObject(prompt ? prompt : parts[DETAIL_LINES + 1]);
+		if (game)
+			DisposeObject(game);
 		return NULL;
 	}
-	ui->detailsPage = pages;
 	ui->detailsPageShown = page;
-	ui->previewPlacement = game;
 	ui->detailTitle = parts[0];
 	for (int line = 0; line < DETAIL_LINES; line++)
 		ui->detailLines[line] = parts[line + 1];
-	return strip;
+	configureNativePreview(&ui->preview, screen, game, ui->screenshotPreferences);
+	return pages;
 }
 
 /* The strip and its preview are created only while shown. Collapsing it skips preview loading. */
 static BOOL showDetails(struct NativeWindow *ui, struct Screen *screen, BOOL shown)
 {
 	ui->detailsShown = FALSE;
-	if (ui->detailsStrip)
+	if (ui->detailsPage)
 	{
 		detachNativePreview(&ui->preview);
-		removeChild(ui, ui->details, &ui->detailsStrip);
-		ui->previewPlacement = ui->detailsPage = NULL;
+		SetGadgetAttrs((struct Gadget *)ui->details, ui->window, NULL,
+			LAYOUT_RemoveChild, ui->detailsPage, TAG_DONE);
+		ui->detailsPage = NULL;
 		ui->detailTitle = NULL;
 		for (int line = 0; line < DETAIL_LINES; line++)
 			ui->detailLines[line] = NULL;
@@ -584,13 +570,11 @@ static BOOL showDetails(struct NativeWindow *ui, struct Screen *screen, BOOL sho
 		const struct GameRecord *game = ui->window ? nativeListSelection(&ui->list) : NULL;
 		/* No page exists yet, so the text is only formatted. */
 		showDetailsText(ui, game);
-		Object *strip = newDetailsStrip(ui, game ? DETAILS_GAME : DETAILS_PROMPT);
-		if (!strip)
+		ui->detailsPage = newDetailsPage(ui, screen, game ? DETAILS_GAME : DETAILS_PROMPT);
+		if (!ui->detailsPage)
 			return FALSE;
-		ui->detailsStrip = strip;
-		configureNativePreview(&ui->preview, screen, ui->previewPlacement, ui->screenshotPreferences);
 		SetGadgetAttrs((struct Gadget *)ui->details, ui->window, NULL,
-			LAYOUT_AddChild, strip, CHILD_WeightedHeight, 0, CHILD_CacheDomain, FALSE, TAG_DONE);
+			LAYOUT_AddChild, ui->detailsPage, CHILD_WeightedHeight, 0, CHILD_CacheDomain, FALSE, TAG_DONE);
 		ui->detailsShown = TRUE;
 	}
 	return TRUE;
@@ -728,12 +712,8 @@ static Object *newRootLayout(struct NativeWindow *ui)
 {
 	if (!prepareNativeListChoices(&ui->list))
 		return NULL;
-	Object *header = newOwnedLayout((struct TagItem[]){
-		{ LAYOUT_Orientation, LAYOUT_ORIENT_VERT },
-		LayoutChild(newSearchRow(ui)), { CHILD_WeightedHeight, 0 },
-		LayoutChild(newChoiceRow(ui)), { CHILD_WeightedHeight, 0 },
-		{ TAG_DONE, 0 },
-	});
+	Object *searchRow = newSearchRow(ui);
+	Object *choiceRow = newChoiceRow(ui);
 	ui->list.games = newNativeClassObject(ListBrowserBase,
 		GA_ID, GID_GAMES,
 		GA_RelVerify, TRUE,
@@ -743,17 +723,14 @@ static Object *newRootLayout(struct NativeWindow *ui)
 		LISTBROWSER_ShowSelected, TRUE,
 		LISTBROWSER_Labels, &ui->list.rows,
 	End;
-	Object *body = newOwnedLayout((struct TagItem[]){
-		LayoutChild(ui->list.games),
-		{ TAG_DONE, 0 },
-	});
 	ui->details = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, End;
 	Object *root = newOwnedLayout((struct TagItem[]){
 		{ LAYOUT_Orientation, LAYOUT_ORIENT_VERT },
 		{ LAYOUT_SpaceOuter, TRUE },
 		{ LAYOUT_SpaceInner, TRUE },
-		LayoutChild(header), { CHILD_WeightedHeight, 0 },
-		LayoutChild(body),
+		LayoutChild(searchRow), { CHILD_WeightedHeight, 0 },
+		LayoutChild(choiceRow), { CHILD_WeightedHeight, 0 },
+		LayoutChild(ui->list.games),
 		LayoutChild(ui->details), { CHILD_WeightedHeight, 0 },
 		LayoutChild(ui->status = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_STATUS_LOADING), FALSE)),
 		{ CHILD_WeightedHeight, 0 }, { CHILD_MinWidth, ui->textWidthMin },
