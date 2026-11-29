@@ -519,6 +519,8 @@ static Object *newDetailsPage(struct NativeWindow *ui, struct Screen *screen, UL
 		LAYOUT_TopSpacing, DETAILS_TOP_SPACING,
 		LAYOUT_InnerSpacing, 6,
 		LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+			LAYOUT_ShrinkWrap, TRUE,
+			LAYOUT_SpaceInner, FALSE,
 			LAYOUT_AddChild, parts[0], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
 			LAYOUT_AddChild, parts[1], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
 			LAYOUT_AddChild, parts[2], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
