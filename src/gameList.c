@@ -1,3 +1,5 @@
+#include "formatText.h"
+
 /* Membership, search and refresh rules for the GameLaunch game list. */
 
 #include <stdio.h>
@@ -16,7 +18,7 @@ const char *gameListTitle(const struct GameRecord *game, char *buffer, size_t si
 		return game->customTitle;
 	if (game->instance <= 0)
 		return game->title;
-	snprintf(buffer, size, "%s [%d]", game->title, game->instance);
+	formatText(buffer, size, "%s [%d]", game->title, game->instance);
 	return buffer;
 }
 
@@ -49,7 +51,7 @@ struct GameListTransition changeGameList(struct GameListState *state, enum GameL
 	}
 	if (!state->searchOnEnter && search[0] && strlen(search) < MIN_TITLE_FILTER_CHARS)
 		return (struct GameListTransition) {0};
-	snprintf(state->query, sizeof(state->query), "%s", search);
+	formatText(state->query, sizeof(state->query), "%s", search);
 	return (struct GameListTransition) { .refresh = TRUE };
 }
 

@@ -1,3 +1,5 @@
+#include "formatText.h"
+
 /* GameLaunch ReAction frontend for AmigaOS 3.2. */
 
 #include <limits.h>
@@ -44,6 +46,7 @@
 #include "libraryGames.h"
 #include "strfuncs.h"
 #include "version.h"
+#undef SetGadgetAttrs
 
 const char versionTag[] = "\0" VERSION;
 
@@ -84,18 +87,12 @@ enum { KEY_UP = 0x4c, KEY_DOWN = 0x4d, KEY_RIGHT = 0x4e, KEY_LEFT = 0x4f,
 	KEY_RETURN = 0x44, KEY_ENTER = 0x43 };
 /* Matches MIN_TITLE_FILTER_CHARS in gameList.c. */
 enum { SEARCH_MIN_CHARS = 3 };
-enum { LAYOUT_WIDE, LAYOUT_COMPACT, LAYOUT_MODES };
 enum { DETAIL_LINES = 4, DETAIL_LINE_SIZE = GAME_GENRE_CAPACITY + 48 };
 
 static const char appTitle[] = "GameLaunch";
 
 enum { WINDOW_TITLE_SIZE = sizeof(appTitle) + 3 + GAME_TITLE_CAPACITY };
 
-/*
- * The window keeps the games ListBrowser, the search field and the chipset chooser for its
- * lifetime. The header and body groups receive the controls of the wide or compact layout.
- * Search and chipset move between them and carry CHILD_NoDispose, so they are disposed here.
- */
 struct NativeWindow
 {
 	Object *object, *layout;
@@ -103,21 +100,13 @@ struct NativeWindow
 	struct NativeListView list;
 	struct NativePreview preview;
 	Object *previewPlacement, *status, *launch;
-	Object *header, *headerRows[2], *body, *sidebar;
 	Object *details, *detailsToggle, *detailsStrip, *detailsPage;
 	Object *detailTitle, *detailLines[DETAIL_LINES];
 	/* The details page shows the prompt for an empty selection and the game otherwise. */
 	ULONG detailsPageShown;
-	BOOL compact, detailsShown, searchFocused, hintShown;
-	/* Minimum inner sizes of each layout, combined from the parts measured below. */
-	struct LayoutLimits limits[LAYOUT_MODES];
-	struct LayoutLimits headerLimits[LAYOUT_MODES], bodyLimits[LAYOUT_MODES];
-	LONG sharedWidth, sharedHeight, spareWidth, spareHeight;
-	Object *footer;
-	ULONG sidebarWidth, libraryHeight, chipsetWidth, toggleWidth, usefulWidth, switchGap;
-	ULONG groupChoiceWidth, genreChoiceWidth, searchWidth, textWidthMin;
+	BOOL detailsShown, searchFocused, hintShown;
+	ULONG chipsetWidth, toggleWidth, groupChoiceWidth, genreChoiceWidth, searchWidth, textWidthMin;
 	const struct NativeScreenshotPreferences *screenshotPreferences;
-	struct ColumnInfo libraryColumns[2], genreColumns[2];
 	char title[WINDOW_TITLE_SIZE];
 	char statusText[GAME_TITLE_CAPACITY];
 	char detailTitleText[GAME_TITLE_CAPACITY];
@@ -143,7 +132,7 @@ static void showError(struct Window *window, const char *message)
 static void showAbout(struct Window *window)
 {
 	char text[640];
-	snprintf(text, sizeof(text), "%s " GAMELAUNCH_VERSION " (" GAMELAUNCH_STRINGIFY(RELEASE_DATE) ")\n%s "
+	formatText(text, sizeof(text), "%s " GAMELAUNCH_VERSION " (" GAMELAUNCH_STRINGIFY(RELEASE_DATE) ")\n%s "
 		GAMELAUNCH_STRINGIFY(GAMELAUNCH_TARGET_CPU) "\n%s: " GAMELAUNCH_STRINGIFY(SOURCE_REVISION)
 		"\n\nGiannis Koutsaftakis\n\n%s", appTitle,
 		gameLaunchMessage(GLMSG_ABOUT_CPU_LABEL), gameLaunchMessage(GLMSG_ABOUT_SOURCE_REVISION_LABEL),
@@ -246,7 +235,7 @@ static void showScanError(struct Window *window, LONG error)
 {
 	char message[128];
 	if (!Fault(error, gameLaunchMessage(GLMSG_SCAN_ERROR_PREFIX), message, sizeof(message)))
-		snprintf(message, sizeof(message), gameLaunchMessage(GLMSG_SCAN_ERROR_CODE), (long)error);
+		formatText(message, sizeof(message), gameLaunchMessage(GLMSG_SCAN_ERROR_CODE), (long)error);
 	showError(window, message);
 }
 
@@ -267,7 +256,7 @@ static void drawStatus(struct NativeWindow *ui, const char *text)
 static void showScanDrawer(struct NativeWindow *ui, const char *name)
 {
 	/* button.gadget clips GA_Text to the current gadget width. */
-	snprintf(ui->statusText, sizeof(ui->statusText), gameLaunchMessage(GLMSG_SCAN_STATUS_DRAWER), name);
+	formatText(ui->statusText, sizeof(ui->statusText), gameLaunchMessage(GLMSG_SCAN_STATUS_DRAWER), name);
 	drawStatus(ui, ui->statusText);
 }
 
@@ -438,16 +427,16 @@ static void showDetailsText(struct NativeWindow *ui, const struct GameRecord *ga
 		char buffer[GAME_TITLE_CAPACITY];
 		strlcpy(ui->detailTitleText, gameListTitle(game, buffer, sizeof(buffer)), sizeof(ui->detailTitleText));
 		int line = 0;
-		snprintf(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_GENRE),
+		formatText(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_GENRE),
 			nativeGenreLabel(&ui->list, game->genre));
 		if (game->chipset[0])
-			snprintf(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_CHIPSET),
+			formatText(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_CHIPSET),
 				game->chipset);
 		if (game->year > 0)
-			snprintf(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_YEAR),
+			formatText(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_YEAR),
 				(long)game->year);
 		if (game->players > 0)
-			snprintf(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_PLAYERS),
+			formatText(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_PLAYERS),
 				(long)game->players);
 	}
 	/* Text for the hidden game page, or for a page about to give way to the prompt, isn't drawn. */
@@ -477,7 +466,7 @@ static void showGame(struct NativeWindow *ui, const struct GameRecord *game)
 	if (game)
 	{
 		char buffer[GAME_TITLE_CAPACITY];
-		snprintf(ui->title, sizeof(ui->title), "%s - %s", appTitle,
+		formatText(ui->title, sizeof(ui->title), "%s - %s", appTitle,
 			gameListTitle(game, buffer, sizeof(buffer)));
 		SetAttrs(ui->object, WA_Title, ui->title, TAG_DONE);
 	}
@@ -500,7 +489,7 @@ static void showGameCount(struct NativeWindow *ui)
 {
 	ULONG count = nativeListCount(&ui->list);
 	if (count)
-		snprintf(ui->statusText, sizeof(ui->statusText), gameLaunchMessage(GLMSG_LIBRARY_STATUS_VISIBLE_COUNT), (int)count);
+		formatText(ui->statusText, sizeof(ui->statusText), gameLaunchMessage(GLMSG_LIBRARY_STATUS_VISIBLE_COUNT), (int)count);
 	else
 		strlcpy(ui->statusText, gameLaunchMessage(libraryEmpty() ? GLMSG_LIBRARY_STATUS_EMPTY : GLMSG_LIBRARY_STATUS_NO_MATCHES),
 			sizeof(ui->statusText));
@@ -543,285 +532,11 @@ static BOOL refreshList(struct NativeWindow *ui, enum GameListEvent event, const
 	return TRUE;
 }
 
-/* Layout. Wide windows show a sidebar; compact windows show choosers below a full-width search. */
-
-static LONG largest(LONG a, LONG b)
-{
-	return a > b ? a : b;
-}
-
-/*
- * The two layouts differ only in the header and body groups. Measure those for the visible
- * layout, and measure the details and footer groups that both share. The root spacing is the
- * same in both. Each minimum is then exact: changes to the sidebar affect only the wide layout,
- * and changes to the details strip affect both. Choice labels don't change any minimum, because
- * every chooser and text slot has a fixed CHILD_MinWidth.
- */
-static void measureLayout(struct NativeWindow *ui, struct TextFont *font, struct Screen *screen)
-{
-	struct LayoutLimits root, details, footer;
-	LayoutLimits((struct Gadget *)ui->layout, &root, font, screen);
-	LayoutLimits((struct Gadget *)ui->header, &ui->headerLimits[ui->compact], font, screen);
-	LayoutLimits((struct Gadget *)ui->body, &ui->bodyLimits[ui->compact], font, screen);
-	LayoutLimits((struct Gadget *)ui->details, &details, font, screen);
-	LayoutLimits((struct Gadget *)ui->footer, &footer, font, screen);
-	ui->sharedWidth = largest(details.MinWidth, footer.MinWidth);
-	ui->sharedHeight = details.MinHeight + footer.MinHeight;
-	const struct LayoutLimits *header = &ui->headerLimits[ui->compact];
-	const struct LayoutLimits *body = &ui->bodyLimits[ui->compact];
-	ui->spareWidth = root.MinWidth - largest(largest(header->MinWidth, body->MinWidth), ui->sharedWidth);
-	ui->spareHeight = root.MinHeight - header->MinHeight - body->MinHeight - ui->sharedHeight;
-	for (int mode = 0; mode < LAYOUT_MODES; mode++)
-	{
-		header = &ui->headerLimits[mode];
-		body = &ui->bodyLimits[mode];
-		ui->limits[mode].MinWidth = largest(largest(header->MinWidth, body->MinWidth), ui->sharedWidth) +
-			ui->spareWidth;
-		ui->limits[mode].MinHeight = header->MinHeight + body->MinHeight + ui->sharedHeight + ui->spareHeight;
-	}
-}
-
-static void measureOpenLayout(struct NativeWindow *ui)
-{
-	measureLayout(ui, ui->window->RPort->Font, ui->window->WScreen);
-}
-
-/* window.class limits the window to the visible layout. Allow shrinking into the compact layout. */
-static void applyWindowLimits(struct NativeWindow *ui)
-{
-	struct Window *window = ui->window;
-	const struct LayoutLimits *compact = &ui->limits[LAYOUT_COMPACT];
-	const struct LayoutLimits *wide = &ui->limits[LAYOUT_WIDE];
-	if (ui->compact || !compact->MinWidth || compact->MinWidth > wide->MinWidth)
-		return;
-	LONG height = compact->MinHeight < wide->MinHeight ? compact->MinHeight : wide->MinHeight;
-	WindowLimits(window, compact->MinWidth + window->BorderLeft + window->BorderRight,
-		height + window->BorderTop + window->BorderBottom, 0, 0);
-}
-
-/*
- * Startup and resizing share this decision. The wide layout needs its measured minimum plus room
- * for a usable search field and Title column when the compact layout is narrower. A compact
- * layout that needs more width can still fit on a short screen if it needs less height.
- */
-static LONG wideThreshold(const struct NativeWindow *ui)
-{
-	if (ui->limits[LAYOUT_COMPACT].MinWidth > ui->limits[LAYOUT_WIDE].MinWidth)
-		return ui->limits[LAYOUT_WIDE].MinWidth;
-	LONG threshold = ui->limits[LAYOUT_WIDE].MinWidth + ui->usefulWidth;
-	LONG compact = ui->limits[LAYOUT_COMPACT].MinWidth + ui->switchGap;
-	return threshold > compact ? threshold : compact;
-}
-
-static BOOL wantCompactLayout(const struct NativeWindow *ui, LONG width, LONG height)
-{
-	const struct LayoutLimits *wide = &ui->limits[LAYOUT_WIDE];
-	const struct LayoutLimits *compact = &ui->limits[LAYOUT_COMPACT];
-	if (width < compact->MinWidth)
-		return compact->MinWidth <= wide->MinWidth;
-	return width < wideThreshold(ui) || (height < wide->MinHeight && compact->MinHeight < wide->MinHeight);
-}
-
 static void removeChild(struct NativeWindow *ui, Object *parent, Object **child)
 {
 	if (*child)
 		SetGadgetAttrs((struct Gadget *)parent, ui->window, NULL, LAYOUT_RemoveChild, *child, TAG_DONE);
 	*child = NULL;
-}
-
-static Object *newSidebar(struct NativeWindow *ui)
-{
-	Object *library = ListBrowserObject,
-		GA_ID, GID_LIBRARY,
-		GA_RelVerify, TRUE,
-		LISTBROWSER_ColumnInfo, ui->libraryColumns,
-		LISTBROWSER_ColumnTitles, TRUE,
-		LISTBROWSER_ShowSelected, TRUE,
-		LISTBROWSER_Labels, &ui->list.libraryRows,
-		LISTBROWSER_Selected, ui->list.groupIndex,
-		/* All five views fit, so the scroller would only take width from the labels. */
-		LISTBROWSER_VerticalProp, FALSE,
-	End;
-	Object *genres = ListBrowserObject,
-		GA_ID, GID_GENRE,
-		GA_RelVerify, TRUE,
-		GA_Disabled, ui->list.state.hiddenOnly,
-		LISTBROWSER_ColumnInfo, ui->genreColumns,
-		LISTBROWSER_ColumnTitles, TRUE,
-		LISTBROWSER_ShowSelected, TRUE,
-		LISTBROWSER_Labels, &ui->list.genreRows,
-	End;
-	if (!library || !genres)
-	{
-		Object *parts[] = { library, genres };
-		disposeObjects(parts, sizeof(parts) / sizeof(parts[0]));
-		return NULL;
-	}
-	Object *sidebar = VLayoutObject,
-		LAYOUT_AddChild, library,
-		CHILD_WeightedHeight, 0,
-		CHILD_MinHeight, ui->libraryHeight,
-		LAYOUT_AddChild, genres,
-	End;
-	if (!sidebar)
-		return NULL;
-	ui->list.library = library;
-	ui->list.genres = genres;
-	return sidebar;
-}
-
-static Object *newCompactChoices(struct NativeWindow *ui)
-{
-	Object *group = ChooserObject,
-		GA_ID, GID_LIBRARY,
-		GA_RelVerify, TRUE,
-		GA_TabCycle, TRUE,
-		CHOOSER_PopUp, TRUE,
-		CHOOSER_LabelArray, ui->list.libraryLabels,
-		CHOOSER_Selected, ui->list.groupIndex,
-	End;
-	Object *genre = ChooserObject,
-		GA_ID, GID_GENRE,
-		GA_RelVerify, TRUE,
-		GA_TabCycle, TRUE,
-		GA_Disabled, ui->list.state.hiddenOnly,
-		CHOOSER_PopUp, TRUE,
-		CHOOSER_MaxLabels, SHRT_MAX,
-		CHOOSER_Labels, &ui->list.genreLabels,
-	End;
-	if (!group || !genre)
-	{
-		Object *parts[] = { group, genre };
-		disposeObjects(parts, sizeof(parts) / sizeof(parts[0]));
-		return NULL;
-	}
-	/*
-	 * The choices show "All games", "All genres" and "All chipsets" by default, so they need no
-	 * side labels. Reserve room for the localized defaults. Longer choices are clipped in the
-	 * box and shown in full in the pop-up.
-	 */
-	Object *row = HLayoutObject,
-		LAYOUT_AddChild, group,
-		CHILD_MinWidth, ui->groupChoiceWidth,
-		LAYOUT_AddChild, genre,
-		CHILD_MinWidth, ui->genreChoiceWidth,
-		LAYOUT_AddChild, ui->list.chipsets,
-		CHILD_NoDispose, TRUE,
-		CHILD_MinWidth, ui->chipsetWidth,
-	End;
-	if (row)
-	{
-		ui->list.group = group;
-		ui->list.genreChooser = genre;
-	}
-	return row;
-}
-
-static void removeLayoutControls(struct NativeWindow *ui)
-{
-	removeChild(ui, ui->header, &ui->headerRows[1]);
-	removeChild(ui, ui->header, &ui->headerRows[0]);
-	removeChild(ui, ui->body, &ui->sidebar);
-	ui->list.library = ui->list.genres = ui->list.group = ui->list.genreChooser = NULL;
-}
-
-/* Build the controls of one layout around the persistent gadgets. No game rows are touched. */
-static BOOL addLayoutControls(struct NativeWindow *ui, BOOL compact)
-{
-	if (!prepareNativeListChoices(&ui->list, compact, ui->window != NULL))
-		return FALSE;
-	/* Separate text gadgets let each caption use its own width in the horizontal row. */
-	Object *searchCaption = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_SEARCH_LABEL), FALSE);
-	Object *chipsetCaption = compact ? NULL : newTextLine(gameLaunchMessage(GLMSG_LIBRARY_CHIPSET_LABEL), FALSE);
-	if (!searchCaption || (!compact && !chipsetCaption))
-	{
-		Object *captions[] = { searchCaption, chipsetCaption };
-		disposeObjects(captions, sizeof(captions) / sizeof(captions[0]));
-		return FALSE;
-	}
-	ui->compact = compact;
-	ui->headerRows[0] = HLayoutObject,
-		LAYOUT_AddChild, searchCaption,
-		CHILD_WeightedWidth, 0,
-		LAYOUT_AddChild, ui->list.search,
-		CHILD_NoDispose, TRUE,
-		CHILD_MinWidth, ui->searchWidth,
-		/* The compact layout ends the tag list before the wide chipset controls. */
-		compact ? TAG_DONE : LAYOUT_AddChild, chipsetCaption,
-		CHILD_WeightedWidth, 0,
-		LAYOUT_AddChild, ui->list.chipsets,
-		CHILD_NoDispose, TRUE,
-		CHILD_WeightedWidth, 0,
-		CHILD_MinWidth, ui->chipsetWidth,
-	End;
-	if (compact)
-		ui->headerRows[1] = ui->headerRows[0] ? newCompactChoices(ui) : NULL;
-	else
-		ui->sidebar = ui->headerRows[0] ? newSidebar(ui) : NULL;
-	for (int row = 0; row < 2; row++)
-		if (ui->headerRows[row])
-			SetGadgetAttrs((struct Gadget *)ui->header, NULL, NULL,
-				LAYOUT_AddChild, ui->headerRows[row], CHILD_WeightedHeight, 0,
-				CHILD_CacheDomain, FALSE, TAG_DONE);
-	if (ui->sidebar)
-		SetGadgetAttrs((struct Gadget *)ui->body, NULL, NULL,
-			LAYOUT_Inverted, TRUE,
-			LAYOUT_AddChild, ui->sidebar,
-			CHILD_WeightedWidth, 0,
-			CHILD_MinWidth, ui->sidebarWidth,
-			CHILD_CacheDomain, FALSE,
-			LAYOUT_Inverted, FALSE,
-			TAG_DONE);
-	if (!ui->headerRows[0] || (compact ? !ui->headerRows[1] : !ui->sidebar))
-		return FALSE;
-	/* The new controls get their screen coordinates during the window layout. */
-	showNativeListChoices(&ui->list, NULL);
-	return TRUE;
-}
-
-static BOOL switchLayout(struct NativeWindow *ui, BOOL compact)
-{
-	removeLayoutControls(ui);
-	return addLayoutControls(ui, compact);
-}
-
-static void restoreSearchFocus(struct NativeWindow *ui)
-{
-	if (ui->searchFocused)
-		ActivateLayoutGadget((struct Gadget *)ui->layout, ui->window, NULL, (ULONG)ui->list.search);
-}
-
-static void rethinkLayout(struct NativeWindow *ui)
-{
-	DoMethod(ui->object, WM_RETHINK);
-	measureOpenLayout(ui);
-	applyWindowLimits(ui);
-}
-
-/* Switch once per threshold crossing. The pending search, filters and selection stay in place. */
-static BOOL applyLayoutMode(struct NativeWindow *ui)
-{
-	struct Window *window = ui->window;
-	LONG width = window->Width - window->BorderLeft - window->BorderRight;
-	LONG height = window->Height - window->BorderTop - window->BorderBottom;
-	BOOL compact = wantCompactLayout(ui, width, height);
-	if (compact != ui->compact)
-	{
-		BOOL genreFilterWasActive = ui->list.choices.genreFilterActive;
-		if (!switchLayout(ui, compact))
-			return FALSE;
-		rethinkLayout(ui);
-		showNativeListChoices(&ui->list, window);
-		if (!genreFilterWasActive && selectedSessionGenre(&ui->list.choices) &&
-		    !refreshList(ui, GAME_LIST_ATTACH_GENRE, NULL))
-			return FALSE;
-		/* The wide controls may have drawn over the border before the switch. */
-		RefreshWindowFrame(window);
-	}
-	else
-		applyWindowLimits(ui);
-	restoreSearchFocus(ui);
-	return TRUE;
 }
 
 /*
@@ -931,7 +646,7 @@ static BOOL setDetailsVisible(struct NativeWindow *ui, BOOL shown)
 {
 	if (!showDetails(ui, ui->window->WScreen, shown))
 		return FALSE;
-	rethinkLayout(ui);
+	DoMethod(ui->object, WM_RETHINK);
 	const struct GameRecord *game = nativeListSelection(&ui->list);
 	if (shown && game)
 		updateNativePreview(&ui->preview, ui->window, game);
@@ -955,24 +670,8 @@ static WORD numericColumnWidth(struct Screen *screen, enum GameLaunchMessageId t
 	return width + screen->Font->ta_YSize + 12;
 }
 
-static void measureSidebar(struct NativeWindow *ui, struct Screen *screen)
+static void measureControls(struct NativeWindow *ui, struct Screen *screen)
 {
-	ULONG width = textWidth(screen, gameLaunchMessage(GLMSG_LIBRARY_HEADING));
-	const char *allGenres = gameLaunchMessage(GLMSG_LIBRARY_GENRE_ANY);
-	const char *labels[] = { allGenres, gameLaunchMessage(GLMSG_LIBRARY_GENRE_HEADING) };
-	for (size_t i = 0; i < LIBRARY_VIEW_COUNT; i++)
-		if (textWidth(screen, ui->list.libraryLabels[i]) > width)
-			width = textWidth(screen, ui->list.libraryLabels[i]);
-	for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); i++)
-		if (textWidth(screen, labels[i]) > width)
-			width = textWidth(screen, labels[i]);
-	/* Text margins and room for the scroller. */
-	ui->sidebarWidth = width + 40;
-	/*
-	 * Five view rows of one font height each, a title row five pixels taller, the frame and a
-	 * pixel of room. A 13-pixel font measured 88 pixels for all five rows.
-	 */
-	ui->libraryHeight = 6 * screen->Font->ta_YSize + 12;
 	/* Labels arrive after the list loads, so reserve room for the default and the pop-up glyph. */
 	ui->chipsetWidth = textWidth(screen, gameLaunchMessage(GLMSG_LIBRARY_CHIPSET_ANY)) + 40;
 	/* The details toggle alternates between two labels. */
@@ -980,87 +679,166 @@ static void measureSidebar(struct NativeWindow *ui, struct Screen *screen)
 	if (textWidth(screen, gameLaunchMessage(GLMSG_DETAILS_HIDE)) > ui->toggleWidth)
 		ui->toggleWidth = textWidth(screen, gameLaunchMessage(GLMSG_DETAILS_HIDE));
 	ui->toggleWidth += 16;
-	/* Beyond the wide minimum, keep about 16 more characters for search and the Title column. */
-	ui->usefulWidth = textWidth(screen, "nnnnnnnnnnnnnnnn");
-	/* The wide layout always starts a little above the compact minimum. */
-	ui->switchGap = textWidth(screen, "nnnn");
 	/* Both startup views, plus the pop-up glyph and frame. */
-	ui->groupChoiceWidth = largest(textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_ALL]),
-		textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_FAVOURITES])) + 28;
-	ui->genreChoiceWidth = textWidth(screen, allGenres) + 28;
+	ULONG allGames = textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_ALL]);
+	ULONG favourites = textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_FAVOURITES]);
+	ui->groupChoiceWidth = (allGames > favourites ? allGames : favourites) + 28;
+	ui->genreChoiceWidth = textWidth(screen, gameLaunchMessage(GLMSG_LIBRARY_GENRE_ANY)) + 28;
 	ui->searchWidth = textWidth(screen, "nnnnnnnnnn");
 	/* Status and details text is clipped rather than widening the window. */
 	ui->textWidthMin = textWidth(screen, "nnnnnnnnnnnn");
 }
 
-static Object *newRootLayout(struct NativeWindow *ui)
+/*
+ * Keep the children caller-owned until the layout is built. Both unattached
+ * children and children reached before a failed construction can then be freed
+ * here. A successful layout takes ownership of all of them.
+ */
+#define LayoutChild(child) { LAYOUT_AddChild, (ULONG)(child) }, { CHILD_NoDispose, TRUE }
+
+static Object *newOwnedLayout(struct TagItem *tags)
 {
+	BOOL complete = TRUE;
+	for (const struct TagItem *tag = tags; tag->ti_Tag != TAG_DONE; tag++)
+		if (tag->ti_Tag == LAYOUT_AddChild && !tag->ti_Data)
+			complete = FALSE;
+	Object *layout = complete ? NewObjectA(LAYOUT_GetClass(), NULL, tags) : NULL;
+	for (const struct TagItem *tag = tags; tag->ti_Tag != TAG_DONE; tag++)
+	{
+		if (tag->ti_Tag != LAYOUT_AddChild || !tag->ti_Data)
+			continue;
+		Object *child = (Object *)tag->ti_Data;
+		if (layout)
+			SetGadgetAttrs((struct Gadget *)layout, NULL, NULL,
+				LAYOUT_ModifyChild, child, CHILD_NoDispose, FALSE, TAG_DONE);
+		else
+			DisposeObject(child);
+	}
+	return layout;
+}
+
+static Object *newSearchRow(struct NativeWindow *ui)
+{
+	Object *caption = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_SEARCH_LABEL), FALSE);
 	ui->list.search = StringObject,
 		GA_ID, GID_SEARCH,
 		GA_RelVerify, TRUE,
 		GA_TabCycle, TRUE,
 		STRINGA_MaxChars, GAME_TITLE_CAPACITY - 1,
 	End;
-	ui->list.chipsets = ChooserObject,
+	return newOwnedLayout((struct TagItem[]){
+		LayoutChild(caption), { CHILD_WeightedWidth, 0 },
+		LayoutChild(ui->list.search), { CHILD_MinWidth, ui->searchWidth },
+		{ TAG_DONE, 0 },
+	});
+}
+
+static Object *newChoiceRow(struct NativeWindow *ui)
+{
+	struct NativeListView *list = &ui->list;
+	list->group = ChooserObject,
+		GA_ID, GID_LIBRARY,
+		GA_RelVerify, TRUE,
+		GA_TabCycle, TRUE,
+		CHOOSER_PopUp, TRUE,
+		CHOOSER_LabelArray, list->libraryLabels,
+		CHOOSER_Selected, list->groupIndex,
+	End;
+	list->genreChooser = ChooserObject,
+		GA_ID, GID_GENRE,
+		GA_RelVerify, TRUE,
+		GA_TabCycle, TRUE,
+		GA_Disabled, list->state.hiddenOnly,
+		CHOOSER_PopUp, TRUE,
+		CHOOSER_MaxLabels, SHRT_MAX,
+		CHOOSER_Labels, &list->genreLabels,
+		CHOOSER_Selected, list->choices.genres.selected,
+	End;
+	list->chipsets = ChooserObject,
 		GA_ID, GID_CHIPSET,
 		GA_RelVerify, TRUE,
 		GA_TabCycle, TRUE,
 		CHOOSER_PopUp, TRUE,
 		CHOOSER_MaxLabels, SHRT_MAX,
-		CHOOSER_Labels, &ui->list.chipsetLabels,
-	End;
-	if (!ui->list.search || !ui->list.chipsets)
-		return NULL;
-	Object *root = VLayoutObject,
-		LAYOUT_SpaceOuter, TRUE,
-		LAYOUT_SpaceInner, TRUE,
-		LAYOUT_AddChild, ui->header = VLayoutObject, End,
-		CHILD_WeightedHeight, 0,
-		LAYOUT_AddChild, ui->body = HLayoutObject,
-			LAYOUT_AddChild, ui->list.games = ListBrowserObject,
-				GA_ID, GID_GAMES,
-				GA_RelVerify, TRUE,
-				LISTBROWSER_ColumnInfo, ui->list.columns,
-				LISTBROWSER_ColumnTitles, TRUE,
-				LISTBROWSER_TitleClickable, TRUE,
-				LISTBROWSER_ShowSelected, TRUE,
-				LISTBROWSER_Labels, &ui->list.rows,
-			End,
-		End,
-		LAYOUT_AddChild, ui->details = VLayoutObject, End,
-		CHILD_WeightedHeight, 0,
-		LAYOUT_AddChild, ui->footer = HLayoutObject,
-			LAYOUT_AddChild, ui->status = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_STATUS_LOADING), FALSE),
-			CHILD_MinWidth, ui->textWidthMin,
-			LAYOUT_AddChild, ui->detailsToggle = ButtonObject,
-				GA_ID, GID_DETAILS,
-				GA_RelVerify, TRUE,
-				GA_Text, gameLaunchMessage(GLMSG_DETAILS_SHOW),
-			End,
-			CHILD_WeightedWidth, 0,
-			CHILD_MinWidth, ui->toggleWidth,
-			LAYOUT_AddChild, ui->launch = ButtonObject,
-				GA_ID, GID_LAUNCH,
-				GA_RelVerify, TRUE,
-				GA_Disabled, TRUE,
-				GA_Text, gameLaunchMessage(GLMSG_LAUNCH_BUTTON),
-			End,
-			CHILD_WeightedWidth, 0,
-		End,
-		CHILD_WeightedHeight, 0,
+		CHOOSER_Labels, &list->chipsetLabels,
+		CHOOSER_Selected, list->choices.chipsets.selected,
 	End;
 	/*
-	 * Layout switches and the details toggle change what these groups hold. layout.gadget would
-	 * otherwise keep their first sizes, so the compact rows would overlap the list.
+	 * Reserve room for the localized defaults. Longer choices are clipped
+	 * in the box and shown in full in the pop-up.
 	 */
+	return newOwnedLayout((struct TagItem[]){
+		LayoutChild(list->group), { CHILD_MinWidth, ui->groupChoiceWidth },
+		LayoutChild(list->genreChooser), { CHILD_MinWidth, ui->genreChoiceWidth },
+		LayoutChild(list->chipsets), { CHILD_MinWidth, ui->chipsetWidth },
+		{ TAG_DONE, 0 },
+	});
+}
+
+static Object *newFooter(struct NativeWindow *ui)
+{
+	ui->status = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_STATUS_LOADING), FALSE);
+	ui->detailsToggle = ButtonObject,
+		GA_ID, GID_DETAILS,
+		GA_RelVerify, TRUE,
+		GA_Text, gameLaunchMessage(GLMSG_DETAILS_SHOW),
+	End;
+	ui->launch = ButtonObject,
+		GA_ID, GID_LAUNCH,
+		GA_RelVerify, TRUE,
+		GA_Disabled, TRUE,
+		GA_Text, gameLaunchMessage(GLMSG_LAUNCH_BUTTON),
+	End;
+	return newOwnedLayout((struct TagItem[]){
+		LayoutChild(ui->status), { CHILD_MinWidth, ui->textWidthMin },
+		LayoutChild(ui->detailsToggle), { CHILD_WeightedWidth, 0 }, { CHILD_MinWidth, ui->toggleWidth },
+		LayoutChild(ui->launch), { CHILD_WeightedWidth, 0 },
+		{ TAG_DONE, 0 },
+	});
+}
+
+static Object *newRootLayout(struct NativeWindow *ui)
+{
+	if (!prepareNativeListChoices(&ui->list))
+		return NULL;
+	Object *header = newOwnedLayout((struct TagItem[]){
+		{ LAYOUT_Orientation, LAYOUT_ORIENT_VERT },
+		LayoutChild(newSearchRow(ui)), { CHILD_WeightedHeight, 0 },
+		LayoutChild(newChoiceRow(ui)), { CHILD_WeightedHeight, 0 },
+		{ TAG_DONE, 0 },
+	});
+	ui->list.games = ListBrowserObject,
+		GA_ID, GID_GAMES,
+		GA_RelVerify, TRUE,
+		LISTBROWSER_ColumnInfo, ui->list.columns,
+		LISTBROWSER_ColumnTitles, TRUE,
+		LISTBROWSER_TitleClickable, TRUE,
+		LISTBROWSER_ShowSelected, TRUE,
+		LISTBROWSER_Labels, &ui->list.rows,
+	End;
+	Object *body = newOwnedLayout((struct TagItem[]){
+		LayoutChild(ui->list.games),
+		{ TAG_DONE, 0 },
+	});
+	ui->details = VLayoutObject, End;
+	Object *root = newOwnedLayout((struct TagItem[]){
+		{ LAYOUT_Orientation, LAYOUT_ORIENT_VERT },
+		{ LAYOUT_SpaceOuter, TRUE },
+		{ LAYOUT_SpaceInner, TRUE },
+		LayoutChild(header), { CHILD_WeightedHeight, 0 },
+		LayoutChild(body),
+		LayoutChild(ui->details), { CHILD_WeightedHeight, 0 },
+		LayoutChild(newFooter(ui)), { CHILD_WeightedHeight, 0 },
+		{ TAG_DONE, 0 },
+	});
+	/* The details strip changes the root's minimum when it is toggled. */
 	if (root)
 		SetGadgetAttrs((struct Gadget *)root, NULL, NULL,
-			LAYOUT_ModifyChild, ui->header, CHILD_CacheDomain, FALSE,
-			LAYOUT_ModifyChild, ui->body, CHILD_CacheDomain, FALSE,
-			LAYOUT_ModifyChild, ui->details, CHILD_CacheDomain, FALSE,
-			TAG_DONE);
+			LAYOUT_ModifyChild, ui->details, CHILD_CacheDomain, FALSE, TAG_DONE);
 	return root;
 }
+
+#undef LayoutChild
 
 /* With WA_SizeBBottom, the bottom border is as tall as the screen's size gadget image. */
 static LONG sizeGadgetHeight(struct Screen *screen)
@@ -1083,47 +861,35 @@ static LONG sizeGadgetHeight(struct Screen *screen)
 	return height;
 }
 
-/*
- * Measure both layouts with the screen font before opening, then open the one that fits.
- * Neither layout loads game rows or pictures here.
- */
+/* Measure the chooser layout with the screen font before opening the window. */
 static BOOL chooseOpeningLayout(struct NativeWindow *ui, struct Screen *screen, BOOL detailsShown,
 	ULONG *innerWidth, ULONG *innerHeight)
 {
 	struct TextFont *font = screen->RastPort.Font;
-	if (!showDetails(ui, screen, detailsShown) || !addLayoutControls(ui, FALSE))
+	if (!showDetails(ui, screen, detailsShown))
 		return FALSE;
-	measureLayout(ui, font, screen);
-	if (!switchLayout(ui, TRUE))
-		return FALSE;
-	measureLayout(ui, font, screen);
+	struct LayoutLimits limits;
+	LayoutLimits((struct Gadget *)ui->layout, &limits, font, screen);
 
 	LONG fontHeight = screen->Font->ta_YSize;
 	LONG availableWidth = screen->Width - screen->WBorLeft - screen->WBorRight;
 	/* The title bar and a bottom border that holds the size gadget. */
 	LONG availableHeight = screen->Height - screen->WBorTop - fontHeight - 1 - sizeGadgetHeight(screen);
-	BOOL wide = !wantCompactLayout(ui, availableWidth, availableHeight);
-	if (wide && !switchLayout(ui, FALSE))
-		return FALSE;
 	/* On a short screen, start with the details strip collapsed for this session. */
-	if (!wide && ui->detailsShown && ui->limits[LAYOUT_COMPACT].MinHeight > availableHeight)
+	if (ui->detailsShown && limits.MinHeight > availableHeight)
 	{
 		if (!showDetails(ui, screen, FALSE))
 			return FALSE;
-		measureLayout(ui, font, screen);
+		LayoutLimits((struct Gadget *)ui->layout, &limits, font, screen);
 	}
-	const struct LayoutLimits *limits = &ui->limits[ui->compact];
 	LONG width = 559, height = 337;
-	if (width < limits->MinWidth)
-		width = limits->MinWidth;
-	if (height < limits->MinHeight)
-		height = limits->MinHeight;
-	/* Open wide only at a size the resize rule also treats as wide. */
-	if (wide && width < wideThreshold(ui))
-		width = wideThreshold(ui);
-	if (width > availableWidth && availableWidth >= limits->MinWidth)
+	if (width < limits.MinWidth)
+		width = limits.MinWidth;
+	if (height < limits.MinHeight)
+		height = limits.MinHeight;
+	if (width > availableWidth && availableWidth >= limits.MinWidth)
 		width = availableWidth;
-	if (height > availableHeight && availableHeight >= limits->MinHeight)
+	if (height > availableHeight && availableHeight >= limits.MinHeight)
 		height = availableHeight;
 	*innerWidth = width;
 	*innerHeight = height;
@@ -1231,13 +997,13 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 			}
 			if (eventClass == WMHI_NEWSIZE)
 			{
-				if (!applyLayoutMode(ui))
-					return FALSE;
+				/* The size gadget deactivates the string gadget during the drag. */
+				if (ui->searchFocused)
+					ActivateLayoutGadget((struct Gadget *)ui->layout, window, NULL, (ULONG)list->search);
 				continue;
 			}
 			if (eventClass == WMHI_RAWKEY)
 			{
-				/* Keys reach the window only while the search field is inactive. */
 				ui->searchFocused = FALSE;
 				if (action == GL_KEY_HELP)
 					showGuide(window);
@@ -1333,16 +1099,12 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				case GID_LIBRARY:
 				case GID_GENRE:
 				case GID_CHIPSET:
-					/* Sidebar lists and choosers share one filter state, so a repeat changes nothing. */
 					if (chooseNativeListFilter(list, action == GID_LIBRARY ? NATIVE_CHOICE_GROUP :
 					    action == GID_GENRE ? NATIVE_CHOICE_GENRE : NATIVE_CHOICE_CHIPSET))
 					{
 						if (!refreshList(ui, GAME_LIST_FILTER, NULL))
 							return FALSE;
 					}
-					else
-						/* A click on an empty sidebar row clears its highlight. */
-						showNativeListChoices(list, window);
 					break;
 
 				case GID_DETAILS:
@@ -1423,7 +1185,7 @@ int main(void)
 		struct Library *base = OpenLibrary(libraries[opened].name, 47);
 		if (!base)
 		{
-			fprintf(stderr, gameLaunchMessage(GLMSG_STARTUP_ERROR_LIBRARY_REQUIRED), libraries[opened].name);
+			formatFile(stderr, gameLaunchMessage(GLMSG_STARTUP_ERROR_LIBRARY_REQUIRED), libraries[opened].name);
 			fputc('\n', stderr);
 			goto cleanup;
 		}
@@ -1438,12 +1200,6 @@ int main(void)
 	ui.list.state.searchOnEnter = session.settings.searchOnEnter != 0;
 	ui.list.groupIndex = session.settings.startWithFavourites ? LIBRARY_VIEW_FAVOURITES : LIBRARY_VIEW_ALL;
 
-	ui.libraryColumns[0].ci_Width = 100;
-	ui.libraryColumns[0].ci_Title = (STRPTR)gameLaunchMessage(GLMSG_LIBRARY_HEADING);
-	ui.libraryColumns[1].ci_Width = -1;
-	ui.genreColumns[0].ci_Width = 100;
-	ui.genreColumns[0].ci_Title = (STRPTR)gameLaunchMessage(GLMSG_LIBRARY_GENRE_HEADING);
-	ui.genreColumns[1].ci_Width = -1;
 	struct NewMenu menus[] = {
 		{ NM_TITLE, (STRPTR)appTitle },
 		WINDOW_MENU_ITEM(GLMSG_MENU_WORKBENCH_ABOUT, GL_SHORTCUT_ABOUT, CMD_SHOW_ABOUT, 0),
@@ -1473,10 +1229,10 @@ int main(void)
 		if (!allocateNativeListColumns(&ui.list, numericColumnWidth(screen, GLMSG_LIBRARY_COLUMN_YEAR),
 		    numericColumnWidth(screen, GLMSG_LIBRARY_COLUMN_PLAYERS)))
 		{
-			fprintf(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+			formatFile(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 			goto cleanup;
 		}
-		measureSidebar(&ui, screen);
+		measureControls(&ui, screen);
 		ui.layout = newRootLayout(&ui);
 	}
 	/* Reserve the details strip before WM_OPEN sizes the window and lays out the panes. */
@@ -1497,18 +1253,19 @@ int main(void)
 			WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_NEWSIZE | IDCMP_MENUPICK |
 				IDCMP_RAWKEY | IDCMP_INTUITICKS | IDCMP_MOUSEBUTTONS,
 			WINDOW_NewMenu, menus,
-			WINDOW_Layout, ui.layout,
 		End;
 	if (ui.object)
+	{
+		SetAttrs(ui.object, WINDOW_Layout, ui.layout, TAG_DONE);
 		ui.window = RA_OpenWindow(ui.object);
+	}
 	if (!ui.window)
 	{
-		fprintf(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_STARTUP_ERROR_WINDOW));
+		formatFile(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_STARTUP_ERROR_WINDOW));
 		goto cleanup;
 	}
 	UnlockPubScreen(NULL, screen);
 	screen = NULL;
-	applyWindowLimits(&ui);
 
 	struct WindowBusy busy;
 	if (!beginWindowBusy(ui.window, &busy))
@@ -1539,18 +1296,13 @@ int main(void)
 	if (runWindow(&ui, &session))
 		result = 0;
 	else
-		fprintf(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		formatFile(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 
 cleanup:
 	if (ui.object)
 		DisposeObject(ui.object);
 	else if (ui.layout)
 		DisposeObject(ui.layout);
-	/* Search and chipset move between layouts, so the window leaves them to us. */
-	if (ui.list.search)
-		DisposeObject(ui.list.search);
-	if (ui.list.chipsets)
-		DisposeObject(ui.list.chipsets);
 	if (screen)
 		UnlockPubScreen(NULL, screen);
 	closeNativePreview(&ui.preview);

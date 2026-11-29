@@ -21,6 +21,7 @@
 #include "nativeLocale.h"
 #include "nativeRepositories.h"
 #include "strfuncs.h"
+#undef SetGadgetAttrs
 
 enum { REPO_LIST = 1, REPO_DRAWER, REPO_BY_PATH, REPO_REMOVE, REPO_SAVE, REPO_CANCEL,
 	REPO_PATH, REPO_PATH_ADD, REPO_PATH_CANCEL };
@@ -129,7 +130,7 @@ static const struct RepositoryDirectory *chooseRepository(struct Window *window,
 
 /* Carry raw action keys through the string gadget's GADGETUP code. Tab
  * retains Intuition's normal focus handling, even if it verifies the field. */
-static ULONG pathEditKey(struct Hook *hook, struct SGWork *work, const ULONG *action)
+static ULONG __saveds pathEditKey(struct Hook *hook, struct SGWork *work, const ULONG *action)
 {
 	if (*action != SGH_KEY)
 		return 0;

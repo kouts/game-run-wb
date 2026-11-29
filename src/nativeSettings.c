@@ -1,3 +1,5 @@
+#include "formatText.h"
+
 /* ReAction preferences are stored as key=value lines in gamelaunch.prefs. */
 
 #include <ctype.h>
@@ -151,7 +153,7 @@ static BOOL writePreferences(FILE *file, const void *data)
 	for (size_t i = 0; i < sizeof(preferences) / sizeof(*preferences); i++)
 	{
 		const int *field = (const int *)((const char *)settings + preferences[i].offset);
-		if (fprintf(file, "%s=%d\n", preferences[i].key, *field) < 0)
+		if (formatFile(file, "%s=%d\n", preferences[i].key, *field) < 0)
 			return FALSE;
 	}
 	return TRUE;

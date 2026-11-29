@@ -1,3 +1,5 @@
+#include "formatText.h"
+
 /* Genre and chipset choices derived from the current GameLaunch library. */
 
 #include <stdio.h>
@@ -74,9 +76,9 @@ static const char *distinctChoiceLabel(const struct SessionChoiceList *list, con
 	char marker[3 * sizeof(unsigned long) + 3];
 	unsigned long number = 1;
 	do
-		snprintf(marker, sizeof(marker), "[%lu]", number++);
+		formatText(marker, sizeof(marker), "[%lu]", number++);
 	while (choiceMarkerTaken(list, marker, other));
-	snprintf(caption, CHOICE_CAPTION_SIZE, "%s %s", marker, label);
+	formatText(caption, CHOICE_CAPTION_SIZE, "%s %s", marker, label);
 	return caption;
 }
 
@@ -155,7 +157,7 @@ static BOOL readGenreFile(struct SessionChoiceList *genres)
 	return success;
 }
 
-static int compareGenres(const void *left, const void *right)
+static int __saveds compareGenres(const void *left, const void *right)
 {
 	const struct SessionChoiceValue *a = left, *b = right;
 	return strcmp(a->text, b->text);

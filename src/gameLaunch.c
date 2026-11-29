@@ -1,3 +1,5 @@
+#include "formatText.h"
+
 /* Prepare the AmigaOS launcher command independently of the frontend. */
 
 #include <ctype.h>
@@ -91,7 +93,7 @@ static BOOL appendToolType(struct GameLaunch *launch, const char *toolType)
 		unsigned long hex = strtoul(value + 1, &remainder, 16);
 		if (!*remainder && errno != ERANGE)
 		{
-			snprintf(number, sizeof(number), "%lu", hex);
+			formatText(number, sizeof(number), "%lu", hex);
 			value = number;
 		}
 	}
@@ -182,7 +184,7 @@ static enum LaunchPreparation prepareGameLaunch(const char *path, struct GameLau
 		const char *command = workbenchCommand();
 		if (command)
 		{
-			snprintf(launch->command, sizeof(launch->command), "%s ", command);
+			formatText(launch->command, sizeof(launch->command), "%s ", command);
 			ready = appendQuoted(launch, path);
 		}
 		else

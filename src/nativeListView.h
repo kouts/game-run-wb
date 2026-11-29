@@ -14,25 +14,18 @@ struct Window;
 
 /*
  * The game list, its filters, sort order and selection. The window layout creates the
- * gadgets from columns, rows, genreRows, genreLabels, libraryRows and chipsetLabels and
- * stores them here.
- *
- * groupIndex and the selected choice values are the canonical filters. The wide layout shows them
- * in the library and genres ListBrowsers, and the compact layout in the group and
- * genreChooser choosers. The choice gadgets of the inactive layout are NULL. Showing a
- * layout pushes the canonical filters into its gadgets without rebuilding the rows.
+ * gadgets from columns, game rows and chooser labels and stores them here.
+ * groupIndex and the selected choice values are the canonical filters.
  *
  * Functions that change the selection return TRUE when the window should show the newly
  * selected game. The caller owns presentation, such as the window title and preview.
  */
 struct NativeListView
 {
-	Object *search, *games, *chipsets;
-	Object *library, *genres;     /* Wide sidebar ListBrowsers. */
-	Object *group, *genreChooser; /* Compact choosers. */
+	Object *search, *games, *group, *genreChooser, *chipsets;
 	struct ColumnInfo *columns;
 	const char *libraryLabels[LIBRARY_VIEW_COUNT + 1];
-	struct List rows, genreRows, genreLabels, libraryRows, chipsetLabels;
+	struct List rows, genreLabels, chipsetLabels;
 	char unsetGenreCaption[CHOICE_CAPTION_SIZE], allGenreCaption[CHOICE_CAPTION_SIZE];
 	char allChipsetCaption[CHOICE_CAPTION_SIZE];
 	ULONG sortColumn, sortDirection;
@@ -61,15 +54,13 @@ enum NativeListChoice { NATIVE_CHOICE_GROUP, NATIVE_CHOICE_GENRE, NATIVE_CHOICE_
 /* Initialize before any cleanup path can call freeNativeList. Set searchOnEnter from settings. */
 void initNativeList(struct NativeListView *view, ULONG groupIndex);
 /*
- * Allocate the column information and the static library rows before constructing the window.
+ * Allocate the column information and the library chooser labels before constructing the window.
  * Year and Players get fixed pixel widths, and Title takes the remaining width.
  */
 BOOL allocateNativeListColumns(struct NativeListView *view, WORD yearWidth, WORD playersWidth);
-/* Prepare and, once loaded, activate the incoming genre control before attaching it. */
-BOOL prepareNativeListChoices(struct NativeListView *view, BOOL compact, BOOL libraryLoaded);
+/* Prepare the initial genre labels before constructing the chooser. */
+BOOL prepareNativeListChoices(struct NativeListView *view);
 const char *nativeGenreLabel(const struct NativeListView *view, const char *value);
-/* Push the canonical filters into the visible choice gadgets. No rows are rebuilt. */
-void showNativeListChoices(struct NativeListView *view, struct Window *window);
 /* After the window and its gadgets are disposed. */
 void freeNativeList(struct NativeListView *view);
 

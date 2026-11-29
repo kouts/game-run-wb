@@ -1,3 +1,5 @@
+#include "formatText.h"
+
 /* ReAction editors for game information, file properties and manual entries. */
 
 #include <limits.h>
@@ -33,6 +35,7 @@
 #include "sessionChoices.h"
 #include "libraryGames.h"
 #include "strfuncs.h"
+#undef SetGadgetAttrs
 
 enum {
 	EDIT_SAVE = 1, EDIT_CANCEL, EDIT_BROWSE, EDIT_PATH, EDIT_GENRE,
@@ -209,7 +212,7 @@ static void followGameLink(struct Window *window, struct Library *browser, const
 	size_t index = action - EDIT_LEMON;
 	char url[128];
 	struct TagItem defaults[] = { { TAG_DONE, 0 } };
-	snprintf(url, sizeof(url), linkFormats[index], details->linkIds[index]);
+	formatText(url, sizeof(url), linkFormats[index], details->linkIds[index]);
 	if (!openGameURL(browser, url, defaults))
 		editMessage(window, url);
 }
@@ -241,9 +244,9 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, struct S
 	BOOL links = lemon || hol || pouet;
 
 	char year[16], players[16], plays[16];
-	snprintf(year, sizeof(year), "%d", game->year);
-	snprintf(players, sizeof(players), "%d", game->players);
-	snprintf(plays, sizeof(plays), "%d", game->playCount);
+	formatText(year, sizeof(year), "%d", game->year);
+	formatText(players, sizeof(players), "%d", game->players);
+	formatText(plays, sizeof(plays), "%d", game->playCount);
 	char display[GAME_TITLE_CAPACITY];
 	const char *original = gameListTitle(game, display, sizeof(display));
 	Object *title, *genre, *genreChoice, *favourite, *hidden;

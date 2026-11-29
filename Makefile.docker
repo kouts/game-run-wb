@@ -8,7 +8,7 @@ VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE) -DSOURCE_REVISION=$(SOURCE_REVISION)
 .PHONY: all GameLaunch.native release-native FORCE
 all: GameLaunch.native build/GameLaunch.000
 
-native_modules = GameLaunchNative nativeLocale libraryGames libraryCsv sessionChoices strfuncs repository savedListFile gameLaunch \
+native_modules = formatText GameLaunchNative nativeLocale libraryGames libraryCsv sessionChoices strfuncs repository savedListFile gameLaunch \
 	nativeSettings nativeSettingsDialog nativeRepositories repositoryDraft nativeGameEdit nativePreview \
 	nativeListView gameList textSearch fileReplacement fileReplacementDos gameMetadata
 native_cpus = 68020 68000

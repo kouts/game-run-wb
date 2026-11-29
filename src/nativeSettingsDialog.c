@@ -17,6 +17,7 @@
 #include <reaction/reaction_macros.h>
 
 #include "nativeLocale.h"
+#undef SetGadgetAttrs
 
 static struct Library *CheckBoxBase;
 

@@ -17,10 +17,11 @@
 #include "sessionChoices.h"
 #include "libraryGames.h"
 #include "strfuncs.h"
+#undef SetGadgetAttrs
 
 enum { COL_TITLE, COL_YEAR, COL_PLAYERS, COLUMN_COUNT, COL_NONE = COLUMN_COUNT };
 
-static LONG compareTitles(struct Hook *hook, Object *browser, const struct LBSortMsg *message)
+static LONG __saveds compareTitles(struct Hook *hook, Object *browser, const struct LBSortMsg *message)
 {
 	return strcmp(message->lbsm_DataA.Text, message->lbsm_DataB.Text);
 }
@@ -81,15 +82,6 @@ static LONG rowIndexForData(const struct List *rows, const void *data)
 	return -1;
 }
 
-static BOOL addChoiceRow(struct List *rows, const char *label)
-{
-	struct Node *row = AllocListBrowserNode(1, LBNCA_CopyText, TRUE, LBNCA_Text, label, TAG_DONE);
-	if (!row)
-		return FALSE;
-	AddTail(rows, row);
-	return TRUE;
-}
-
 const char *nativeGenreLabel(const struct NativeListView *view, const char *value)
 {
 	const char *unset = view->unsetGenreCaption[0] ? view->unsetGenreCaption : gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED);
@@ -102,17 +94,6 @@ static const char *prepareGenreCaptions(struct NativeListView *view)
 	view->unsetGenreCaption[0] = '\0';
 	const char *unset = sessionUnsetGenreLabel(genres, gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED), view->unsetGenreCaption);
 	return sessionAllChoiceLabel(genres, gameLaunchMessage(GLMSG_LIBRARY_GENRE_ANY), unset, view->allGenreCaption);
-}
-
-static BOOL buildGenreRows(struct NativeListView *view, const char *all)
-{
-	const struct SessionChoiceList *genres = &view->choices.genres;
-	if (!addChoiceRow(&view->genreRows, all))
-		return FALSE;
-	for (size_t index = 1; index <= genres->count; index++)
-		if (!addChoiceRow(&view->genreRows, nativeGenreLabel(view, sessionChoiceValue(genres, index))))
-			return FALSE;
-	return TRUE;
 }
 
 static BOOL addChooserLabel(struct List *labels, const char *name)
@@ -159,39 +140,23 @@ static BOOL buildChipsetLabels(struct NativeListView *view)
 static BOOL refreshChoices(struct NativeListView *view, struct Window *window, BOOL reloaded)
 {
 	/* Chooser labels can borrow text from the model. Release them before replacing it. */
-	if (view->genres)
-		SetGadgetAttrs((struct Gadget *)view->genres, window, NULL, LISTBROWSER_Labels, ~0UL, TAG_DONE);
-	if (view->genreChooser)
-		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
-	if (view->chipsets)
-		SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
-	FreeListBrowserList(&view->genreRows);
+	SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
+	SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
 	freeChooserLabels(&view->genreLabels);
 	freeChooserLabels(&view->chipsetLabels);
 
 	struct SessionChoices *choices = &view->choices;
-	if (!refreshSessionChoices(choices, liveGameLibrary.first, view->genres || view->genreChooser, reloaded))
+	if (!refreshSessionChoices(choices, liveGameLibrary.first, TRUE, reloaded))
 		return FALSE;
-	const char *all = prepareGenreCaptions(view);
-	if ((view->genres && !buildGenreRows(view, all)) ||
-	    (view->genreChooser && !buildGenreLabels(view, all)) ||
-	    (view->chipsets && !buildChipsetLabels(view)))
+	if (!buildGenreLabels(view, prepareGenreCaptions(view)) || !buildChipsetLabels(view))
 		return FALSE;
 
-	ULONG genre = choices->genres.selected;
-	if (view->genres)
-		SetGadgetAttrs((struct Gadget *)view->genres, window, NULL,
-			LISTBROWSER_Labels, &view->genreRows,
-			LISTBROWSER_Selected, genre, LISTBROWSER_MakeVisible, genre,
-			GA_Disabled, view->state.hiddenOnly, TAG_DONE);
-	if (view->genreChooser)
-		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
-			CHOOSER_Labels, &view->genreLabels, CHOOSER_Selected, genre,
-			GA_Disabled, view->state.hiddenOnly, TAG_DONE);
-	if (view->chipsets)
-		SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL,
-			CHOOSER_Labels, &view->chipsetLabels, CHOOSER_Selected, choices->chipsets.selected,
-			TAG_DONE);
+	SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
+		CHOOSER_Labels, &view->genreLabels, CHOOSER_Selected, choices->genres.selected,
+		GA_Disabled, view->state.hiddenOnly, TAG_DONE);
+	SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL,
+		CHOOSER_Labels, &view->chipsetLabels, CHOOSER_Selected, choices->chipsets.selected,
+		TAG_DONE);
 	return TRUE;
 }
 
@@ -217,9 +182,7 @@ void initNativeList(struct NativeListView *view, ULONG groupIndex)
 	view->sortColumn = COL_NONE;
 	view->sortDirection = LBMSORT_FORWARD;
 	NewList(&view->rows);
-	NewList(&view->genreRows);
 	NewList(&view->genreLabels);
-	NewList(&view->libraryRows);
 	NewList(&view->chipsetLabels);
 }
 
@@ -243,52 +206,13 @@ BOOL allocateNativeListColumns(struct NativeListView *view, WORD yearWidth, WORD
 		[LIBRARY_VIEW_UNPLAYED] = GLMSG_LIBRARY_VIEW_NEVER_PLAYED
 	};
 	for (size_t index = 0; index < sizeof(libraryMessages) / sizeof(libraryMessages[0]); index++)
-	{
 		view->libraryLabels[index] = gameLaunchMessage(libraryMessages[index]);
-		if (!addChoiceRow(&view->libraryRows, view->libraryLabels[index]))
-			return FALSE;
-	}
 	return TRUE;
 }
 
-BOOL prepareNativeListChoices(struct NativeListView *view, BOOL compact, BOOL libraryLoaded)
+BOOL prepareNativeListChoices(struct NativeListView *view)
 {
-	FreeListBrowserList(&view->genreRows);
-	freeChooserLabels(&view->genreLabels);
-	if (libraryLoaded && !activateSessionGenreFilter(&view->choices, liveGameLibrary.first))
-		return FALSE;
-	const char *all = prepareGenreCaptions(view);
-	return compact ? buildGenreLabels(view, all) : buildGenreRows(view, all);
-}
-
-static void setGenreDisabled(struct NativeListView *view, struct Window *window)
-{
-	if (view->genres)
-		SetGadgetAttrs((struct Gadget *)view->genres, window, NULL,
-			GA_Disabled, view->state.hiddenOnly, TAG_DONE);
-	if (view->genreChooser)
-		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
-			GA_Disabled, view->state.hiddenOnly, TAG_DONE);
-}
-
-void showNativeListChoices(struct NativeListView *view, struct Window *window)
-{
-	if (view->library)
-		SetGadgetAttrs((struct Gadget *)view->library, window, NULL,
-			LISTBROWSER_Selected, view->groupIndex, LISTBROWSER_MakeVisible, view->groupIndex, TAG_DONE);
-	if (view->group)
-		SetGadgetAttrs((struct Gadget *)view->group, window, NULL, CHOOSER_Selected, view->groupIndex, TAG_DONE);
-	ULONG genre = view->choices.genres.selected;
-	if (view->genres)
-		SetGadgetAttrs((struct Gadget *)view->genres, window, NULL,
-			LISTBROWSER_Selected, genre, LISTBROWSER_MakeVisible, genre, TAG_DONE);
-	if (view->genreChooser)
-		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
-			CHOOSER_Selected, genre, TAG_DONE);
-	if (view->chipsets)
-		SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL,
-			CHOOSER_Selected, view->choices.chipsets.selected, TAG_DONE);
-	setGenreDisabled(view, window);
+	return buildGenreLabels(view, prepareGenreCaptions(view));
 }
 
 BOOL chooseNativeListFilter(struct NativeListView *view, enum NativeListChoice choice)
@@ -296,10 +220,7 @@ BOOL chooseNativeListFilter(struct NativeListView *view, enum NativeListChoice c
 	ULONG selected = ~0UL;
 	if (choice == NATIVE_CHOICE_GROUP)
 	{
-		if (view->library)
-			GetAttr(LISTBROWSER_Selected, view->library, &selected);
-		else if (view->group)
-			GetAttr(CHOOSER_Selected, view->group, &selected);
+		GetAttr(CHOOSER_Selected, view->group, &selected);
 		if (selected >= LIBRARY_VIEW_COUNT || selected == view->groupIndex)
 			return FALSE;
 		view->groupIndex = selected;
@@ -307,14 +228,10 @@ BOOL chooseNativeListFilter(struct NativeListView *view, enum NativeListChoice c
 	}
 	if (choice == NATIVE_CHOICE_CHIPSET)
 	{
-		if (view->chipsets)
-			GetAttr(CHOOSER_Selected, view->chipsets, &selected);
+		GetAttr(CHOOSER_Selected, view->chipsets, &selected);
 		return chooseSessionValue(&view->choices.chipsets, selected);
 	}
-	if (view->genres)
-		GetAttr(LISTBROWSER_Selected, view->genres, &selected);
-	else if (view->genreChooser)
-		GetAttr(CHOOSER_Selected, view->genreChooser, &selected);
+	GetAttr(CHOOSER_Selected, view->genreChooser, &selected);
 	return chooseSessionValue(&view->choices.genres, selected);
 }
 
@@ -323,11 +240,7 @@ void freeNativeList(struct NativeListView *view)
 	if (view->columns)
 		FreeLBColumnInfo(view->columns);
 	if (ListBrowserBase)
-	{
 		FreeListBrowserList(&view->rows);
-		FreeListBrowserList(&view->genreRows);
-		FreeListBrowserList(&view->libraryRows);
-	}
 	if (ChooserBase)
 	{
 		freeChooserLabels(&view->genreLabels);
@@ -358,7 +271,8 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 	if (!change.refresh)
 		return NATIVE_LIST_UNCHANGED;
 	if (event == GAME_LIST_TOGGLE_HIDDEN)
-		setGenreDisabled(view, window);
+		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
+			GA_Disabled, view->state.hiddenOnly, TAG_DONE);
 	if (change.reloadChoices && !refreshChoices(view, window, event == GAME_LIST_RELOAD))
 		return NATIVE_LIST_ERROR;
 

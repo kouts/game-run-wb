@@ -1,3 +1,5 @@
+#include "formatText.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -303,7 +305,7 @@ void discardRepositoryDraft(struct RepositoryDraft *draft)
 static BOOL writeRepositories(FILE *file, const void *data)
 {
 	for (const struct RepositoryDirectory *entry = data; entry; entry = entry->next)
-		if (fprintf(file, "%s\n", entry->path) < 0)
+		if (formatFile(file, "%s\n", entry->path) < 0)
 			return FALSE;
 	return TRUE;
 }

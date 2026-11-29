@@ -21,6 +21,10 @@
 
 #include "nativePreview.h"
 #include "strfuncs.h"
+#undef SetGadgetAttrs
+
+/* The icon.library vector uses A4 for tags. The library stub preserves VBCC's small-data base. */
+#undef GetIconRectangleA
 
 #define GAME_SCREENSHOT_FILE "GameLaunch.iff"
 #define DEFAULT_SCREENSHOT_FILE "PROGDIR:" GAME_SCREENSHOT_FILE
@@ -67,7 +71,7 @@ static void clearPreview(struct NativePreview *preview)
 	}
 }
 
-static ULONG renderPreview(struct Hook *hook, Object *space, struct gpRender *render)
+static ULONG __saveds renderPreview(struct Hook *hook, Object *space, struct gpRender *render)
 {
 	const struct NativePreview *preview = hook->h_Data;
 	ULONG value = 0;
