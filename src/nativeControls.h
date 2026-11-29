@@ -4,6 +4,9 @@
 #include <exec/types.h>
 #include <intuition/classusr.h>
 
+struct Library;
+Object *newNativeClassObject(struct Library *classLibrary, ...);
+
 Object *newNativeButton(const char *text, ULONG id);
 Object *newNativeLabel(const char *text);
 

@@ -31,6 +31,7 @@
 #include <proto/window.h>
 #include <proto/wb.h>
 #include <reaction/reaction_macros.h>
+#include "nativeControls.h"
 
 #include "nativeLocale.h"
 
@@ -571,8 +572,8 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 		disposeObjects(parts, sizeof(parts) / sizeof(parts[0]));
 		return NULL;
 	}
-	Object *game = HLayoutObject,
-		LAYOUT_AddChild, VLayoutObject,
+	Object *game = newNativeClassObject(LayoutBase,
+		LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 			LAYOUT_AddChild, parts[0], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
 			LAYOUT_AddChild, parts[1], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
 			LAYOUT_AddChild, parts[2], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
@@ -582,7 +583,7 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 		End,
 	End;
 	/* A long translated prompt is clipped rather than widening the window. */
-	Object *prompt = game ? VLayoutObject,
+	Object *prompt = game ? newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 		LAYOUT_AddChild, parts[DETAIL_LINES + 2], CHILD_MinWidth, ui->textWidthMin,
 	End : NULL;
 	Object *pages = prompt ? PageObject,
@@ -590,7 +591,7 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 		PAGE_Add, game,
 		PAGE_Current, page,
 	End : NULL;
-	Object *strip = pages ? HLayoutObject,
+	Object *strip = pages ? newNativeClassObject(LayoutBase,
 		LAYOUT_BevelStyle, BVS_GROUP,
 		LAYOUT_SpaceOuter, TRUE,
 		LAYOUT_AddChild, pages,
@@ -723,7 +724,7 @@ static Object *newOwnedLayout(struct TagItem *tags)
 static Object *newSearchRow(struct NativeWindow *ui)
 {
 	Object *caption = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_SEARCH_LABEL), FALSE);
-	ui->list.search = StringObject,
+	ui->list.search = newNativeClassObject(StringBase,
 		GA_ID, GID_SEARCH,
 		GA_RelVerify, TRUE,
 		GA_TabCycle, TRUE,
@@ -739,7 +740,7 @@ static Object *newSearchRow(struct NativeWindow *ui)
 static Object *newChoiceRow(struct NativeWindow *ui)
 {
 	struct NativeListView *list = &ui->list;
-	list->group = ChooserObject,
+	list->group = newNativeClassObject(ChooserBase,
 		GA_ID, GID_LIBRARY,
 		GA_RelVerify, TRUE,
 		GA_TabCycle, TRUE,
@@ -747,7 +748,7 @@ static Object *newChoiceRow(struct NativeWindow *ui)
 		CHOOSER_LabelArray, list->libraryLabels,
 		CHOOSER_Selected, list->groupIndex,
 	End;
-	list->genreChooser = ChooserObject,
+	list->genreChooser = newNativeClassObject(ChooserBase,
 		GA_ID, GID_GENRE,
 		GA_RelVerify, TRUE,
 		GA_TabCycle, TRUE,
@@ -757,7 +758,7 @@ static Object *newChoiceRow(struct NativeWindow *ui)
 		CHOOSER_Labels, &list->genreLabels,
 		CHOOSER_Selected, list->choices.genres.selected,
 	End;
-	list->chipsets = ChooserObject,
+	list->chipsets = newNativeClassObject(ChooserBase,
 		GA_ID, GID_CHIPSET,
 		GA_RelVerify, TRUE,
 		GA_TabCycle, TRUE,
@@ -788,7 +789,7 @@ static Object *newRootLayout(struct NativeWindow *ui)
 		LayoutChild(newChoiceRow(ui)), { CHILD_WeightedHeight, 0 },
 		{ TAG_DONE, 0 },
 	});
-	ui->list.games = ListBrowserObject,
+	ui->list.games = newNativeClassObject(ListBrowserBase,
 		GA_ID, GID_GAMES,
 		GA_RelVerify, TRUE,
 		LISTBROWSER_ColumnInfo, ui->list.columns,
@@ -801,7 +802,7 @@ static Object *newRootLayout(struct NativeWindow *ui)
 		LayoutChild(ui->list.games),
 		{ TAG_DONE, 0 },
 	});
-	ui->details = VLayoutObject, End;
+	ui->details = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, End;
 	Object *root = newOwnedLayout((struct TagItem[]){
 		{ LAYOUT_Orientation, LAYOUT_ORIENT_VERT },
 		{ LAYOUT_SpaceOuter, TRUE },
@@ -1131,9 +1132,47 @@ done:
 	return TRUE;
 }
 
-#define WINDOW_MENU_ITEM(message, key, action, flags) { \
-	.nm_Type = NM_ITEM, .nm_Label = (STRPTR)gameLaunchMessage(message), \
-	.nm_CommKey = (key), .nm_Flags = (flags), .nm_UserData = (APTR)(action) \
+/* A zero action starts a menu. The first menu uses the application title. */
+static const struct MenuEntry
+{
+	enum GameLaunchMessageId message;
+	UBYTE action;
+	char key[2];
+} menuEntries[] = {
+	{ 0, 0, "" },
+	{ GLMSG_MENU_WORKBENCH_ABOUT, CMD_SHOW_ABOUT, GL_SHORTCUT_ABOUT },
+	{ GLMSG_MENU_WORKBENCH_GUIDE, CMD_OPEN_GUIDE, "" },
+	{ GLMSG_MENU_SETTINGS_OPEN, CMD_OPEN_SETTINGS, GL_SHORTCUT_SETTINGS },
+	{ GLMSG_MENU_WORKBENCH_QUIT, CMD_QUIT, GL_SHORTCUT_QUIT },
+	{ GLMSG_MENU_PLAY_TITLE, 0, "" },
+	{ GLMSG_MENU_PLAY_START, CMD_PLAY_SELECTED, "" },
+	{ GLMSG_MENU_MANAGE_LIBRARY_EDIT_INFO, CMD_EDIT_GAME_INFO, GL_SHORTCUT_EDIT_INFO },
+	{ GLMSG_MENU_PLAY_LAUNCH_OPTIONS, CMD_EDIT_LAUNCH_OPTIONS, GL_SHORTCUT_LAUNCH_OPTIONS },
+	{ GLMSG_MENU_PLAY_OPEN_DRAWER, CMD_OPEN_GAME_DRAWER, GL_SHORTCUT_OPEN_DRAWER },
+	{ GLMSG_MENU_MANAGE_LIBRARY_TITLE, 0, "" },
+	{ GLMSG_MENU_MANAGE_LIBRARY_SCAN, CMD_SCAN_LIBRARY, GL_SHORTCUT_SCAN },
+	{ GLMSG_MENU_MANAGE_LIBRARY_SCAN_DRAWERS, CMD_EDIT_SCAN_DRAWERS, GL_SHORTCUT_SCAN_DRAWERS },
+	{ GLMSG_MENU_MANAGE_LIBRARY_ADD_GAME, CMD_ADD_STANDALONE_GAME, GL_SHORTCUT_ADD_GAME },
+	{ GLMSG_MENU_VIEW_TITLE, 0, "" },
+	{ GLMSG_DETAILS_SHOW, CMD_TOGGLE_DETAILS, "" },
+	{ GLMSG_MENU_MANAGE_LIBRARY_HIDDEN_ONLY, CMD_TOGGLE_HIDDEN_ONLY, GL_SHORTCUT_HIDDEN_ONLY },
+};
+
+static void buildMenus(struct NewMenu *menus, BOOL detailsShown)
+{
+	for (size_t i = 0; i < sizeof(menuEntries) / sizeof(menuEntries[0]); i++)
+	{
+		const struct MenuEntry *entry = &menuEntries[i];
+		struct NewMenu *menu = &menus[i];
+		menu->nm_Type = entry->action ? NM_ITEM : NM_TITLE;
+		menu->nm_Label = (STRPTR)(entry->message ? gameLaunchMessage(entry->message) : appTitle);
+		menu->nm_CommKey = entry->key[0] ? (STRPTR)entry->key : NULL;
+		menu->nm_UserData = (APTR)(ULONG)entry->action;
+		if (entry->action == CMD_TOGGLE_DETAILS || entry->action == CMD_TOGGLE_HIDDEN_ONLY)
+			menu->nm_Flags = CHECKIT | MENUTOGGLE;
+		if (entry->action == CMD_TOGGLE_DETAILS && detailsShown)
+			menu->nm_Flags |= CHECKED;
+	}
 }
 
 int main(void)
@@ -1198,32 +1237,11 @@ int main(void)
 	/* Fit the details strip before setting the View menu's initial checkmark. */
 	BOOL sized = ui.layout && chooseOpeningLayout(&ui, screen, !session.settings.hideDetailsAtStartup,
 		&innerWidth, &innerHeight);
-	struct NewMenu menus[] = {
-		{ NM_TITLE, (STRPTR)appTitle },
-		WINDOW_MENU_ITEM(GLMSG_MENU_WORKBENCH_ABOUT, GL_SHORTCUT_ABOUT, CMD_SHOW_ABOUT, 0),
-		WINDOW_MENU_ITEM(GLMSG_MENU_WORKBENCH_GUIDE, NULL, CMD_OPEN_GUIDE, 0),
-		WINDOW_MENU_ITEM(GLMSG_MENU_SETTINGS_OPEN, GL_SHORTCUT_SETTINGS, CMD_OPEN_SETTINGS, 0),
-		WINDOW_MENU_ITEM(GLMSG_MENU_WORKBENCH_QUIT, GL_SHORTCUT_QUIT, CMD_QUIT, 0),
-		{ NM_TITLE, (STRPTR)gameLaunchMessage(GLMSG_MENU_PLAY_TITLE) },
-		WINDOW_MENU_ITEM(GLMSG_MENU_PLAY_START, NULL, CMD_PLAY_SELECTED, 0),
-		WINDOW_MENU_ITEM(GLMSG_MENU_MANAGE_LIBRARY_EDIT_INFO, GL_SHORTCUT_EDIT_INFO, CMD_EDIT_GAME_INFO, 0),
-		WINDOW_MENU_ITEM(GLMSG_MENU_PLAY_LAUNCH_OPTIONS, GL_SHORTCUT_LAUNCH_OPTIONS,
-			CMD_EDIT_LAUNCH_OPTIONS, 0),
-		WINDOW_MENU_ITEM(GLMSG_MENU_PLAY_OPEN_DRAWER, GL_SHORTCUT_OPEN_DRAWER, CMD_OPEN_GAME_DRAWER, 0),
-		{ NM_TITLE, (STRPTR)gameLaunchMessage(GLMSG_MENU_MANAGE_LIBRARY_TITLE) },
-		WINDOW_MENU_ITEM(GLMSG_MENU_MANAGE_LIBRARY_SCAN, GL_SHORTCUT_SCAN, CMD_SCAN_LIBRARY, 0),
-		WINDOW_MENU_ITEM(GLMSG_MENU_MANAGE_LIBRARY_SCAN_DRAWERS, GL_SHORTCUT_SCAN_DRAWERS, CMD_EDIT_SCAN_DRAWERS, 0),
-		WINDOW_MENU_ITEM(GLMSG_MENU_MANAGE_LIBRARY_ADD_GAME, GL_SHORTCUT_ADD_GAME, CMD_ADD_STANDALONE_GAME, 0),
-		{ NM_TITLE, (STRPTR)gameLaunchMessage(GLMSG_MENU_VIEW_TITLE) },
-		WINDOW_MENU_ITEM(GLMSG_DETAILS_SHOW, NULL, CMD_TOGGLE_DETAILS,
-			CHECKIT | MENUTOGGLE | (ui.detailsShown ? CHECKED : 0)),
-		WINDOW_MENU_ITEM(GLMSG_MENU_MANAGE_LIBRARY_HIDDEN_ONLY, GL_SHORTCUT_HIDDEN_ONLY,
-			CMD_TOGGLE_HIDDEN_ONLY, CHECKIT | MENUTOGGLE),
-		{ NM_END }
-	};
+	struct NewMenu menus[sizeof(menuEntries) / sizeof(menuEntries[0]) + 1] = {0};
+	buildMenus(menus, ui.detailsShown);
 
 	if (sized)
-		ui.object = WindowObject,
+		ui.object = newNativeClassObject(WindowBase,
 			WA_Title, appTitle,
 			WA_PubScreen, screen,
 			WA_InnerWidth, innerWidth,

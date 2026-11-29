@@ -32,7 +32,7 @@ struct SettingsGadgets
 
 static Object *settingsCheck(ULONG id, enum GameLaunchMessageId label, BOOL checked)
 {
-	return CheckBoxObject,
+	return newNativeClassObject(CheckBoxBase,
 		GA_ID, id, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 		GA_Text, gameLaunchMessage(label),
 		CHECKBOX_Checked, checked,
@@ -41,7 +41,7 @@ static Object *settingsCheck(ULONG id, enum GameLaunchMessageId label, BOOL chec
 
 static Object *sizeField(int value)
 {
-	return StringObject,
+	return newNativeClassObject(StringBase,
 		GA_TabCycle, TRUE, STRINGA_LongVal, value, STRINGA_MaxChars, 11,
 	End;
 }
@@ -95,34 +95,34 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 	};
 	struct NativeSettingsDraft draft = nativeSettingsDraft(settings);
 
-	return WindowObject,
+	return newNativeClassObject(WindowBase,
 		WA_Title, gameLaunchMessage(GLMSG_SETTINGS_TITLE), WA_AutoAdjust, TRUE,
 		WA_DragBar, TRUE, WA_CloseGadget, TRUE, WA_Activate, TRUE,
 		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP,
 		WA_CustomScreen, parent->WScreen,
 		WINDOW_RefWindow, parent, WINDOW_Position, WPOS_CENTERWINDOW,
-		WINDOW_Layout, VLayoutObject,
+		WINDOW_Layout, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 			LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
-			LAYOUT_AddChild, VLayoutObject,
+			LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_PREVIEWS),
-				LAYOUT_AddChild, HLayoutObject,
-					LAYOUT_AddChild, gadgets->shotSize = ChooserObject,
+				LAYOUT_AddChild, newNativeClassObject(LayoutBase,
+					LAYOUT_AddChild, gadgets->shotSize = newNativeClassObject(ChooserBase,
 						GA_ID, SETTINGS_SIZE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, sizes, CHOOSER_Selected, draft.screenshotSize,
 					End,
 					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE)),
 				End,
-				LAYOUT_AddChild, HLayoutObject,
+				LAYOUT_AddChild, newNativeClassObject(LayoutBase,
 					LAYOUT_AddChild, gadgets->width = sizeField(draft.width),
 					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_WIDTH)),
 					LAYOUT_AddChild, gadgets->height = sizeField(draft.height),
 					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_HEIGHT)),
 				End,
 			End,
-			LAYOUT_AddChild, VLayoutObject,
+			LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_TITLES),
-				LAYOUT_AddChild, HLayoutObject,
-					LAYOUT_AddChild, gadgets->titles = ChooserObject,
+				LAYOUT_AddChild, newNativeClassObject(LayoutBase,
+					LAYOUT_AddChild, gadgets->titles = newNativeClassObject(ChooserBase,
 						GA_ID, SETTINGS_TITLES, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, titles,
 						CHOOSER_Selected, draft.titlesFromDirs,
@@ -132,7 +132,7 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 				LAYOUT_AddChild, gadgets->smartSpaces = settingsCheck(0, GLMSG_SETTINGS_TITLES_SPACE_DRAWER_NAMES,
 					draft.addSmartSpaces),
 			End,
-			LAYOUT_AddChild, VLayoutObject,
+			LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_BEHAVIOUR),
 				LAYOUT_AddChild, gadgets->saveStats = settingsCheck(0, GLMSG_SETTINGS_HISTORY_SAVE_ON_QUIT,
 					draft.saveStatsOnExit),
@@ -143,7 +143,7 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 				LAYOUT_AddChild, gadgets->favourites = settingsCheck(0, GLMSG_SETTINGS_STARTUP_FAVOURITES,
 					draft.startWithFavourites),
 			End,
-			LAYOUT_AddChild, HLayoutObject,
+			LAYOUT_AddChild, newNativeClassObject(LayoutBase,
 				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), SETTINGS_SAVE),
 				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_APPLY_FOR_SESSION), SETTINGS_USE),
 				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), SETTINGS_CANCEL),

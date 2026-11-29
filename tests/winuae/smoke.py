@@ -1832,7 +1832,8 @@ def stage_build(build, shared, plan):
             stage_test_catalog(shared, build, language)
     if args.packaged:
         return stage_native_package(build, shared)
-    run(str(VBCC), str(build), 'make', '-f', 'Makefile.docker', source.target)
+    # The source observers add code beyond the release layout's branch reach.
+    run(str(VBCC), str(build), 'make', '-f', 'Makefile.docker', source.target, 'NATIVE_NEAR_CODE=')
     cpu = getattr(args, 'native_cpu', None)
     executable = build / ('build/GameLaunch.000' if cpu == '68000' else 'build/GameLaunch')
     if cpu is not None:

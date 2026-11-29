@@ -16,6 +16,9 @@ endif
 ifneq ($(origin NATIVE_LDFLAGS),undefined)
 export NATIVE_LDFLAGS
 endif
+ifneq ($(origin NATIVE_NEAR_CODE),undefined)
+export NATIVE_NEAR_CODE
+endif
 reviewed_translations := $(wildcard assets/catalogs/independent/translations/*.json)
 vbcc = ./scripts/run-vbcc.sh "$(CURDIR)" make -f Makefile.docker
 

@@ -148,6 +148,11 @@ Pass the exact release archive with `--archive`. `--workbench-start` opens
 GameLaunch from the shipped icon on the AmigaOS 3.2.2.1 baseline and checks
 Help and Quit.
 
+The release build uses short PC-relative calls for selected modules. If vlink
+reports a 16-bit displacement overflow after a code change, use
+`make package NATIVE_NEAR_CODE=` to check the build with long calls. Source and
+timing probes automatically use long calls to leave room for instrumentation.
+
 ```sh
 make package
 make smoke SMOKE_ARGS='--native --packaged --workbench-start --archive build/GameLaunch.lha'

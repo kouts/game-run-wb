@@ -67,6 +67,7 @@ def build(args, prefix, instrument):
         instrument(work)
         # An inherited SOURCE_REVISION must not label pinned sources as another revision.
         env = {**os.environ, 'SOURCE_REVISION': commit[:12]} if commit else None
-        smoke.run(str(smoke.VBCC), str(work), 'make', '-f', BUILD_FILE, target, env=env)
+        # Timing and capture code can put calls outside the release layout's branch reach.
+        smoke.run(str(smoke.VBCC), str(work), 'make', '-f', BUILD_FILE, target, 'NATIVE_NEAR_CODE=', env=env)
         shutil.copyfile(work / binary, args.output)
     print(f'Built the {args.cpu} probe from {commit or "this checkout"}: {args.output}')

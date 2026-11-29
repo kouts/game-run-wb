@@ -1211,34 +1211,54 @@ static BOOL captureLayout(const char *path)
 static BOOL pickFirstMenuItem(struct IOStdReq *io, struct Screen *screen,
 	const char *menuTitle, const char *itemLabel, char shortcut);
 
-static BOOL expectMainMenus(struct Screen *screen, BOOL viewMenu)
+static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *geometry, BOOL hidden)
 {
-	static const char *const labels[][5] = {
-		{ "GameLaunch", "About GameLaunch...", "Open Guide", "Settings...", "Quit" },
-		{ "Game", "Play", "Edit Game Information...", "Launch Options...", "Open Game Drawer" },
-		{ "Library", "Scan for WHDLoad Games", "Scan Drawers...", "Add Game...", NULL },
-		{ "View", "Show Details", "Hidden Games Only", NULL, NULL },
+	static const struct {
+		const char *label;
+		const char *key;
+	} entries[][5] = {
+		{ { "GameLaunch" }, { "About GameLaunch...", GL_SHORTCUT_ABOUT }, { "Open Guide" },
+		  { "Settings...", GL_SHORTCUT_SETTINGS }, { "Quit", GL_SHORTCUT_QUIT } },
+		{ { "Game" }, { "Play" }, { "Edit Game Information...", GL_SHORTCUT_EDIT_INFO },
+		  { "Launch Options...", GL_SHORTCUT_LAUNCH_OPTIONS }, { "Open Game Drawer", GL_SHORTCUT_OPEN_DRAWER } },
+		{ { "Library" }, { "Scan for WHDLoad Games", GL_SHORTCUT_SCAN },
+		  { "Scan Drawers...", GL_SHORTCUT_SCAN_DRAWERS }, { "Add Game...", GL_SHORTCUT_ADD_GAME } },
+		{ { "View" }, { "Show Details" }, { "Hidden Games Only", GL_SHORTCUT_HIDDEN_ONLY } },
 	};
+	BOOL viewMenu = geometry->detailsX == 0;
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
 	const struct Menu *menu = window && window->WScreen == screen ? window->MenuStrip : NULL;
 	BOOL matches = TRUE;
 	for (size_t group = 0; matches && group < (viewMenu ? 4 : 3); group++)
 	{
-		if (!menu || strcmp(menu->MenuName, labels[group][0]))
+		if (!menu || strcmp(menu->MenuName, entries[group][0].label))
 		{
 			matches = FALSE;
 			break;
 		}
 		const struct MenuItem *item = menu->FirstItem;
-		for (size_t i = 1; matches && i < sizeof(labels[0]) / sizeof(labels[0][0]); i++)
+		for (size_t i = 1; matches && i < sizeof(entries[0]) / sizeof(entries[0][0]); i++)
 		{
-			const char *label = labels[group][i];
+			const char *label = entries[group][i].label;
+			const char *key = entries[group][i].key;
 			if (!viewMenu && group == 2 && i == 4)
+			{
 				label = "Show Hidden Games Only";
+				key = GL_SHORTCUT_HIDDEN_ONLY;
+			}
 			if (!label)
 				break;
-			matches = item && (item->Flags & ITEMTEXT) && item->ItemFill &&
+			UWORD mask = ITEMTEXT | COMMSEQ;
+			UWORD flags = ITEMTEXT | (key ? COMMSEQ : 0);
+			if (viewMenu)
+			{
+				mask |= CHECKIT | MENUTOGGLE | CHECKED;
+				if (group == 3)
+					flags |= CHECKIT | MENUTOGGLE | ((i == 1 ? geometry->detailsShown : hidden) ? CHECKED : 0);
+			}
+			matches = item && (item->Flags & mask) == flags && item->ItemFill &&
+				(!key || toupper((unsigned char)item->Command) == key[0]) &&
 				!strcmp(((const struct IntuiText *)item->ItemFill)->IText, label);
 			if (matches)
 				item = item->NextItem;
@@ -1248,8 +1268,8 @@ static BOOL expectMainMenus(struct Screen *screen, BOOL viewMenu)
 	}
 	UnlockIBase(lock);
 	matches = matches && !menu;
-	puts(matches ? "PASS: main menus have the expected commands" :
-		"FAIL: main menu headings or commands differ from the expected order");
+	puts(matches ? "PASS: main menus have the expected commands, shortcuts and checkmarks" :
+		"FAIL: main menu headings, commands, shortcuts or checkmarks differ");
 	return matches;
 }
 
@@ -1279,7 +1299,8 @@ static BOOL exerciseFooterDetails(struct IOStdReq *io, struct Screen *screen,
 		{
 			WORD listHeight = current.listHeight;
 			if (!pickFirstMenuItem(io, screen, "View", "Show Details", 0) ||
-			    !waitForDetailsState(screen, window, !current.detailsShown, &current))
+			    !waitForDetailsState(screen, window, !current.detailsShown, &current) ||
+			    !expectMainMenus(screen, &current, FALSE))
 				return FALSE;
 			if (current.detailsShown ? current.listHeight >= listHeight : current.listHeight <= listHeight)
 			{
@@ -1465,7 +1486,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		return FALSE;
 	struct NativeGeometry menus = { 0 };
 	if (!mode[0] && (!readNativeGeometry(&state, &menus) ||
-	    !expectMainMenus(screen, menus.detailsX == 0)))
+	    !expectMainMenus(screen, &menus, FALSE)))
 		return FALSE;
 
 	if (!strcmp(mode, "scan"))
@@ -1641,13 +1662,16 @@ static BOOL exerciseHiddenView(struct IOStdReq *io, struct Screen *screen)
 	Delay(50);
 	if (!click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 		return FALSE;
+	struct NativeGeometry geometry;
+	BOOL viewMenu = readNativeGeometry(&state, &geometry) && geometry.detailsX == 0;
 	const char *stages[] = { "hidden", "restored" };
 	for (unsigned i = 0; i < sizeof(stages) / sizeof(stages[0]); i++)
 	{
 		if (!pressMenuKey(io, 0x25))
 			return FALSE;
 		Delay(30);
-		if (!recordRows(io, screen, &state, stages[i], 0, 0))
+		if (!recordRows(io, screen, &state, stages[i], 0, 0) ||
+		    (viewMenu && !expectMainMenus(screen, &geometry, i == 0)))
 			return FALSE;
 	}
 	return exitWorkflow(io, screen);

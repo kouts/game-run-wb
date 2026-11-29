@@ -79,6 +79,20 @@ static int matchingConversions(const char *english, const char *translation)
 	return 1;
 }
 
+static char englishMessages[GAMELAUNCH_ENGLISH_SIZE];
+
+static char *decodeEnglish(char *out, unsigned char code)
+{
+	if (code < 128)
+	{
+		*out++ = code;
+		return out;
+	}
+	size_t index = (code - 128) * 2;
+	out = decodeEnglish(out, englishPairs[index]);
+	return decodeEnglish(out, englishPairs[index + 1]);
+}
+
 const char *gameLaunchMessage(enum GameLaunchMessageId id)
 {
 	const size_t count = sizeof(messageTable) / sizeof(messageTable[0]);
@@ -103,6 +117,13 @@ const char *gameLaunchMessage(enum GameLaunchMessageId id)
 	enum MessageUsage usage = entry & 3u;
 	if (usage == MESSAGE_MISSING)
 		return "";
+	/* The generated pool starts with a nonempty string. Decode it once into stable storage. */
+	if (!englishMessages[0])
+	{
+		char *out = englishMessages;
+		for (size_t i = 0; i < sizeof(englishPacked); i++)
+			out = decodeEnglish(out, englishPacked[i]);
+	}
 	const char *english = englishMessages + (entry >> 2);
 	if (!gameLaunchCatalog)
 		return english;

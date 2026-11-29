@@ -78,7 +78,16 @@ class CatalogBuilderTests(unittest.TestCase):
         self.assertNotIn('GAMELAUNCH_FIRST_MESSAGE_ID', wide)
         self.assertIn('static const unsigned int messageIds[]', wide)
         self.assertIn('static const unsigned int messageTable[]', wide)
-        self.assertEqual(wide.count(r'"Done\0"'), 1)
+        def array_bytes(name):
+            data = wide.split(f'{name}[] =\n{{', 1)[1].split('};', 1)[0]
+            return bytes(map(int, data.replace(',', ' ').split()))
+
+        pairs = array_bytes('englishPairs')
+        decoded = [bytes([code]) for code in range(128)]
+        for index in range(0, len(pairs), 2):
+            decoded.append(decoded[pairs[index]] + decoded[pairs[index + 1]])
+        pool = b''.join(decoded[code] for code in array_bytes('englishPacked'))
+        self.assertEqual(pool, b'x' * 16383 + b'\0Done\0')
         self.assertIn('( 16384u << 2 ) | MESSAGE_PLAIN', wide)
         self.assertIn('( 16384u << 2 ) | MESSAGE_REQUESTER_BUTTON', wide)
 

@@ -116,7 +116,7 @@ static void closeEditor(struct GameEditor *editor)
 /* Every editor owns its layout and a separate IDCMP port. */
 static Object *editorWindow(struct Window *parent, const char *title, ULONG width, ULONG height, Object *layout)
 {
-	return WindowObject, WA_Title, title, WA_InnerWidth, width, WA_InnerHeight, height,
+	return newNativeClassObject(WindowBase, WA_Title, title, WA_InnerWidth, width, WA_InnerHeight, height,
 		WA_Activate, TRUE, WA_DragBar, TRUE, WA_CloseGadget, TRUE,
 		WA_AutoAdjust, TRUE, WA_CustomScreen, parent->WScreen,
 		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY,
@@ -149,7 +149,7 @@ static ULONG nextEditorAction(struct GameEditor *editor)
 
 static Object *editorActions(enum GameLaunchMessageId save, enum GameLaunchMessageId cancel)
 {
-	return HLayoutObject,
+	return newNativeClassObject(LayoutBase,
 		LAYOUT_AddChild, newNativeButton(gameLaunchMessage(save), EDIT_SAVE),
 		LAYOUT_AddChild, newNativeButton(gameLaunchMessage(cancel), EDIT_CANCEL),
 	End;
@@ -157,7 +157,7 @@ static Object *editorActions(enum GameLaunchMessageId save, enum GameLaunchMessa
 
 static Object *readOnlyField(const char *value)
 {
-	return StringObject, GA_ReadOnly, TRUE, STRINGA_TextVal, value, End;
+	return newNativeClassObject(StringBase, GA_ReadOnly, TRUE, STRINGA_TextVal, value, End;
 }
 
 static const char *stringValue(Object *gadget)
@@ -251,16 +251,16 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, const st
 	char display[GAME_TITLE_CAPACITY];
 	const char *original = gameListTitle(game, display, sizeof(display));
 	Object *title, *genre, *genreChoice, *favourite, *hidden;
-	Object *layout = VLayoutObject, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
-		LAYOUT_AddChild, title = StringObject,
+	Object *layout = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
+		LAYOUT_AddChild, title = newNativeClassObject(StringBase,
 			GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_TITLE_CAPACITY, STRINGA_TextVal, original, End,
 		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
-		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, genre = StringObject,
+		LAYOUT_AddChild, newNativeClassObject(LayoutBase,
+			LAYOUT_AddChild, genre = newNativeClassObject(StringBase,
 				GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_GENRE_CAPACITY, STRINGA_TextVal,
 				genreLabel(game->genre, ""), End,
 			CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_INFO_GENRE)),
-			LAYOUT_AddChild, genreChoice = ChooserObject,
+			LAYOUT_AddChild, genreChoice = newNativeClassObject(ChooserBase,
 				GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 				CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, choices.labels, CHOOSER_MaxLabels, SHRT_MAX,
 				CHOOSER_Selected, choices.selected, End,
@@ -271,7 +271,7 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, const st
 		LAYOUT_AddChild, readOnlyField(game->chipset), CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_CHIPSET)),
 		LAYOUT_AddChild, readOnlyField(players), CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_INFO_PLAYERS)),
 		LAYOUT_AddChild, readOnlyField(plays), CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_INFO_PLAY_COUNT)),
-		LAYOUT_AddChild, HLayoutObject,
+		LAYOUT_AddChild, newNativeClassObject(LayoutBase,
 			LAYOUT_AddChild, favourite = NewObject(checkboxClass, NULL,
 				GA_Text, gameLaunchMessage(GLMSG_GAME_INFO_FAVOURITE), GA_TabCycle, TRUE, GA_RelVerify, TRUE,
 				CHECKBOX_Checked, game->favourite != 0, End,
@@ -279,7 +279,7 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, const st
 				GA_Text, gameLaunchMessage(GLMSG_GAME_INFO_HIDDEN), GA_TabCycle, TRUE, GA_RelVerify, TRUE,
 				CHECKBOX_Checked, game->hidden != 0, End,
 		End,
-		links ? LAYOUT_AddChild : TAG_IGNORE, links ? (HLayoutObject,
+		links ? LAYOUT_AddChild : TAG_IGNORE, links ? (newNativeClassObject(LayoutBase,
 			lemon ? LAYOUT_AddChild : TAG_IGNORE, lemon ? newNativeButton(linkNames[0], EDIT_LEMON) : NULL,
 			hol ? LAYOUT_AddChild : TAG_IGNORE, hol ? newNativeButton(linkNames[1], EDIT_HOL) : NULL,
 			pouet ? LAYOUT_AddChild : TAG_IGNORE, pouet ? newNativeButton(linkNames[2], EDIT_POUET) : NULL,
@@ -363,8 +363,8 @@ static BOOL pickGameFile(struct Window *window, Object *field)
 static Object *browseRow(Object **path, const char *initial, struct PathBuffers *buffers,
 	enum GameLaunchMessageId label)
 {
-	return HLayoutObject,
-		LAYOUT_AddChild, *path = StringObject,
+	return newNativeClassObject(LayoutBase,
+		LAYOUT_AddChild, *path = newNativeClassObject(StringBase,
 			GA_ID, EDIT_PATH, GA_TabCycle, TRUE, GA_RelVerify, TRUE,
 			STRINGA_Buffer, buffers->contents, STRINGA_WorkBuffer, buffers->work, STRINGA_UndoBuffer, buffers->undo,
 			STRINGA_MaxChars, GAME_PATH_CAPACITY, STRINGA_TextVal, initial,
@@ -553,7 +553,7 @@ BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
 	struct PathBuffers buffers = { 0 };
 	struct TooltypeEditor tooltypes = { 0 };
 	Object *path;
-	Object *layout = VLayoutObject, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
+	Object *layout = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
 		LAYOUT_AddChild, readOnlyField(game->customTitle[0] ? game->customTitle : game->title),
 		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
 		LAYOUT_AddChild, browseRow(&path, game->path, &buffers, GLMSG_LAUNCH_OPTIONS_FILE),
@@ -617,16 +617,16 @@ struct GameRecord *addNativeGame(struct Window *parent, const struct SessionChoi
 	}
 	struct PathBuffers buffers = { 0 };
 	Object *title, *genre, *path, *genreChoice;
-	Object *layout = VLayoutObject, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
-		LAYOUT_AddChild, title = StringObject,
+	Object *layout = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
+		LAYOUT_AddChild, title = newNativeClassObject(StringBase,
 			GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_TITLE_CAPACITY, End,
 		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_ADD_GAME_GAME_TITLE)),
 		LAYOUT_AddChild, browseRow(&path, "", &buffers, GLMSG_ADD_GAME_FILE),
-		LAYOUT_AddChild, HLayoutObject,
-			LAYOUT_AddChild, genre = StringObject,
+		LAYOUT_AddChild, newNativeClassObject(LayoutBase,
+			LAYOUT_AddChild, genre = newNativeClassObject(StringBase,
 				GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_GENRE_CAPACITY, End,
 			CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_ADD_GAME_GENRE)),
-			LAYOUT_AddChild, genreChoice = ChooserObject,
+			LAYOUT_AddChild, genreChoice = newNativeClassObject(ChooserBase,
 				GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 				CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, choices.labels, CHOOSER_MaxLabels, SHRT_MAX, End,
 			CHILD_WeightedWidth, 0,
