@@ -4,7 +4,7 @@
 #include <proto/locale.h>
 #include <utility/tagitem.h>
 
-enum MessageUsage { MESSAGE_PLAIN, MESSAGE_PRINTF, MESSAGE_REQUESTER_BUTTON };
+enum MessageUsage { MESSAGE_PLAIN, MESSAGE_PRINTF, MESSAGE_REQUESTER_BUTTON, MESSAGE_MISSING };
 
 #define GAMELAUNCH_MESSAGE_TABLE
 #include "nativeLocale.h"
@@ -81,29 +81,34 @@ static int matchingConversions(const char *english, const char *translation)
 
 const char *gameLaunchMessage(enum GameLaunchMessageId id)
 {
-	size_t first = 0;
-	size_t end = sizeof(messageTable) / sizeof(messageTable[0]);
-	while (first < end)
+	const size_t count = sizeof(messageTable) / sizeof(messageTable[0]);
+#ifdef GAMELAUNCH_FIRST_MESSAGE_ID
+	size_t index = (unsigned int)id - GAMELAUNCH_FIRST_MESSAGE_ID;
+	if (index >= count)
+		return "";
+#else
+	size_t index = 0, end = count;
+	while (index < end)
 	{
-		size_t middle = first + (end - first) / 2;
-		const struct MessageEntry *message = &messageTable[middle];
-		if (id < message->id)
-			end = middle;
-		else if (id > message->id)
-			first = middle + 1;
+		size_t middle = index + (end - index) / 2;
+		if (messageIds[middle] < (unsigned int)id)
+			index = middle + 1;
 		else
-		{
-			const char *english = englishMessages + message->offset;
-			if (!gameLaunchCatalog)
-				return english;
-			const char *text = (const char *)GetCatalogStr(gameLaunchCatalog, id,
-				(CONST_STRPTR)english);
-			if (!text || !text[0] ||
-			    (message->usage == MESSAGE_PRINTF && !matchingConversions(english, text)) ||
-			    (message->usage == MESSAGE_REQUESTER_BUTTON && strpbrk(text, "%|\r\n")))
-				return english;
-			return text;
-		}
+			end = middle;
 	}
-	return "";
+	if (index == count || messageIds[index] != (unsigned int)id)
+		return "";
+#endif
+	unsigned int entry = messageTable[index];
+	enum MessageUsage usage = entry & 3u;
+	if (usage == MESSAGE_MISSING)
+		return "";
+	const char *english = englishMessages + (entry >> 2);
+	if (!gameLaunchCatalog)
+		return english;
+	const char *text = (const char *)GetCatalogStr(gameLaunchCatalog, id, (CONST_STRPTR)english);
+	if (!text || !text[0] || (usage == MESSAGE_PRINTF && !matchingConversions(english, text)) ||
+	    (usage == MESSAGE_REQUESTER_BUTTON && strpbrk(text, "%|\r\n")))
+		return english;
+	return text;
 }

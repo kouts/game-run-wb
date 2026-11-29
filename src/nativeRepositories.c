@@ -18,6 +18,7 @@
 #include <utility/hooks.h>
 
 #include "libraryGames.h"
+#include "nativeControls.h"
 #include "nativeLocale.h"
 #include "nativeRepositories.h"
 #include "strfuncs.h"
@@ -217,8 +218,8 @@ static const struct RepositoryDirectory *promptRepositoryPath(struct Window *par
 			End,
 			CHILD_WeightedHeight, 0,
 			LAYOUT_AddChild, HLayoutObject,
-				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_CONFIRM), REPO_PATH_ADD),
-				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_PATH_CANCEL),
+				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_CONFIRM), REPO_PATH_ADD),
+				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_PATH_CANCEL),
 			End,
 			CHILD_WeightedHeight, 0,
 		End,
@@ -327,8 +328,8 @@ BOOL editNativeRepositories(struct Window *parent, struct RepositoryDirectory **
 					LISTBROWSER_Labels, &rows, LISTBROWSER_Selected, -1,
 				End,
 				LAYOUT_AddChild, HLayoutObject,
-					LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_BROWSE), REPO_DRAWER),
-					LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_TYPE), REPO_BY_PATH),
+					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_BROWSE), REPO_DRAWER),
+					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_TYPE), REPO_BY_PATH),
 					LAYOUT_AddChild, remove = ButtonObject,
 						GA_Text, gameLaunchMessage(GLMSG_SCAN_DRAWERS_REMOVE), GA_ID, REPO_REMOVE,
 						GA_RelVerify, TRUE, GA_Disabled, TRUE,
@@ -336,8 +337,8 @@ BOOL editNativeRepositories(struct Window *parent, struct RepositoryDirectory **
 				End,
 				CHILD_WeightedHeight, 0,
 				LAYOUT_AddChild, HLayoutObject,
-					LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), REPO_SAVE),
-					LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_CANCEL),
+					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), REPO_SAVE),
+					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_CANCEL),
 				End,
 				CHILD_WeightedHeight, 0,
 			End,

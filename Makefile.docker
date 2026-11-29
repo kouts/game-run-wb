@@ -8,13 +8,17 @@ VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE) -DSOURCE_REVISION=$(SOURCE_REVISION)
 .PHONY: all GameLaunch.native release-native FORCE
 all: GameLaunch.native build/GameLaunch.000
 
-native_modules = formatText GameLaunchNative nativeLocale libraryGames libraryCsv sessionChoices strfuncs repository savedListFile gameLaunch \
+native_modules = formatText GameLaunchNative nativeLocale nativeControls libraryGames libraryCsv sessionChoices strfuncs repository savedListFile gameLaunch \
 	nativeSettings nativeSettingsDialog nativeRepositories repositoryDraft nativeGameEdit nativePreview \
 	nativeListView gameList textSearch fileReplacement fileReplacementDos gameMetadata
 native_cpus = 68020 68000
 native_objects = $(foreach cpu,$(native_cpus),$(addprefix build/obj/$(cpu)/,$(1)))
-NATIVE_CFLAGS ?= +aos68k -O2 -c99 -I$(NDK32_INC) -Ibuild
-NATIVE_LDFLAGS ?= +aos68k
+size_link_config := build/aos68k-size
+size_link_option := +$(abspath $(size_link_config))
+# The A4 small-data model needs the matching runtime and Amiga library stubs.
+NATIVE_CFLAGS ?= +aos68k -O1 -c99 -I$(NDK32_INC) -Ibuild -sd -size
+NATIVE_LDFLAGS ?= $(size_link_option) -lvcs -lamigas
+native_link_config := $(if $(filter $(size_link_option),$(NATIVE_LDFLAGS)),$(size_link_config))
 
 # Recheck effective inputs, advancing timestamps only when the values change.
 quote = '$(subst ','"'"',$(1))'
@@ -38,10 +42,17 @@ build/.vbcc-link: FORCE
 build/.vbcc-date: FORCE
 	$(call track-inputs,$(call quote,$(RELEASE_DATE)) $(call quote,$(SOURCE_REVISION)))
 
+# Merge the small-data and BSS hunks using the pinned SDK's link recipe.
+$(size_link_config): $(VBCC)/config/aos68k build/.vbcc-image Makefile.docker
+	@mkdir -p $(dir $@)
+	@config=$$(mktemp "$@.XXXXXX"); \
+	trap 'rm -f -- "$$config"' EXIT; \
+	sed '/^-ldnodb=/s/$$/ -sd/' "$<" > "$$config" && mv -f -- "$$config" "$@"
+
 GameLaunch.native: build/GameLaunch
 
 define native_variant
-build/$(1): $(addprefix build/obj/$(2)/,$(addsuffix .o,$(native_modules))) build/.vbcc-link
+build/$(1): $(addprefix build/obj/$(2)/,$(addsuffix .o,$(native_modules))) build/.vbcc-link $(native_link_config)
 	$$(LINK) $$(filter-out -cpu=%,$$(NATIVE_LDFLAGS)) -cpu=$(2) $$(filter %.o,$$^) -lamiga -o $$@
 
 build/obj/$(2)/%.o: src/%.c build/.vbcc-image build/.vbcc-compile
@@ -59,6 +70,7 @@ translation_dir := $(catalog_dir)/translations
 catalogs := $(patsubst $(translation_dir)/%.json,build/catalogs/%/GameLaunch.catalog,$(wildcard $(translation_dir)/*.json))
 message_data := build/GameLaunch_message_data.h
 
+$(call native_objects,nativeControls.o nativeGameEdit.o nativeRepositories.o nativeSettingsDialog.o): src/nativeControls.h
 $(call native_objects,nativeLocale.o): src/nativeLocale.h $(message_data)
 $(call native_objects,GameLaunchNative.o): private VERSION_FLAGS = $(VERS_FLAGS) -DGAMELAUNCH_TARGET_CPU=$(notdir $(@D))
 $(call native_objects,GameLaunchNative.o): build/.vbcc-date src/nativeLocale.h $(message_data) src/gameLaunchShortcuts.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \

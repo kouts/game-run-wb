@@ -94,10 +94,19 @@ const char *sessionAllChoiceLabel(const struct SessionChoiceList *list, const ch
 	return distinctChoiceLabel(list, allLabel, unsetLabel, caption);
 }
 
-static BOOL addChoice(struct SessionChoiceList *list, const char *value)
+static BOOL addChoice(struct SessionChoiceList *list, const char *value, BOOL sorted)
 {
-	if (!value[0] || choiceIndex(list, value))
+	if (!value[0])
 		return TRUE;
+	size_t i = 0;
+	for (; i < list->count; i++)
+	{
+		int order = strcmp(list->values[i].text, value);
+		if (order == 0)
+			return TRUE;
+		if (sorted && order > 0)
+			break;
+	}
 
 	if (list->count == list->capacity)
 	{
@@ -111,7 +120,9 @@ static BOOL addChoice(struct SessionChoiceList *list, const char *value)
 		list->values = values;
 		list->capacity = capacity;
 	}
-	strcpy(list->values[list->count++].text, value);
+	memmove(list->values + i + 1, list->values + i, (list->count - i) * sizeof(*list->values));
+	strcpy(list->values[i].text, value);
+	list->count++;
 	return TRUE;
 }
 
@@ -141,7 +152,7 @@ static BOOL readGenreFile(struct SessionChoiceList *genres)
 			end--;
 		line[end] = '\0';
 		if (end < GAME_GENRE_CAPACITY && line[0] != '#' && !strchr(line, '\r') &&
-		    !addChoice(&suggestions, line))
+		    !addChoice(&suggestions, line, FALSE))
 		{
 			success = FALSE;
 			break;
@@ -152,33 +163,26 @@ static BOOL readGenreFile(struct SessionChoiceList *genres)
 	/* A failed stream contributes no suggestions. The library choices remain usable. */
 	if (success && readable)
 		for (size_t i = 0; i < suggestions.count && success; i++)
-			success = addChoice(genres, suggestions.values[i].text);
+			success = addChoice(genres, suggestions.values[i].text, TRUE);
 	free(suggestions.values);
 	return success;
-}
-
-static int __saveds compareGenres(const void *left, const void *right)
-{
-	const struct SessionChoiceValue *a = left, *b = right;
-	return strcmp(a->text, b->text);
 }
 
 static BOOL collectChoices(struct SessionChoiceList *genres, struct SessionChoiceList *chipsets,
 	const struct GameRecord *games)
 {
-	if (!addChoice(genres, unsetGenre))
+	if (!addChoice(genres, unsetGenre, TRUE))
 		return FALSE;
 	for (const struct GameRecord *game = games; game; game = game->next)
 	{
 		if (game->deleted)
 			continue;
-		if ((game->genre[0] && !addChoice(genres, game->genre)) ||
-		    (game->chipset[0] && !addChoice(chipsets, game->chipset)))
+		if ((game->genre[0] && !addChoice(genres, game->genre, TRUE)) ||
+		    (game->chipset[0] && !addChoice(chipsets, game->chipset, FALSE)))
 			return FALSE;
 	}
 	if (!readGenreFile(genres))
 		return FALSE;
-	qsort(genres->values, genres->count, sizeof(*genres->values), compareGenres);
 	return TRUE;
 }
 

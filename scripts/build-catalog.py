@@ -160,19 +160,34 @@ def generate_header(version, messages):
             length += len(text) + 1   # Built-in English is validated as printable ASCII.
             literal = json.dumps(text).replace('?', r'\?')
             lines.append(f'\t{literal[:-1]}\\0"')
-    id_type = 'unsigned short' if max(m['id'] for m in messages.values()) <= 65535 else 'unsigned int'
-    offset_type = 'unsigned short' if max(offsets.values()) <= 65535 else 'unsigned int'
-    lines.extend((';', '', 'static const struct MessageEntry', '{',
-                  f'\t{id_type} id;', f'\t{offset_type} offset;', '\tunsigned char usage;',
-                  '} messageTable[] =', '{'))
-    for key, message in messages.items():
+    ids = [message['id'] for message in messages.values()]
+    first, last = ids[0], ids[-1]
+    packed_type = 'unsigned short' if max(offsets.values()) <= 0x3fff else 'unsigned int'
+    lines.extend((';', ''))
+    # Use direct lookup for short ID ranges, including retired IDs. Keep a
+    # sorted index for sparse catalogs so a large gap never expands the table.
+    dense = last - first + 1 <= 2 * len(ids)
+    if dense:
+        lines.append(f'#define GAMELAUNCH_FIRST_MESSAGE_ID {first}u')
+    else:
+        id_type = 'unsigned short' if last <= 65535 else 'unsigned int'
+        lines.extend((f'static const {id_type} messageIds[] =', '{'))
+        lines.extend(f'\t{message_symbol(key)},' for key in messages)
+        lines.append('};')
+    lines.extend((f'static const {packed_type} messageTable[] =', '{'))
+    by_id = {message['id']: (key, message) for key, message in messages.items()}
+    for number in range(first, last + 1) if dense else ids:
+        if number not in by_id:
+            lines.append('\tMESSAGE_MISSING,')
+            continue
+        key, message = by_id[number]
         usage = 'MESSAGE_PLAIN'
         if message['printf']:
             usage = 'MESSAGE_PRINTF'
         elif message.get('requester_button'):
             usage = 'MESSAGE_REQUESTER_BUTTON'
         offset = offsets[message['text']]
-        lines.append(f'\t{{ {message_symbol(key)}, {offset}, {usage} }},')
+        lines.append(f'\t( {offset}u << 2 ) | {usage}, /* {key} */')
     lines.extend(('};', '#endif', '', '#endif', ''))
     return '\n'.join(lines).encode('ascii')
 

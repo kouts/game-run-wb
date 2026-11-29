@@ -19,6 +19,7 @@ static Object *rememberRepositoryButton(Object *button, ULONG id)
 #undef Button
 #define Button(text, id) rememberRepositoryButton( \
 	ButtonObject, GA_Text, text, GA_ID, id, GA_RelVerify, TRUE, End, id)
+#define newNativeButton(text, id) rememberRepositoryButton(newNativeButton(text, id), id)
 
 static void recordRepositoryGeometry(struct Window *window, Object *browser, Object *remove,
 	const struct List *rows)

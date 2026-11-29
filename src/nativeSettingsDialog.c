@@ -16,6 +16,7 @@
 #include <proto/window.h>
 #include <reaction/reaction_macros.h>
 
+#include "nativeControls.h"
 #include "nativeLocale.h"
 #undef SetGadgetAttrs
 
@@ -109,13 +110,13 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 						GA_ID, SETTINGS_SIZE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, sizes, CHOOSER_Selected, draft.screenshotSize,
 					End,
-					Label(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE)),
+					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE)),
 				End,
 				LAYOUT_AddChild, HLayoutObject,
 					LAYOUT_AddChild, gadgets->width = sizeField(draft.width),
-					Label(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_WIDTH)),
+					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_WIDTH)),
 					LAYOUT_AddChild, gadgets->height = sizeField(draft.height),
-					Label(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_HEIGHT)),
+					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_HEIGHT)),
 				End,
 			End,
 			LAYOUT_AddChild, VLayoutObject,
@@ -126,7 +127,7 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, titles,
 						CHOOSER_Selected, draft.titlesFromDirs,
 					End,
-					Label(gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE)),
+					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE)),
 				End,
 				LAYOUT_AddChild, gadgets->smartSpaces = settingsCheck(0, GLMSG_SETTINGS_TITLES_SPACE_DRAWER_NAMES,
 					draft.addSmartSpaces),
@@ -143,9 +144,9 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 					draft.startWithFavourites),
 			End,
 			LAYOUT_AddChild, HLayoutObject,
-				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), SETTINGS_SAVE),
-				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_APPLY_FOR_SESSION), SETTINGS_USE),
-				LAYOUT_AddChild, Button(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), SETTINGS_CANCEL),
+				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), SETTINGS_SAVE),
+				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_APPLY_FOR_SESSION), SETTINGS_USE),
+				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), SETTINGS_CANCEL),
 			End,
 		End,
 	End;

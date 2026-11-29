@@ -14,6 +14,7 @@ static Object *rememberGameEditButton(Object *object, ULONG id)
 #undef Button
 #define Button(text, id) rememberGameEditButton( \
 	ButtonObject, GA_Text, text, GA_ID, id, GA_RelVerify, TRUE, End, id)
+#define newNativeButton(text, id) rememberGameEditButton(newNativeButton(text, id), id)
 
 static void recordGameEditGeometry(struct Window *window, Object *const *controls, size_t count)
 {
@@ -461,24 +462,17 @@ static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 		waitForGameEditClose(screen, "GameLaunch - alpha");
 }
 
+static BOOL chooseGenre(struct IOStdReq *io, struct Screen *screen,
+	const struct WindowState *window, ULONG previous, ULONG next);
+
 static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, const char *library)
 {
 	struct WindowState main;
-	struct NativeGeometry geometry;
-	if (!snapshot(screen, &main) || !readNativeGeometry(&main, &geometry) || geometry.compact)
-	{
-		puts("FAIL: the wide genre list was unavailable after editing the game");
-		return FALSE;
-	}
-	WORD y = nativeFirstRowY(&main);
-	WORD rowHeight = nativeRowHeight(&main);
-	WORD genreX = main.left + geometry.genreX;
-	WORD firstGenre = main.top + geometry.genreTop + 2 * main.fontHeight + 4;
-	WORD rowX = nativeGameX(&main);
 	/* Adventure replaces the last Arcade record. Other follows Adventure. */
-	if (!click(io, screen, genreX, firstGenre + 2 * rowHeight) ||
+	if (!snapshot(screen, &main) || !chooseGenre(io, screen, &main, 0, 2) ||
 	    !click(io, screen, nativeHeaderX(&main, 78), nativeHeaderY(&main)) ||
-	    !click(io, screen, rowX, y) || !waitForGameEditMain(screen, &main, "GameLaunch - beta"))
+	    !click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)) ||
+	    !waitForGameEditMain(screen, &main, "GameLaunch - beta"))
 		return FALSE;
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x17, editInfoTitle, positions) ||

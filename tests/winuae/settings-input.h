@@ -16,6 +16,7 @@ static Object *rememberSettingsButton(Object *object, ULONG id)
 #undef Button
 #define Button(text,id) rememberSettingsButton( \
 	ButtonObject, GA_Text, text, GA_ID, id, GA_RelVerify, TRUE, End, id)
+#define newNativeButton(text, id) rememberSettingsButton(newNativeButton(text, id), id)
 
 /* Chooser index, checkbox state, or the selected flag of any other gadget. */
 static int settingsControlState(Object *object)

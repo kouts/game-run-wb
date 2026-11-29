@@ -222,8 +222,14 @@ static BOOL readSlaveTitle(const char *path, char *title)
 		return FALSE;
 
 	BOOL success = FALSE;
-	if (!fseek(file, HEADER_OFFSET, SEEK_SET) &&
-	    fread(header, 1, sizeof(header), file) == sizeof(header) &&
+	size_t count = 0;
+	if (!fseek(file, HEADER_OFFSET, SEEK_SET))
+	{
+		int ch;
+		while (count < sizeof(header) && (ch = fgetc(file)) != EOF)
+			header[count++] = ch;
+	}
+	if (count == sizeof(header) &&
 	    !memcmp(header + 4, "WHDLOADS", 8) &&
 	    ((header[VERSION_OFFSET] << 8) | header[VERSION_OFFSET + 1]) >= 10)
 	{
