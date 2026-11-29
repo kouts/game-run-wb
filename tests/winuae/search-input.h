@@ -34,7 +34,7 @@ static BOOL recordSearchRows(struct IOStdReq *io, struct Screen *screen,
 		if (!snapshot(screen, &current))
 			return FALSE;
 		/* The first click after keyboard focus moves can leave the previous row selected. */
-		if (!count && !strcmp(previous.title, current.title) && strcmp(current.title, "GameLaunch"))
+		if (!count && !strcmp(previous.title, current.title) && strcmp(current.title, APP_DISPLAY_NAME))
 		{
 			Delay(50); /* Keep the retry outside the double-click interval. */
 			if (!click(io, screen, x, y))
@@ -43,11 +43,12 @@ static BOOL recordSearchRows(struct IOStdReq *io, struct Screen *screen,
 			if (!snapshot(screen, &current))
 				return FALSE;
 		}
-		if (!strcmp(previous.title, current.title) && (count > 0 || !strcmp(current.title, "GameLaunch")))
+		if (!strcmp(previous.title, current.title) && (count > 0 || !strcmp(current.title, APP_DISPLAY_NAME)))
 			break;
-		if (strncmp(current.title, "GameLaunch - ", 13))
+		if (strncmp(current.title, APP_DISPLAY_NAME " - ", sizeof(APP_DISPLAY_NAME " - ") - 1))
 			return FALSE;
-		strncpy(titles[count], current.title + 13, sizeof(titles[count]) - 1);
+		strncpy(titles[count], current.title + sizeof(APP_DISPLAY_NAME " - ") - 1,
+			sizeof(titles[count]) - 1);
 		titles[count][sizeof(titles[count]) - 1] = '\0';
 		previous = current;
 	}

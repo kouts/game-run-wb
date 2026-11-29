@@ -6,9 +6,12 @@ SOURCE_REVISION ?= unrecorded
 VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE) -DSOURCE_REVISION=$(SOURCE_REVISION)
 
 include config/product.mk
+export APP_DISPLAY_NAME APP_FILE_STEM
 
-.PHONY: all GameLaunch.native release-native FORCE
-all: GameLaunch.native build/GameLaunch.000
+.PHONY: all native-68020 native-68000 release-native FORCE
+all: native-68020 native-68000
+native-68020: build/$(APP_FILE_STEM)
+native-68000: build/$(APP_FILE_STEM).000
 
 native_modules = fileReplacementDos gameMetadata nativePools fileReplacement libraryCsv textSearch \
 	repository sessionChoices gameList gameLaunch strfuncs nativeGameEdit nativeListView nativeSettings \
@@ -46,8 +49,8 @@ build/.vbcc-compile: FORCE
 build/.vbcc-link: FORCE
 	$(call track-inputs,$(call quote,$(LINK)) $(call quote,$(NATIVE_LDFLAGS)) $(call quote,$(native_modules)))
 
-build/.vbcc-date: FORCE
-	$(call track-inputs,$(call quote,$(RELEASE_DATE)) $(call quote,$(SOURCE_REVISION)))
+build/.vbcc-date: build/productIdentity.h FORCE
+	$(call track-inputs,$(call quote,$(RELEASE_DATE)) $(call quote,$(SOURCE_REVISION)) $(call quote,$(APP_DISPLAY_NAME)) $(call quote,$(APP_FILE_STEM)))
 
 build/productIdentity.h: FORCE
 	$(call track-inputs,$(call quote,#define APP_DISPLAY_NAME "$(APP_DISPLAY_NAME)") $(call quote,#define APP_FILE_STEM "$(APP_FILE_STEM)"))
@@ -59,8 +62,6 @@ $(size_link_config): $(VBCC)/config/aos68k build/.vbcc-image Makefile.docker
 	trap 'rm -f -- "$$config"' EXIT; \
 	sed '/^-ldnodb=/s/$$/ -sd/' "$<" > "$$config" && mv -f -- "$$config" "$@"
 
-GameLaunch.native: build/GameLaunch
-
 define native_variant
 build/$(1): $(addprefix build/obj/$(2)/,$(addsuffix .o,$(native_modules))) build/.vbcc-link $(native_link_config)
 	$$(LINK) $$(filter-out -cpu=%,$$(NATIVE_LDFLAGS)) -cpu=$(2) $$(filter %.o,$$^) -lamiga -o $$@
@@ -70,14 +71,14 @@ build/obj/$(2)/%.o: src/%.c build/.vbcc-image build/.vbcc-compile
 	$$(CC) $$(filter-out -cpu=%,$$(NATIVE_CFLAGS)) -cpu=$(2) $$(if $$(filter-out $$(far_code_modules),$$*),$$(NATIVE_NEAR_CODE)) $$(VERSION_FLAGS) -c $$< -o $$@
 endef
 
-$(eval $(call native_variant,GameLaunch,68020))
-$(eval $(call native_variant,GameLaunch.000,68000))
+$(eval $(call native_variant,$(APP_FILE_STEM),68020))
+$(eval $(call native_variant,$(APP_FILE_STEM).000,68000))
 
 catalog_dir := assets/catalogs/independent
 catalog_builder := scripts/build-catalog.py
-catalog_inputs := $(catalog_builder) $(catalog_dir)/GameLaunch.en.json $(catalog_dir)/languages.json
+catalog_inputs := $(catalog_builder) $(catalog_dir)/messages.en.json $(catalog_dir)/languages.json
 translation_dir := $(catalog_dir)/translations
-catalogs := $(patsubst $(translation_dir)/%.json,build/catalogs/%/GameLaunch.catalog,$(wildcard $(translation_dir)/*.json))
+catalogs := $(patsubst $(translation_dir)/%.json,build/catalogs/%/$(APP_FILE_STEM).catalog,$(wildcard $(translation_dir)/*.json))
 message_data := build/catalogMessageData.h
 
 $(call native_objects,nativeMain.o nativeControls.o nativeGameEdit.o nativeRepositories.o nativeSettingsDialog.o): src/nativeControls.h
@@ -110,17 +111,17 @@ $(call native_objects,nativeMain.o libraryGames.o libraryCsv.o sessionChoices.o 
 $(call native_objects,textSearch.o): src/strfuncs.h
 $(call native_objects,fileReplacement.o fileReplacementDos.o): src/fileReplacement.h
 
-$(message_data): $(catalog_inputs)
+$(message_data): build/productIdentity.h $(catalog_inputs)
 	python3 $(catalog_builder) header "$@"
 
-build/catalogs/%/GameLaunch.catalog: $(translation_dir)/%.json $(catalog_inputs) build/.vbcc-image
+build/catalogs/%/$(APP_FILE_STEM).catalog: $(translation_dir)/%.json build/productIdentity.h $(catalog_inputs) build/.vbcc-image
 	python3 $(catalog_builder) catalog --reviewed "$<" "$@"
 
 # A removed translation must invalidate an already-built archive too.
 build/.shipped-catalogs: FORCE
 	$(call track-inputs,$(call quote,$(catalogs)))
 
-release-native: build/GameLaunch.lha build/GameLaunch.lha.manifest.json
+release-native: build/$(APP_FILE_STEM).lha build/$(APP_FILE_STEM).lha.manifest.json
 
-build/GameLaunch.lha build/GameLaunch.lha.manifest.json &: build/GameLaunch build/GameLaunch.000 $(catalogs) build/.shipped-catalogs $(catalog_inputs) scripts/package-release.sh assets/GameLaunch.guide assets/GameLaunch.info assets/genres LICENSE
+build/$(APP_FILE_STEM).lha build/$(APP_FILE_STEM).lha.manifest.json &: build/productIdentity.h build/$(APP_FILE_STEM) build/$(APP_FILE_STEM).000 $(catalogs) build/.shipped-catalogs $(catalog_inputs) scripts/package-release.sh assets/launcher.guide assets/launcher.info assets/genres LICENSE config/product.mk
 	sh scripts/package-release.sh $(catalogs)

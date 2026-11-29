@@ -1,11 +1,12 @@
 # GameLaunch messages and translations
 
-`GameLaunch.en.json` holds the English fallback, explicit numeric IDs, ordered
+`messages.en.json` holds the English fallback, explicit numeric IDs, ordered
 C printf arguments, and translator context. Keep existing IDs when editing or
 reordering entries. Give new keys unused IDs and reserve retired IDs. Change
 `catalog_version` when a catalog's ID or format contract becomes incompatible.
 The native binary requires that exact version. Keep English display text in
-printable ASCII for Workbench fonts.
+printable ASCII for Workbench fonts. Use `{app_name}` where a public message
+names the application; the builder expands it from the product configuration.
 
 IDs 10021 and 10045 are reserved for the retired Hide Details and Play
 footer buttons. ID 10087 is reserved for the retired Settings menu heading.

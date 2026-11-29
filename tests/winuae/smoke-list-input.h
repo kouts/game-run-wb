@@ -7,7 +7,8 @@ static BOOL smokeListNameValid(const char *name)
 {
 	/* Keep in sync with SMOKE_LIBRARY_RESERVED in smoke.py. */
 	static const char *const reserved[] = {
-		"library-snapshots", "gamelaunch.lha", "run", "run-native-app", "fail-after-app",
+		"library-snapshots", SMOKE_PACKAGE_ARCHIVE, "run", "run-native-app", "fail-after-app",
+		"product-identity.h",
 		"native-input", "native-input.c", "launch-clock.h", "snapshot-frame", "snapshot-frame.c",
 		"asl-picker.ppm", "asl-picker.log", "add-game-picker.ppm", "add-game-picker.log",
 		"add-game-form.ppm", "add-game-form.log", "game-information.ppm", "game-information.log",

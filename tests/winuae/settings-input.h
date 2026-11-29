@@ -105,10 +105,10 @@ static const char *const settingsControlNames[PREF_COUNT] = {
 	"Add spaces to titles from drawer names", "Prefer titles from game metadata",
 	"Show game screenshots", "Preview size", "Show game details at startup",
 };
-static const char settingsWindowTitle[] = "GameLaunch Settings";
+static const char settingsWindowTitle[] = APP_DISPLAY_NAME " Settings";
 static const char settingsGeometryFile[] = "LauncherTest:settings-controls.txt";
 static const char settingsPreferencesFile[] = "ENVARC:gamelaunch.prefs";
-static const char settingsGameTitle[] = "GameLaunch - Slave Header Title";
+static const char settingsGameTitle[] = APP_DISPLAY_NAME " - Slave Header Title";
 
 struct SettingsState
 {
@@ -340,7 +340,7 @@ static BOOL expectSettingsQuery(struct IOStdReq *io, struct Screen *screen, BOOL
 			return FALSE;
 	Delay(20);
 	if (!snapshot(screen, &main) || !click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)) ||
-	    !expectTitle(screen, live ? "GameLaunch - Dune II" : "GameLaunch - Alpha Mission"))
+	    !expectTitle(screen, live ? APP_DISPLAY_NAME " - Dune II" : APP_DISPLAY_NAME " - Alpha Mission"))
 	{
 		printf("FAIL: expected %s search after closing settings\n", live ? "live" : "Enter-triggered");
 		return FALSE;
@@ -416,7 +416,7 @@ static BOOL exerciseSettings(struct IOStdReq *io, struct Screen *screen)
 {
 	char baseline[512], contents[512];
 	int controls[PREF_COUNT][PREF_FIELDS];
-	if (!expectTitle(screen, "GameLaunch") || !readSettingsPreferences(baseline, sizeof(baseline)) ||
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !readSettingsPreferences(baseline, sizeof(baseline)) ||
 	    !strstr(baseline, "filter_use_enter=1\n"))
 	{
 		puts("FAIL: settings test requires filter_use_enter=1 in ENVARC:gamelaunch.prefs");
@@ -438,7 +438,7 @@ static BOOL exerciseSettings(struct IOStdReq *io, struct Screen *screen)
 	    !waitForSettingsClose(screen))
 		return FALSE;
 	Delay(20);
-	if (!expectTitle(screen, "GameLaunch"))
+	if (!expectTitle(screen, APP_DISPLAY_NAME))
 	{
 		puts("FAIL: main Close was queued while settings was open");
 		return FALSE;
@@ -502,7 +502,7 @@ static BOOL expectScanTitle(struct IOStdReq *io, struct Screen *screen, const ch
 {
 	char record[100], title[100];
 	snprintf(record, sizeof(record), "\"%s\";", expected);
-	snprintf(title, sizeof(title), "GameLaunch - %s", expected);
+	snprintf(title, sizeof(title), APP_DISPLAY_NAME " - %s", expected);
 	struct WindowState parent;
 	if (!waitForNativeList(screen, &parent) || !scanRepositories(io, screen, &parent) ||
 	    !waitForSavedList(record))
@@ -521,7 +521,7 @@ static BOOL expectScanTitle(struct IOStdReq *io, struct Screen *screen, const ch
 static BOOL exerciseTitleSettings(struct IOStdReq *io, struct Screen *screen)
 {
 	int controls[PREF_COUNT][PREF_FIELDS];
-	if (!expectTitle(screen, "GameLaunch") || !expectScanTitle(io, screen, "Metadata Title") ||
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !expectScanTitle(io, screen, "Metadata Title") ||
 	    !openSettingsProbe(io, screen, controls))
 		return FALSE;
 	BOOL automaticMetadata = controls[PREF_METADATA][PREF_STATE] == -1;

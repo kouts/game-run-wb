@@ -40,7 +40,7 @@ To play WHDLoad games and demos, install WHDLoad separately with the
 
 Choose **GameLaunch > Open Guide** or press Help with the game list active.
 The bundled guide covers scanning, settings, menu shortcuts, and
-troubleshooting. [AmigaGuide source](assets/GameLaunch.guide)
+troubleshooting. [AmigaGuide source](assets/launcher.guide)
 
 ## Library files
 

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { readProductConfig } from "./product-config.js";
 
 export function prepare(_config, { cwd, nextRelease }) {
   const { version } = nextRelease;
@@ -20,8 +21,9 @@ export function prepare(_config, { cwd, nextRelease }) {
   writeFileSync(headerPath, header.replace(definition, (_, prefix) => `${prefix} "${version}"`));
   execFileSync("make", ["package"], { cwd, stdio: "inherit" });
 
-  const archive = statSync(join(cwd, "build/GameLaunch.lha"));
+  const { fileStem } = readProductConfig(cwd);
+  const archive = statSync(join(cwd, `build/${fileStem}.lha`));
   if (!archive.isFile() || archive.size === 0) {
-    throw new Error("Expected a nonempty build/GameLaunch.lha from make package");
+    throw new Error(`Expected a nonempty build/${fileStem}.lha from make package`);
   }
 }

@@ -1,4 +1,5 @@
 /* Check the extracted GameLaunch package and the disposable guest. */
+#include "product-identity.h"
 #include <stdio.h>
 #include <string.h>
 #include <proto/dos.h>
@@ -16,7 +17,7 @@ static BOOL checkToolIcon(void)
 	IconBase = OpenLibrary("icon.library", 37);
 	if (!IconBase)
 		return FALSE;
-	struct DiskObject *icon = GetDiskObject("GameLaunchApp:GameLaunch");
+	struct DiskObject *icon = GetDiskObject("GameLaunchApp:" APP_FILE_STEM);
 	BOOL valid = icon && icon->do_Type == WBTOOL && !icon->do_DefaultTool &&
 		(!icon->do_ToolTypes || !icon->do_ToolTypes[0]) &&
 		(icon->do_Gadget.Flags & GFLG_GADGHIGHBITS) == GFLG_GADGHIMAGE &&

@@ -315,7 +315,7 @@ static BOOL checkReselectedPreviewAssets(struct IOStdReq *io, struct Screen *scr
 
 static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen)
 {
-	if (!expectTitle(screen, "GameLaunch") || !expectPreview("missing"))
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !expectPreview("missing"))
 		return FALSE;
 	Delay(25);
 	struct WindowState state;

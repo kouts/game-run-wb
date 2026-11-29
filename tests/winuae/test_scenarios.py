@@ -147,7 +147,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_native_baseline_selects_both_cpu_targets(self):
         profile = self.work / 'baseline.uae'
-        for cpu, target in (('68000', 'build/GameLaunch.000'), ('68020', 'GameLaunch.native')):
+        for cpu, target in (('68000', 'native-68000'), ('68020', 'native-68020')):
             with self.subTest(cpu=cpu):
                 contents = f'cpu_model={cpu}\n'.encode('ascii')
                 profile.write_bytes(contents)
@@ -338,7 +338,8 @@ class ScenarioTests(unittest.TestCase):
     def test_storage_rejects_collisions_and_incompatible_workflows(self):
         storage = self.opaque_storage({}, b'\x00')
         for filename in ('../games.store', 'gameslist.csv', 'GaMeLaUnCh.PrEfS', 'NATIVE-GEOMETRY.TXT',
-                         'live-search', 'GameLaunch.lha', 'NATIVE-INPUT', 'library-snapshots'):
+                         'live-search', smoke.ARCHIVE_FILENAME, 'NATIVE-INPUT', 'library-snapshots',
+                         'product-identity.h'):
             with self.subTest(filename=filename), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     self.plans('--native', '--workflow', 'search-suite', '--storage', filename, *storage[2:])
@@ -605,13 +606,13 @@ class ScenarioTests(unittest.TestCase):
         with mock.patch.object(smoke, 'run') as command:
             extract = smoke.stage_build(self.work / 'build', self.shared, plan)
             command.assert_not_called()
-        self.assertEqual((self.shared / 'GameLaunch.lha').read_bytes(), archive.read_bytes())
-        self.assertIn('C:LhA x LauncherTest:GameLaunch.lha', extract)
+        self.assertEqual((self.shared / smoke.ARCHIVE_FILENAME).read_bytes(), archive.read_bytes())
+        self.assertIn(f'C:LhA x LauncherTest:{smoke.ARCHIVE_FILENAME}', extract)
         self.assertFalse((self.work / 'build').exists())
         (self.shared / 'version.txt').write_text('Kickstart 47.111, Workbench 47.4\n')
         drawer = self.shared / smoke.PACKAGE_DRAWER
         drawer.mkdir()
-        (drawer / 'GameLaunch').write_bytes(b'extracted app')
+        (drawer / smoke.PACKAGE_DRAWER).write_bytes(b'extracted app')
         with contextlib.redirect_stdout(io.StringIO()):
             smoke.report_run(plan, self.work, self.shared, 'checkout', True, None, None)
         data = json.loads((self.work / 'result.json').read_text())
@@ -625,7 +626,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_smoke_digests_unpacked_executable_even_if_archive_name_exists(self):
         plan, = self.plans('--native', '--workflow', 'search-suite')
-        (self.shared / 'GameLaunch.lha').write_bytes(b'opaque fixture')
+        (self.shared / smoke.ARCHIVE_FILENAME).write_bytes(b'opaque fixture')
         executable = b'unpacked app'
         (self.shared / 'GameLaunch').write_bytes(executable)
         with contextlib.redirect_stdout(io.StringIO()):
@@ -637,7 +638,8 @@ class ScenarioTests(unittest.TestCase):
     def test_packaged_launch_installs_its_list_after_extracting_the_exact_archive(self):
         archive = self.work / 'release.lha'
         archive.write_bytes(b'prebuilt archive')
-        names = ('GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide', 'genres', 'LICENSE')
+        stem = smoke.PACKAGE_DRAWER
+        names = (stem, f'{stem}.000', f'{stem}.info', f'{stem}.guide', 'genres', 'LICENSE')
         archive.with_suffix('.lha.manifest.json').write_text(json.dumps({
             'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
             'files': dict.fromkeys(names, hashlib.sha256(b'').hexdigest()),
@@ -650,7 +652,7 @@ class ScenarioTests(unittest.TestCase):
         with mock.patch.object(smoke, 'build_probe', side_effect=probe), contextlib.redirect_stdout(io.StringIO()):
             smoke.stage_test(self.shared, plan)
         script = (self.shared / 'run').read_text()
-        copy = 'C:Copy LauncherTest:gameslist.csv LauncherTest:GameLaunch/gameslist.csv\n'
+        copy = f'C:Copy LauncherTest:gameslist.csv LauncherTest:{stem}/gameslist.csv\n'
         self.assertLess(script.index('C:LhA x'), script.index(copy))
         self.assertLess(script.index(copy), script.index('C:Run'))
 

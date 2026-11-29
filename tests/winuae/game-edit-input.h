@@ -226,7 +226,7 @@ static BOOL waitForGameEditMain(struct Screen *screen, struct WindowState *main,
 		puts("FAIL: the GameLaunch parent window was unavailable");
 	else
 		printf("FAIL: expected input-ready '%s', got '%s' (active %d, requester %d, IDCMP 0x%lx)\n",
-			expected ? expected : "GameLaunch parent", main->title, main->active,
+			expected ? expected : APP_DISPLAY_NAME " parent", main->title, main->active,
 			main->requesting, (unsigned long)main->inputEvents);
 	return FALSE;
 }
@@ -354,7 +354,7 @@ static BOOL checkCsvValidation(struct IOStdReq *io, struct Screen *screen,
 	struct WindowState alert;
 	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
 	{
-		if (snapshotWindow(screen, &alert, "GameLaunch") && alert.active)
+		if (snapshotWindow(screen, &alert, APP_DISPLAY_NAME) && alert.active)
 		{
 			char command[180];
 			snprintf(command, sizeof(command),
@@ -474,10 +474,10 @@ static BOOL selectHiddenGenreAlpha(struct IOStdReq *io, struct Screen *screen)
 		ULONG lock = LockIBase(0);
 		const struct Window *active = IntuitionBase->ActiveWindow;
 		BOOL ready = active && active->WScreen == screen && active->ReqCount == 0 && active->Title &&
-			!strcmp(active->Title, "GameLaunch");
+			!strcmp(active->Title, APP_DISPLAY_NAME);
 		UnlockIBase(lock);
 		if (ready)
-			return gameEditKey(io, 0x4d, 0) && expectTitle(screen, "GameLaunch - alpha");
+			return gameEditKey(io, 0x4d, 0) && expectTitle(screen, APP_DISPLAY_NAME " - alpha");
 		Delay(4);
 	}
 	puts("FAIL: the GameLaunch parent did not become active with its requester released");
@@ -487,7 +487,7 @@ static BOOL selectHiddenGenreAlpha(struct IOStdReq *io, struct Screen *screen)
 static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 {
 	int positions[GE_COUNT][2];
-	if (!expectTitle(screen, "GameLaunch") ||
+	if (!expectTitle(screen, APP_DISPLAY_NAME) ||
 	    !openGameEditProbe(io, screen, 0x20, editAddTitle, positions) ||
 	    !clickGameEditControl(io, screen, positions, GE_CANCEL) ||
 	    !waitForGameEditClose(screen, editAddTitle))
@@ -506,7 +506,7 @@ static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 	BOOL written = fputs("Fresh File\n", genres) >= 0;
 	if (fclose(genres) || !written ||
 	    !clickGameEditControl(io, screen, positions, GE_SAVE) || !waitForGameEditClose(screen, editInfoTitle) ||
-	    !waitForSavedList("\"Edited Genre\"") || !expectTitle(screen, "GameLaunch - alpha") ||
+	    !waitForSavedList("\"Edited Genre\"") || !expectTitle(screen, APP_DISPLAY_NAME " - alpha") ||
 	    !openGameEditProbe(io, screen, 0x20, editAddTitle, positions) ||
 	    !clickGameEditControl(io, screen, positions, GE_CANCEL) ||
 	    !waitForGameEditClose(screen, editAddTitle))
@@ -514,7 +514,7 @@ static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 
 	struct WindowState main;
 	if (!snapshot(screen, &main) || !scanRepositories(io, screen, &main) ||
-	    !waitForSavedList("\"scanned fixture\"") || !expectTitle(screen, "GameLaunch"))
+	    !waitForSavedList("\"scanned fixture\"") || !expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
 	if (!selectHiddenGenreAlpha(io, screen))
 	{
@@ -527,7 +527,7 @@ static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	puts("PASS: recorded both hidden-panel choosers before and after the saved edit and scan");
 	return snapshot(screen, &main) && pressWindowMenuKey(io, screen, &main, KEY_QUIT) &&
-		waitForGameEditClose(screen, "GameLaunch - alpha");
+		waitForGameEditClose(screen, APP_DISPLAY_NAME " - alpha");
 }
 
 static BOOL chooseGenre(struct IOStdReq *io, struct Screen *screen,
@@ -540,7 +540,7 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, con
 	if (!snapshot(screen, &main) || !chooseGenre(io, screen, &main, 0, 2) ||
 	    !click(io, screen, nativeHeaderX(&main, 78), nativeHeaderY(&main)) ||
 	    !click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)) ||
-	    !waitForGameEditMain(screen, &main, "GameLaunch - beta"))
+	    !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - beta"))
 		return FALSE;
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x17, editInfoTitle, positions) ||
@@ -550,13 +550,13 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, con
 		return FALSE;
 	if (!captureSmokeList(library, "rename-save", 4))
 		return FALSE;
-	if (!waitForGameEditMain(screen, &main, "GameLaunch - renamed"))
+	if (!waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - renamed"))
 	{
 		puts("FAIL: Game Information did not reselect the edited game under its genre filter");
 		return FALSE;
 	}
 	/* If Genre reset, the added game would now precede beta in Year order. */
-	if (!gameEditKey(io, 0x4c, 0) || !expectStableTitle(screen, "GameLaunch - renamed"))
+	if (!gameEditKey(io, 0x4c, 0) || !expectStableTitle(screen, APP_DISPLAY_NAME " - renamed"))
 		return FALSE;
 	puts("PASS: filtered and sorted edits retained the selected game and its genre filter");
 	return TRUE;
@@ -565,10 +565,10 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, con
 static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const char *library)
 {
 	struct WindowState main;
-	if (!waitForNativeList(screen, &main) || !waitForGameEditMain(screen, &main, "GameLaunch") ||
-	    !selectGameEditFirstRow(io, screen, "GameLaunch - alpha"))
+	if (!waitForNativeList(screen, &main) || !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME) ||
+	    !selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - alpha"))
 		return FALSE;
-	if (!editInfoFixture(io, screen, FALSE) || !waitForGameEditMain(screen, &main, "GameLaunch - alpha") ||
+	if (!editInfoFixture(io, screen, FALSE) || !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - alpha") ||
 	    !captureSmokeList(library, "info-cancel", 0))
 	{
 		puts("FAIL: cancelling Game Information changed the title or saved list");
@@ -576,8 +576,8 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const c
 	}
 	/* The save marker precedes the list rebuild. Hiding alpha clears the title after reattachment. */
 	if (!editInfoFixture(io, screen, TRUE) || !captureSmokeList(library, "info-save", 1) ||
-	    !waitForGameEditMain(screen, &main, "GameLaunch") ||
-	    !selectGameEditFirstRow(io, screen, "GameLaunch - beta"))
+	    !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME) ||
+	    !selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - beta"))
 	{
 		puts("FAIL: saving Game Information didn't apply the title and hidden change");
 		return FALSE;
@@ -600,7 +600,7 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const c
 		return FALSE;
 	}
 	if (!addGameEditFixture(io, screen, TRUE) || !captureSmokeList(library, "add-save", 3) ||
-	    !waitForGameEditMain(screen, &main, "GameLaunch - added"))
+	    !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - added"))
 	{
 		puts("FAIL: Add a Standalone Game didn't save the executable and list the new title");
 		return FALSE;
@@ -608,7 +608,7 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const c
 	puts("PASS: Add a Standalone Game opens ASL and saves the title, executable and genre");
 	if (!verifyEditedGameView(io, screen, library))
 		return FALSE;
-	if (!waitForGameEditMain(screen, &main, "GameLaunch - renamed") ||
+	if (!waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - renamed") ||
 	    !click(io, screen, main.left + 5, main.top + main.borderTop / 2))
 		return FALSE;
 	return waitForGameEditClose(screen, NULL);
@@ -658,10 +658,10 @@ static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen, 
 			return FALSE;
 		}
 	}
-	if (!expectTitle(screen, "GameLaunch"))
+	if (!expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
 	Delay(30);
-	if (!selectGameEditFirstRow(io, screen, "GameLaunch - alpha") ||
+	if (!selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - alpha") ||
 	    !openGameEditProbe(io, screen, 0x17, editInfoTitle, controls) ||
 	    !captureGameEditForm("game-information-links", editInfoTitle))
 		return FALSE;
@@ -800,7 +800,7 @@ static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen, 
 	struct WindowState main;
 	return clickGameEditControl(io, screen, controls, GE_CANCEL) &&
 		waitForGameEditClose(screen, editInfoTitle) &&
-		waitForGameEditMain(screen, &main, "GameLaunch - alpha") && pressMenuKey(io, 0x10) &&
+		waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - alpha") && pressMenuKey(io, 0x10) &&
 		waitForGameEditClose(screen, NULL);
 }
 
@@ -855,10 +855,10 @@ static BOOL captureCancelledIcon(void)
 static BOOL exerciseRealIcon(struct IOStdReq *io, struct Screen *screen)
 {
 	int controls[GE_COUNT][2];
-	if (!expectTitle(screen, "GameLaunch"))
+	if (!expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
 	Delay(30);
-	if (!selectGameEditFirstRow(io, screen, "GameLaunch - Sqrxz") ||
+	if (!selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - Sqrxz") ||
 	    !openGameEditProbe(io, screen, 0x19, editPropertiesTitle, controls) ||
 	    !checkRealIconEditor(FALSE) || !clickGameEditControl(io, screen, controls, GE_CANCEL) ||
 	    !waitForGameEditClose(screen, editPropertiesTitle) || !captureCancelledIcon())
@@ -883,7 +883,7 @@ static BOOL exerciseRealIcon(struct IOStdReq *io, struct Screen *screen)
 	puts("PASS: reopening Properties showed the saved tooltype and hid the NewIcons payloads");
 	struct WindowState state;
 	return snapshot(screen, &state) && pressWindowMenuKey(io, screen, &state, KEY_QUIT) &&
-		waitForGameEditClose(screen, "GameLaunch - Sqrxz");
+		waitForGameEditClose(screen, APP_DISPLAY_NAME " - Sqrxz");
 }
 
 #endif

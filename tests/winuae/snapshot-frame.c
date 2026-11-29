@@ -1,3 +1,4 @@
+#include "product-identity.h"
 /* Capture the launcher window from the public Workbench screen as P6 PPM. */
 #include <exec/types.h>
 #include <graphics/gfx.h>
@@ -21,7 +22,7 @@ static struct Window *findLauncherWindow(struct Screen *screen)
 	for (window = screen->FirstWindow; window; window = window->NextWindow)
 	{
 		const char *title = window->Title;
-		if (title && (!strcmp(title, "GameLaunch") || !strncmp(title, "GameLaunch -", 12)))
+		if (title && (!strcmp(title, APP_DISPLAY_NAME) || !strncmp(title, APP_DISPLAY_NAME " -", sizeof(APP_DISPLAY_NAME " -") - 1)))
 			return window;
 	}
 	return NULL;

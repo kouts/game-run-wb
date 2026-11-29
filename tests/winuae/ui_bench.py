@@ -207,7 +207,7 @@ def write_fixture(folder, rows, fallback=DEFAULT_FALLBACK):
         drawer.mkdir()
         (drawer / 'Run.slave').touch()
     (folder / 'UiLibrary/0002/GameLaunch.iff').write_bytes(smoke.solid_ilbm(160, 96))
-    shutil.copyfile(smoke.ROOT / 'assets/GameLaunch.info', folder / 'UiLibrary/0003/Run.info')
+    shutil.copyfile(smoke.WORKBENCH_ICON, folder / 'UiLibrary/0003/Run.info')
 
 
 def stage_warm_library(folder, fixture, tool, csv_tool, *, filename):

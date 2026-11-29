@@ -23,6 +23,7 @@ from threading import current_thread, main_thread
 import time
 import zlib
 
+from product_identity import product_identity
 from scenarios import CHOICE_LOCALES, FIXTURE, ROW_FIXTURES, SEARCH_CHECKS, TESTS, plan_scenarios
 from benchmark_rows import (CSV_LIST, RECORD_TOOL_TIMEOUT, build_csv_record_tool, dump_records,
                             normalized_snapshot, record_rows, saved_list_name, snapshot_name, verify_csv_framing)
@@ -41,7 +42,10 @@ EXE = os.environ.get('WINUAE_EXE', r'C:\Program Files\WinUAE\winuae64.exe')
 VBCC = ROOT / 'scripts/run-vbcc.sh'
 OPENURL_LIBRARY = 'Libs/openurl.library'
 CORE_CHECKS = ('window', 'close', 'keyboard', 'hidden')
-PACKAGE_DRAWER = 'GameLaunch'
+APP_DISPLAY_NAME, PACKAGE_DRAWER = product_identity(ROOT / 'config/product.mk')
+WORKBENCH_ICON = ROOT / 'assets/launcher.info'
+CATALOG_FILENAME = f'{PACKAGE_DRAWER}.catalog'
+ARCHIVE_FILENAME = f'{PACKAGE_DRAWER}.lha'
 PREFERENCES_FILE = 'gamelaunch.prefs'
 METADATA_FILE = 'gamelaunch.data'
 SCREENSHOT_FILE = 'preview.iff'
@@ -55,7 +59,8 @@ SAVED_LIST_TRACE_FAILURE = 'FAIL: could not record a saved-list attempt'
 SMOKE_STORAGE_WORKFLOWS = ('game-edit', 'search-suite', 'real-repositories', *DAMAGED_LIBRARY_WORKFLOWS)
 LIBRARY_SNAPSHOTS = 'library-snapshots'
 SMOKE_LIBRARY_RESERVED = {
-    LIBRARY_SNAPSHOTS, 'gamelaunch.lha', 'run', 'run-native-app', 'fail-after-app', 'native-input', 'native-input.c',
+    LIBRARY_SNAPSHOTS, ARCHIVE_FILENAME.lower(), 'run', 'run-native-app', 'fail-after-app',
+    'native-input', 'native-input.c', 'product-identity.h',
     'choice-request.txt', 'choice-response.txt', 'choice-states.tsv',
     'before-scan.csv', 'scan-reordered.csv', 'scan-updated.csv',
     'launch-clock.h', 'snapshot-frame', 'snapshot-frame.c', 'asl-picker.ppm', 'asl-picker.log',
@@ -340,7 +345,7 @@ def saved_rows(path):
 def verify_package(shared, args):
     drawer = shared / PACKAGE_DRAWER
     archive = shared / f'{PACKAGE_DRAWER}.lha'
-    expected = {'GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide', 'genres', 'LICENSE'}
+    expected = {PACKAGE_DRAWER, *(f'{PACKAGE_DRAWER}{ext}' for ext in ('.000', '.info', '.guide')), 'genres', 'LICENSE'}
     manifest = json.loads(archive.with_suffix('.lha.manifest.json').read_text(encoding='ascii'))
     if manifest['archive_sha256'] != hashlib.sha256(archive.read_bytes()).hexdigest():
         raise RuntimeError('The release manifest describes a different archive')
@@ -349,11 +354,11 @@ def verify_package(shared, args):
     expected.update(hashes.keys() & {'HISTORICAL-NOTICES', HISTORICAL_PREVIEW_NAME})
     catalogs = set(hashes) - expected
     if not expected.issubset(hashes) or any(
-            not re.fullmatch(r'Catalogs/[^/]+/GameLaunch\.catalog', name) for name in catalogs):
+            not re.fullmatch(rf'Catalogs/[^/]+/{re.escape(CATALOG_FILENAME)}', name) for name in catalogs):
         raise RuntimeError('The release manifest contains unexpected paths')
     if args.workflow in LOCALE_WORKFLOWS:
         language = PACKAGE_CATALOGS[LOCALE_WORKFLOWS[args.workflow]]
-        selected = f'Catalogs/{language}/GameLaunch.catalog'
+        selected = f'Catalogs/{language}/{CATALOG_FILENAME}'
         if args.locale_fallback and selected in catalogs:
             raise RuntimeError(f'Expected English fallback but archive contains {selected}')
         if not args.locale_fallback and selected not in catalogs:
@@ -941,6 +946,11 @@ def stage_guest_tools(disk, shared, args):
 
 def build_probe(shared, source, *, wait_for_window=False):
     shutil.copyfile(TESTS / f'{source}.c', shared / f'{source}.c')
+    if source in ('native-input', 'snapshot-frame', 'package-probe'):
+        (shared / 'product-identity.h').write_text(
+            f'#define APP_DISPLAY_NAME {json.dumps(APP_DISPLAY_NAME)}\n'
+            f'#define APP_FILE_STEM {json.dumps(PACKAGE_DRAWER)}\n'
+            f'#define SMOKE_PACKAGE_ARCHIVE {json.dumps(ARCHIVE_FILENAME.lower())}\n', encoding='ascii')
     if source in ('native-input', 'launch-fixture'):
         shutil.copyfile(TESTS / 'launch-clock.h', shared / 'launch-clock.h')
     if source == 'native-input':
@@ -960,7 +970,7 @@ def stage_app_script(shared, fault, workbench_start=False, packaged=False, deskt
     directory = shared if case is None else shared / case
     output = 'LauncherTest:' if case is None else f'LauncherTest:{case}/'
     status = output + ('app-result.txt' if case is None else 'app-result.tmp')
-    member = 'GameLaunch.000' if package_cpu == '68000' else 'GameLaunch'
+    member = f'{PACKAGE_DRAWER}.000' if package_cpu == '68000' else PACKAGE_DRAWER
     executable = f'LauncherTest:{PACKAGE_DRAWER}/{member}' if packaged else 'LauncherTest:GameLaunch'
     launch = f'C:WBLoad {executable}' if workbench_start else executable
     if desktop_start:
@@ -1441,7 +1451,7 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
 
 
 def stage_test_catalog(shared, build, language):
-    target = f'build/catalogs/{language}/GameLaunch.catalog'
+    target = f'build/catalogs/{language}/{CATALOG_FILENAME}'
     sources = Path('assets/catalogs/independent')
     reviewed = sources / 'translations' / f'{language}.json'
     if (build / reviewed).is_file():
@@ -1449,7 +1459,7 @@ def stage_test_catalog(shared, build, language):
     else:
         draft = sources / 'drafts' / reviewed.name
         run(str(VBCC), str(build), 'python3', 'scripts/build-catalog.py', 'catalog', str(draft), target)
-    destination = shared / 'Catalogs' / PACKAGE_CATALOGS[language] / 'GameLaunch.catalog'
+    destination = shared / 'Catalogs' / PACKAGE_CATALOGS[language] / CATALOG_FILENAME
     destination.parent.mkdir(parents=True)
     shutil.copyfile(build / target, destination)
 
@@ -1896,7 +1906,8 @@ def stage_build(build, shared, plan):
     # The source observers add code beyond the release layout's branch reach.
     run(str(VBCC), str(build), 'make', '-f', 'Makefile.docker', source.target, 'NATIVE_NEAR_CODE=')
     cpu = getattr(args, 'native_cpu', None)
-    executable = build / ('build/GameLaunch.000' if cpu == '68000' else 'build/GameLaunch')
+    member = f'{PACKAGE_DRAWER}.000' if cpu == '68000' else PACKAGE_DRAWER
+    executable = build / 'build' / member
     if cpu is not None:
         machine = 'a600-68000' if cpu == '68000' else 'a1200-68020'
         launch_binary_record(executable, machine, allow_unrecorded=True)
@@ -2046,7 +2057,7 @@ def stage_test(shared, plan):
                 f'save_stats_on_exit={int(args.save_stats_on_exit)}\n', encoding='ascii')
             build_probe(shared, 'joystick-fixture')
             shutil.copyfile(shared / 'joystick-fixture', edits / 'extra')
-            shutil.copyfile(ROOT / 'assets/GameLaunch.info', edits / 'extra.info')
+            shutil.copyfile(WORKBENCH_ICON, edits / 'extra.info')
             setup += f'C:Copy LauncherTest:skipped-rows.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow == 'game-information':
             edits = shared / 'edits'
@@ -2087,11 +2098,10 @@ def stage_test(shared, plan):
                 drawer = shared / f'Preview {kind}'
                 drawer.mkdir()
                 (drawer / filename).touch()
-            files = ROOT / 'assets'
             (shared / 'Preview Image' / SCREENSHOT_FILE).write_bytes(solid_ilbm(160, 96))
             (shared / 'preview-replacement.iff').write_bytes(solid_ilbm(80, 64))
             (shared / 'Preview Small' / SCREENSHOT_FILE).write_bytes(solid_ilbm(16, 24))
-            shutil.copyfile(files / 'GameLaunch.info', shared / 'Preview Icon/icon.info')
+            shutil.copyfile(WORKBENCH_ICON, shared / 'Preview Icon/icon.info')
             (shared / 'preview.prefs').write_text(
                 'hide_screenshots=0\nscreenshot_width=80\nscreenshot_height=64\n'
                 'save_stats_on_exit=0\n', encoding='ascii')
@@ -2099,7 +2109,7 @@ def stage_test(shared, plan):
         if args.workflow in ('joystick', 'joystick-autosense'):
             build_probe(shared, 'joystick-fixture')
             shutil.copyfile(shared / 'joystick-fixture', shared / 'Joystick Game')
-            shutil.copyfile(ROOT / 'assets/GameLaunch.info', shared / 'Joystick Game.info')
+            shutil.copyfile(WORKBENCH_ICON, shared / 'Joystick Game.info')
         if args.recover_save:
             stage_interrupted_save(shared, args.recover_save, filename)
         if packaged:
@@ -2673,7 +2683,7 @@ def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_erro
     inputs = shared / 'source.sha256'
     archive = shared / f'{PACKAGE_DRAWER}.lha'
     packaged = plan.options.packaged
-    member = 'GameLaunch.000' if getattr(plan.options, 'native_cpu', None) == '68000' else 'GameLaunch'
+    member = f'{PACKAGE_DRAWER}.000' if getattr(plan.options, 'native_cpu', None) == '68000' else PACKAGE_DRAWER
     binary = shared / PACKAGE_DRAWER / member if packaged else shared / 'GameLaunch'
     report = {
         'kind': 'guest',

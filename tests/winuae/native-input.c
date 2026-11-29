@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "product-identity.h"
 #include "gameLaunchShortcuts.h"
 #include "launch-clock.h"
 
@@ -142,7 +143,7 @@ static BOOL snapshotWindow(struct Screen *screen, struct WindowState *state, con
 		if (!window->Title)
 			continue;
 		if (requester ? strcmp(window->Title, requester) :
-		    (strcmp(window->Title, "GameLaunch") && strncmp(window->Title, "GameLaunch - ", 13)))
+			(strcmp(window->Title, APP_DISPLAY_NAME) && strncmp(window->Title, APP_DISPLAY_NAME " - ", sizeof(APP_DISPLAY_NAME " - ") - 1)))
 			continue;
 
 		state->left = window->LeftEdge;
@@ -333,7 +334,7 @@ static BOOL typeSearchKeys(struct IOStdReq *io, struct Screen *screen, WORD x, W
 static BOOL enterSearch(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y,
 	const UWORD *keys, size_t count)
 {
-	return typeSearchKeys(io, screen, x, y, keys, count) && expectTitle(screen, "GameLaunch");
+	return typeSearchKeys(io, screen, x, y, keys, count) && expectTitle(screen, APP_DISPLAY_NAME);
 }
 
 static BOOL searchForDune(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y)
@@ -533,7 +534,7 @@ static BOOL expectLaunchError(struct IOStdReq *io, struct Screen *screen)
 	struct WindowState error;
 	for (int retry = 0; retry < 50; retry++)
 	{
-		if (snapshotWindow(screen, &error, "GameLaunch Error"))
+		if (snapshotWindow(screen, &error, APP_DISPLAY_NAME " Error"))
 		{
 			if (!click(io, screen, error.left + error.width / 2,
 			           error.top + error.height - error.borderBottom - 8))
@@ -591,7 +592,7 @@ static BOOL timeLaunchReturn(struct IOStdReq *input)
 static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState window;
-	if (!expectTitle(screen, "GameLaunch") || !snapshot(screen, &window))
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !snapshot(screen, &window))
 		return FALSE;
 	Delay(25);
 	WORD x = nativeGameX(&window);
@@ -603,7 +604,7 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 	for (int retry = 0; retry < 200; retry++)
 	{
 		struct WindowState error;
-		if (snapshotWindow(screen, &error, "GameLaunch Error"))
+		if (snapshotWindow(screen, &error, APP_DISPLAY_NAME " Error"))
 		{
 			puts("FAIL: GameLaunch reported a real WHDLoad launch error");
 			return FALSE;
@@ -616,8 +617,8 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 			if (completed)
 			{
 				Delay(25);
-				if (!expectTitle(screen, "GameLaunch - Sqrxz") ||
-				    snapshotWindow(screen, &error, "GameLaunch Error") ||
+				if (!expectTitle(screen, APP_DISPLAY_NAME " - Sqrxz") ||
+				    snapshotWindow(screen, &error, APP_DISPLAY_NAME " Error") ||
 				    !pressWindowMenuKey(io, screen, &window, KEY_QUIT))
 					return FALSE;
 				for (int attempt = 0; attempt < 50; attempt++)
@@ -639,7 +640,7 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 	return FALSE;
 }
 
-static const char realLaunchWindowTitle[] = "GameLaunch - ! Stage 2 Launch Fixture";
+static const char realLaunchWindowTitle[] = APP_DISPLAY_NAME " - ! Stage 2 Launch Fixture";
 
 static BOOL pressPackagedLaunchDown(struct IOStdReq *io, struct Screen *screen, struct WindowState *main)
 {
@@ -648,7 +649,7 @@ static BOOL pressPackagedLaunchDown(struct IOStdReq *io, struct Screen *screen, 
 	for (int attempt = 0; attempt < 75; attempt++)
 	{
 		if (snapshot(screen, main) && windowAcceptsInput(main) &&
-		    (main->inputEvents & IDCMP_RAWKEY) && !strcmp(main->title, "GameLaunch"))
+		    (main->inputEvents & IDCMP_RAWKEY) && !strcmp(main->title, APP_DISPLAY_NAME))
 			return press(io, IECLASS_RAWKEY, KEY_DOWN, FALSE) && press(io, IECLASS_RAWKEY, KEY_DOWN, TRUE);
 		Delay(4);
 	}
@@ -682,9 +683,9 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	{
 		enum { KEY_LAUNCH_UP = 0x4c, KEY_LAUNCH_DOWN = 0x4d };
 		BOOL real = !strcmp(mode, "native-launch-real");
-		const char *target = real ? realLaunchWindowTitle : "GameLaunch - Launch Fixture";
-		static const char padding[] = "GameLaunch - Padding Game ";
-		static const char selection[] = "GameLaunch - ";
+		const char *target = real ? realLaunchWindowTitle : APP_DISPLAY_NAME " - Launch Fixture";
+		static const char padding[] = APP_DISPLAY_NAME " - Padding Game ";
+		static const char selection[] = APP_DISPLAY_NAME " - ";
 		BOOL selected = FALSE;
 		for (int attempt = 0; attempt < 60; attempt++)
 		{
@@ -703,7 +704,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 					    !press(io, IECLASS_RAWKEY, KEY_LAUNCH_UP, TRUE))
 						return FALSE;
 				}
-				else if (!strcmp(main.title, "GameLaunch"))
+				else if (!strcmp(main.title, APP_DISPLAY_NAME))
 				{
 					/* Timed binaries can lack a layout observer. Start from the first row by keyboard. */
 					if (!press(io, IECLASS_RAWKEY, KEY_LAUNCH_DOWN, FALSE) ||
@@ -736,7 +737,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 		struct NativeGeometry geometry;
 		if (readNativeGeometry(&main, &geometry) && geometry.launchX > 0)
 		{
-			if (!click(io, screen, x, y) || !expectTitle(screen, "GameLaunch - Launch Fixture") ||
+			if (!click(io, screen, x, y) || !expectTitle(screen, APP_DISPLAY_NAME " - Launch Fixture") ||
 			    !click(io, screen, main.left + geometry.launchX, main.top + geometry.launchY))
 				return FALSE;
 		}
@@ -745,7 +746,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	}
 	else if (!(packagedWHDLoad ? pressPackagedLaunchDown(io, screen, &main) :
 	             click(io, screen, nativeGameX(&main), nativeFirstRowY(&main))) ||
-	         !expectTitle(screen, "GameLaunch - Launch Fixture") ||
+	         !expectTitle(screen, APP_DISPLAY_NAME " - Launch Fixture") ||
 	         !press(io, IECLASS_RAWKEY, KEY_RETURN, FALSE) ||
 	         !press(io, IECLASS_RAWKEY, KEY_RETURN, TRUE))
 		return FALSE;
@@ -794,8 +795,8 @@ static BOOL exerciseSort(struct IOStdReq *io, struct Screen *screen, struct Wind
 	WORD firstRow, WORD rowHeight)
 {
 	static const char *titles[] = {
-		"GameLaunch - Alpha Mission", "GameLaunch - Beta Arcade", "GameLaunch - Dune II",
-		"GameLaunch - Dune [1]", "GameLaunch - alpha Rally"
+		APP_DISPLAY_NAME " - Alpha Mission", APP_DISPLAY_NAME " - Beta Arcade", APP_DISPLAY_NAME " - Dune II",
+		APP_DISPLAY_NAME " - Dune [1]", APP_DISPLAY_NAME " - alpha Rally"
 	};
 	/* Expected row order after each header click in this sequence. */
 	static const struct { WORD headingX; UBYTE order[5]; const char *label; } steps[] = {
@@ -903,9 +904,9 @@ static BOOL exerciseFavourites(struct IOStdReq *io, struct Screen *screen, struc
 {
 	WORD x = nativeGameX(state);
 	WORD headingY = nativeHeaderY(state);
-	const char *dune = "GameLaunch - Dune [1]";
-	const char *duneII = "GameLaunch - Dune II";
-	const char *all[] = { "GameLaunch - Alpha Mission", dune, "GameLaunch - Beta Arcade", "GameLaunch - Dune Arcade", duneII };
+	const char *dune = APP_DISPLAY_NAME " - Dune [1]";
+	const char *duneII = APP_DISPLAY_NAME " - Dune II";
+	const char *all[] = { APP_DISPLAY_NAME " - Alpha Mission", dune, APP_DISPLAY_NAME " - Beta Arcade", APP_DISPLAY_NAME " - Dune Arcade", duneII };
 	Delay(25);
 	if (!click(io, screen, nativeHeaderX(state, 92), headingY))
 		return FALSE;
@@ -919,8 +920,8 @@ static BOOL exerciseFavourites(struct IOStdReq *io, struct Screen *screen, struc
 		}
 	}
 	puts("PASS: All showed five visible entries in Players order");
-	if (!chooseGroup(io, screen, state, GROUP_ALL, GROUP_FAVOURITES) || !expectTitle(screen, "GameLaunch") ||
-	    !click(io, screen, x, firstRow) || !expectTitle(screen, "GameLaunch - Alpha Mission") ||
+	if (!chooseGroup(io, screen, state, GROUP_ALL, GROUP_FAVOURITES) || !expectTitle(screen, APP_DISPLAY_NAME) ||
+	    !click(io, screen, x, firstRow) || !expectTitle(screen, APP_DISPLAY_NAME " - Alpha Mission") ||
 	    !click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, dune) ||
 	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectTitle(screen, duneII) ||
 	    !click(io, screen, x, firstRow + 3 * rowHeight) || !expectStableTitle(screen, duneII))
@@ -940,9 +941,9 @@ static BOOL exerciseFavourites(struct IOStdReq *io, struct Screen *screen, struc
 	}
 	puts("PASS: search intersected Favourites and retained Players order");
 
-	if (!chooseGroup(io, screen, state, GROUP_FAVOURITES, GROUP_ALL) || !expectTitle(screen, "GameLaunch") ||
+	if (!chooseGroup(io, screen, state, GROUP_FAVOURITES, GROUP_ALL) || !expectTitle(screen, APP_DISPLAY_NAME) ||
 	    !click(io, screen, x, firstRow) || !expectTitle(screen, dune) ||
-	    !click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, "GameLaunch - Dune Arcade") ||
+	    !click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, APP_DISPLAY_NAME " - Dune Arcade") ||
 	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectTitle(screen, duneII) ||
 	    !click(io, screen, x, firstRow + 3 * rowHeight) || !expectStableTitle(screen, duneII))
 	{
@@ -964,10 +965,10 @@ static BOOL expectHistoryRows(struct IOStdReq *io, struct Screen *screen,
 {
 	WORD rowX = nativeGameX(state);
 	WORD rowY = nativeFirstRowY(state);
-	char expected[144] = "GameLaunch";
+	char expected[144] = APP_DISPLAY_NAME;
 	for (; *titles; titles++, rowY += rowHeight)
 	{
-		snprintf(expected, sizeof(expected), "GameLaunch - %s", *titles);
+		snprintf(expected, sizeof(expected), APP_DISPLAY_NAME " - %s", *titles);
 		if (!click(io, screen, rowX, rowY) || !expectTitle(screen, expected))
 			return FALSE;
 	}
@@ -1011,7 +1012,7 @@ static BOOL exercisePlayHistory(struct IOStdReq *io, struct Screen *screen, stru
 		group = states[i].group;
 		if (i == 4 && !searchForDune(io, screen, nativeSearchX(state), nativeSearchY(state)))
 			return FALSE;
-		if (!expectTitle(screen, "GameLaunch") || !expectHistoryRows(io, screen, state, rowHeight, states[i].titles))
+		if (!expectTitle(screen, APP_DISPLAY_NAME) || !expectHistoryRows(io, screen, state, rowHeight, states[i].titles))
 		{
 			printf("FAIL: %s did not show the expected rows\n", states[i].label);
 			return FALSE;
@@ -1031,7 +1032,7 @@ static BOOL recordRows(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *window, const char *stage, WORD genre, WORD chipset)
 {
 	char titles[5][128];
-	char previous[144] = "GameLaunch";
+	char previous[144] = APP_DISPLAY_NAME;
 	WORD x = window->left + window->width / 3;
 	WORD y = nativeFirstRowY(window);
 	int count;
@@ -1056,9 +1057,9 @@ static BOOL recordRows(struct IOStdReq *io, struct Screen *screen,
 		}
 		if (!changed)
 			break;
-		if (strncmp(row.title, "GameLaunch - ", 13))
+		if (strncmp(row.title, APP_DISPLAY_NAME " - ", sizeof(APP_DISPLAY_NAME " - ") - 1))
 			return FALSE;
-		strncpy(titles[count], row.title + 13, sizeof(titles[count]) - 1);
+		strncpy(titles[count], row.title + sizeof(APP_DISPLAY_NAME " - ") - 1, sizeof(titles[count]) - 1);
 		titles[count][sizeof(titles[count]) - 1] = '\0';
 		strcpy(previous, row.title);
 	}
@@ -1102,8 +1103,8 @@ static BOOL exercisePackagedGuide(struct IOStdReq *io, struct Screen *screen, co
 	struct WindowState guide;
 	for (int attempt = 0; attempt < 75; attempt++)
 	{
-		if (snapshotWindow(screen, &guide, "GameLaunch documentation") ||
-		    snapshotWindow(screen, &guide, "GameLaunch.guide"))
+		if (snapshotWindow(screen, &guide, APP_DISPLAY_NAME " documentation") ||
+		    snapshotWindow(screen, &guide, APP_FILE_STEM ".guide"))
 		{
 			puts("PASS: Help opened the packaged guide");
 			if (parent &&
@@ -1132,7 +1133,7 @@ static BOOL exercisePackagedGuide(struct IOStdReq *io, struct Screen *screen, co
 					puts("FAIL: guide close replayed a queued parent launch");
 					return FALSE;
 				}
-				if (!expectStableTitle(screen, "GameLaunch"))
+				if (!expectStableTitle(screen, APP_DISPLAY_NAME))
 				{
 					puts("FAIL: guide close replayed a queued parent selection");
 					return FALSE;
@@ -1219,7 +1220,7 @@ static BOOL checkGameHighlight(struct IOStdReq *io, struct Screen *screen,
 		return FALSE;
 	Delay(10);
 	struct HighlightPens background = readHighlightPens(screen, bandX, rowY, controlY);
-	if (!click(io, screen, gameX, firstRow) || !expectTitle(screen, "GameLaunch - Alpha Mission") ||
+	if (!click(io, screen, gameX, firstRow) || !expectTitle(screen, APP_DISPLAY_NAME " - Alpha Mission") ||
 	    !movePointer(io, screen, titleX, titleY))
 		return FALSE;
 	Delay(10);
@@ -1267,7 +1268,7 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 		const char *label;
 		const char *key;
 	} entries[][5] = {
-		{ { "GameLaunch" }, { "About GameLaunch...", GL_SHORTCUT_ABOUT }, { "Open Guide" },
+		{ { APP_DISPLAY_NAME }, { "About " APP_DISPLAY_NAME "...", GL_SHORTCUT_ABOUT }, { "Open Guide" },
 		  { "Settings...", GL_SHORTCUT_SETTINGS }, { "Quit", GL_SHORTCUT_QUIT } },
 		{ { "Game" }, { "Play" }, { "Edit Game Information...", GL_SHORTCUT_EDIT_INFO },
 		  { "Launch Options...", GL_SHORTCUT_LAUNCH_OPTIONS }, { "Open Game Drawer", GL_SHORTCUT_OPEN_DRAWER } },
@@ -1440,7 +1441,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		struct WindowState error;
 		if (!click(io, screen, state.left + state.width / 2, state.top + state.height / 2) ||
 		    !press(io, IECLASS_RAWKEY, 0x44, FALSE) || !press(io, IECLASS_RAWKEY, 0x44, TRUE) ||
-		    !expectStableTitle(screen, "GameLaunch") || snapshotWindow(screen, &error, "GameLaunch Error") ||
+		    !expectStableTitle(screen, APP_DISPLAY_NAME) || snapshotWindow(screen, &error, APP_DISPLAY_NAME " Error") ||
 		    !exerciseAbout(io, screen) || !exercisePackagedGuide(io, screen, NULL) ||
 		    !pressWindowMenuKey(io, screen, &state, KEY_QUIT))
 			return FALSE;
@@ -1504,10 +1505,10 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		if (!pressMenuKey(io, 0x25))
 			return FALSE;
 		Delay(10);
-		if (!click(io, screen, x, firstRow) || !expectTitle(screen, "GameLaunch - Dune Hidden") ||
-		    !click(io, screen, x, firstRow + rowHeight) || !expectStableTitle(screen, "GameLaunch - Dune Hidden") ||
-		    !pressMenuKey(io, 0x25) || !expectTitle(screen, "GameLaunch") ||
-		    !click(io, screen, x, firstRow) || !expectTitle(screen, "GameLaunch - Alpha Mission"))
+		if (!click(io, screen, x, firstRow) || !expectTitle(screen, APP_DISPLAY_NAME " - Dune Hidden") ||
+		    !click(io, screen, x, firstRow + rowHeight) || !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune Hidden") ||
+		    !pressMenuKey(io, 0x25) || !expectTitle(screen, APP_DISPLAY_NAME) ||
+		    !click(io, screen, x, firstRow) || !expectTitle(screen, APP_DISPLAY_NAME " - Alpha Mission"))
 			return FALSE;
 		puts("PASS: hidden-only view excluded deleted games and restored the normal list");
 		if (!pressMenuKey(io, 0x10))
@@ -1523,7 +1524,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
 		{
 			char expected[64];
-			snprintf(expected, sizeof(expected), "GameLaunch - %s", titles[i]);
+			snprintf(expected, sizeof(expected), APP_DISPLAY_NAME " - %s", titles[i]);
 			if (!press(io, IECLASS_RAWKEY, keys[i], FALSE) || !press(io, IECLASS_RAWKEY, keys[i], TRUE) ||
 			    !expectTitle(screen, expected))
 				return FALSE;
@@ -1534,11 +1535,11 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		Delay(20);
 		return !snapshot(screen, &state);
 	}
-	if (!(mode[0] ? click(io, screen, x, firstRow) && expectTitle(screen, "GameLaunch - Alpha Mission") :
+	if (!(mode[0] ? click(io, screen, x, firstRow) && expectTitle(screen, APP_DISPLAY_NAME " - Alpha Mission") :
 	      checkGameHighlight(io, screen, &state, x, firstRow)))
 		return FALSE;
-	if (!click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, "GameLaunch - Dune II") ||
-	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectTitle(screen, "GameLaunch - Dune [1]"))
+	if (!click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, APP_DISPLAY_NAME " - Dune II") ||
+	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectTitle(screen, APP_DISPLAY_NAME " - Dune [1]"))
 	{
 		printf("Selection probe coordinates %d,%d, row height %d\n", x, firstRow, rowHeight);
 		captureLayout("LauncherTest:failed-selection.ppm");
@@ -1557,9 +1558,9 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		if (!recoveryPath)
 		{
 			if (!selectRepository(io, screen, &state, TRUE) ||
-			    !expectStableTitle(screen, "GameLaunch - Dune [1]") ||
+			    !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune [1]") ||
 			    !click(io, screen, x, firstRow + 3 * rowHeight) ||
-			    !expectStableTitle(screen, "GameLaunch - Dune [1]"))
+			    !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune [1]"))
 				return FALSE;
 			puts("PASS: cancelling the requester left the saved list unchanged");
 		}
@@ -1567,11 +1568,11 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		{
 			BOOL started = recoveryPath ? scanRepositories(io, screen, &state) :
 				selectRepository(io, screen, &state, FALSE);
-			if (!started || !expectTitle(screen, "GameLaunch") ||
+			if (!started || !expectTitle(screen, APP_DISPLAY_NAME) ||
 			    !click(io, screen, x, firstRow + 4 * rowHeight) ||
-			    !expectStableTitle(screen, "GameLaunch") ||
+			    !expectStableTitle(screen, APP_DISPLAY_NAME) ||
 			    !click(io, screen, x, firstRow + 3 * rowHeight) ||
-			    !expectTitle(screen, "GameLaunch - Repository Fixture"))
+			    !expectTitle(screen, APP_DISPLAY_NAME " - Repository Fixture"))
 				return FALSE;
 		}
 		puts(recoveryPath ? "PASS: scanned the configured games drawer twice with no duplicate or .info row" :
@@ -1582,11 +1583,11 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 
 	if (!searchForDune(io, screen, nativeSearchX(&state), searchY) ||
 	    !click(io, screen, x, firstRow + 2 * rowHeight) ||
-	    !expectStableTitle(screen, "GameLaunch"))
+	    !expectStableTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
 	puts("PASS: hidden and deleted entries excluded");
-	if (!click(io, screen, x, firstRow) || !expectTitle(screen, "GameLaunch - Dune II") ||
-	    !click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, "GameLaunch - Dune [1]"))
+	if (!click(io, screen, x, firstRow) || !expectTitle(screen, APP_DISPLAY_NAME " - Dune II") ||
+	    !click(io, screen, x, firstRow + rowHeight) || !expectTitle(screen, APP_DISPLAY_NAME " - Dune [1]"))
 		return FALSE;
 	puts("PASS: search matched the two visible Dune entries and selection identified each title");
 
@@ -1631,7 +1632,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		puts("FAIL: compact search, filters and list did not occupy separate rows");
 		return FALSE;
 	}
-	if (!expectStableTitle(screen, "GameLaunch - Dune [1]"))
+	if (!expectStableTitle(screen, APP_DISPLAY_NAME " - Dune [1]"))
 		return FALSE;
 	puts("PASS: resizing preserved the selected search result");
 	if (!mode[0])
@@ -1639,16 +1640,16 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		/* Without clicking the field, complete and submit "Dune ii". */
 		if (!press(io, IECLASS_RAWKEY, 0x17, FALSE) || !press(io, IECLASS_RAWKEY, 0x17, TRUE) ||
 		    !press(io, IECLASS_RAWKEY, KEY_RETURN, FALSE) || !press(io, IECLASS_RAWKEY, KEY_RETURN, TRUE) ||
-		    !expectTitle(screen, "GameLaunch") ||
+		    !expectTitle(screen, APP_DISPLAY_NAME) ||
 		    !click(io, screen, nativeGameX(&resized), nativeFirstRowY(&resized)) ||
-		    !expectTitle(screen, "GameLaunch - Dune II"))
+		    !expectTitle(screen, APP_DISPLAY_NAME " - Dune II"))
 		{
 			puts("FAIL: the size-gadget drag did not preserve the active search and pending query");
 			return FALSE;
 		}
 		puts("PASS: typing and submitting the pending query worked after the real size-gadget drag");
 		if (!exerciseFooterDetails(io, screen, &resized, &compact) ||
-		    !expectStableTitle(screen, "GameLaunch - Dune II"))
+		    !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune II"))
 			return FALSE;
 	}
 
@@ -1707,15 +1708,15 @@ static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen)
 static BOOL exerciseEditedList(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState state;
-	if (!waitForNativeList(screen, &state) || !waitForGameEditMain(screen, &state, "GameLaunch"))
+	if (!waitForNativeList(screen, &state) || !waitForGameEditMain(screen, &state, APP_DISPLAY_NAME))
 		return FALSE;
 	WORD x = nativeGameX(&state);
 	WORD y = nativeFirstRowY(&state);
-	if (!click(io, screen, x, y) || !waitForGameEditMain(screen, &state, "GameLaunch - added") ||
+	if (!click(io, screen, x, y) || !waitForGameEditMain(screen, &state, APP_DISPLAY_NAME " - added") ||
 	    !click(io, screen, x, y + nativeRowHeight(&state)) ||
-	    !waitForGameEditMain(screen, &state, "GameLaunch - renamed") ||
-	    !pressMenuKey(io, 0x25) || !waitForGameEditMain(screen, &state, "GameLaunch") ||
-	    !click(io, screen, x, y) || !waitForGameEditMain(screen, &state, "GameLaunch - edited"))
+	    !waitForGameEditMain(screen, &state, APP_DISPLAY_NAME " - renamed") ||
+	    !pressMenuKey(io, 0x25) || !waitForGameEditMain(screen, &state, APP_DISPLAY_NAME) ||
+	    !click(io, screen, x, y) || !waitForGameEditMain(screen, &state, APP_DISPLAY_NAME " - edited"))
 		return FALSE;
 	puts("PASS: reopened list retained edited title, visibility, and addition");
 	return pressMenuKey(io, KEY_QUIT) && waitForGameEditClose(screen, NULL);
@@ -1724,11 +1725,11 @@ static BOOL exerciseEditedList(struct IOStdReq *io, struct Screen *screen)
 static BOOL exerciseDisplayRestart(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState state;
-	if (!expectTitle(screen, "GameLaunch") || !expectPreview("hidden") || !snapshot(screen, &state))
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !expectPreview("hidden") || !snapshot(screen, &state))
 		return FALSE;
 	Delay(25);
 	if (!click(io, screen, nativeGameX(&state), nativeFirstRowY(&state)) ||
-	    !expectTitle(screen, "GameLaunch - Slave Header Title"))
+	    !expectTitle(screen, APP_DISPLAY_NAME " - Slave Header Title"))
 		return FALSE;
 	puts("PASS: after restart the details strip stayed collapsed and game selection still worked");
 	return exitWorkflow(io, screen);
@@ -1737,7 +1738,7 @@ static BOOL exerciseDisplayRestart(struct IOStdReq *io, struct Screen *screen)
 static BOOL exerciseHiddenView(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState state;
-	if (!expectTitle(screen, "GameLaunch") || !snapshot(screen, &state))
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !snapshot(screen, &state))
 		return FALSE;
 	Delay(50);
 	if (!click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
@@ -1760,7 +1761,7 @@ static BOOL exerciseHiddenView(struct IOStdReq *io, struct Screen *screen)
 static BOOL dismissOfflineRepositoryWarning(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState error;
-	for (int attempt = 0; !snapshotWindow(screen, &error, "GameLaunch Error"); attempt++)
+	for (int attempt = 0; !snapshotWindow(screen, &error, APP_DISPLAY_NAME " Error"); attempt++)
 	{
 		if (attempt == 100)
 		{
@@ -1770,7 +1771,7 @@ static BOOL dismissOfflineRepositoryWarning(struct IOStdReq *io, struct Screen *
 		Delay(5);
 	}
 	return click(io, screen, error.left + error.width / 2, error.top + error.height - error.borderBottom - 8) &&
-		waitForGameEditClose(screen, "GameLaunch Error");
+		waitForGameEditClose(screen, APP_DISPLAY_NAME " Error");
 }
 
 static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
@@ -1784,7 +1785,7 @@ static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
 static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState main;
-	if (!expectTitle(screen, "GameLaunch") || !waitForGameEditMain(screen, &main, "GameLaunch"))
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME))
 		return FALSE;
 	BOOL dialog = hasScanDialog(screen);
 	const char *label = dialog ? scanDialogMenuLabel : legacyScanMenuLabel;
@@ -1847,9 +1848,9 @@ static BOOL exerciseTitleStorage(struct IOStdReq *io, struct Screen *screen)
 	ULONG identity = 0;
 	const char *ordinary = "Repository Alpha";
 	const char *custom = "Repository Alias";
-	if (!expectTitle(screen, "GameLaunch") || !dismissOfflineRepository(io, screen) ||
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !dismissOfflineRepository(io, screen) ||
 	    !expectRebuiltTitle(ordinary, &identity) ||
-	    !selectGameEditFirstRow(io, screen, "GameLaunch - Repository Alpha") ||
+	    !selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - Repository Alpha") ||
 	    !saveRebuiltTitle(io, screen, ordinary, custom) || !expectRebuiltTitle(custom, &identity) ||
 	    !saveRebuiltTitle(io, screen, custom, ordinary) || !expectRebuiltTitle(ordinary, &identity))
 		return FALSE;
@@ -1867,7 +1868,7 @@ static BOOL exerciseTitleStorage(struct IOStdReq *io, struct Screen *screen)
 static BOOL exerciseRealRepositories(struct IOStdReq *io, struct Screen *screen, const char *library)
 {
 	struct WindowState state;
-	if (!waitForNativeList(screen, &state) || !expectTitle(screen, "GameLaunch"))
+	if (!waitForNativeList(screen, &state) || !expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
 	/* The matched A600 first scan already takes about 27 guest seconds. */
 	if (!scanRepositories(io, screen, &state) ||
@@ -1882,7 +1883,7 @@ static BOOL exerciseRealRepositories(struct IOStdReq *io, struct Screen *screen,
 
 static BOOL exerciseAbout(struct IOStdReq *io, struct Screen *screen)
 {
-	static const char title[] = "About GameLaunch";
+	static const char title[] = "About " APP_DISPLAY_NAME;
 	if (!gameEditKey(io, 0x3a, IEQUALIFIER_RCOMMAND | IEQUALIFIER_LSHIFT))
 		return FALSE;
 	struct WindowState about;
@@ -1902,7 +1903,7 @@ static BOOL exerciseAbout(struct IOStdReq *io, struct Screen *screen)
 
 static BOOL exerciseDesktopActions(struct IOStdReq *io, struct Screen *screen)
 {
-	if (!expectTitle(screen, "GameLaunch") || !selectGameEditFirstRow(io, screen, "GameLaunch - alpha") ||
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - alpha") ||
 	    !pressMenuKey(io, 0x22))
 		return FALSE;
 	struct WindowState drawer;
@@ -1964,7 +1965,7 @@ static BOOL pulseWinUAEPort(const char *event)
 
 static BOOL exerciseJoystick(struct IOStdReq *io, struct Screen *screen, BOOL digital)
 {
-	if (!expectTitle(screen, "GameLaunch"))
+	if (!expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
 	if (digital)
 	{
@@ -1973,7 +1974,7 @@ static BOOL exerciseJoystick(struct IOStdReq *io, struct Screen *screen, BOOL di
 		    !pulseWinUAEPort("JOY2_UP") || !pressMenuKey(io, 0x25))
 			return FALSE;
 		Delay(15);
-		if (!pressMenuKey(io, 0x25) || !expectTitle(screen, "GameLaunch"))
+		if (!pressMenuKey(io, 0x25) || !expectTitle(screen, APP_DISPLAY_NAME))
 			return FALSE;
 		Delay(15);
 	}
@@ -1982,7 +1983,7 @@ static BOOL exerciseJoystick(struct IOStdReq *io, struct Screen *screen, BOOL di
 	for (int i = 0; i < sizeof(titles) / sizeof(titles[0]); i++)
 	{
 		char expected[32];
-		snprintf(expected, sizeof(expected), "GameLaunch - %s", titles[i]);
+		snprintf(expected, sizeof(expected), APP_DISPLAY_NAME " - %s", titles[i]);
 		if (!pulseWinUAEPort(events[i]) || !expectTitle(screen, expected))
 		{
 			printf("FAIL: %s did not select %s\n", events[i], titles[i]);
@@ -2021,7 +2022,7 @@ static BOOL findFirstMenuTarget(struct Screen *screen, const char *menuTitle,
 	const struct Window *window = IntuitionBase->ActiveWindow;
 	target->item = NULL;
 	if (window && window->WScreen == screen && (window->IDCMPFlags & IDCMP_MENUPICK) && window->Title &&
-	    (!strcmp(window->Title, "GameLaunch") || !strncmp(window->Title, "GameLaunch -", 12)))
+	    (!strcmp(window->Title, APP_DISPLAY_NAME) || !strncmp(window->Title, APP_DISPLAY_NAME " -", sizeof(APP_DISPLAY_NAME " -") - 1)))
 	{
 		for (const struct Menu *menu = window->MenuStrip; menu; menu = menu->NextMenu)
 		{
@@ -2110,9 +2111,9 @@ struct LocaleFixture
 };
 
 static const struct LocaleFixture localeFixtures[] = {
-	{ "GameLaunch Error", "Game", "Play" },
-	{ "Erreur GameLaunch", "Jeu", "Lancer le jeu s\351lectionn\351" },
-	{ "GameLaunch-Fehler", "Spiel", "Gew\344hltes Spiel starten" },
+	{ APP_DISPLAY_NAME " Error", "Game", "Play" },
+	{ "Erreur " APP_DISPLAY_NAME, "Jeu", "Lancer le jeu s\351lectionn\351" },
+	{ APP_DISPLAY_NAME "-Fehler", "Spiel", "Gew\344hltes Spiel starten" },
 };
 
 static BOOL dismissSelectionAlert(struct IOStdReq *io, struct Screen *screen, const char *title)
@@ -2140,7 +2141,7 @@ static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen,
 	const struct LocaleFixture *fixture, BOOL workbenchStart)
 {
 	struct WindowState state;
-	if (!waitForGameEditMain(screen, &state, "GameLaunch") ||
+	if (!waitForGameEditMain(screen, &state, APP_DISPLAY_NAME) ||
 	    !checkLaunchMode(screen, &state, workbenchStart) ||
 	    !click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 		return FALSE;
@@ -2149,7 +2150,7 @@ static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen,
 		return FALSE;
 	printf("PASS: Play menu pick opened '%s'\n", fixture->alert);
 	struct FirstMenuTarget target;
-	if (!waitForGameEditMain(screen, &state, "GameLaunch") ||
+	if (!waitForGameEditMain(screen, &state, APP_DISPLAY_NAME) ||
 	    !waitForFirstMenuTarget(screen, fixture->menu, fixture->play, 0, &target) ||
 	    !pressWindowMenuKey(io, screen, &state, GL_KEY_EDIT_INFO) ||
 	    !dismissSelectionAlert(io, screen, fixture->alert))

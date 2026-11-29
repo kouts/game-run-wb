@@ -1,3 +1,10 @@
+import { fileURLToPath } from "node:url";
+import { dirname } from "node:path";
+import { readProductConfig } from "./scripts/product-config.js";
+
+const root = dirname(fileURLToPath(import.meta.url));
+const { fileStem } = readProductConfig(root);
+
 export default {
   branches: ["main"],
   plugins: [
@@ -9,7 +16,7 @@ export default {
       message: "chore(release): ${nextRelease.version} [skip ci]",
     }],
     ["@semantic-release/github", {
-      assets: ["build/GameLaunch.lha"],
+      assets: [`build/${fileStem}.lha`],
       successCommentCondition: false,
       failCommentCondition: false,
       releasedLabels: false,

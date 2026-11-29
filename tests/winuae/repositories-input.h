@@ -130,7 +130,7 @@ static BOOL repositoriesShortcutReady(struct Screen *screen)
 	const struct Window *window = IntuitionBase->ActiveWindow;
 	if (window && window->WScreen == screen && window->UserPort && !window->FirstRequest &&
 	    (window->IDCMPFlags & IDCMP_MENUPICK) && window->Title &&
-	    !strncmp(window->Title, "GameLaunch", sizeof("GameLaunch") - 1))
+	    !strncmp(window->Title, APP_DISPLAY_NAME, sizeof(APP_DISPLAY_NAME) - 1))
 	{
 		for (const struct Menu *menu = window->MenuStrip; menu; menu = menu->NextMenu)
 		{
@@ -205,7 +205,7 @@ static BOOL openRepositoriesEditor(struct IOStdReq *io, struct Screen *screen)
 			     "PASS: Right Amiga+E opened Drawers to Scan");
 			return TRUE;
 		}
-		if (snapshotWindow(screen, &dialog, "GameLaunch Error"))
+		if (snapshotWindow(screen, &dialog, APP_DISPLAY_NAME " Error"))
 		{
 			puts("FAIL: the active Scan Drawers shortcut opened GameLaunch Error");
 			return FALSE;

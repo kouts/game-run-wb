@@ -1,4 +1,4 @@
-"""Write the original two-state GameLaunch Workbench tool icon."""
+"""Write the original two-state Workbench tool icon."""
 
 from pathlib import Path
 from struct import pack
@@ -50,5 +50,5 @@ disk_object += pack('>IhhhhHHHIIIIIHI', 0, 0, 0, WIDTH, HEIGHT, 6, 1, 1,
                     1, 1, 0, 0, 0, 0, 1)
 disk_object += pack('>BxIIiiIII', 3, 0, 0, -2147483648, -2147483648, 0, 0, 32768)
 assert len(disk_object) == 78
-output = Path(__file__).resolve().parent.parent / 'GameLaunch.info'
+output = Path(__file__).resolve().parent.parent / 'launcher.info'
 output.write_bytes(disk_object + encode_image(False) + encode_image(True))

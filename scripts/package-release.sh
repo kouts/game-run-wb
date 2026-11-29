@@ -9,13 +9,27 @@ archive_dir=
 trap 'rm -r -- "$stage"; if [ -n "$archive_dir" ]; then rm -r -- "$archive_dir"; fi' EXIT
 archive_dir=$(mktemp -d "$source_dir/build/.package.XXXXXX")
 
-drawer=GameLaunch
+drawer=${APP_FILE_STEM:?APP_FILE_STEM must be exported}
+display_name=${APP_DISPLAY_NAME:?APP_DISPLAY_NAME must be exported}
 archive="$archive_dir/$drawer.lha"
 package="$stage/$drawer"
 mkdir "$package"
-install -m 755 build/GameLaunch "$package/GameLaunch"
-install -m 755 build/GameLaunch.000 "$package/GameLaunch.000"
-cp assets/GameLaunch.info assets/genres assets/GameLaunch.guide LICENSE "$package/"
+install -m 755 "build/$drawer" "$package/$drawer"
+install -m 755 "build/$drawer.000" "$package/$drawer.000"
+cp assets/genres LICENSE "$package/"
+cp assets/launcher.info "$package/$drawer.info"
+python3 - "$display_name" "$drawer" assets/launcher.guide "$package/$drawer.guide" <<'PY'
+from pathlib import Path
+import sys
+
+display_name, file_stem, source, destination = sys.argv[1:]
+guide = Path(source).read_text(encoding='latin-1')
+guide = guide.replace('{app_name}', display_name)
+guide = guide.replace('{app_stem}', file_stem)
+if '{app_name}' in guide or '{app_stem}' in guide:
+    raise SystemExit('Unresolved product placeholder in AmigaGuide template')
+Path(destination).write_text(guide, encoding='latin-1')
+PY
 
 python3 scripts/build-catalog.py stage "$package" "$@"
 

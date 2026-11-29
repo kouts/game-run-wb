@@ -4,6 +4,7 @@
 
 #include <exec/ports.h>
 
+/* Retained probe binaries and drivers share this port name. */
 #define UI_PERF_PORT "GameLaunch test UI performance"
 #define UI_PERF_PATH "SYS:ScanBench/UiLibrary/"
 enum { UI_PERF_MAX_ROWS = 3000, UI_STARTUP_MAX_ROWS = 5000 };

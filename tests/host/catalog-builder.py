@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location('build_catalog', ROOT / 'scripts/build-catalog.py')
@@ -30,9 +32,10 @@ class CatalogBuilderTests(unittest.TestCase):
     def setUp(self):
         self.version, self.messages = BUILDER.load_english()
         self.languages = BUILDER.load_languages()
+        _, self.file_stem = BUILDER.product_values()
 
     def french_catalog_fixture(self):
-        fver = iff_chunk(b'FVER', f'$VER: GameLaunch.catalog {self.version}.0\0'.encode('ascii'))
+        fver = iff_chunk(b'FVER', f'$VER: {self.file_stem}.catalog {self.version}.0\0'.encode('ascii'))
         lang = iff_chunk(b'LANG', b'fran\xe7ais\0')
         cset = iff_chunk(b'CSET', b'\0\0\0\x04' + bytes(28))
         ok = struct.pack('>II', self.messages['acknowledge.ok']['id'], 2) + b'OK\0\0'
@@ -46,6 +49,28 @@ class CatalogBuilderTests(unittest.TestCase):
         for text in ('%d', '%s', '%1$ld', '%*ld', '%llld', '%ld %d', '%ld %'):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'expected printf conversions'):
                 BUILDER.message_bytes('year', text, year, 'ascii')
+
+    def test_product_name_template_renders_from_the_product_configuration(self):
+        source = BUILDER.read_json(ROOT / 'assets/catalogs/independent/messages.en.json')
+        self.assertEqual(source['messages']['about.title']['text'], 'About {app_name}')
+        _, rendered = BUILDER.load_english('Launcher')
+        self.assertEqual(rendered['about.title']['text'], 'About Launcher')
+        with mock.patch.dict('os.environ', {'APP_DISPLAY_NAME': 'Launcher', 'APP_FILE_STEM': 'Launcher'}):
+            self.assertEqual(BUILDER.product_values(), ('Launcher', 'Launcher'))
+            _, overridden = BUILDER.load_english()
+            self.assertEqual(overridden['settings.title']['text'], 'Launcher Settings')
+
+    def test_catalog_staging_uses_the_configured_file_stem(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / 'french' / 'Launcher.catalog'
+            catalog.parent.mkdir()
+            catalog.write_bytes(b'fixture')
+            BUILDER.stage_catalogs(root / 'release', [catalog], self.languages, 'Launcher')
+            native = self.languages['french']['native_name'].encode('iso-8859-1')
+            staged = os.path.join(os.fsencode(root / 'release'), b'Catalogs', native, b'Launcher.catalog')
+            with open(staged, 'rb') as stream:
+                self.assertEqual(stream.read(), b'fixture')
 
     def test_translations_use_the_target_byte_encoding(self):
         title = self.messages['alert.title']
@@ -146,7 +171,7 @@ class CatalogBuilderTests(unittest.TestCase):
             translation.write_text(json.dumps(dict(language='french', translator='Test', reviewer='Test',
                                                    messages=FRENCH_MESSAGES)), encoding='utf-8')
             fake_flexcat = work / 'flexcat'
-            fake_flexcat.write_text('#!/bin/sh\ncp "$(dirname "$0")/fixture.catalog" GameLaunch.catalog\n',
+            fake_flexcat.write_text('#!/bin/sh\ncp "$(dirname "$0")/fixture.catalog" "$4"\n',
                                     encoding='ascii')
             fake_flexcat.chmod(0o755)
             fixture = work / 'fixture.catalog'

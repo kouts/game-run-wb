@@ -9,6 +9,7 @@ import tarfile
 import tempfile
 
 import smoke
+from product_identity import product_identity
 
 SOURCE_DRAWERS = ('src', 'assets')
 CATALOG_BUILDER = 'scripts/build-catalog.py'
@@ -68,6 +69,10 @@ def build(args, prefix, instrument):
     with tempfile.TemporaryDirectory(prefix=prefix) as directory:
         work = Path(directory)
         commit = stage_sources(work, args.source_rev)
+        if 'native-68020:' in (work / BUILD_FILE).read_text():
+            _, stem = product_identity(work / PRODUCT_CONFIG)
+            target = f'native-{args.cpu}'
+            binary = f'build/{stem}.000' if args.cpu == '68000' else f'build/{stem}'
         instrument(work)
         # An inherited SOURCE_REVISION must not label pinned sources as another revision.
         env = {**os.environ, 'SOURCE_REVISION': commit[:12]} if commit else None

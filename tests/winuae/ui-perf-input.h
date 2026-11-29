@@ -121,7 +121,7 @@ static BOOL exerciseUiMoves(struct IOStdReq *io, struct Screen *screen, struct M
 	for (unsigned int i = 0; i < sizeof(sequence) / sizeof(sequence[0]); i++)
 	{
 		char title[40];
-		snprintf(title, sizeof(title), "GameLaunch - Alpha %04u", (unsigned int)sequence[i]);
+		snprintf(title, sizeof(title), APP_DISPLAY_NAME " - Alpha %04u", (unsigned int)sequence[i]);
 		if (!sendUiKey(io, i < 3 ? 0x4d : 0x4c) ||
 		    !waitUiState(reply, "", GROUP_ALL, total, sequence[i], pictures[i]) ||
 		    !expectTitle(screen, title))
@@ -327,7 +327,7 @@ static BOOL exerciseUiLaunchLibrary(struct IOStdReq *io, struct Screen *screen,
 	if (!requestUiPerf(reply, UI_PERF_STATE, 0) ||
 	    !typeSearchKeys(io, screen, uiPerfRequest.searchX, uiPerfRequest.searchY, clear, sizeof(clear) / sizeof(*clear)) ||
 	    !captureUiLaunchRows(reply, "", GROUP_ALL, total, UI_CAPTURE_RESTORED) ||
-	    !expectTitle(screen, "GameLaunch"))
+	    !expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
 	puts("UI_LAUNCH_VERIFIED favourites, live search, fallback and restored list");
 	return TRUE;

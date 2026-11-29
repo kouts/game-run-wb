@@ -5,6 +5,8 @@ SMOKE_ARGS ?= --native --workflow core-suite
 SANITIZER_FLAGS := -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
 
 export DOCKER PYTHON CC CFLAGS LDFLAGS
+include config/product.mk
+export APP_DISPLAY_NAME APP_FILE_STEM
 SOURCE_REVISION := $(or $(SOURCE_REVISION),$(shell cat SOURCE_REVISION 2>/dev/null),$(shell git describe --always --dirty --abbrev=12 2>/dev/null),unrecorded)
 export SOURCE_REVISION
 ifneq ($(origin RELEASE_DATE),undefined)

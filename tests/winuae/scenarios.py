@@ -87,9 +87,8 @@ def plan_guest(options, **overrides):
         if args.recover_save:
             mode += (args.storage[0] if args.storage else 'gameslist.csv',)
 
-    target = 'release-native' if args.packaged else 'GameLaunch.native'
-    if getattr(args, 'native_cpu', None) == '68000':
-        target = 'build/GameLaunch.000'
+    cpu = getattr(args, 'native_cpu', None) or '68020'
+    target = 'release-native' if args.packaged else f'native-{cpu}'
     build = BuildInput('native', target, args.archive if args.packaged else None)
     if args.time_launch:
         build = BuildInput('native', binary=args.launch_binary)

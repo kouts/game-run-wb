@@ -81,7 +81,7 @@ static BOOL selectObservedGame(struct IOStdReq *io, struct Screen *screen,
 				if (!strcmp(path, line + 2) && titleEnd)
 				{
 					*titleEnd = '\0';
-					snprintf(selectionTitle, sizeof(selectionTitle), "GameLaunch - %s", title);
+					snprintf(selectionTitle, sizeof(selectionTitle), APP_DISPLAY_NAME " - %s", title);
 					selected = row;
 				}
 			}
@@ -331,7 +331,7 @@ static BOOL exerciseLocalizedEdits(struct IOStdReq *io, struct Screen *screen, s
 	const char *info = french ? "Informations sur le jeu" : "Spielinformationen";
 	const char *add = french ? "Ajouter un jeu autonome" : "Eigenst\344ndiges Spiel hinzuf\374gen";
 	const char *edit = french ? "Games:Genres/EditFrench.slave" : "Games:Genres/EditGerman.slave";
-	const char *selected = french ? "GameLaunch - Edit French" : "GameLaunch - Edit German";
+	const char *selected = french ? APP_DISPLAY_NAME " - Edit French" : APP_DISPLAY_NAME " - Edit German";
 	WORD literal = french ? LOCALE_FRENCH : LOCALE_GERMAN;
 	return observeLocaleGenre(io, screen, window, state, literal, "locale-edit-filter", edit, "locale-edit-target") &&
 		editLocalizedChoice(io, screen, window, info, literal, 0, FALSE) &&

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build GameLaunch message declarations and native locale.library catalogs."""
+"""Build message declarations and native locale.library catalogs."""
 
 import argparse
 import json
@@ -13,11 +13,33 @@ import tempfile
 from collections import Counter
 
 SOURCE = Path(__file__).resolve().parents[1] / 'assets/catalogs/independent'
+PRODUCT = Path(__file__).resolve().parents[1] / 'config/product.mk'
 PRINTF_TYPES = {'%s': 'const char *', '%ld': 'long', '%d': 'int'}
 PRINTF_TOKEN = re.compile(r'%(?:%|ld|d|s)?')
 KEY = re.compile(r'[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+')
 LANGUAGE = re.compile(r'[a-z][a-z0-9_-]*')
 BYTE_CODESETS = {'iso-8859-1': 4, 'iso-8859-7': 10, 'iso-8859-9': 12}
+APP_NAME_TOKEN = '{app_name}'
+
+
+def product_values():
+    values = {}
+    for line in PRODUCT.read_text(encoding='ascii').splitlines():
+        match = re.fullmatch(r'([A-Z_]+)\s*:=\s*(.*?)\s*(?:#.*)?', line.strip())
+        if match:
+            values[match.group(1)] = match.group(2)
+    values['APP_DISPLAY_NAME'] = os.environ.get('APP_DISPLAY_NAME', values.get('APP_DISPLAY_NAME', ''))
+    if (not values['APP_DISPLAY_NAME'] or not values['APP_DISPLAY_NAME'].isascii()
+        or not values['APP_DISPLAY_NAME'].isprintable()):
+        raise ValueError('APP_DISPLAY_NAME must be printable ASCII')
+    values['APP_FILE_STEM'] = os.environ.get('APP_FILE_STEM', values.get('APP_FILE_STEM', ''))
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', values['APP_FILE_STEM']):
+        raise ValueError('APP_FILE_STEM must be a simple filename stem')
+    return values['APP_DISPLAY_NAME'], values['APP_FILE_STEM']
+
+
+def render_app_name(text, app_name):
+    return text.replace(APP_NAME_TOKEN, app_name)
 
 
 def unique_object(pairs):
@@ -56,8 +78,10 @@ def message_bytes(key, text, message, encoding):
         raise ValueError(f'{key}: cannot encode text as {encoding}: {error}') from error
 
 
-def load_english():
-    source = read_json(SOURCE / 'GameLaunch.en.json')
+def load_english(app_name=None):
+    if app_name is None:
+        app_name, _ = product_values()
+    source = read_json(SOURCE / 'messages.en.json')
     version = source['catalog_version']
     if type(version) is not int or not 1 <= version <= 65535:
         raise ValueError('catalog_version must be an integer from 1 through 65535')
@@ -88,7 +112,10 @@ def load_english():
         button = message.get('requester_button', False)
         if type(button) is not bool or (button and message['printf']):
             raise ValueError(f'{key}: requester_button requires an unformatted label')
-        message_bytes(key, message['text'], message, 'ascii')
+        message_bytes(key, render_app_name(message['text'], app_name), message, 'ascii')
+
+    for message in messages.values():
+        message['text'] = render_app_name(message['text'], app_name)
 
     return version, dict(sorted(messages.items(), key=lambda item: item[1]['id']))
 
@@ -113,7 +140,9 @@ def load_languages():
     return languages
 
 
-def read_translation(path, messages, languages, reviewed=False):
+def read_translation(path, messages, languages, reviewed=False, app_name=None):
+    if app_name is None:
+        app_name, _ = product_values()
     source = read_json(path)
     language = source['language']
     if language not in languages:
@@ -131,7 +160,8 @@ def read_translation(path, messages, languages, reviewed=False):
         if key not in messages:
             raise ValueError(f'{path}: unknown key {key!r}')
         if text is not None:
-            strings[key] = message_bytes(f'{path} / {key}', text, messages[key], languages[language]['encoding'])
+            strings[key] = message_bytes(f'{path} / {key}', render_app_name(text, app_name),
+                                         messages[key], languages[language]['encoding'])
     if not strings:
         raise ValueError(f'{path}: expected at least one translated message')
     return language, strings
@@ -276,9 +306,12 @@ def validate_catalog(data, version_tag, native_name, codeset, expected):
     validate_catalog_strings(chunks[b'STRS'], expected)
 
 
-def compile_catalog(work, version, messages, language, spec, strings, flexcat):
+def compile_catalog(work, version, messages, language, spec, strings, flexcat, file_stem=None):
+    if file_stem is None:
+        _, file_stem = product_values()
     cd = bytearray(f'#language english\n#version {version}\n'.encode('ascii'))
-    version_tag = f'$VER: GameLaunch.catalog {version}.0'.encode('ascii')
+    catalog_name = f'{file_stem}.catalog'
+    version_tag = f'$VER: {catalog_name} {version}.0'.encode('ascii')
     native_name = spec['native_name'].encode(spec['encoding'])
     codeset = spec['codeset']
     ct = bytearray(b'## version ' + version_tag + b'\n## language ' + native_name + b'\n')
@@ -293,14 +326,15 @@ def compile_catalog(work, version, messages, language, spec, strings, flexcat):
         cd.extend(flexcat_line(message['text'].encode('ascii')))
         ct.extend(symbol + b'\n')
         ct.extend(flexcat_line(strings[key]))
-    (work / 'GameLaunch.cd').write_bytes(cd)
+    cd_name = f'{file_stem}.cd'
+    (work / cd_name).write_bytes(cd)
     (work / f'{language}.ct').write_bytes(ct)
 
     # CT is already in the target byte encoding. Keep warnings enabled.
-    subprocess.run([flexcat, 'GameLaunch.cd', f'{language}.ct', 'CATALOG',
-                    'GameLaunch.catalog', 'NOOPTIM', 'NOLANGTOLOWER'],
+    subprocess.run([flexcat, cd_name, f'{language}.ct', 'CATALOG',
+                    catalog_name, 'NOOPTIM', 'NOLANGTOLOWER'],
                    cwd=work, env={**os.environ, 'LC_ALL': 'C'}, check=True)
-    output = work / 'GameLaunch.catalog'
+    output = work / catalog_name
     expected = {messages[key]['id']: text for key, text in strings.items()}
     validate_catalog(output.read_bytes(), version_tag, native_name, codeset, expected)
     return output
@@ -314,14 +348,16 @@ def write_header(path, data):
         temporary.replace(path)
 
 
-def stage_catalogs(destination, catalogs, languages):
+def stage_catalogs(destination, catalogs, languages, file_stem=None):
+    if file_stem is None:
+        _, file_stem = product_values()
     for catalog in catalogs:
         language = catalog.parent.name
         spec = languages[language]
         native = spec['native_name'].encode(spec['encoding'])
         drawer = os.path.join(os.fsencode(destination), b'Catalogs', native)
         os.makedirs(drawer, exist_ok=True)
-        shutil.copyfile(os.fsencode(catalog), os.path.join(drawer, b'GameLaunch.catalog'))
+        shutil.copyfile(os.fsencode(catalog), os.path.join(drawer, os.fsencode(file_stem + '.catalog')))
 
 
 def main():
@@ -342,7 +378,8 @@ def main():
     args = parser.parse_args()
 
     try:
-        version, messages = load_english()
+        app_name, file_stem = product_values()
+        version, messages = load_english(app_name)
         languages = load_languages()
         if args.command == 'check':
             for path in args.translations:
@@ -350,14 +387,14 @@ def main():
         elif args.command == 'header':
             write_header(args.output, generate_header(version, messages))
         elif args.command == 'catalog':
-            language, strings = read_translation(args.translation, messages, languages, args.reviewed)
+            language, strings = read_translation(args.translation, messages, languages, args.reviewed, app_name)
             args.output.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=args.output.parent) as directory:
                 output = compile_catalog(Path(directory), version, messages, language,
-                                         languages[language], strings, args.flexcat)
+                                         languages[language], strings, args.flexcat, file_stem)
                 output.replace(args.output)
         elif args.command == 'stage':
-            stage_catalogs(args.destination, args.catalogs, languages)
+            stage_catalogs(args.destination, args.catalogs, languages, file_stem)
     except (OSError, ValueError, LookupError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'build-catalog: {error}\n')
 

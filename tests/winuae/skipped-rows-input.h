@@ -89,7 +89,7 @@ struct SavedListWarning
 
 static BOOL snapshotSavedListWarning(struct Screen *screen, struct SavedListWarning *warning)
 {
-	static const char legacyTitle[] = "GameLaunch error", freshTitle[] = "GameLaunch Error";
+	static const char legacyTitle[] = APP_DISPLAY_NAME " error", freshTitle[] = APP_DISPLAY_NAME " Error";
 	const char *title = NULL;
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
@@ -202,7 +202,7 @@ static BOOL exerciseRejectedSnapshot(struct IOStdReq *io, struct Screen *screen,
 static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, const char *path, BOOL saveOnExit)
 {
 	struct WindowState main;
-	if (!waitForNativeList(screen, &main) || !expectTitle(screen, "GameLaunch"))
+	if (!waitForNativeList(screen, &main) || !expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
 	if (!protectedBytesMatch(path))
 	{
@@ -213,22 +213,22 @@ static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, cons
 	    !checkProtectedSave("scan", path, 1))
 		return FALSE;
 	Delay(10);
-	if (!gameEditKey(io, 0x4d, 0) || !expectTitle(screen, "GameLaunch - alpha") ||
-	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, "GameLaunch - beta") ||
-	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, "GameLaunch - scanned fixture"))
+	if (!gameEditKey(io, 0x4d, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - alpha") ||
+	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - beta") ||
+	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - scanned fixture"))
 	{
 		puts("FAIL: Down did not visit the two loaded rows and the new scan row");
 		return FALSE;
 	}
 	puts("PASS: the protected scan added a selectable row in memory");
-	if (!gameEditKey(io, 0x4c, 0) || !expectTitle(screen, "GameLaunch - beta") ||
-	    !gameEditKey(io, 0x4c, 0) || !expectTitle(screen, "GameLaunch - alpha"))
+	if (!gameEditKey(io, 0x4c, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - beta") ||
+	    !gameEditKey(io, 0x4c, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - alpha"))
 	{
 		puts("FAIL: Up did not return to alpha for Item Information");
 		return FALSE;
 	}
-	if (!editInfoFixture(io, screen, TRUE) || !expectTitle(screen, "GameLaunch") ||
-	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, "GameLaunch - beta") ||
+	if (!editInfoFixture(io, screen, TRUE) || !expectTitle(screen, APP_DISPLAY_NAME) ||
+	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - beta") ||
 	    !checkProtectedSave("Item Information", path, 2))
 	{
 		puts("FAIL: Item Information did not hide alpha and leave beta selectable");
@@ -239,7 +239,7 @@ static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, cons
 		puts("FAIL: Properties did not apply the change to beta");
 		return FALSE;
 	}
-	if (!addGameEditFixture(io, screen, TRUE) || !expectTitle(screen, "GameLaunch - added") ||
+	if (!addGameEditFixture(io, screen, TRUE) || !expectTitle(screen, APP_DISPLAY_NAME " - added") ||
 	    !checkProtectedSave("Add a Game", path, 4))
 	{
 		puts("FAIL: Add a Game did not select the new executable");

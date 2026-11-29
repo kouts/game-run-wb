@@ -115,7 +115,7 @@ static BOOL waitForScanBenchWindow(struct Screen *screen, struct WindowState *st
 {
 	for (int attempt = 0; attempt < 600; attempt++)
 	{
-		if (snapshot(screen, state) && !strcmp(state->title, "GameLaunch") && !state->requesting)
+		if (snapshot(screen, state) && !strcmp(state->title, APP_DISPLAY_NAME) && !state->requesting)
 			return TRUE;
 		Delay(5);
 	}

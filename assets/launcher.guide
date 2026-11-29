@@ -1,17 +1,17 @@
-@DATABASE GameLaunch.guide
+@DATABASE {app_stem}.guide
 @AUTHOR "Giannis Koutsaftakis"
-@$VER: GameLaunch.guide 1.0
+@$VER: {app_stem}.guide 1.0
 @INDEX "Main"
 @wordwrap
 
-@NODE "Main" "GameLaunch documentation"
+@NODE "Main" "{app_name} documentation"
 @{jcenter}
-@{b}GameLaunch@{ub}
+@{b}{app_name}@{ub}
 WHDLoad game and demo launcher for the Amiga
 By Giannis Koutsaftakis
 @{jleft}
 @{lindent 3}
-@{" Install and open GameLaunch   " LINK "INST" 0}
+@{" Install and open {app_name}   " LINK "INST" 0}
 @{" Scan and play your first game " LINK "FIRST" 0}
 @{" Browse your library           " LINK "MAINWIN" 0}
 @{" Manage drawers to scan        " LINK "REPOS" 0}
@@ -26,32 +26,32 @@ By Giannis Koutsaftakis
 @{" Credits and license           " LINK "CREDITS" 0}
 @ENDNODE
 
-@NODE "INTR" "About GameLaunch"
+@NODE "INTR" "About {app_name}"
 @{lindent 3}
-GameLaunch brings your installed WHDLoad games and demos into one library on the Amiga. Search for a title, browse by genre or chipset, or jump back to a favourite. Your library and play history are saved between sessions.
+{app_name} brings your installed WHDLoad games and demos into one library on the Amiga. Search for a title, browse by genre or chipset, or jump back to a favourite. Your library and play history are saved between sessions.
 
 You can also add standalone Amiga games and demos to the same library.
 
-@{" Install and open GameLaunch " LINK "INST" 0}
+@{" Install and open {app_name} " LINK "INST" 0}
 @ENDNODE
 
 @NODE "REQS" "System and technical details"
 @{lindent 3}
-GameLaunch requires AmigaOS 3.2.2 or later. Its interface uses the ReAction classes supplied with AmigaOS.
+{app_name} requires AmigaOS 3.2.2 or later. Its interface uses the ReAction classes supplied with AmigaOS.
 
-Use GameLaunch on a 68020, 68030, 68040, or 68060. Use GameLaunch.000 on a 68000, such as a stock A500, A600, or A2000.
+Use {app_name} on a 68020, 68030, 68040, or 68060. Use {app_stem}.000 on a 68000, such as a stock A500, A600, or A2000.
 
 Optional database links in Game Information use OpenURL and a browser set up in its preferences.
 @ENDNODE
 
-@NODE "INST" "Install and open GameLaunch"
+@NODE "INST" "Install and open {app_name}"
 @{lindent 3}
 You need AmigaOS 3.2.2 or later and Amiga LhA. Install WHDLoad separately and put the WHDLoad command in C: to launch WHDLoad games and demos.
 
-1. Unpack GameLaunch.lha with Amiga LhA into a drawer you can write to.
-2. On a 68020 or newer, open the GameLaunch drawer and double-click the GameLaunch icon. On a 68000, run GameLaunch.000 from Shell.
+1. Unpack {app_stem}.lha with Amiga LhA into a drawer you can write to.
+2. On a 68020 or newer, open the {app_stem} drawer and double-click the {app_stem} icon. On a 68000, run {app_stem}.000 from Shell.
 
-GameLaunch uses the preferred language in Workbench Locale settings when a matching catalog is available. Keep any supplied Catalogs drawer beside the executable. English is built in.
+{app_name} uses the preferred language in Workbench Locale settings when a matching catalog is available. Keep any supplied Catalogs drawer beside the executable. English is built in.
 
 @{" Scan and play your first game " LINK "FIRST" 0}
 @ENDNODE
@@ -71,7 +71,7 @@ To add a standalone game or demo, choose @{b}Library > Add Game...@{ub}. Enter a
 
 @NODE "MAINWIN" "Browse your library"
 @{lindent 3}
-At startup GameLaunch loads the saved list. The game count appears at the bottom of the window when it is ready.
+At startup {app_name} loads the saved list. The game count appears at the bottom of the window when it is ready.
 
 Type in the Find Titles field to find a game. Live search ignores case and starts once you have typed three characters. If you would rather press Return to search, turn on @{b}Press Return to search@{ub} in Settings. Clear the field to go back to every title in the current view, genre, and chipset.
 
@@ -79,7 +79,7 @@ The first chooser switches between All Games, Favourites, Recently Played, Most 
 
 After an edit or scan, each filter keeps its selection while the selected value is available. Otherwise it switches to All. Games with an empty genre appear as Unspecified.
 
-Click the Title, Year, or Players column to sort by it. When Details is visible, selecting a row shows the game's information beside the preview frame. GameLaunch looks for preview.iff in the game's drawer, then tries the game's icon. The frame centres the image, or shows No preview when neither is available. A narrow frame shows N/A.
+Click the Title, Year, or Players column to sort by it. When Details is visible, selecting a row shows the game's information beside the preview frame. {app_name} looks for preview.iff in the game's drawer, then tries the game's icon. The frame centres the image, or shows No preview when neither is available. A narrow frame shows N/A.
 
 Use @{b}View > Show Details@{ub} to open or collapse Details. Return in Find Titles submits a search. Return or Enter with the game list active starts the selected title.
 
@@ -90,12 +90,12 @@ With the list active, the cursor keys move between rows. A joystick or joypad in
 @{lindent 3}
 The key after a command is its shortcut. Hold the right Amiga key and press that key. The menus show the same shortcuts.
 
-@{b}GameLaunch@{ub}
+@{b}{app_name}@{ub}
 @{lindent 6}
-* @{b}About GameLaunch...@{ub} (?) shows the version, build date, CPU target and source revision. On a US keyboard, hold Right Amiga and Shift and press /.
+* @{b}About {app_name}...@{ub} (?) shows the version, build date, CPU target and source revision. On a US keyboard, hold Right Amiga and Shift and press /.
 * @{b}Open Guide@{ub} opens this guide. You can also press Help while the game list is active.
-* @{b}Settings...@{ub} (T) changes how GameLaunch behaves.
-* @{b}Quit@{ub} (Q) closes GameLaunch.
+* @{b}Settings...@{ub} (T) changes how {app_name} behaves.
+* @{b}Quit@{ub} (Q) closes {app_name}.
 @{lindent 3}
 
 @{b}Game@{ub}
@@ -138,20 +138,20 @@ Choose Save to keep your changes. Choose Cancel or press Escape to close the win
 
 @NODE "SETTINGS" "Settings"
 @{lindent 3}
-Choose @{b}GameLaunch > Settings...@{ub}.
+Choose @{b}{app_name} > Settings...@{ub}.
 
 @{lindent 6}
 * @{b}Preview Size@{ub} sets the preview size in Details. Choose Small (120 x 96), Large (320 x 256), or Custom. Custom uses the Width and Height fields. The preview can be smaller on a small Workbench screen.
 * @{b}Default Title Source@{ub} supplies a title from the WHDLoad slave or the game's drawer name when metadata has no title. @{b}Add spaces to drawer titles@{ub} makes drawer names easier to read.
-* @{b}Save play history when quitting@{ub} saves play statistics when GameLaunch exits. Clear it to save the statistics when launching a game. Browsing and searching leave the saved list alone.
+* @{b}Save play history when quitting@{ub} saves play statistics when {app_name} exits. Clear it to save the statistics when launching a game. Browsing and searching leave the saved list alone.
 * @{b}Press Return to search@{ub} searches only when you press Return.
-* @{b}Show Details at startup@{ub} opens the details area when GameLaunch starts.
+* @{b}Show Details at startup@{ub} opens the details area when {app_name} starts.
 * @{b}Start in Favourites@{ub} starts in the Favourites view.
 @{lindent 3}
 
 @{b}Save@{ub} applies the settings and stores them. @{b}Use@{ub} applies them until you quit. @{b}Cancel@{ub} drops your changes.
 
-If ENVARC:gamelaunch.prefs exists, Save updates it. Otherwise GameLaunch saves gamelaunch.prefs in its own drawer.
+If ENVARC:gamelaunch.prefs exists, Save updates it. Otherwise {app_name} saves gamelaunch.prefs in its own drawer.
 @ENDNODE
 
 @NODE "REPOS" "Drawers to Scan"
@@ -162,7 +162,7 @@ Choose @{b}Add Drawer...@{ub} and confirm a drawer to add it. While the editor s
 
 Choose @{b}Enter Path...@{ub} to type a path or assign directly, including a path on a volume that is currently unavailable. Press Return or choose Add to accept it. To take a drawer off the list, select it and choose Remove.
 
-@{b}Save Drawers@{ub} writes the current list to repos.prefs in the GameLaunch drawer and keeps the editor open. You can save an empty list.
+@{b}Save Drawers@{ub} writes the current list to repos.prefs in the {app_stem} drawer and keeps the editor open. You can save an empty list.
 
 @{b}Scan@{ub}, Return, or keypad Enter starts scanning the displayed drawers when the list has at least one entry. Edits since the last save apply only to this scan. Choose Cancel, press Escape, or close the window to discard those edits.
 @ENDNODE
@@ -190,18 +190,18 @@ To give a game a screenshot, put the picture in its drawer and name it preview.i
 
 @NODE "TROUBLE" "Troubleshooting"
 @{lindent 3}
-@{b}The GameLaunch drawer is missing in Workbench@{ub}
+@{b}The {app_name} drawer is missing in Workbench@{ub}
 Choose @{b}Window > Show > All Files@{ub} in the drawer where you unpacked the archive.
 
 @{b}Use the Workbench icon on a 68000@{ub}
-The icon starts the file named GameLaunch. From the GameLaunch drawer in Shell, run these commands to give that name to the 68000 build.
+The icon starts the file named {app_stem}. From the {app_stem} drawer in Shell, run these commands to give that name to the 68000 build.
 
 @{lindent 6}
-Rename GameLaunch GameLaunch.020
-Rename GameLaunch.000 GameLaunch
+Rename {app_stem} {app_stem}.020
+Rename {app_stem}.000 {app_stem}
 @{lindent 3}
 
-@{b}GameLaunch does not open@{ub}
+@{b}{app_name} does not open@{ub}
 Start the executable for your CPU from Shell to see any error messages. Check that the Amiga runs classic AmigaOS 3.2.2 or later.
 
 @{b}The game list shows empty rows@{ub}
@@ -214,12 +214,12 @@ Clear Find Titles, choose All Games, All Chipsets, and All Genres, and clear @{b
 Check that WHDLoad is in C: and that the game is still at the path shown in @{b}Game > Launch Options...@{ub}. Try the game's own icon to rule out a problem with its WHDLoad install.
 
 @{b}Help or screenshots are missing@{ub}
-Keep GameLaunch.guide, GameLaunch.info and genres next to the executable. Keep the optional Catalogs drawer there if you use translations. If you use your own screenshots, check that MultiView can show them.
+Keep {app_stem}.guide, {app_stem}.info and genres next to the executable. Keep the optional Catalogs drawer there if you use translations. If you use your own screenshots, check that MultiView can show them.
 @ENDNODE
 
 @NODE "FILES" "Library files and backups"
 @{lindent 3}
-GameLaunch keeps these files in its own drawer.
+{app_name} keeps these files in its own drawer.
 
 @{lindent 6}
 * gameslist.csv holds the saved game list, including favourites and play history.
@@ -230,16 +230,16 @@ GameLaunch keeps these files in its own drawer.
 
 A game's own drawer can hold gamelaunch.data with information about the game and preview.iff with its screenshot.
 
-To back up your setup, quit GameLaunch and copy gameslist.csv, repos.prefs, genres, and gamelaunch.prefs. GameLaunch reads ENVARC:gamelaunch.prefs before the copy in its own drawer.
+To back up your setup, quit {app_name} and copy gameslist.csv, repos.prefs, genres, and gamelaunch.prefs. {app_name} reads ENVARC:gamelaunch.prefs before the copy in its own drawer.
 
-When a genre name matches an All or Unspecified choice, GameLaunch puts a number in brackets before the action caption and keeps the original saved name. In gameslist.csv, the reserved genre Unknown is shown as Unspecified.
+When a genre name matches an All or Unspecified choice, {app_name} puts a number in brackets before the action caption and keeps the original saved name. In gameslist.csv, the reserved genre Unknown is shown as Unspecified.
 @ENDNODE
 
 @NODE "CREDITS" "Credits and license"
 @{lindent 3}
-GameLaunch is by Giannis Koutsaftakis and was inspired by iGame.
+{app_name} is by Giannis Koutsaftakis and was inspired by iGame.
 
-@{" About GameLaunch " LINK "INTR" 0}
+@{" About {app_name} " LINK "INTR" 0}
 
 Copyright 2005-2025 Emmanuel Vasilakis and contributors.
 Copyright 2026 Giannis Koutsaftakis and contributors.
@@ -249,12 +249,12 @@ Historical contributors include Walkero, Dimitris Panokostas, Chris Charabaruk, 
 @{b}Historical catalog credits@{ub}
 Amiguy (French), Martin Cornelius (German), George Sokianos (Greek), Samir Hawamdeh (Italian), Pedro Cotter (Portuguese), and Serkan Dursun (Turkish). Jens Maus authored the historical catalog conversion script.
 
-@{b}GameLaunch translation drafts@{ub}
+@{b}{app_name} translation drafts@{ub}
 Codex (OpenAI), Facade agent #a929, translated the French and German drafts. Codex (OpenAI), Facade agent #a932, reviewed the wording for native validation.
 
 Codex (OpenAI), Facade agent #a954, translated the Greek, Italian, Portuguese, and Turkish drafts. Codex (OpenAI), Facade agent #a957, reviewed the wording for native validation.
 
 Release catalogs require native locale checks and maintainer approval.
 
-GameLaunch is licensed under the GPL, version 3 or later. See LICENSE in the GameLaunch drawer.
+{app_name} is licensed under the GPL, version 3 or later. See LICENSE in the {app_stem} drawer.
 @ENDNODE

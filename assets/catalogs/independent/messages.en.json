@@ -21,7 +21,7 @@
     },
     "about.title": {
       "id": 10003,
-      "text": "About GameLaunch",
+      "text": "About {app_name}",
       "printf": [],
       "context": "Title of the About requester. Kept separate from its menu command."
     },
@@ -88,7 +88,7 @@
     },
     "alert.title": {
       "id": 10014,
-      "text": "GameLaunch Error",
+      "text": "{app_name} Error",
       "printf": [],
       "context": "Title of the main window's error requester, including the missing-selection locale smoke path."
     },
@@ -298,7 +298,7 @@
     },
     "guide.error.open": {
       "id": 10044,
-      "text": "Could not open the GameLaunch guide.",
+      "text": "Could not open the {app_name} guide.",
       "printf": [],
       "context": "AmigaGuide failed to open. The cause may be the guide file or the AmigaGuide library."
     },
@@ -550,7 +550,7 @@
     },
     "menu.workbench.about": {
       "id": 10088,
-      "text": "About GameLaunch...",
+      "text": "About {app_name}...",
       "printf": [],
       "context": "Opens the About requester. Existing shortcut is right Amiga + ?."
     },
@@ -785,7 +785,7 @@
     },
     "settings.title": {
       "id": 10126,
-      "text": "GameLaunch Settings",
+      "text": "{app_name} Settings",
       "printf": [],
       "context": "Settings dialog title. Also used on Settings alerts."
     },
@@ -827,7 +827,7 @@
     },
     "startup.error.library_required": {
       "id": 10134,
-      "text": "GameLaunch needs %s version 47 or later.",
+      "text": "{app_name} needs %s version 47 or later.",
       "printf": [
         {
           "name": "component_name",
