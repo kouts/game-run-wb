@@ -25,7 +25,7 @@
 #undef SetGadgetAttrs
 
 enum { REPO_LIST = 1, REPO_DRAWER, REPO_BY_PATH, REPO_REMOVE, REPO_SAVE, REPO_CANCEL,
-	REPO_PATH, REPO_PATH_ADD, REPO_PATH_CANCEL };
+	REPO_PATH, REPO_PATH_ADD, REPO_PATH_CANCEL, REPO_SCAN };
 enum { KEY_TAB = 0x42, KEY_ENTER = 0x43, KEY_RETURN = 0x44, KEY_ESCAPE = 0x45 };
 
 static void repositoryMessage(struct Window *window, const char *message)
@@ -243,7 +243,7 @@ static const struct RepositoryDirectory *promptRepositoryPath(struct Window *par
 }
 
 static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *browser, Object *remove,
-	struct List *rows, struct RepositoryDraft *draft, struct RepositoryDirectory **active)
+	Object *scan, struct List *rows, struct RepositoryDraft *draft)
 {
 	char lastDrawer[GAME_PATH_CAPACITY] = "";
 	ULONG signal = 0;
@@ -256,21 +256,34 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 		while ((event = RA_HandleInput(dialog, &code)) != WMHI_LASTMSG)
 		{
 			ULONG eventClass = event & WMHI_CLASSMASK;
+			ULONG action = event & WMHI_GADGETMASK;
 			if (eventClass == WMHI_CLOSEWINDOW)
 				return FALSE;
-			if (eventClass != WMHI_GADGETUP)
+			if (eventClass == WMHI_RAWKEY)
+			{
+				ULONG key = event & WMHI_KEYMASK;
+				if (key == KEY_ESCAPE)
+					return FALSE;
+				if (key != KEY_RETURN && key != KEY_ENTER)
+					continue;
+				action = REPO_SCAN;
+			}
+			else if (eventClass != WMHI_GADGETUP)
 				continue;
 
 			const struct RepositoryDirectory *added = NULL;
 			BOOL removed = FALSE;
-			switch (event & WMHI_GADGETMASK)
+			switch (action)
 			{
 				case REPO_CANCEL:
 					return FALSE;
-				case REPO_SAVE:
-					if (saveRepositoryDraft(draft, active))
+				case REPO_SCAN:
+					if (draft->first)
 						return TRUE;
-					repositoryMessage(window, gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_SAVE));
+					break;
+				case REPO_SAVE:
+					if (!saveRepositoryDraft(draft))
+						repositoryMessage(window, gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_SAVE));
 					break;
 				case REPO_DRAWER:
 					added = chooseRepository(window, draft, lastDrawer);
@@ -287,39 +300,42 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 			}
 			if (added && repositoryDrawerAvailable(added->path))
 				strcpy(lastDrawer, added->path);
-			if ((added || removed) && !refreshRepositoryRows(window, browser, remove, rows,
-				draft->first, added != NULL))
+			if (added || removed)
 			{
-				repositoryMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
-				return FALSE;
+				if (!refreshRepositoryRows(window, browser, remove, rows, draft->first, added != NULL))
+				{
+					repositoryMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+					return FALSE;
+				}
+				SetGadgetAttrs((struct Gadget *)scan, window, NULL, GA_Disabled, !draft->first, TAG_DONE);
 			}
 		}
 	}
 	return FALSE;
 }
 
-BOOL editNativeRepositories(struct Window *parent, struct RepositoryDirectory **list)
+struct RepositoryDirectory *chooseNativeScanDrawers(struct Window *parent)
 {
 	struct RepositoryDraft draft = {0};
 	if (!openRepositoryDraft(&draft))
 	{
 		repositoryFault(parent, IoErr());
-		return FALSE;
+		return NULL;
 	}
 	struct List rows;
 	NewList(&rows);
-	BOOL saved = FALSE;
+	BOOL scanRequested = FALSE;
 	if (buildRepositoryRows(&rows, draft.first) < 0)
 		repositoryMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 	else
 	{
-		Object *browser = NULL, *remove = NULL;
+		Object *browser = NULL, *remove = NULL, *scan = NULL;
 		Object *dialog = newNativeClassObject(WindowBase,
 			WA_Title, gameLaunchMessage(GLMSG_SCAN_DRAWERS_TITLE),
 			WA_InnerWidth, 388, WA_InnerHeight, 158,
 			WA_Activate, TRUE, WA_AutoAdjust, TRUE,
 			WA_DragBar, TRUE, WA_DepthGadget, TRUE, WA_CloseGadget, TRUE,
-			WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW,
+			WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_RAWKEY,
 			WINDOW_RefWindow, parent, WINDOW_Position, WPOS_CENTERWINDOW,
 			WINDOW_Layout, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 				LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
@@ -337,7 +353,11 @@ BOOL editNativeRepositories(struct Window *parent, struct RepositoryDirectory **
 				End,
 				CHILD_WeightedHeight, 0,
 				LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), REPO_SAVE),
+					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SCAN_DRAWERS_SAVE), REPO_SAVE),
+					LAYOUT_AddChild, scan = ButtonObject,
+						GA_Text, gameLaunchMessage(GLMSG_SCAN_DRAWERS_SCAN), GA_ID, REPO_SCAN,
+						GA_RelVerify, TRUE, GA_Disabled, !draft.first, BUTTON_SoftStyle, FSF_BOLD,
+					End,
 					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_CANCEL),
 				End,
 				CHILD_WeightedHeight, 0,
@@ -348,7 +368,7 @@ BOOL editNativeRepositories(struct Window *parent, struct RepositoryDirectory **
 		BOOL blocked = parent && Request(&blocker, parent);
 		struct Window *window = dialog ? RA_OpenWindow(dialog) : NULL;
 		if (window)
-			saved = runRepositoryEditor(dialog, window, browser, remove, &rows, &draft, list);
+			scanRequested = runRepositoryEditor(dialog, window, browser, remove, scan, &rows, &draft);
 		else
 			repositoryMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		if (dialog)
@@ -359,6 +379,8 @@ BOOL editNativeRepositories(struct Window *parent, struct RepositoryDirectory **
 			ActivateWindow(parent);
 	}
 	FreeListBrowserList(&rows);
+	if (scanRequested)
+		return takeRepositoryScanList(&draft);
 	discardRepositoryDraft(&draft);
-	return saved;
+	return NULL;
 }

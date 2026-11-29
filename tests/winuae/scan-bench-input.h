@@ -254,9 +254,12 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 		before.memory.fast = AvailMem(MEMF_FAST);
 		Permit();
 	}
+	BOOL dialog = hasScanDialog(screen);
+	if (dialog && (!pressMenuKey(io, KEY_SCAN) || !waitForScanDialog(screen)))
+		return FALSE;
 	struct EClockVal start, now, savedAt = {0};
 	const ULONG frequency = ReadEClock(&start);
-	if (!frequency || !pressMenuKey(io, KEY_SCAN))
+	if (!frequency || !(dialog ? pressScanDefault(io) : pressMenuKey(io, KEY_SCAN)))
 	{
 		puts("FAIL: could not submit the native scan shortcut");
 		return FALSE;
@@ -283,7 +286,7 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 			if (status.state == SCAN_BENCH_ARMED ||
 			    (dispatched && status.started.ev_lo - start.ev_lo > frequency * SCAN_DISPATCH_SECONDS))
 			{
-				printf("FAIL: scan shortcut did not dispatch MENU_SCAN within %u seconds; "
+				printf("FAIL: scan did not start within %u seconds; "
 					"raw key events %lu (last %lu), menu picks %lu (last %lu)\n",
 					SCAN_DISPATCH_SECONDS, status.rawKeys, status.lastRawKey,
 					status.menuPicks, status.lastMenuPick);

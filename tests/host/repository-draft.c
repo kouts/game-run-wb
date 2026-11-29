@@ -300,7 +300,7 @@ static void assertDraft(const struct RepositoryDraft *draft, const char *const p
 	assert(!draftAt(draft, count));
 }
 
-static void assertActive(const struct RepositoryDirectory *list, const char *const display[], size_t count)
+static void assertScanOrder(const struct RepositoryDirectory *list, const char *const display[], size_t count)
 {
 	while (count)
 	{
@@ -325,18 +325,15 @@ static void checkOrderAndPaths(void)
 		"Work:Current/Unlisted", "Work:Games", "Install:Tools/Games", "PROGDIR:/Missing",
 		"GamesAssign:AsTyped", "progdir:Kept", "Gone:New",
 	};
-	struct RepositoryDirectory *active = NULL;
 	struct RepositoryDraft draft = {0};
 	writeFile(current, fixture);
-	assert(loadNativeRepositories(&active));
-	struct RepositoryDirectory *oldActive = active;
-	assertActive(active, original, sizeof(original) / sizeof(*original));
 	assert(openRepositoryDraft(&draft));
 	assertDraft(&draft, original, sizeof(original) / sizeof(*original));
 	const struct RepositoryDirectory *firstDuplicate = draftAt(&draft, 0);
 	const struct RepositoryDirectory *lastDuplicate = draftAt(&draft, 6);
 	assert(firstDuplicate != lastDuplicate && !strcmp(firstDuplicate->path, lastDuplicate->path));
-	assert(!removeRepositoryDraftEntry(&draft, oldActive));
+	const struct RepositoryDirectory unrelated = { .path = "Shelf:Ready" };
+	assert(!removeRepositoryDraftEntry(&draft, &unrelated));
 	assert(removeRepositoryDraftEntry(&draft, firstDuplicate));
 	assert(draftAt(&draft, 5) == lastDuplicate);
 	assert(addRepositoryDraftEntry(&draft, "Shelf:ready/")); /* Drawer picker text uses the same Add action. */
@@ -356,34 +353,36 @@ static void checkOrderAndPaths(void)
 	assert(!addRepositoryDraftEntry(&draft, "Gone:Allocation") && IoErr() == ERROR_NO_FREE_STORE);
 	allocationsBeforeFailure = -1;
 	assertDraft(&draft, edited, sizeof(edited) / sizeof(*edited));
-	assert(active == oldActive);
 	assertFile(current, fixture);
-	const struct RepositoryDirectory *lastAdded = draftAt(&draft, sizeof(edited) / sizeof(*edited) - 1);
-	assert(saveRepositoryDraft(&draft, &active));
-	assert(active == lastAdded && !draftAt(&draft, 0));
-	assertActive(active, edited, sizeof(edited) / sizeof(*edited));
-	assertFile(current, "Gone:Games/\nPROGDIR:Games\nPROGDIR:/Games\nInstall:Games\n"
+	assert(saveRepositoryDraft(&draft));
+	assertDraft(&draft, edited, sizeof(edited) / sizeof(*edited));
+	const char saved[] = "Gone:Games/\nPROGDIR:Games\nPROGDIR:/Games\nInstall:Games\n"
 		"GamesAssign:Original/\nShelf:Ready\nShelf:Ready\nWork:Current/Games\n"
 		"Work:Current/Unlisted\nWork:Games\nInstall:Tools/Games\nPROGDIR:/Missing\nGamesAssign:AsTyped\n"
-		"progdir:Kept\nGone:New\n");
+		"progdir:Kept\nGone:New\n";
+	const struct RepositoryDirectory *oneTime = addRepositoryDraftEntry(&draft, "Gone:OneTime");
+	assert(oneTime);
+	struct RepositoryDirectory *scan = takeRepositoryScanList(&draft);
+	assert(scan == oneTime && !strcmp(scan->path, "Gone:OneTime") && !draft.first);
+	assertScanOrder(scan->next, edited, sizeof(edited) / sizeof(*edited));
+	assertFile(current, saved);
 	assertMissing(previous);
 	discardRepositoryDraft(&draft);
-	freeNativeRepositories(active);
-	puts("PASS: saved paths, typed and picker paths, duplicate identity, file/display order and reverse active order");
+	freeNativeRepositories(scan);
+	puts("PASS: saved and typed paths, duplicate identity, save without transfer, and reverse one-time scan order");
 }
 
 static void checkLoadAndDiscard(void)
 {
 	struct RepositoryDraft draft = {0};
-	struct RepositoryDirectory *active = NULL;
-	writeFile(current, "Gone:Active\n");
-	assert(loadNativeRepositories(&active));
-	struct RepositoryDirectory *oldActive = active;
+	writeFile(current, "Gone:Original\n");
+	assert(openRepositoryDraft(&draft));
+	const struct RepositoryDirectory *original = draft.first;
 	static const char external[] = "Shelf:Ready\r\nGone:Other";
 	writeFile(current, external);
 	allocationsBeforeFailure = 1;
 	assert(!openRepositoryDraft(&draft) && IoErr() == ERROR_NO_FREE_STORE);
-	assert(!draftAt(&draft, 0) && active == oldActive);
+	assert(draft.first == original && !strcmp(original->path, "Gone:Original"));
 	assertFile(current, external);
 	allocationsBeforeFailure = -1;
 	assert(openRepositoryDraft(&draft));
@@ -391,12 +390,11 @@ static void checkLoadAndDiscard(void)
 	assert(addRepositoryDraftEntry(&draft, "Gone:Discard"));
 	assert(removeRepositoryDraftEntry(&draft, draftAt(&draft, 0)));
 	discardRepositoryDraft(&draft);
-	assert(!draftAt(&draft, 0) && active == oldActive && !strcmp(active->path, "Gone:Active"));
+	assert(!draft.first);
 	assertFile(current, external);
 
-	assert(openRepositoryDraft(&draft) && saveRepositoryDraft(&draft, &active));
+	assert(openRepositoryDraft(&draft) && saveRepositoryDraft(&draft));
 	assertFile(current, "Shelf:Ready\nGone:Other\n");
-	assertActive(active, (const char *const[]){"Shelf:Ready", "Gone:Other"}, 2);
 
 	char line[GAME_PATH_CAPACITY + 2];
 	memset(line, 'x', sizeof(line));
@@ -412,29 +410,26 @@ static void checkLoadAndDiscard(void)
 	line[GAME_PATH_CAPACITY - 1] = 'x';
 	line[GAME_PATH_CAPACITY] = '\0';
 	assert(!addRepositoryDraftEntry(&draft, line) && IoErr() == ERROR_LINE_TOO_LONG);
-	assert(saveRepositoryDraft(&draft, &active));
+	assert(saveRepositoryDraft(&draft));
 	line[GAME_PATH_CAPACITY - 1] = '\n';
 	assertBytes(current, line, GAME_PATH_CAPACITY);
-	oldActive = active;
+	original = draft.first;
 
 	line[GAME_PATH_CAPACITY - 1] = 'x';
 	line[GAME_PATH_CAPACITY] = '\n';
 	writeBytes(current, line, GAME_PATH_CAPACITY + 1);
-	assert(!loadNativeRepositories(&active) && IoErr() == ERROR_LINE_TOO_LONG && active == oldActive);
-	assert(!openRepositoryDraft(&draft) && IoErr() == ERROR_LINE_TOO_LONG && !draftAt(&draft, 0));
+	assert(!openRepositoryDraft(&draft) && IoErr() == ERROR_LINE_TOO_LONG && draft.first == original);
 	assertBytes(current, line, GAME_PATH_CAPACITY + 1);
 
 	static const char nul[] = "Shelf:Ready\nGone:\0bad\n";
 	writeBytes(current, nul, sizeof(nul) - 1);
 	writeFile(previous, "Gone:Backup\n");
-	assert(!openRepositoryDraft(&draft) && IoErr() == ERROR_INVALID_COMPONENT_NAME && !draftAt(&draft, 0));
-	assert(!loadNativeRepositories(&active) && IoErr() == ERROR_INVALID_COMPONENT_NAME && active == oldActive);
+	assert(!openRepositoryDraft(&draft) && IoErr() == ERROR_INVALID_COMPONENT_NAME && draft.first == original);
 	assertBytes(current, nul, sizeof(nul) - 1);
 	assertFile(previous, "Gone:Backup\n");
 	assert(unlink(previous) == 0 && unlink(current) == 0);
 	assert(openRepositoryDraft(&draft) && !draftAt(&draft, 0));
-	assert(active == oldActive);
-	assert(saveRepositoryDraft(&draft, &active) && !active);
+	assert(saveRepositoryDraft(&draft) && !takeRepositoryScanList(&draft));
 	assertFile(current, "");
 	puts("PASS: external edit, discard, allocation failure, load/save bytes, 255-byte CRLF, malformed and missing files");
 }
@@ -444,11 +439,9 @@ static void checkSaveFailures(void)
 	for (enum SaveFault fault = SAVE_OK; fault <= ROLLBACK; fault++)
 	{
 		struct RepositoryDraft draft = {0};
-		struct RepositoryDirectory *active = NULL;
 		writeFile(current, "Shelf:Ready\nGone:Old\n");
-		assert(loadNativeRepositories(&active) && openRepositoryDraft(&draft));
+		assert(openRepositoryDraft(&draft));
 		assert(addRepositoryDraftEntry(&draft, "Gone:New"));
-		struct RepositoryDirectory *oldActive = active;
 		const struct RepositoryDirectory *first = draftAt(&draft, 0), *last = draftAt(&draft, 2);
 		if (fault == SAVE_OK)
 		{
@@ -458,10 +451,9 @@ static void checkSaveFailures(void)
 		if (fault == STAGE_OPEN)
 			writeFile(staged, "interrupted");
 		saveFault = fault;
-		assert(!saveRepositoryDraft(&draft, &active));
-		assert(active == oldActive && draftAt(&draft, 0) == first && draftAt(&draft, 2) == last);
+		assert(!saveRepositoryDraft(&draft));
+		assert(draftAt(&draft, 0) == first && draftAt(&draft, 2) == last);
 		assertDraft(&draft, (const char *const[]){"Shelf:Ready", "Gone:Old", "Gone:New"}, 3);
-		assertActive(active, (const char *const[]){"Shelf:Ready", "Gone:Old"}, 2);
 		if (busyWriter)
 			assertFile(writeLock, "other writer");
 		else
@@ -470,10 +462,10 @@ static void checkSaveFailures(void)
 		{
 			assertMissing(current);
 			assertFile(previous, "Shelf:Ready\nGone:Old\n");
-			struct RepositoryDirectory *restarted = NULL;
-			assert(loadNativeRepositories(&restarted));
-			assertActive(restarted, (const char *const[]){"Shelf:Ready", "Gone:Old"}, 2);
-			freeNativeRepositories(restarted);
+			struct RepositoryDraft reopened = {0};
+			assert(openRepositoryDraft(&reopened));
+			assertDraft(&reopened, (const char *const[]){"Shelf:Ready", "Gone:Old"}, 2);
+			discardRepositoryDraft(&reopened);
 		}
 		else
 		{
@@ -483,11 +475,11 @@ static void checkSaveFailures(void)
 		assertMissing(staged);
 		saveFault = SAVE_OK;
 		busyWriter = FALSE;
-		assert(saveRepositoryDraft(&draft, &active) && active == last);
+		assert(saveRepositoryDraft(&draft) && draftAt(&draft, 0) == first && draftAt(&draft, 2) == last);
 		assertFile(current, "Shelf:Ready\nGone:Old\nGone:New\n");
 		assertMissing(previous);
 		assertMissing(writeLock);
-		freeNativeRepositories(active);
+		discardRepositoryDraft(&draft);
 	}
 	puts("PASS: busy lock, stage open/write/flush, promotion/rollback failures, owner identity and retry");
 }
@@ -498,7 +490,6 @@ static void checkInterruptedSaves(void)
 	for (int state = STAGING; state <= PROMOTED; state++)
 	{
 		struct RepositoryDraft draft = {0};
-		struct RepositoryDirectory *active = NULL;
 		static const char old[] = "Shelf:Ready\nGone:Old\n";
 		static const char saved[] = "Shelf:Ready\nGone:Saved\n";
 		if (state == STAGING)
@@ -510,22 +501,21 @@ static void checkInterruptedSaves(void)
 		else
 			writeFile(current, saved);
 		writeFile(writeLock, "stale");
-		assert(loadNativeRepositories(&active) && openRepositoryDraft(&draft));
+		assert(openRepositoryDraft(&draft));
 		const char *last = state == PROMOTED ? "Gone:Saved" : "Gone:Old";
 		assertDraft(&draft, (const char *const[]){"Shelf:Ready", last}, 2);
-		assertActive(active, (const char *const[]){"Shelf:Ready", last}, 2);
 		if (state == BACKUP_ONLY)
 			assertMissing(current);
 		if (state != STAGING)
 			assertFile(previous, old);
 		assertFile(writeLock, "stale");
-		assert(saveRepositoryDraft(&draft, &active));
+		assert(saveRepositoryDraft(&draft));
 		assertFile(current, state == PROMOTED ? saved : old);
 		assertMissing(previous);
 		assertMissing(staged);
 		assertMissing(writeLock);
 		assert(unlink(current) == 0);
-		freeNativeRepositories(active);
+		discardRepositoryDraft(&draft);
 	}
 	puts("PASS: restart during staging, backup-only or after promotion and Save through a stale lock");
 }

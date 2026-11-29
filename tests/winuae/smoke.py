@@ -665,6 +665,12 @@ def verify_saved_list(shared, args):
             expected.append(['0', title, 'Unknown', path, '0', '0', '0', '0', '0', '', '0', '0', ''])
         if saved_rows(saved) != expected:
             raise RuntimeError('Save followed by scan did not visit repositories in reverse file order')
+        repository_prefs = shared / 'repos.prefs'
+        repository_bytes = repository_prefs.read_bytes() if repository_prefs.exists() else None
+        if repository_bytes not in (
+                b'BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\n',
+                b'BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\nRTEST:\nOFFLINE:Archive\n'):
+            raise RuntimeError('Save Drawers did not persist the exact scanned draft')
         if (shared / 'first-app-result.txt').read_text(encoding='ascii').strip() != 'PASS':
             raise RuntimeError('GameLaunch did not exit cleanly before reopening repositories after restart')
         return
@@ -700,6 +706,8 @@ def verify_saved_list(shared, args):
             raise RuntimeError('Saved scan results did not match the expected game list')
         if (shared / SAVED_LIST_UPDATE_DRAWER).exists():
             raise RuntimeError('Scan left its temporary save drawer behind')
+        if not args.recover_save and (shared / 'repos.prefs').exists():
+            raise RuntimeError('First-use one-time scan unexpectedly created repos.prefs')
     else:
         verify_unchanged_saved_list(original, saved)
 
@@ -1133,14 +1141,18 @@ def instrument_title_storage(build):
     source.write_text(text.replace(anchor, observer + anchor), encoding='utf-8')
 
 
-def instrument_repositories(build):
+def instrument_repositories(build, *, scan_dialog=False):
     source = build / 'src/nativeRepositories.c'
     shutil.copyfile(TESTS / 'repositories-input.h', source.with_name('repositories-input.h'))
     text = source.read_text(encoding='utf-8')
+    call = ('recordRepositoryGeometry(window, browser, remove, scan, rows);'
+            if scan_dialog else 'recordRepositoryGeometry(window, browser, remove, NULL, rows);')
+    include = ('#define GAMELAUNCH_REPOSITORY_GEOMETRY\n' +
+               ('#define GAMELAUNCH_SCAN_CONSOLIDATION\n' if scan_dialog else '') +
+               '#include "repositories-input.h"\n\nstatic void repositoryMessage')
     for anchor, replacement in (
-        ('static void repositoryMessage', '#define GAMELAUNCH_REPOSITORY_GEOMETRY\n'
-         '#include "repositories-input.h"\n\nstatic void repositoryMessage'),
-        ('\t\tWait(signal);', '\t\trecordRepositoryGeometry(window, browser, remove, rows);\n\t\tWait(signal);'),
+        ('static void repositoryMessage', include),
+        ('\t\tWait(signal);', f'\t\t{call}\n\t\tWait(signal);'),
         ('\tActivateLayoutGadget((struct Gadget *)layout, window, NULL, (ULONG)field);\n\tULONG signals',
          '\trecordPathCancel(window);\n'
          '\tActivateLayoutGadget((struct Gadget *)layout, window, NULL, (ULONG)field);\n\tULONG signals'),
@@ -1802,8 +1814,10 @@ def stage_build(build, shared, plan):
     shutil.copyfile(ROOT / 'scripts/build-catalog.py', build / 'scripts/build-catalog.py')
     if args.workflow in ('settings', 'title-settings'):
         instrument_settings(build, preview_preset=args.workflow == 'title-settings')
-    if args.workflow == 'repositories':
-        instrument_repositories(build)
+    game_native = (build / 'src/GameLaunchNative.c').read_text(encoding='utf-8')
+    scan_dialog = 'chooseNativeScanDrawers(' in game_native
+    if args.workflow == 'repositories' or (args.scan and scan_dialog):
+        instrument_repositories(build, scan_dialog=scan_dialog)
     choice_producer = args.workflow in CHOICE_LOCALES and not CHOICE_LOCALES[args.workflow][1]
     if choice_producer or args.workflow in ('game-edit', 'game-information', 'real-icon', 'title-storage',
                                             'skipped-rows', 'hidden-genres', 'chipset'):

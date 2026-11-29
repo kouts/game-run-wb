@@ -17,7 +17,10 @@ def replace_once(source, before, after):
 
 def instrument_app(path):
     source = path.read_text()
-    scan_call = '\tstruct RepositoryScanResult result = scanRepositories(session->repositories, drawer,\n'
+    draft_call = '\tstruct RepositoryScanResult result = scanRepositories(repositories,\n'
+    scan_dialog = draft_call in source
+    scan_call = (draft_call if scan_dialog else
+                 '\tstruct RepositoryScanResult result = scanRepositories(session->repositories, drawer,\n')
     scan_with_progress = scan_call + '\t\t&session->settings, &progress);'
     guard = '\tif (result.save == REPOSITORY_SAVE_REQUEST)'
     save = '\t\tsaveGameList(window, &session->savedList);'
@@ -54,6 +57,16 @@ def instrument_app(path):
                      '\t\t\t\t\tif (scanSelectedRepository(ui, session) &&\n'
                      '\t\t\t\t\t    !refreshList(ui, GAME_LIST_RELOAD, NULL))\n'
                      '\t\t\t\t\t\treturn FALSE;')
+    publish = '\tscanBenchPublish(nativeListCount(&ui.list));\n'
+    startup = '\tif (runWindow(&ui, &session))'
+    legacy_load = ('\tif (!loadNativeRepositories(&session.repositories))\n'
+                   f'\t\tshowError(ui.window, {repository_failure});')
+    publish_at = ((startup, publish + startup) if scan_dialog else
+                  (legacy_load, legacy_load + '\n\telse if (session.repositories)\n\t' + publish.rstrip()))
+    # A scan through the drawer dialog starts after the user confirms it.
+    dispatch = scan_dispatch if scan_dialog else scan_dispatch.replace(
+        scan_case, scan_case + '\t\t\t\t\tscanBenchStart();\n')
+    start = '\tscanBenchStart();\n' if scan_dialog else ''
     for before, after in (
         ('\twhile (TRUE)\n\t{\n' + wait,
          '\tULONG probeSignal = scanBenchSignal();\n\twhile (TRUE)\n\t{\n'
@@ -65,24 +78,19 @@ def instrument_app(path):
          '\t\t\tULONG action = event & WMHI_GADGETMASK;\n'
          '\t\t\tif (eventClass == WMHI_RAWKEY || eventClass == WMHI_MENUPICK)\n'
          '\t\t\t\tscanBenchTrace(eventClass, action);'),
-        (scan_dispatch, scan_dispatch.replace(scan_case, scan_case + '\t\t\t\t\tscanBenchStart();\n') +
-         '\n\t\t\t\t\tscanBenchFinish(0);'),
+        (scan_dispatch, dispatch + '\n\t\t\t\t\tscanBenchFinish(0);'),
         ('static void saveGameList(', 'static enum SavedListSaveResult saveGameList('),
         (save_function_end, save_function_end[:-1] + '\treturn saveResult;\n}'),
         ('static BOOL scanSelectedRepository(',
          f'#define SCAN_MENU_USER_DATA {scan_command}\n'
          '#include "scan-phases-capture.h"\n\nstatic BOOL scanSelectedRepository('),
-        (scan, '\tscanPhaseOpen();\n\tULONG scanStarted = scanPhaseStamp();\n'
+        (scan, f'{start}\tscanPhaseOpen();\n\tULONG scanStarted = scanPhaseStamp();\n'
          f'{scan}\n\tscanPhaseRecord(SCAN_TOTAL, scanStarted);'),
         (before_save, f'{saving}{save_probe}\n\t}}\n'
          '\tif (scanBenchPort.status.state == SCAN_BENCH_ABSENT)\n\t\tscanPhaseReport();'),
         (refreshed, refreshed + '\n\t\tif (event == GAME_LIST_RELOAD)\n'
          '\t\t\tscanBenchFinish(nativeListCount(&ui->list));'),
-        ('\tif (!loadNativeRepositories(&session.repositories))\n'
-         f'\t\tshowError(ui.window, {repository_failure});',
-         '\tif (!loadNativeRepositories(&session.repositories))\n'
-         f'\t\tshowError(ui.window, {repository_failure});\n'
-         '\telse if (session.repositories)\n\t\tscanBenchPublish(nativeListCount(&ui.list));'),
+        publish_at,
         ('cleanup:\n\tif (ui.object)', 'cleanup:\n\tscanBenchClose();\n\tif (ui.object)'),
     ):
         source = replace_once(source, before, after)

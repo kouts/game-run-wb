@@ -48,6 +48,15 @@ static struct {
 
 void checkScanScale(BOOL extended);
 
+struct RepositoryScanResult scanTestRoot(const char *path, struct NativeSettings *settings,
+	const struct RepositoryScanProgress *progress)
+{
+	struct RepositoryDirectory root = {0};
+	assert(strlen(path) < sizeof(root.path));
+	strcpy(root.path, path);
+	return scanRepositories(&root, settings, progress);
+}
+
 static int compareEntries(const struct dirent **left, const struct dirent **right)
 {
 	return strcmp((*left)->d_name, (*right)->d_name);
@@ -354,7 +363,7 @@ static void checkSmartSpaces(void)
 	FILE *slave = fopen("A10TankKiller2Disk/Test.slave", "wb");
 	assert(slave && fclose(slave) == 0);
 	struct NativeSettings settings = { .scan.drawerTitles = TRUE };
-	assert(scanRepositories(NULL, "A10TankKiller2Disk", &settings, NULL).error == 0);
+	assert(scanTestRoot("A10TankKiller2Disk", &settings, NULL).error == 0);
 	const struct GameRecord *game = liveGameLibrary.first;
 	assert(game && !game->next && !strcmp(game->title, "A10 Tank Killer 2 Disk"));
 	gameLibraryClear(&liveGameLibrary);
@@ -449,7 +458,7 @@ static void checkMetadataLookahead(void)
 			scanTestSetAllocFailure(SCAN_TEST_GAME, 0, 2);
 		struct NativeSettings settings = { .scan.drawerTitles = TRUE, .scan.literalSpacing = TRUE };
 		unsigned int mallocBefore = scanTestMallocCalls();
-		struct RepositoryScanResult result = scanRepositories(NULL, cases[i].root, &settings, NULL);
+		struct RepositoryScanResult result = scanTestRoot(cases[i].root, &settings, NULL);
 		unsigned int allocations = scanTestMallocCalls() - mallocBefore;
 		printf("%s: root ExNext=%u, metadata locks=%u, first lock after ExNext=%u, child locks=%u, Info=%u, malloc=%u, error=%ld\n",
 			cases[i].label, lookaheadTest.nextCalls, lookaheadTest.metadataLocks,
@@ -510,7 +519,7 @@ static void checkRelativeChildLocks(void)
 			lookaheadTest.root = "Relative/Root";
 			lookaheadTest.failExNextAt = 2;
 		}
-		LONG error = scanRepositories(NULL, "Relative/Root", &settings, NULL).error;
+		LONG error = scanTestRoot("Relative/Root", &settings, NULL).error;
 		assert(error == cases[i].absoluteError && testCurrentDirectory == prior);
 		assert(relativeTest.relativeLocks == 1 && relativeTest.currentDirChanges == 2);
 		assert(relativeTest.absoluteLocks == (cases[i].relativeError ? 1 : 0));
@@ -532,7 +541,7 @@ static void checkRelativeChildLocks(void)
 	writeLookaheadFile("Relative/Syntax/Sub/Child/C.slave", "");
 	relativeTest.active = relativeTest.syntax = TRUE;
 	relativeTest.initial = prior;
-	assert(scanRepositories(NULL, "Relative/Syntax", &settings, NULL).error == 0);
+	assert(scanTestRoot("Relative/Syntax", &settings, NULL).error == 0);
 	assert(relativeTest.relativeLocks == 0 && relativeTest.currentDirChanges == 0 &&
 		relativeTest.absoluteLocks == 2 && testCurrentDirectory == prior);
 	const struct GameRecord *game = liveGameLibrary.first;
@@ -565,7 +574,7 @@ static void checkSlaveTitle(unsigned int version, BOOL magic, unsigned int offse
 {
 	writeSlave(version, magic, offset, stored);
 	struct NativeSettings settings = { 0 };
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
+	assert(scanTestRoot("Repo/Ready", &settings, NULL).error == 0);
 	const struct GameRecord *game = liveGameLibrary.first;
 	assert(game && !game->next && !strcmp(game->title, expected));
 	gameLibraryClear(&liveGameLibrary);
@@ -574,7 +583,7 @@ static void checkSlaveTitle(unsigned int version, BOOL magic, unsigned int offse
 static void checkMetadataAndRetry(void)
 {
 	struct NativeSettings settings = { .scan.drawerTitles = TRUE };
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
+	assert(scanTestRoot("Repo/Ready", &settings, NULL).error == 0);
 	const struct GameRecord *untagged = liveGameLibrary.first;
 	assert(untagged && !untagged->next && !strcmp(untagged->title, "Ready"));
 	gameLibraryClear(&liveGameLibrary);
@@ -587,7 +596,7 @@ static void checkMetadataAndRetry(void)
 		assert(fputc('x', file) != EOF);
 	assert(fputs("\n", file) != EOF && fclose(file) == 0);
 
-	assert(scanRepositories(NULL, "Repo", &settings, NULL).error == ERROR_OBJECT_IN_USE);
+	assert(scanTestRoot("Repo", &settings, NULL).error == ERROR_OBJECT_IN_USE);
 	struct GameRecord *game = liveGameLibrary.first;
 	assert(game && !game->next && !strcmp(game->title, "Metadata Title"));
 	assert(!strcmp(game->path, "Repo/Ready/Game.slave"));
@@ -602,17 +611,17 @@ static void checkMetadataAndRetry(void)
 	game->players = 3;
 	strcpy(game->customTitle, "Custom Title");
 	strcpy(game->title, "Old Title");
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
+	assert(scanTestRoot("Repo/Ready", &settings, NULL).error == 0);
 	assert(liveGameLibrary.first == game && !game->next);
 	assert(!strcmp(game->title, "Metadata Title") && !strcmp(game->customTitle, "Custom Title"));
 	assert(game->favourite == 1 && game->playCount == 8 && game->hidden == 1);
 	assert(game->recentlyPlayed == 1 && game->year == 1994 && game->players == 3);
 
 	assert(unlink("Repo/Ready/gamelaunch.data") == 0);
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
+	assert(scanTestRoot("Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(game->title, "Metadata Title"));
 	settings.scan.lastTitleMode = 7;
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
+	assert(scanTestRoot("Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(game->title, "Ready") && !strcmp(game->customTitle, "Custom Title") && !game->next);
 	gameLibraryClear(&liveGameLibrary);
 }
@@ -640,7 +649,7 @@ static void checkScanOutcomes(void)
 	struct DrawerProgress progress = { .names = names, .count = 1 };
 	const struct RepositoryScanProgress hook = { recordDrawer, &progress };
 
-	struct RepositoryScanResult result = scanRepositories(&unavailable, NULL, &settings, &hook);
+	struct RepositoryScanResult result = scanRepositories(&unavailable, &settings, &hook);
 	assert(result.error == ERROR_OBJECT_IN_USE && result.save == REPOSITORY_SAVE_REQUEST);
 	assert(progress.seen == progress.count);
 	assert(settings.scan.lastTitleMode == 7 && liveGameLibrary.first);
@@ -650,20 +659,20 @@ static void checkScanOutcomes(void)
 	ready.next = &following;
 	readyLocks = 0;
 	scanTestSetAllocFailure(SCAN_TEST_FIB, 0, 2);
-	result = scanRepositories(&ready, NULL, &settings, &hook);
+	result = scanRepositories(&ready, &settings, &hook);
 	assert(result.error == ERROR_NO_FREE_STORE && result.save == REPOSITORY_SAVE_SKIP);
 	assert(settings.scan.lastTitleMode == 7 && !liveGameLibrary.first && readyLocks == 1);
 
-	result = scanRepositories(NULL, "Repo/Ready", &settings, NULL);
+	result = scanTestRoot("Repo/Ready", &settings, NULL);
 	assert(result.error == 0 && result.save == REPOSITORY_SAVE_REQUEST);
 	assert(settings.scan.lastTitleMode == nativeScanSetup(&settings) && liveGameLibrary.first);
 	assert(!strcmp(liveGameLibrary.first->title, "Ready"));
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
+	assert(scanTestRoot("Repo/Ready", &settings, NULL).error == 0);
 	strcpy(liveGameLibrary.first->title, "Edited");
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
+	assert(scanTestRoot("Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(liveGameLibrary.first->title, "Edited"));
 	settings.scan.literalSpacing = TRUE;
-	assert(scanRepositories(NULL, "Repo/Ready", &settings, NULL).error == 0);
+	assert(scanTestRoot("Repo/Ready", &settings, NULL).error == 0);
 	assert(!strcmp(liveGameLibrary.first->title, "Ready"));
 	gameLibraryClear(&liveGameLibrary);
 }
@@ -688,7 +697,7 @@ static void checkCanonicalChildPaths(void)
 		nameFromLockCalls = 0;
 		struct DrawerProgress progress = { .names = names, .count = sizeof(names) / sizeof(names[0]) };
 		const struct RepositoryScanProgress hook = { recordDrawer, &progress };
-		assert(scanRepositories(NULL, "ScanAlias:", &settings, &hook).error == 0);
+		assert(scanTestRoot("ScanAlias:", &settings, &hook).error == 0);
 		assert(progress.seen == progress.count);
 		const struct GameRecord *game = liveGameLibrary.first;
 		assert(game && !game->next && !strcmp(game->path, "Canonical/GameTitle/Deep/Test.slave"));
@@ -707,7 +716,7 @@ static void checkProgressPreservesDosError(void)
 	const char *const names[] = { "LookVoid" };
 	struct DrawerProgress progress = { .names = names, .count = 1 };
 	const struct RepositoryScanProgress hook = { recordDrawer, &progress };
-	assert(scanRepositories(NULL, lookaheadTest.root, &settings, &hook).error == 0);
+	assert(scanTestRoot(lookaheadTest.root, &settings, &hook).error == 0);
 	assert(progress.seen == progress.count && IoErr() == ERROR_NO_MORE_ENTRIES);
 	memset(&lookaheadTest, 0, sizeof(lookaheadTest));
 }

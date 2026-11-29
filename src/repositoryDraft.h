@@ -13,8 +13,6 @@ struct RepositoryDirectory
 	char path[GAME_PATH_CAPACITY];
 };
 
-/* The active list uses reverse file order for scanning. */
-BOOL loadNativeRepositories(struct RepositoryDirectory **list);
 void freeNativeRepositories(struct RepositoryDirectory *list);
 
 struct RepositoryDraft
@@ -30,9 +28,10 @@ const struct RepositoryDirectory *addRepositoryDraftEntry(struct RepositoryDraft
 /* Probe a saved or resolved path without DOS requesters. */
 BOOL repositoryDrawerAvailable(const char *path);
 BOOL removeRepositoryDraftEntry(struct RepositoryDraft *draft, const struct RepositoryDirectory *selected);
-/* On success, transfer the draft to the active scan list and empty the draft.
- * On failure, the draft and active list can be reused as-is. */
-BOOL saveRepositoryDraft(struct RepositoryDraft *draft, struct RepositoryDirectory **active);
+/* Save a snapshot in display order. The draft stays intact. */
+BOOL saveRepositoryDraft(const struct RepositoryDraft *draft);
+/* Transfer the draft entries in reverse display order, the scan traversal order. */
+struct RepositoryDirectory *takeRepositoryScanList(struct RepositoryDraft *draft);
 void discardRepositoryDraft(struct RepositoryDraft *draft);
 
 #endif

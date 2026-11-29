@@ -5,6 +5,7 @@
 
 struct Window;
 
-BOOL editNativeRepositories(struct Window *parent, struct RepositoryDirectory **list);
+/* Returns the scan list in traversal order. The caller owns the entries. */
+struct RepositoryDirectory *chooseNativeScanDrawers(struct Window *parent);
 
 #endif

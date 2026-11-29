@@ -625,7 +625,7 @@ def write_report(output, report):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog='The default times the scan shortcut to the first readable saved list. With --ready, '
+        epilog='The default times scan submission to the first readable saved list. With --ready, '
                'wait for a successful save before polling and verify native menu dispatch, '
                'the refreshed list, and empty selection. Memory sampling '
                'continues until the driver has observed both checkpoints. Rescan stages its input '
@@ -776,7 +776,7 @@ def main():
         inputs.update(workload='rescan' if args.rescan_fixture else 'initial-scan',
                       start_fixture_sha256=control_fixture_digest,
                       memory_sampling=not args.no_memory_sampling,
-                      timing_start='scan-shortcut-submission',
+                      timing_start='scan-command-submission',
                       saved_list_timing_end='first-shared-access-after-successful-save',
                       list_timing_end='probe-after-successful-visible-list-refresh')
         if not candidate_storage:

@@ -24,8 +24,8 @@ struct RepositoryScanResult
 	enum RepositoryScanSave save;
 };
 
-/* Supply the saved repositories or a selected drawer. Update the title checkpoint on success. */
-struct RepositoryScanResult scanRepositories(const struct RepositoryDirectory *repositories, const char *drawer,
+/* Scan the supplied nonempty list and update the title checkpoint on success. */
+struct RepositoryScanResult scanRepositories(const struct RepositoryDirectory *repositories,
 	struct NativeSettings *settings, const struct RepositoryScanProgress *progress);
 
 #endif

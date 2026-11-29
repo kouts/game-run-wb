@@ -53,11 +53,10 @@ GameLaunch uses the preferred language in Workbench Locale settings when a match
 
 @NODE "FIRST" "Add and launch games"
 @{lindent 3}
-1. Choose @{b}Library > Scan Drawers...@{ub}.
-2. Choose @{b}Choose Drawer...@{ub} and pick each drawer that holds installed WHDLoad games or demos. To type an assign or a volume that isn't inserted, use @{b}Enter Path...@{ub}.
-3. Choose @{b}Save@{ub} to keep the list.
-4. Choose @{b}Library > Scan for WHDLoad Games@{ub}. GameLaunch looks for .slave files in those drawers and the drawers inside them. While it scans, the status line shows the current drawer. It goes back to the game count when the list refreshes. If no game drawers are set up, GameLaunch asks you to pick a drawer and scans just that one.
-5. Double-click a title to start it. You can also select it and choose @{b}Game > Play@{ub}, or press Return or Enter while the game list is active.
+1. Choose @{b}Library > Scan for Games...@{ub}.
+2. Choose @{b}Add Drawer...@{ub} and pick each drawer that holds installed WHDLoad games or demos. To type an assign or a volume that isn't inserted, use @{b}Enter Path...@{ub}.
+3. Use @{b}Save Drawers@{ub} if you want to reuse the list. Choose @{b}Scan@{ub} to scan each displayed drawer and its subdrawers. GameLaunch adds WHDLoad games and standalone games with an exe= entry in gamelaunch.data. The status line shows the current drawer during scanning and returns to the game count when the list refreshes.
+4. Double-click a title to start it. You can also select it and choose @{b}Game > Play@{ub}, or press Return or Enter while the game list is active.
 
 For a standalone game or demo, choose @{b}Library > Add Game...@{ub}, enter a title and the path to its executable, and choose @{b}Add@{ub}.
 @ENDNODE
@@ -103,8 +102,7 @@ The key after a command is its shortcut. Hold the right Amiga key and press that
 
 @{b}Library@{ub}
 @{lindent 6}
-* @{b}Scan for WHDLoad Games@{ub} (R) finds WHDLoad games and demos in your game drawers.
-* @{b}Scan Drawers...@{ub} (E) edits the list of drawers to scan.
+* @{b}Scan for Games...@{ub} (R) opens the drawer list for finding WHDLoad games and demos, plus standalone games with exe= metadata.
 * @{b}Add Game...@{ub} (A) adds a standalone executable.
 @{lindent 3}
 
@@ -152,13 +150,15 @@ If ENVARC:gamelaunch.prefs exists, Save updates it. Otherwise GameLaunch saves g
 
 @NODE "REPOS" "Drawers to Scan"
 @{lindent 3}
-GameLaunch scans these drawers for installed WHDLoad games. To edit the list, choose @{b}Library > Scan Drawers...@{ub}.
+Choose @{b}Library > Scan for Games...@{ub} to review the saved drawers or set up a one-time scan.
 
-Choose @{b}Choose Drawer...@{ub} and confirm a drawer to add it. While the editor stays open, the file requester starts in the last drawer you added, as long as that drawer is still available. Otherwise it shows the volume list with an empty Drawer field.
+Choose @{b}Add Drawer...@{ub} and confirm a drawer to add it. While the editor stays open, the file requester starts in the last drawer you added, as long as that drawer is still available. Otherwise it shows the volume list with an empty Drawer field.
 
 Choose @{b}Enter Path...@{ub} to type a path, an assign, or a volume that isn't inserted. Press Return or choose Add to accept it. To take a drawer off the list, select it and choose Remove.
 
-Save writes the list to repos.prefs in the GameLaunch drawer. Choose Cancel or close the window to discard your changes. Choose @{b}Library > Scan for WHDLoad Games@{ub} to scan the saved drawers.
+@{b}Save Drawers@{ub} writes the current list to repos.prefs in the GameLaunch drawer and keeps the editor open. You can save an empty list.
+
+@{b}Scan@{ub}, Return, or keypad Enter starts scanning the displayed drawers when the list has at least one entry. Edits since the last save apply only to this scan. Choose Cancel, press Escape, or close the window to discard those edits.
 @ENDNODE
 
 @NODE "METADATA" "Game metadata"

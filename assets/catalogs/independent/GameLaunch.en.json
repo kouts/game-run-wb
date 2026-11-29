@@ -502,15 +502,9 @@
     },
     "menu.manage_library.scan": {
       "id": 10079,
-      "text": "Scan for WHDLoad Games",
+      "text": "Scan for Games...",
       "printf": [],
-      "context": "Run a scan of configured drawers. If none are configured the action opens a drawer picker. Existing shortcut is right Amiga + R."
-    },
-    "menu.manage_library.scan_drawers": {
-      "id": 10080,
-      "text": "Scan Drawers...",
-      "printf": [],
-      "context": "Open the editor for the list of drawers used by future WHDLoad scans. Existing shortcut is right Amiga + E."
+      "context": "Open the drawer list to find WHDLoad games and standalone games with exe metadata. Right Amiga + R."
     },
     "menu.manage_library.title": {
       "id": 10081,
@@ -590,12 +584,6 @@
       "printf": [],
       "context": "Prefix passed to AmigaDOS Fault. DOS supplies its separator and error detail. No printf arguments."
     },
-    "scan.picker.title": {
-      "id": 10093,
-      "text": "Choose a Drawer to Scan",
-      "printf": [],
-      "context": "One-off drawer picker shown when the list of scan drawers is empty."
-    },
     "scan.status.drawer": {
       "id": 10094,
       "text": "Scanning %s...",
@@ -629,7 +617,7 @@
     },
     "scan_drawers.add.browse": {
       "id": 10098,
-      "text": "Choose Drawer...",
+      "text": "Add Drawer...",
       "printf": [],
       "context": "Open the drawer-only picker and add the chosen drawer to the draft."
     },
@@ -637,19 +625,13 @@
       "id": 10099,
       "text": "Add",
       "printf": [],
-      "context": "Accept the typed drawer path into the draft. The editor has its own Save button."
+      "context": "Accept the typed drawer path into the draft."
     },
     "scan_drawers.add.type": {
       "id": 10100,
       "text": "Enter Path...",
       "printf": [],
       "context": "Open the text entry for a drawer path, assign or volume."
-    },
-    "scan_drawers.error.load": {
-      "id": 10101,
-      "text": "Could not load the scan drawer list.",
-      "printf": [],
-      "context": "Loading the active list of saved scan drawers at startup failed."
     },
     "scan_drawers.error.operation": {
       "id": 10102,
@@ -680,6 +662,18 @@
       "text": "Remove",
       "printf": [],
       "context": "Remove the selected drawer from the draft list. The drawer and its contents stay on disk."
+    },
+    "scan_drawers.save": {
+      "id": 10141,
+      "text": "Save Drawers",
+      "printf": [],
+      "context": "Save the displayed drawers for future scans. Keep the editor open."
+    },
+    "scan_drawers.scan": {
+      "id": 10142,
+      "text": "Scan",
+      "printf": [],
+      "context": "Close the editor and scan the displayed drawers."
     },
     "scan_drawers.title": {
       "id": 10107,

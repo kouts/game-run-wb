@@ -12,11 +12,9 @@
 #include <images/bevel.h>
 #include <images/label.h>
 #include <intuition/intuitionbase.h>
-#include <libraries/asl.h>
 #include <libraries/gadtools.h>
 #include <libraries/lowlevel.h>
 #include <proto/amigaguide.h>
-#include <proto/asl.h>
 #include <proto/button.h>
 #include <proto/chooser.h>
 #include <proto/dos.h>
@@ -79,8 +77,7 @@ enum WindowAction {
 	CMD_EDIT_LAUNCH_OPTIONS,
 	CMD_OPEN_GAME_DRAWER,
 	CMD_SCAN_LIBRARY,
-	CMD_EDIT_SCAN_DRAWERS,
-	CMD_ADD_STANDALONE_GAME,
+	CMD_ADD_STANDALONE_GAME = CMD_SCAN_LIBRARY + 2,
 	CMD_EDIT_GAME_INFO,
 	CMD_TOGGLE_HIDDEN_ONLY,
 	CMD_OPEN_SETTINGS,
@@ -119,7 +116,6 @@ struct NativeWindow
 struct NativeSession
 {
 	struct NativeSettings settings;
-	struct RepositoryDirectory *repositories;
 	struct SavedListSession savedList;
 };
 
@@ -290,51 +286,26 @@ static void scanDrawerProgress(void *context, const char *name)
 static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession *session)
 {
 	struct Window *window = ui->window;
-	struct FileRequester *requester = NULL;
-	const char *drawer = NULL;
-	if (!session->repositories)
-	{
-		requester = AllocAslRequest(ASL_FileRequest, NULL);
-		if (!requester)
-		{
-			showScanError(window, ERROR_NO_FREE_STORE);
-			return FALSE;
-		}
-		if (!AslRequestTags(requester,
-			ASLFR_Window, window,
-			ASLFR_TitleText, gameLaunchMessage(GLMSG_SCAN_PICKER_TITLE),
-			ASLFR_InitialDrawer, "PROGDIR:",
-			ASLFR_DrawersOnly, TRUE,
-			ASLFR_SleepWindow, TRUE,
-			TAG_DONE))
-		{
-			LONG error = IoErr();
-			FreeAslRequest(requester);
-			if (error)
-				showScanError(window, error);
-			return FALSE;
-		}
-		drawer = requester->fr_Drawer;
-	}
+	struct RepositoryDirectory *repositories = chooseNativeScanDrawers(window);
+	if (!repositories)
+		return FALSE;
 
 	struct WindowBusy busy;
 	if (!beginWindowBusy(window, &busy))
 	{
-		if (requester)
-			FreeAslRequest(requester);
+		freeNativeRepositories(repositories);
 		showScanError(window, ERROR_NO_FREE_STORE);
 		return FALSE;
 	}
-	const char *path = session->repositories ? session->repositories->path : drawer;
+	const char *path = repositories->path;
 	const char *name = FilePart(path);
 	showScanDrawer(ui, *name ? name : path);
 	struct ScanFeedback feedback = { ui, scanStatusTime() };
 	const struct RepositoryScanProgress progress = { scanDrawerProgress, &feedback };
-	struct RepositoryScanResult result = scanRepositories(session->repositories, drawer,
+	struct RepositoryScanResult result = scanRepositories(repositories,
 		&session->settings, &progress);
 	endWindowBusy(window, &busy);
-	if (requester)
-		FreeAslRequest(requester);
+	freeNativeRepositories(repositories);
 	if (result.error)
 		showScanError(window, result.error);
 	if (result.save == REPOSITORY_SAVE_REQUEST)
@@ -1034,10 +1005,6 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					}
 					break;
 
-				case CMD_EDIT_SCAN_DRAWERS:
-					editNativeRepositories(window, &session->repositories);
-					break;
-
 				case CMD_ADD_STANDALONE_GAME:
 				case CMD_EDIT_GAME_INFO:
 				case CMD_EDIT_LAUNCH_OPTIONS:
@@ -1151,7 +1118,6 @@ static const struct MenuEntry
 	{ GLMSG_MENU_PLAY_OPEN_DRAWER, CMD_OPEN_GAME_DRAWER, GL_SHORTCUT_OPEN_DRAWER },
 	{ GLMSG_MENU_MANAGE_LIBRARY_TITLE, 0, "" },
 	{ GLMSG_MENU_MANAGE_LIBRARY_SCAN, CMD_SCAN_LIBRARY, GL_SHORTCUT_SCAN },
-	{ GLMSG_MENU_MANAGE_LIBRARY_SCAN_DRAWERS, CMD_EDIT_SCAN_DRAWERS, GL_SHORTCUT_SCAN_DRAWERS },
 	{ GLMSG_MENU_MANAGE_LIBRARY_ADD_GAME, CMD_ADD_STANDALONE_GAME, GL_SHORTCUT_ADD_GAME },
 	{ GLMSG_MENU_VIEW_TITLE, 0, "" },
 	{ GLMSG_DETAILS_SHOW, CMD_TOGGLE_DETAILS, "" },
@@ -1294,8 +1260,6 @@ int main(void)
 		showError(ui.window, gameLaunchMessage(loadMessage));
 		goto cleanup;
 	}
-	if (!loadNativeRepositories(&session.repositories))
-		showError(ui.window, gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_LOAD));
 	if (runWindow(&ui, &session))
 		result = 0;
 	else
@@ -1309,7 +1273,6 @@ cleanup:
 	if (screen)
 		UnlockPubScreen(NULL, screen);
 	closeNativePreview(&ui.preview);
-	freeNativeRepositories(session.repositories);
 	freeNativeList(&ui.list);
 	gameLibraryClear(&liveGameLibrary);
 	closeNativeLocale();

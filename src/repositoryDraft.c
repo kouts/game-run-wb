@@ -243,7 +243,7 @@ static BOOL missingFile(void)
 	return error == ERROR_OBJECT_NOT_FOUND || error == ERROR_DIR_NOT_FOUND;
 }
 
-static BOOL loadRepositoryFile(struct RepositoryDirectory **list)
+BOOL openRepositoryDraft(struct RepositoryDraft *draft)
 {
 	FILE *file = fopen(REPOSITORY_PREFS_PATH, "rb");
 	/* A reset between the two renames leaves the previous file as the live copy. */
@@ -265,13 +265,15 @@ static BOOL loadRepositoryFile(struct RepositoryDirectory **list)
 			return FALSE;
 		}
 	}
-	freeNativeRepositories(*list);
-	*list = loaded;
+	freeNativeRepositories(draft->first);
+	draft->first = loaded;
 	return TRUE;
 }
 
-static struct RepositoryDirectory *reverseRepositories(struct RepositoryDirectory *list)
+struct RepositoryDirectory *takeRepositoryScanList(struct RepositoryDraft *draft)
 {
+	struct RepositoryDirectory *list = draft->first;
+	draft->first = NULL;
 	struct RepositoryDirectory *first = NULL;
 	while (list)
 	{
@@ -281,19 +283,6 @@ static struct RepositoryDirectory *reverseRepositories(struct RepositoryDirector
 		list = next;
 	}
 	return first;
-}
-
-BOOL loadNativeRepositories(struct RepositoryDirectory **list)
-{
-	if (!loadRepositoryFile(list))
-		return FALSE;
-	*list = reverseRepositories(*list);
-	return TRUE;
-}
-
-BOOL openRepositoryDraft(struct RepositoryDraft *draft)
-{
-	return loadRepositoryFile(&draft->first);
 }
 
 void discardRepositoryDraft(struct RepositoryDraft *draft)
@@ -310,7 +299,7 @@ static BOOL writeRepositories(FILE *file, const void *data)
 	return TRUE;
 }
 
-BOOL saveRepositoryDraft(struct RepositoryDraft *draft, struct RepositoryDirectory **active)
+BOOL saveRepositoryDraft(const struct RepositoryDraft *draft)
 {
 	BPTR writer = Open(writeLock, MODE_NEWFILE);
 	if (!writer)
@@ -324,11 +313,5 @@ BOOL saveRepositoryDraft(struct RepositoryDraft *draft, struct RepositoryDirecto
 		DeleteFile(paths.staged);
 	Close(writer);
 	DeleteFile(writeLock);
-	if (!result.replaced)
-		return FALSE;
-
-	freeNativeRepositories(*active);
-	*active = reverseRepositories(draft->first);
-	draft->first = NULL;
-	return TRUE;
+	return result.replaced;
 }

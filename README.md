@@ -20,11 +20,15 @@ the `WHDLoad` command in `C:`. [WHDLoad installation guide](https://whdload.de/d
 
 ## Add your games
 
-1. Choose **Library > Scan Drawers...**, use **Choose Drawer...** to pick
-   where your WHDLoad games are installed, then choose **Save**.
-2. Choose **Library > Scan for WHDLoad Games**. Select a title and choose
+1. Choose **Library > Scan for Games...** and use **Add Drawer...** to pick
+   where your WHDLoad games are installed. Use **Save Drawers** to reuse
+   this list next time.
+2. Choose **Scan** to scan the displayed drawers. Select a title and choose
    **Game > Play**, double-click it, or press Return or Enter with the
    game list active.
+
+Scanning also adds standalone games that have an `exe=` entry in their
+`gamelaunch.data` file.
 
 To add a single program from outside your game drawers, use
 **Library > Add Game...**.

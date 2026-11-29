@@ -504,7 +504,7 @@ static BOOL expectScanTitle(struct IOStdReq *io, struct Screen *screen, const ch
 	snprintf(record, sizeof(record), "\"%s\";", expected);
 	snprintf(title, sizeof(title), "GameLaunch - %s", expected);
 	struct WindowState parent;
-	if (!waitForNativeList(screen, &parent) || !pressWindowMenuKey(io, screen, &parent, KEY_SCAN) ||
+	if (!waitForNativeList(screen, &parent) || !scanRepositories(io, screen, &parent) ||
 	    !waitForSavedList(record))
 	{
 		printf("FAIL: scan did not save the expected title '%s'\n", expected);

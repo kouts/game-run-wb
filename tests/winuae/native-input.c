@@ -22,7 +22,7 @@ struct GfxBase *GfxBase;
 /* VBCC startup reserves this stack for the probe's nested UI and file checks. */
 unsigned long __stack = 65536;
 
-enum { KEY_QUIT = 0x10, KEY_SCAN = 0x13, KEY_RETURN = 0x44 };
+enum { KEY_QUIT = 0x10, LEGACY_KEY_SCAN_DRAWERS = 0x12, KEY_SCAN = 0x13, KEY_RETURN = 0x44 };
 
 struct WindowState
 {
@@ -364,10 +364,58 @@ static WORD nativeHeaderX(const struct WindowState *state, WORD percent)
 
 static BOOL scanRepositories(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state);
 static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen);
+static BOOL scanTemporaryRepository(struct IOStdReq *io, struct Screen *screen, BOOL cancel);
+static const char scanDialogMenuLabel[] = "Scan for Games...";
+static const char legacyScanMenuLabel[] = "Scan for WHDLoad Games";
+
+/* Retained releases start scanning from the menu. The current menu opens a draft. */
+static BOOL hasScanDialog(struct Screen *screen)
+{
+	ULONG lock = LockIBase(0);
+	const struct Window *window = IntuitionBase->ActiveWindow;
+	const struct Menu *menu = window && window->WScreen == screen ? window->MenuStrip : NULL;
+	BOOL found = FALSE;
+	for (; menu && !found; menu = menu->NextMenu)
+	{
+		for (const struct MenuItem *item = menu->FirstItem; item; item = item->NextItem)
+		{
+			if (item->ItemFill && (item->Flags & (ITEMTEXT | COMMSEQ)) == (ITEMTEXT | COMMSEQ) &&
+			    toupper((unsigned char)item->Command) == GL_SHORTCUT_SCAN[0] &&
+			    !strcmp(((const struct IntuiText *)item->ItemFill)->IText, scanDialogMenuLabel))
+			{
+				found = TRUE;
+				break;
+			}
+		}
+	}
+	UnlockIBase(lock);
+	return found;
+}
+
+static BOOL waitForScanDialog(struct Screen *screen)
+{
+	struct WindowState dialog;
+	for (int retry = 0; retry < 100; retry++)
+	{
+		if (snapshotWindow(screen, &dialog, "Drawers to Scan") && windowAcceptsInput(&dialog))
+			return TRUE;
+		Delay(3);
+	}
+	puts("FAIL: the scan drawer dialog did not become ready");
+	return FALSE;
+}
+
+static BOOL pressScanDefault(struct IOStdReq *io)
+{
+	return press(io, IECLASS_RAWKEY, KEY_RETURN, FALSE) &&
+	       press(io, IECLASS_RAWKEY, KEY_RETURN, TRUE);
+}
 
 static BOOL selectRepository(struct IOStdReq *io, struct Screen *screen, const struct WindowState *main,
 	BOOL cancel)
 {
+	if (hasScanDialog(screen))
+		return scanTemporaryRepository(io, screen, cancel);
 	static const char requesterTitle[] = "Choose a Drawer to Scan";
 	if (!scanRepositories(io, screen, main))
 		return FALSE;
@@ -451,7 +499,9 @@ static BOOL pressWindowMenuKey(struct IOStdReq *io, struct Screen *screen,
 
 static BOOL scanRepositories(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state)
 {
-	return pressWindowMenuKey(io, screen, state, KEY_SCAN);
+	BOOL dialog = hasScanDialog(screen);
+	return pressWindowMenuKey(io, screen, state, KEY_SCAN) &&
+	       (!dialog || (waitForScanDialog(screen) && pressScanDefault(io)));
 }
 
 static BOOL waitForSavedList(const char *text)
@@ -1221,11 +1271,12 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 		  { "Settings...", GL_SHORTCUT_SETTINGS }, { "Quit", GL_SHORTCUT_QUIT } },
 		{ { "Game" }, { "Play" }, { "Edit Game Information...", GL_SHORTCUT_EDIT_INFO },
 		  { "Launch Options...", GL_SHORTCUT_LAUNCH_OPTIONS }, { "Open Game Drawer", GL_SHORTCUT_OPEN_DRAWER } },
-		{ { "Library" }, { "Scan for WHDLoad Games", GL_SHORTCUT_SCAN },
-		  { "Scan Drawers...", GL_SHORTCUT_SCAN_DRAWERS }, { "Add Game...", GL_SHORTCUT_ADD_GAME } },
+		{ { "Library" }, { legacyScanMenuLabel, GL_SHORTCUT_SCAN },
+		  { "Scan Drawers...", "E" }, { "Add Game...", GL_SHORTCUT_ADD_GAME } },
 		{ { "View" }, { "Show Details" }, { "Hidden Games Only", GL_SHORTCUT_HIDDEN_ONLY } },
 	};
 	BOOL viewMenu = geometry->detailsX == 0;
+	BOOL scanDialog = hasScanDialog(screen);
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
 	const struct Menu *menu = window && window->WScreen == screen ? window->MenuStrip : NULL;
@@ -1242,7 +1293,19 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 		{
 			const char *label = entries[group][i].label;
 			const char *key = entries[group][i].key;
-			if (!viewMenu && group == 2 && i == 4)
+			if (scanDialog && group == 2)
+			{
+				if (i == 1)
+					label = scanDialogMenuLabel;
+				else if (i == 2)
+				{
+					label = "Add Game...";
+					key = GL_SHORTCUT_ADD_GAME;
+				}
+				else
+					break;
+			}
+			else if (!viewMenu && group == 2 && i == 4)
 			{
 				label = "Show Hidden Games Only";
 				key = GL_SHORTCUT_HIDDEN_ONLY;
@@ -1611,6 +1674,23 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 #include "game-edit-input.h"
 #include "choice-input.h"
 #include "repositories-input.h"
+
+static BOOL scanTemporaryRepository(struct IOStdReq *io, struct Screen *screen, BOOL cancel)
+{
+	struct RepositoryState state;
+	if (!openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, &state, "", -1, FALSE, "one-time scan starts with no saved drawers"))
+		return FALSE;
+	if (cancel)
+		return clickRepositoryControl(io, screen, &state, RP_CANCEL) &&
+		       waitForGameEditClose(screen, repositoriesTitle);
+	return typeRepositoryPath(io, screen, &state, "GameLaunchTest:Repository With Spaces") &&
+	       expectRepositoryState(screen, &state, "GameLaunchTest:Repository With Spaces\n",
+	                             -1, TRUE, "one-time scan draft") &&
+	       waitForScanDialog(screen) && pressScanDefault(io) &&
+	       waitForGameEditClose(screen, repositoriesTitle);
+}
+
 #include "preview-input.h"
 #include "search-input.h"
 #include "skipped-rows-input.h"
@@ -1695,16 +1775,23 @@ static BOOL dismissOfflineRepositoryWarning(struct IOStdReq *io, struct Screen *
 
 static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
 {
-	return pressMenuKey(io, KEY_SCAN) && dismissOfflineRepositoryWarning(io, screen);
+	BOOL dialog = hasScanDialog(screen);
+	return pressMenuKey(io, KEY_SCAN) &&
+	       (!dialog || (waitForScanDialog(screen) && pressScanDefault(io))) &&
+	       dismissOfflineRepositoryWarning(io, screen);
 }
 
 static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState main;
-	if (!expectTitle(screen, "GameLaunch") || !waitForGameEditMain(screen, &main, "GameLaunch") ||
-	    !pickFirstMenuItem(io, screen, "Library", "Scan for WHDLoad Games", GL_SHORTCUT_SCAN[0]))
+	if (!expectTitle(screen, "GameLaunch") || !waitForGameEditMain(screen, &main, "GameLaunch"))
 		return FALSE;
-	puts("PASS: picked Scan for WHDLoad Games from Library");
+	BOOL dialog = hasScanDialog(screen);
+	const char *label = dialog ? scanDialogMenuLabel : legacyScanMenuLabel;
+	if (!pickFirstMenuItem(io, screen, "Library", label, GL_SHORTCUT_SCAN[0]) ||
+	    (dialog && (!waitForScanDialog(screen) || !pressScanDefault(io))))
+		return FALSE;
+	printf("PASS: picked %s from Library\n", label);
 	if (!dismissOfflineRepositoryWarning(io, screen) ||
 	    !waitForSavedList("Repository Alpha") || !waitForSavedList("Repository Beta"))
 		return FALSE;
@@ -1783,7 +1870,7 @@ static BOOL exerciseRealRepositories(struct IOStdReq *io, struct Screen *screen,
 	if (!waitForNativeList(screen, &state) || !expectTitle(screen, "GameLaunch"))
 		return FALSE;
 	/* The matched A600 first scan already takes about 27 guest seconds. */
-	if (!pressMenuKey(io, KEY_SCAN) ||
+	if (!scanRepositories(io, screen, &state) ||
 	    !captureSmokeListWithin(library, "scan-save", 1, 60))
 	{
 		puts("FAIL: real scan did not save games from both repositories");

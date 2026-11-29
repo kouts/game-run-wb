@@ -569,7 +569,7 @@ static LONG scanRepository(struct ScanIndex *index, const char *path, const stru
 	return error;
 }
 
-struct RepositoryScanResult scanRepositories(const struct RepositoryDirectory *repositories, const char *drawer,
+struct RepositoryScanResult scanRepositories(const struct RepositoryDirectory *repositories,
 	struct NativeSettings *settings, const struct RepositoryScanProgress *progress)
 {
 	struct ScanIndex index = {0};
@@ -577,22 +577,17 @@ struct RepositoryScanResult scanRepositories(const struct RepositoryDirectory *r
 	int setup = nativeScanSetup(settings);
 	BOOL refreshTitles = settings->scan.lastTitleMode != setup;
 	LONG firstError = 0;
-	if (repositories)
+	for (const struct RepositoryDirectory *repo = repositories; repo; repo = repo->next)
 	{
-		for (const struct RepositoryDirectory *repo = repositories; repo; repo = repo->next)
+		LONG error = scanRepository(&index, repo->path, &settings->scan, refreshTitles, progress);
+		if (error == ERROR_NO_FREE_STORE)
 		{
-			LONG error = scanRepository(&index, repo->path, &settings->scan, refreshTitles, progress);
-			if (error == ERROR_NO_FREE_STORE)
-			{
-				firstError = error;
-				break;
-			}
-			if (!firstError)
-				firstError = error;
+			firstError = error;
+			break;
 		}
+		if (!firstError)
+			firstError = error;
 	}
-	else
-		firstError = scanRepository(&index, drawer, &settings->scan, refreshTitles, progress);
 	freeScanIndex(&index);
 
 	if (!firstError)

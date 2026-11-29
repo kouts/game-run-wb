@@ -10,6 +10,9 @@
 #include "libraryCodec.h"
 #include "libraryGames.h"
 
+struct RepositoryScanResult scanTestRoot(const char *path, struct NativeSettings *settings,
+	const struct RepositoryScanProgress *progress);
+
 static struct {
 	uint64_t paths, titles, pathsAfterTitleMatch;
 	BOOL matchingTitle;
@@ -115,7 +118,7 @@ static LONG scan(const char *root, struct NativeSettings *settings, const char *
 	unsigned int entries, enum RepositoryScanSave expectedSave)
 {
 	memset(&comparisons, 0, sizeof(comparisons));
-	struct RepositoryScanResult result = scanRepositories(NULL, root, settings, NULL);
+	struct RepositoryScanResult result = scanTestRoot(root, settings, NULL);
 	printf("%s entries=%u path=%" PRIu64 " title=%" PRIu64 " path-after-title=%" PRIu64 "\n",
 		label, entries, comparisons.paths, comparisons.titles, comparisons.pathsAfterTitleMatch);
 	assert(result.save == expectedSave);
