@@ -1,47 +1,72 @@
 # GameLaunch
 
-GameLaunch is a ReAction launcher for games and demos on classic Amiga.
-Scan your drawers for installed WHDLoad games or add standalone programs.
-Search by title, filter by genre or chipset, and see a game's details and
-screenshot before you launch it.
+GameLaunch is a **WHDLoad game and demo launcher for the Amiga**. Scan the
+drawers where your games are installed, find a title, and double-click it
+to play. GameLaunch keeps your library, favourites, and play history
+between sessions. You can add standalone Amiga games and demos to the same
+library.
 
-## Requirements
+## Get started
 
-GameLaunch requires **AmigaOS 3.2.2 or later** for the updated ReAction
-classes used by the game list. To play WHDLoad games and demos, install
-the `WHDLoad` command in `C:`. [WHDLoad installation guide](https://whdload.de/docs/en/install.html)
+You need **AmigaOS 3.2.2 or later** and Amiga LhA to unpack the archive.
+To play WHDLoad games and demos, install WHDLoad separately with the
+`WHDLoad` command in `C:`.
+[WHDLoad installation guide](https://whdload.de/docs/en/install.html)
 
-## Install
+1. Unpack `GameLaunch.lha` into a drawer you can write to. If you have a
+   source checkout, see [Build from source](#build-from-source).
+2. On a 68020 or newer, double-click **GameLaunch** in the unpacked drawer.
+   On a 68000, run `GameLaunch.000` from Shell.
+3. Choose **Library > Scan for Games...**, then use **Add Drawer...** to
+   select the drawers that contain your installed WHDLoad games. Choose
+   **Save Drawers** to remember the list, then **Scan** to search the
+   displayed drawers and their subdrawers.
+4. Double-click a title to play. You can also choose **Game > Play**, or
+   press Return or Enter while the game list is active.
 
-1. [Build the package](#build-from-source) and unpack `build/GameLaunch.lha`
-   with Amiga LhA into a drawer you can write to.
-2. On a 68020 or newer, open the `GameLaunch` drawer and double-click the
-   **GameLaunch** icon. On a 68000, run `GameLaunch.000` from Shell.
+## Use your library
 
-## Add your games
+- Type in **Find Titles:** or narrow the list by genre or chipset. Use the
+  first chooser to see your favourites, recently played, most played, or
+  unplayed games.
+- Turn on **View > Show Details** to see information about the selected
+  game. The preview frame shows the game's screenshot or icon when
+  available. Set **Preview Size** in **GameLaunch > Settings...**.
+- Use **Game > Edit Game Information...** to rename a title, change its
+  genre, mark it as a favourite, or hide it. Find hidden entries again
+  with **View > Hidden Games Only**.
+- Use **Game > Launch Options...** to edit the game file path or its icon
+  tooltypes. Use **Library > Add Game...** to add a standalone executable.
 
-1. Choose **Library > Scan for Games...** and use **Add Drawer...** to pick
-   where your WHDLoad games are installed. Use **Save Drawers** to reuse
-   this list next time.
-2. Choose **Scan** to scan the displayed drawers. Select a title and choose
-   **Game > Play**, double-click it, or press Return or Enter with the
-   game list active.
+Choose **GameLaunch > Open Guide** or press Help with the game list active.
+The bundled guide covers scanning, settings, menu shortcuts, and
+troubleshooting. [AmigaGuide source](assets/GameLaunch.guide)
 
-Scanning also adds standalone games that have an `exe=` entry in their
-`gamelaunch.data` file.
+## Library files
 
-To add a single program from outside your game drawers, use
-**Library > Add Game...**.
+| File | Contents | Location |
+| --- | --- | --- |
+| `gameslist.csv` | Saved library and play history | GameLaunch drawer |
+| `repos.prefs` | Saved list of drawers to scan | GameLaunch drawer |
+| `genres` | Genre suggestions | GameLaunch drawer |
+| `gamelaunch.prefs` | Settings | `ENVARC:` or GameLaunch drawer |
+| `gamelaunch.data` | Optional metadata | Game drawer |
+| `GameLaunch.iff` | Optional screenshot | Game drawer |
 
-Choose **GameLaunch > Open Guide** or press **Help** in the game list
-for more details. [AmigaGuide](assets/GameLaunch.guide)
+To back up your setup, quit GameLaunch and copy the first four files.
+GameLaunch uses the preferences file in `ENVARC:` first when it exists.
 
-Use **View > Show Details** to see the selected game's information and
-preview. GameLaunch tries the game's screenshot, then its icon. When neither
-can be displayed, the preview frame shows **No preview**, or **N/A** in a
-narrow frame. Set **Preview Size** under **GameLaunch > Settings...**.
+Scans use `gamelaunch.data` when available, including an `exe=` entry
+for a standalone game. **Default Title Source** supplies a title for
+WHDLoad games without a metadata title. Rescanning keeps titles you
+edited yourself.
 
-## Build from source
+## Technical details
+
+GameLaunch uses the ReAction classes included in AmigaOS 3.2.2 and later.
+The package contains 68020 and 68000 executables and a native AmigaGuide.
+
+### Build from source
 
 You need Make, a C99 compiler for your host, Python 3.9 or later, and Docker.
 The pinned VBCC cross-compiler runs in Docker.
@@ -51,30 +76,9 @@ make test
 make package
 ```
 
-`make test` runs the host tests. `make package` builds both CPU versions
-and writes `build/GameLaunch.lha` and its input manifest. Use `make build` to build the executables.
+`make test` runs the host tests. `make package` builds both executables
+and writes `build/GameLaunch.lha` and its input manifest.
 [Build and test instructions](CONTRIBUTING.md)
-
-## Library files
-
-GameLaunch keeps your library in these files.
-
-| File               | Contents                  | Location                                                    |
-| ------------------ | ------------------------- | ----------------------------------------------------------- |
-| `gameslist.csv`    | Saved game list           | GameLaunch drawer                                           |
-| `repos.prefs`      | Game drawers to scan      | GameLaunch drawer                                           |
-| `genres`           | Genre names               | GameLaunch drawer                                           |
-| `gamelaunch.prefs` | Settings                  | `ENVARC:` or GameLaunch drawer                              |
-| `gamelaunch.data`  | Optional game information | Each game's drawer                                          |
-| `GameLaunch.iff`   | Screenshot                | Each game's drawer                                          |
-
-To back up your setup, quit GameLaunch and copy the first four files.
-GameLaunch reads `ENVARC:gamelaunch.prefs` before the copy in its own drawer.
-
-Scans use `gamelaunch.data` when available. **Default Title Source** sets
-the fallback for WHDLoad games without a metadata title. Rescanning keeps
-titles you edited yourself. Existing preference files retain their preview
-dimensions. Preview visibility follows **View > Show Details**.
 
 ## Credits and license
 

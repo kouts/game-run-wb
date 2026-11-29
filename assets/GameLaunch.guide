@@ -7,58 +7,66 @@
 @NODE "Main" "GameLaunch documentation"
 @{jcenter}
 @{b}GameLaunch@{ub}
-Game and demo launcher for classic Amiga
+WHDLoad game and demo launcher for the Amiga
 By Giannis Koutsaftakis
 @{jleft}
 @{lindent 3}
-@{" About GameLaunch              " LINK "INTR" 0}
-@{" Requirements                  " LINK "REQS" 0}
-@{" Install                       " LINK "INST" 0}
-@{" Add and launch games          " LINK "FIRST" 0}
+@{" Install and open GameLaunch   " LINK "INST" 0}
+@{" Scan and play your first game " LINK "FIRST" 0}
 @{" Browse your library           " LINK "MAINWIN" 0}
-@{" Menu commands                 " LINK "MENUS" 0}
-@{" Game information              " LINK "INFO" 0}
-@{" Game Launch Options           " LINK "PROPS" 0}
+@{" Manage drawers to scan        " LINK "REPOS" 0}
+@{" Edit game information         " LINK "INFO" 0}
+@{" Change launch options         " LINK "PROPS" 0}
 @{" Settings                      " LINK "SETTINGS" 0}
-@{" Drawers to Scan               " LINK "REPOS" 0}
-@{" Game metadata                 " LINK "METADATA" 0}
+@{" Menu commands and shortcuts  " LINK "MENUS" 0}
 @{" Troubleshooting               " LINK "TROUBLE" 0}
-@{" Library files                 " LINK "FILES" 0}
+@{" Library files and backups     " LINK "FILES" 0}
+@{" Add metadata and screenshots  " LINK "METADATA" 0}
+@{" System and technical details  " LINK "REQS" 0}
 @{" Credits and license           " LINK "CREDITS" 0}
 @ENDNODE
 
 @NODE "INTR" "About GameLaunch"
 @{lindent 3}
-GameLaunch is a ReAction launcher for games and demos on classic Amiga. Scan your drawers for installed WHDLoad games or add standalone programs. Search by title, filter by genre or chipset, and see a game's details and screenshot before you launch it.
+GameLaunch brings your installed WHDLoad games and demos into one library on the Amiga. Search for a title, browse by genre or chipset, or jump back to a favourite. Your library and play history are saved between sessions.
+
+You can also add standalone Amiga games and demos to the same library.
+
+@{" Install and open GameLaunch " LINK "INST" 0}
 @ENDNODE
 
-@NODE "REQS" "Requirements"
+@NODE "REQS" "System and technical details"
 @{lindent 3}
-GameLaunch requires classic AmigaOS 3.2.2 or later. The game list uses the updated ReAction classes supplied with AmigaOS 3.2.2.
+GameLaunch requires AmigaOS 3.2.2 or later. Its interface uses the ReAction classes supplied with AmigaOS.
 
 Use GameLaunch on a 68020, 68030, 68040, or 68060. Use GameLaunch.000 on a 68000, such as a stock A500, A600, or A2000.
 
-You need Amiga LhA to unpack the archive. WHDLoad games and demos need WHDLoad, installed separately, with the WHDLoad command in C: so GameLaunch can find it.
-
-The game database links need OpenURL and a browser set up in its preferences. They are optional.
+Optional database links in Game Information use OpenURL and a browser set up in its preferences.
 @ENDNODE
 
-@NODE "INST" "Install"
+@NODE "INST" "Install and open GameLaunch"
 @{lindent 3}
+You need AmigaOS 3.2.2 or later and Amiga LhA. Install WHDLoad separately and put the WHDLoad command in C: to launch WHDLoad games and demos.
+
 1. Unpack GameLaunch.lha with Amiga LhA into a drawer you can write to.
 2. On a 68020 or newer, open the GameLaunch drawer and double-click the GameLaunch icon. On a 68000, run GameLaunch.000 from Shell.
 
-GameLaunch uses the preferred language in Workbench Locale settings when a matching catalog is available. Keep the Catalogs drawer beside the executable. English is built in.
+GameLaunch uses the preferred language in Workbench Locale settings when a matching catalog is available. Keep any supplied Catalogs drawer beside the executable. English is built in.
+
+@{" Scan and play your first game " LINK "FIRST" 0}
 @ENDNODE
 
-@NODE "FIRST" "Add and launch games"
+@NODE "FIRST" "Scan and play your first game"
 @{lindent 3}
 1. Choose @{b}Library > Scan for Games...@{ub}.
-2. Choose @{b}Add Drawer...@{ub} and pick each drawer that holds installed WHDLoad games or demos. To type an assign or a volume that isn't inserted, use @{b}Enter Path...@{ub}.
-3. Use @{b}Save Drawers@{ub} if you want to reuse the list. Choose @{b}Scan@{ub} to scan each displayed drawer and its subdrawers. GameLaunch adds WHDLoad games and standalone games with an exe= entry in gamelaunch.data. The status line shows the current drawer during scanning and returns to the game count when the list refreshes.
-4. Double-click a title to start it. You can also select it and choose @{b}Game > Play@{ub}, or press Return or Enter while the game list is active.
+2. Choose @{b}Add Drawer...@{ub} for each drawer that contains your installed WHDLoad games or demos. You can pick a parent drawer that holds several game drawers.
+3. Choose @{b}Save Drawers@{ub} to remember the list. Choose @{b}Scan@{ub} to search the displayed drawers and their subdrawers. The status line shows scan progress and returns to the game count when the library is ready.
+4. Double-click a title to play. You can also select it and choose @{b}Game > Play@{ub}, or press Return or Enter while the game list is active.
 
-For a standalone game or demo, choose @{b}Library > Add Game...@{ub}. Enter a title and type the Game File path or use @{b}Browse...@{ub} to pick the file. Enter a genre or choose one next to its field, then choose @{b}Add@{ub}.
+To add a standalone game or demo, choose @{b}Library > Add Game...@{ub}. Enter a title and type the Game File path or use @{b}Browse...@{ub} to pick the executable. You can enter or choose a genre before selecting @{b}Add@{ub}. A scan also finds standalone games declared in gamelaunch.data.
+
+@{" Browse your library " LINK "MAINWIN" 0}
+@{" Manage drawers to scan " LINK "REPOS" 0}
 @ENDNODE
 
 @NODE "MAINWIN" "Browse your library"
@@ -67,11 +75,9 @@ At startup GameLaunch loads the saved list. The game count appears at the bottom
 
 Type in the Find Titles field to find a game. Live search ignores case and starts once you have typed three characters. If you would rather press Return to search, turn on @{b}Press Return to search@{ub} in Settings. Clear the field to go back to every title in the current view, genre, and chipset.
 
-The Library choice switches between All Games, Favourites, Recently Played, Most Played, and Unplayed. In a narrow window this choice is the first of the three choosers. Genre and Chipset narrow any of these views. Choose All Genres or All Chipsets to remove that filter.
+The first chooser switches between All Games, Favourites, Recently Played, Most Played, and Unplayed. The Genre and Chipset choosers narrow any of these views. Choose All Genres or All Chipsets to remove that filter.
 
-The English genre choices are All Genres and Unspecified. When a saved value has the same name as an All or Unspecified choice, the control puts a number in brackets before the action caption. The saved value keeps its exact spelling.
-
-After an edit or scan, a filter keeps its selected value if it is still available. If the value disappears, that filter switches to All. Leave a game's genre field empty to show it as Unspecified. The saved list uses the reserved genre Unknown.
+After an edit or scan, each filter keeps its selection while the selected value is available. Otherwise it switches to All. Games with an empty genre appear as Unspecified.
 
 Click the Title, Year, or Players column to sort by it. When Details is visible, selecting a row shows the game's information beside the preview frame. GameLaunch looks for GameLaunch.iff in the game's drawer, then tries the game's icon. The frame centres the image, or shows No preview when neither is available. A narrow frame shows N/A.
 
@@ -137,7 +143,7 @@ Choose @{b}GameLaunch > Settings...@{ub}.
 @{lindent 6}
 * @{b}Preview Size@{ub} sets the preview size in Details. Choose Small (120 x 96), Large (320 x 256), or Custom. Custom uses the Width and Height fields. The preview can be smaller on a small Workbench screen.
 * @{b}Default Title Source@{ub} supplies a title from the WHDLoad slave or the game's drawer name when metadata has no title. @{b}Add spaces to drawer titles@{ub} makes drawer names easier to read.
-* @{b}Save play history when quitting@{ub} writes play statistics when GameLaunch exits. Browsing and searching on their own never rewrite the game list.
+* @{b}Save play history when quitting@{ub} saves play statistics when GameLaunch exits. Clear it to save the statistics when launching a game. Browsing and searching leave the saved list alone.
 * @{b}Press Return to search@{ub} searches only when you press Return.
 * @{b}Show Details at startup@{ub} opens the details area when GameLaunch starts.
 * @{b}Start in Favourites@{ub} starts in the Favourites view.
@@ -150,18 +156,18 @@ If ENVARC:gamelaunch.prefs exists, Save updates it. Otherwise GameLaunch saves g
 
 @NODE "REPOS" "Drawers to Scan"
 @{lindent 3}
-Choose @{b}Library > Scan for Games...@{ub} to review the saved drawers or set up a one-time scan.
+Choose @{b}Library > Scan for Games...@{ub} to open Drawers to Scan. It starts with the saved drawer list. You can change the list for one scan or save it for future scans.
 
 Choose @{b}Add Drawer...@{ub} and confirm a drawer to add it. While the editor stays open, the file requester starts in the last drawer you added, as long as that drawer is still available. Otherwise it shows the volume list with an empty Drawer field.
 
-Choose @{b}Enter Path...@{ub} to type a path, an assign, or a volume that isn't inserted. Press Return or choose Add to accept it. To take a drawer off the list, select it and choose Remove.
+Choose @{b}Enter Path...@{ub} to type a path or assign directly, including a path on a volume that is currently unavailable. Press Return or choose Add to accept it. To take a drawer off the list, select it and choose Remove.
 
 @{b}Save Drawers@{ub} writes the current list to repos.prefs in the GameLaunch drawer and keeps the editor open. You can save an empty list.
 
 @{b}Scan@{ub}, Return, or keypad Enter starts scanning the displayed drawers when the list has at least one entry. Edits since the last save apply only to this scan. Choose Cancel, press Escape, or close the window to discard those edits.
 @ENDNODE
 
-@NODE "METADATA" "Game metadata"
+@NODE "METADATA" "Add metadata and screenshots"
 @{lindent 3}
 A game's drawer can hold a plain text file called gamelaunch.data with details about the game. Put each key on its own line, followed by an equals sign and the value. This example describes a two-player AGA game.
 
@@ -178,6 +184,8 @@ exe=GameExecutable
 Write year and players as decimal numbers. Set exe to the file name of a standalone executable to add it during a scan. A WHDLoad slave found by the scan keeps its own path. For the links in the game information window, add numeric IDs with the keys lemon, hol, and pouet.
 
 Scans use the title line when it is present. A WHDLoad game without a metadata title gets its title from @{b}Default Title Source@{ub}. A game without a metadata genre uses the default genre. Rescanning keeps titles you edited yourself.
+
+To give a game a screenshot, put the picture in its drawer and name it GameLaunch.iff. Turn on @{b}View > Show Details@{ub} and select the game to see it.
 @ENDNODE
 
 @NODE "TROUBLE" "Troubleshooting"
@@ -197,10 +205,10 @@ Rename GameLaunch.000 GameLaunch
 Start the executable for your CPU from Shell to see any error messages. Check that the Amiga runs classic AmigaOS 3.2.2 or later.
 
 @{b}The game list shows empty rows@{ub}
-On AmigaOS 3.2 without updates, the game count can be right while the rows in the list stay blank. GameLaunch needs the updated ReAction classes from AmigaOS 3.2.2. Update to AmigaOS 3.2.2 or later.
+On AmigaOS 3.2 without updates, the game count can be right while the rows in the list stay blank. Update to AmigaOS 3.2.2 or later.
 
 @{b}Games are missing from the list@{ub}
-Clear the Find Titles field and choose All Games, All Chipsets, and All Genres. If a game is still missing after a scan, check that its volume is mounted, that the game drawer can be read, and that the WHDLoad .slave file is there. Add standalone programs with @{b}Library > Add Game...@{ub}.
+Clear Find Titles, choose All Games, All Chipsets, and All Genres, and clear @{b}View > Hidden Games Only@{ub}. To find a game you hid, turn on Hidden Games Only. If a game is still missing after a scan, check that its volume is mounted, that the game drawer can be read, and that the WHDLoad .slave file is there. Add standalone programs with @{b}Library > Add Game...@{ub}.
 
 @{b}A WHDLoad game does not start@{ub}
 Check that WHDLoad is in C: and that the game is still at the path shown in @{b}Game > Launch Options...@{ub}. Try the game's own icon to rule out a problem with its WHDLoad install.
@@ -209,12 +217,12 @@ Check that WHDLoad is in C: and that the game is still at the path shown in @{b}
 Keep GameLaunch.guide, GameLaunch.info and genres next to the executable. Keep the optional Catalogs drawer there if you use translations. If you use your own screenshots, check that MultiView can show them.
 @ENDNODE
 
-@NODE "FILES" "Library files"
+@NODE "FILES" "Library files and backups"
 @{lindent 3}
 GameLaunch keeps these files in its own drawer.
 
 @{lindent 6}
-* gameslist.csv holds the saved game list.
+* gameslist.csv holds the saved game list, including favourites and play history.
 * repos.prefs lists the game drawers to scan.
 * genres holds the supplied genre suggestions. Add your own suggestions with one name per line, up to 31 bytes each. Lines starting with # are comments. Genres already assigned to games also appear in the editor and the filter. Chipset choices come from the games in the library.
 * gamelaunch.prefs holds the settings. It can be in ENVARC: instead.
@@ -224,12 +232,14 @@ A game's own drawer can hold gamelaunch.data with information about the game and
 
 To back up your setup, quit GameLaunch and copy gameslist.csv, repos.prefs, genres, and gamelaunch.prefs. GameLaunch reads ENVARC:gamelaunch.prefs before the copy in its own drawer.
 
-Existing preference files retain their saved preview dimensions. Preview visibility now follows @{b}View > Show Details@{ub}, and scans use available metadata.
+When a genre name matches an All or Unspecified choice, GameLaunch puts a number in brackets before the action caption and keeps the original saved name. In gameslist.csv, the reserved genre Unknown is shown as Unspecified.
 @ENDNODE
 
 @NODE "CREDITS" "Credits and license"
 @{lindent 3}
-GameLaunch is by Giannis Koutsaftakis.
+GameLaunch is by Giannis Koutsaftakis and was inspired by iGame.
+
+@{" About GameLaunch " LINK "INTR" 0}
 
 Copyright 2005-2025 Emmanuel Vasilakis and contributors.
 Copyright 2026 Giannis Koutsaftakis and contributors.
