@@ -168,8 +168,8 @@ BOOL writeLibraryRecords(FILE *file)
 		p = csvNumber(p, record->players);
 		p = csvText(p, record->chipset);
 		*p++ = '\n';
-		*p = '\0';
-		if (fputs(line, file) == EOF)
+		size_t length = p - line;
+		if (fwrite(line, 1, length, file) != length)
 			return FALSE;
 	}
 	return TRUE;

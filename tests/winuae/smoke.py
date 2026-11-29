@@ -1221,12 +1221,16 @@ def instrument_smoke_saves(build, *, capture_scan=False):
     if text.count(anchor) != 1:
         raise RuntimeError('Cannot attach the native saved-list completion observer')
     observer = f'''
-\tFILE *saveTrace = fopen("GameLaunchTest:{LIBRARY_SNAPSHOTS}/saves.log", "ab");
+\tchar saveAttempt = saveResult == SAVED_LIST_SAVED ? 'S' : 'F';
+\tBPTR saveTrace = Open("GameLaunchTest:{LIBRARY_SNAPSHOTS}/saves.log", MODE_READWRITE);
+\tBOOL saveTraceWritten = FALSE;
 \tif (saveTrace)
 \t{{
-\t\tfputc(saveResult == SAVED_LIST_SAVED ? 'S' : 'F', saveTrace);
-\t\tfclose(saveTrace);
+\t\tBOOL written = Seek(saveTrace, 0, OFFSET_END) != -1 && Write(saveTrace, &saveAttempt, 1) == 1;
+\t\tsaveTraceWritten = Close(saveTrace) && written;
 \t}}
+\tif (!saveTraceWritten)
+\t\tputs("{SAVED_LIST_TRACE_FAILURE}");
 '''
     text = text.replace(anchor, anchor + observer)
     if capture_scan:
