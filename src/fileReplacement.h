@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_FILE_REPLACEMENT_H
-#define GAMELAUNCH_FILE_REPLACEMENT_H
+#ifndef FILE_REPLACEMENT_H
+#define FILE_REPLACEMENT_H
 
 #include <stdio.h>
 #include <exec/types.h>

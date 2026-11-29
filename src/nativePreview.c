@@ -229,7 +229,7 @@ void updateNativePreview(struct NativePreview *preview, struct Window *window, c
 		loadGamePreview(preview, window, game);
 		process->pr_WindowPtr = oldWindow;
 		if (!preview->bitmap && !preview->icon)
-			preview->missingText = gameLaunchMessage(GLMSG_DETAILS_PREVIEW_UNAVAILABLE);
+			preview->missingText = catalogMessage(GLMSG_DETAILS_PREVIEW_UNAVAILABLE);
 	}
 	struct gpRender render = { GM_RENDER, NULL, window->RPort, GREDRAW_REDRAW };
 	DoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);

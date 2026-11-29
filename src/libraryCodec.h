@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_LIBRARY_CODEC_H
-#define GAMELAUNCH_LIBRARY_CODEC_H
+#ifndef LIBRARY_CODEC_H
+#define LIBRARY_CODEC_H
 
 #include <stdio.h>
 #include <exec/types.h>

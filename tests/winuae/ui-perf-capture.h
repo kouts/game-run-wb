@@ -1,4 +1,4 @@
-/* Included after NativeWindow in the instrumented copy of GameLaunchNative.c. */
+/* Included after NativeWindow in the instrumented native main source. */
 #include <exec/memory.h>
 #include "ui-perf-phases.h"
 #include "benchmark-rows-capture.h"

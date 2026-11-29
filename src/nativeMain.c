@@ -122,7 +122,7 @@ struct NativeSession
 static void showError(struct Window *window, const char *message)
 {
 	struct EasyStruct requester = {
-		sizeof(requester), 0, (STRPTR)gameLaunchMessage(GLMSG_ALERT_TITLE), "%s", (STRPTR)gameLaunchMessage(GLMSG_ACKNOWLEDGE_OK)
+		sizeof(requester), 0, (STRPTR)catalogMessage(GLMSG_ALERT_TITLE), "%s", (STRPTR)catalogMessage(GLMSG_ACKNOWLEDGE_OK)
 	};
 	ULONG args[] = { (ULONG)message };
 	EasyRequestArgs(window, &requester, NULL, args);
@@ -131,13 +131,13 @@ static void showError(struct Window *window, const char *message)
 static void showAbout(struct Window *window)
 {
 	char text[640];
-	formatText(text, sizeof(text), "%s " GAMELAUNCH_VERSION " (" GAMELAUNCH_STRINGIFY(RELEASE_DATE) ")\n%s "
-		GAMELAUNCH_STRINGIFY(GAMELAUNCH_TARGET_CPU) "\n%s: " GAMELAUNCH_STRINGIFY(SOURCE_REVISION)
+	formatText(text, sizeof(text), "%s " APP_VERSION " (" APP_STRINGIFY(RELEASE_DATE) ")\n%s "
+		APP_STRINGIFY(APP_TARGET_CPU) "\n%s: " APP_STRINGIFY(SOURCE_REVISION)
 		"\n\nGiannis Koutsaftakis\n\n%s", appTitle,
-		gameLaunchMessage(GLMSG_ABOUT_CPU_LABEL), gameLaunchMessage(GLMSG_ABOUT_SOURCE_REVISION_LABEL),
-		gameLaunchMessage(GLMSG_ABOUT_LICENSE_NOTICE));
+		catalogMessage(GLMSG_ABOUT_CPU_LABEL), catalogMessage(GLMSG_ABOUT_SOURCE_REVISION_LABEL),
+		catalogMessage(GLMSG_ABOUT_LICENSE_NOTICE));
 	struct EasyStruct requester = {
-		sizeof(requester), 0, (STRPTR)gameLaunchMessage(GLMSG_ABOUT_TITLE), "%s", (STRPTR)gameLaunchMessage(GLMSG_ACKNOWLEDGE_OK)
+		sizeof(requester), 0, (STRPTR)catalogMessage(GLMSG_ABOUT_TITLE), "%s", (STRPTR)catalogMessage(GLMSG_ACKNOWLEDGE_OK)
 	};
 	ULONG args[] = { (ULONG)text };
 	EasyRequestArgs(window, &requester, NULL, args);
@@ -184,7 +184,7 @@ static void showGuide(struct Window *window)
 	struct WindowBusy busy;
 	if (!beginWindowBusy(window, &busy))
 	{
-		showError(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		showError(window, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return;
 	}
 	AmigaGuideBase = OpenLibrary("amigaguide.library", 39);
@@ -206,14 +206,14 @@ static void showGuide(struct Window *window)
 	endWindowBusy(window, &busy);
 	ActivateWindow(window);
 	if (!shown)
-		showError(window, gameLaunchMessage(GLMSG_GUIDE_ERROR_OPEN));
+		showError(window, catalogMessage(GLMSG_GUIDE_ERROR_OPEN));
 }
 
 static void openGameFolder(struct Window *window, const struct GameRecord *game)
 {
 	if (!game)
 	{
-		showError(window, gameLaunchMessage(GLMSG_ALERT_SELECTION_REQUIRED));
+		showError(window, catalogMessage(GLMSG_ALERT_SELECTION_REQUIRED));
 		return;
 	}
 	char drawer[GAME_PATH_CAPACITY];
@@ -227,14 +227,14 @@ static void openGameFolder(struct Window *window, const struct GameRecord *game)
 		drawer[length] = '\0';
 	}
 	if (!openWorkbenchPath(drawer))
-		showError(window, gameLaunchMessage(GLMSG_GAME_DRAWER_ERROR_OPEN));
+		showError(window, catalogMessage(GLMSG_GAME_DRAWER_ERROR_OPEN));
 }
 
 static void showScanError(struct Window *window, LONG error)
 {
 	char message[128];
-	if (!Fault(error, gameLaunchMessage(GLMSG_SCAN_ERROR_PREFIX), message, sizeof(message)))
-		formatText(message, sizeof(message), gameLaunchMessage(GLMSG_SCAN_ERROR_CODE), (long)error);
+	if (!Fault(error, catalogMessage(GLMSG_SCAN_ERROR_PREFIX), message, sizeof(message)))
+		formatText(message, sizeof(message), catalogMessage(GLMSG_SCAN_ERROR_CODE), (long)error);
 	showError(window, message);
 }
 
@@ -242,9 +242,9 @@ static void saveGameList(struct Window *window, struct SavedListSession *savedLi
 {
 	enum SavedListSaveResult saveResult = saveSavedList(savedList);
 	if (saveResult == SAVED_LIST_WARN_PROTECTED)
-		showError(window, gameLaunchMessage(GLMSG_LIBRARY_ERROR_PROTECTED));
+		showError(window, catalogMessage(GLMSG_LIBRARY_ERROR_PROTECTED));
 	else if (saveResult == SAVED_LIST_SAVE_FAILED)
-		showError(window, gameLaunchMessage(GLMSG_LIBRARY_ERROR_SAVE));
+		showError(window, catalogMessage(GLMSG_LIBRARY_ERROR_SAVE));
 }
 
 static void drawStatus(struct NativeWindow *ui, const char *text)
@@ -255,7 +255,7 @@ static void drawStatus(struct NativeWindow *ui, const char *text)
 static void showScanDrawer(struct NativeWindow *ui, const char *name)
 {
 	/* button.gadget clips GA_Text to the current gadget width. */
-	formatText(ui->statusText, sizeof(ui->statusText), gameLaunchMessage(GLMSG_SCAN_STATUS_DRAWER), name);
+	formatText(ui->statusText, sizeof(ui->statusText), catalogMessage(GLMSG_SCAN_STATUS_DRAWER), name);
 	drawStatus(ui, ui->statusText);
 }
 
@@ -310,10 +310,10 @@ static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession
 		showScanError(window, result.error);
 	if (result.save == REPOSITORY_SAVE_REQUEST)
 	{
-		drawStatus(ui, gameLaunchMessage(GLMSG_LIBRARY_STATUS_SAVING));
+		drawStatus(ui, catalogMessage(GLMSG_LIBRARY_STATUS_SAVING));
 		saveGameList(window, &session->savedList);
 	}
-	drawStatus(ui, gameLaunchMessage(result.error ? GLMSG_SCAN_STATUS_INCOMPLETE : GLMSG_SCAN_STATUS_REFRESHING));
+	drawStatus(ui, catalogMessage(result.error ? GLMSG_SCAN_STATUS_INCOMPLETE : GLMSG_SCAN_STATUS_REFRESHING));
 	return TRUE;
 }
 
@@ -341,7 +341,7 @@ static BOOL launchGame(struct Window *window, struct GameRecord *game, struct Na
 	const struct GameLaunchHooks hooks = { saveLaunchStats, showLaunchBusy, &feedback };
 	struct GameLaunchResult result = launchNativeGame(game, session->settings.saveStatsOnExit, &hooks);
 	if (result.status != GAME_LAUNCH_SUCCEEDED)
-		showError(window, gameLaunchMessage(result.status == GAME_LAUNCH_MISSING ?
+		showError(window, catalogMessage(result.status == GAME_LAUNCH_MISSING ?
 			GLMSG_GAME_FILE_ERROR_ACCESS : GLMSG_LAUNCH_ERROR_START));
 	return result.saveOnExit;
 }
@@ -382,22 +382,22 @@ static void showDetailsText(struct NativeWindow *ui, const struct GameRecord *ga
 	for (int line = 0; line < DETAIL_LINES; line++)
 		ui->detailText[line][0] = '\0';
 	if (!game)
-		strlcpy(ui->detailTitleText, gameLaunchMessage(GLMSG_DETAILS_EMPTY), sizeof(ui->detailTitleText));
+		strlcpy(ui->detailTitleText, catalogMessage(GLMSG_DETAILS_EMPTY), sizeof(ui->detailTitleText));
 	else
 	{
 		char buffer[GAME_TITLE_CAPACITY];
 		strlcpy(ui->detailTitleText, gameListTitle(game, buffer, sizeof(buffer)), sizeof(ui->detailTitleText));
 		int line = 0;
-		formatText(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_GENRE),
+		formatText(ui->detailText[line++], DETAIL_LINE_SIZE, catalogMessage(GLMSG_DETAILS_GENRE),
 			nativeGenreLabel(&ui->list, game->genre));
 		if (game->chipset[0])
-			formatText(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_CHIPSET),
+			formatText(ui->detailText[line++], DETAIL_LINE_SIZE, catalogMessage(GLMSG_DETAILS_CHIPSET),
 				game->chipset);
 		if (game->year > 0)
-			formatText(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_YEAR),
+			formatText(ui->detailText[line++], DETAIL_LINE_SIZE, catalogMessage(GLMSG_DETAILS_YEAR),
 				(long)game->year);
 		if (game->players > 0)
-			formatText(ui->detailText[line++], DETAIL_LINE_SIZE, gameLaunchMessage(GLMSG_DETAILS_PLAYERS),
+			formatText(ui->detailText[line++], DETAIL_LINE_SIZE, catalogMessage(GLMSG_DETAILS_PLAYERS),
 				(long)game->players);
 	}
 	/* Text for the hidden game page, or for a page about to give way to the prompt, isn't drawn. */
@@ -449,9 +449,9 @@ static void showGameCount(struct NativeWindow *ui)
 {
 	ULONG count = nativeListCount(&ui->list);
 	if (count)
-		formatText(ui->statusText, sizeof(ui->statusText), gameLaunchMessage(GLMSG_LIBRARY_STATUS_VISIBLE_COUNT), (int)count);
+		formatText(ui->statusText, sizeof(ui->statusText), catalogMessage(GLMSG_LIBRARY_STATUS_VISIBLE_COUNT), (int)count);
 	else
-		strlcpy(ui->statusText, gameLaunchMessage(libraryEmpty() ? GLMSG_LIBRARY_STATUS_EMPTY : GLMSG_LIBRARY_STATUS_NO_MATCHES),
+		strlcpy(ui->statusText, catalogMessage(libraryEmpty() ? GLMSG_LIBRARY_STATUS_EMPTY : GLMSG_LIBRARY_STATUS_NO_MATCHES),
 			sizeof(ui->statusText));
 	ui->hintShown = FALSE;
 	drawStatus(ui, ui->statusText);
@@ -473,7 +473,7 @@ static void showSearchHint(struct NativeWindow *ui)
 	if (hint)
 	{
 		ui->hintShown = TRUE;
-		drawStatus(ui, gameLaunchMessage(GLMSG_LIBRARY_SEARCH_LIVE_HINT));
+		drawStatus(ui, catalogMessage(GLMSG_LIBRARY_SEARCH_LIVE_HINT));
 	}
 	else
 		showGameCount(ui);
@@ -505,7 +505,7 @@ static Object *newDetailsPage(struct NativeWindow *ui, struct Screen *screen, UL
 	created = (parts[DETAIL_LINES + 1] = ButtonObject,
 		GA_ReadOnly, TRUE,
 		GA_Underscore, 0,
-		GA_Text, gameLaunchMessage(GLMSG_DETAILS_EMPTY),
+		GA_Text, catalogMessage(GLMSG_DETAILS_EMPTY),
 		BUTTON_BevelStyle, BVS_NONE,
 		BUTTON_Transparent, TRUE,
 		BUTTON_Justification, BCJ_CENTER,
@@ -602,9 +602,9 @@ static ULONG textWidth(struct Screen *screen, const char *text)
 }
 
 /* A sortable numeric column fits its translated title, four digits, the sort arrow and margins. */
-static WORD numericColumnWidth(struct Screen *screen, enum GameLaunchMessageId title)
+static WORD numericColumnWidth(struct Screen *screen, enum CatalogMessageId title)
 {
-	ULONG width = textWidth(screen, gameLaunchMessage(title));
+	ULONG width = textWidth(screen, catalogMessage(title));
 	if (textWidth(screen, "0000") > width)
 		width = textWidth(screen, "0000");
 	return width + screen->Font->ta_YSize + 12;
@@ -613,12 +613,12 @@ static WORD numericColumnWidth(struct Screen *screen, enum GameLaunchMessageId t
 static void measureControls(struct NativeWindow *ui, struct Screen *screen)
 {
 	/* Labels arrive after the list loads, so reserve room for the default and the pop-up glyph. */
-	ui->chipsetWidth = textWidth(screen, gameLaunchMessage(GLMSG_LIBRARY_CHIPSET_ANY)) + 40;
+	ui->chipsetWidth = textWidth(screen, catalogMessage(GLMSG_LIBRARY_CHIPSET_ANY)) + 40;
 	/* Both startup views, plus the pop-up glyph and frame. */
 	ULONG allGames = textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_ALL]);
 	ULONG favourites = textWidth(screen, ui->list.libraryLabels[LIBRARY_VIEW_FAVOURITES]);
 	ui->groupChoiceWidth = (allGames > favourites ? allGames : favourites) + 28;
-	ui->genreChoiceWidth = textWidth(screen, gameLaunchMessage(GLMSG_LIBRARY_GENRE_ANY)) + 28;
+	ui->genreChoiceWidth = textWidth(screen, catalogMessage(GLMSG_LIBRARY_GENRE_ANY)) + 28;
 	ui->searchWidth = textWidth(screen, "nnnnnnnnnn");
 	/* Status and details text is clipped rather than widening the window. */
 	ui->textWidthMin = textWidth(screen, "nnnnnnnnnnnn");
@@ -654,7 +654,7 @@ static Object *newOwnedLayout(struct TagItem *tags)
 
 static Object *newSearchRow(struct NativeWindow *ui)
 {
-	Object *caption = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_SEARCH_LABEL), FALSE);
+	Object *caption = newTextLine(catalogMessage(GLMSG_LIBRARY_SEARCH_LABEL), FALSE);
 	ui->list.search = newNativeClassObject(StringBase,
 		GA_ID, GID_SEARCH,
 		GA_RelVerify, TRUE,
@@ -734,7 +734,7 @@ static Object *newRootLayout(struct NativeWindow *ui)
 		LayoutChild(choiceRow), { CHILD_WeightedHeight, 0 },
 		LayoutChild(ui->list.games),
 		LayoutChild(ui->details), { CHILD_WeightedHeight, 0 },
-		LayoutChild(ui->status = newTextLine(gameLaunchMessage(GLMSG_LIBRARY_STATUS_LOADING), FALSE)),
+		LayoutChild(ui->status = newTextLine(catalogMessage(GLMSG_LIBRARY_STATUS_LOADING), FALSE)),
 		{ CHILD_WeightedHeight, 0 }, { CHILD_MinWidth, ui->textWidthMin },
 		{ TAG_DONE, 0 },
 	});
@@ -965,7 +965,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					struct GameRecord *game = nativeListSelection(list);
 					if (action != CMD_ADD_STANDALONE_GAME && !game)
 					{
-						showError(window, gameLaunchMessage(GLMSG_ALERT_SELECTION_REQUIRED));
+						showError(window, catalogMessage(GLMSG_ALERT_SELECTION_REQUIRED));
 						break;
 					}
 					BOOL changed;
@@ -1019,7 +1019,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				{
 					struct GameRecord *game = nativeListSelection(list);
 					if (!game)
-						showError(window, gameLaunchMessage(GLMSG_ALERT_SELECTION_REQUIRED));
+						showError(window, catalogMessage(GLMSG_ALERT_SELECTION_REQUIRED));
 					else if (launchGame(window, game, session))
 						statsChanged = TRUE;
 					break;
@@ -1055,7 +1055,7 @@ done:
 /* A zero action starts a menu. The first menu uses the application title. */
 static const struct MenuEntry
 {
-	enum GameLaunchMessageId message;
+	enum CatalogMessageId message;
 	UBYTE action;
 	char key[2];
 } menuEntries[] = {
@@ -1084,7 +1084,7 @@ static void buildMenus(struct NewMenu *menus, BOOL detailsShown)
 		const struct MenuEntry *entry = &menuEntries[i];
 		struct NewMenu *menu = &menus[i];
 		menu->nm_Type = entry->action ? NM_ITEM : NM_TITLE;
-		menu->nm_Label = (STRPTR)(entry->message ? gameLaunchMessage(entry->message) : appTitle);
+		menu->nm_Label = (STRPTR)(entry->message ? catalogMessage(entry->message) : appTitle);
 		menu->nm_CommKey = entry->key[0] ? (STRPTR)entry->key : NULL;
 		menu->nm_UserData = (APTR)(ULONG)entry->action;
 		if (entry->action == CMD_TOGGLE_DETAILS || entry->action == CMD_TOGGLE_HIDDEN_ONLY)
@@ -1124,7 +1124,7 @@ int main(void)
 		struct Library *base = OpenLibrary(libraries[opened].name, 47);
 		if (!base)
 		{
-			formatFile(stderr, gameLaunchMessage(GLMSG_STARTUP_ERROR_LIBRARY_REQUIRED), libraries[opened].name);
+			formatFile(stderr, catalogMessage(GLMSG_STARTUP_ERROR_LIBRARY_REQUIRED), libraries[opened].name);
 			fputc('\n', stderr);
 			goto cleanup;
 		}
@@ -1147,7 +1147,7 @@ int main(void)
 		if (!allocateNativeListColumns(&ui.list, numericColumnWidth(screen, GLMSG_LIBRARY_COLUMN_YEAR),
 		    numericColumnWidth(screen, GLMSG_LIBRARY_COLUMN_PLAYERS)))
 		{
-			formatFile(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+			formatFile(stderr, APP_DISPLAY_NAME ": %s\n", catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 			goto cleanup;
 		}
 		measureControls(&ui, screen);
@@ -1183,7 +1183,7 @@ int main(void)
 	}
 	if (!ui.window)
 	{
-		formatFile(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_STARTUP_ERROR_WINDOW));
+		formatFile(stderr, APP_DISPLAY_NAME ": %s\n", catalogMessage(GLMSG_STARTUP_ERROR_WINDOW));
 		goto cleanup;
 	}
 	UnlockPubScreen(NULL, screen);
@@ -1192,12 +1192,12 @@ int main(void)
 	struct WindowBusy busy;
 	if (!beginWindowBusy(ui.window, &busy))
 	{
-		showError(ui.window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		showError(ui.window, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		goto cleanup;
 	}
 	/* The details strip stays text-only here. Pictures wait for a selected game. */
 	enum SavedListLoadResult loadResult = loadSavedList(&session.savedList);
-	enum GameLaunchMessageId loadMessage = 0;
+	enum CatalogMessageId loadMessage = 0;
 	if (loadResult == SAVED_LIST_RECOVERY_FAILED)
 		loadMessage = GLMSG_LIBRARY_ERROR_RECOVERY;
 	else if (loadResult == SAVED_LIST_READ_FAILED)
@@ -1210,13 +1210,13 @@ int main(void)
 	endWindowBusy(ui.window, &busy);
 	if (loadMessage)
 	{
-		showError(ui.window, gameLaunchMessage(loadMessage));
+		showError(ui.window, catalogMessage(loadMessage));
 		goto cleanup;
 	}
 	if (runWindow(&ui, &session))
 		result = 0;
 	else
-		formatFile(stderr, "GameLaunch: %s\n", gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		formatFile(stderr, APP_DISPLAY_NAME ": %s\n", catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 
 cleanup:
 	if (ui.object)

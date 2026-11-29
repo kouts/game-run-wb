@@ -65,7 +65,7 @@ class CatalogBuilderTests(unittest.TestCase):
 
     def test_english_pool_deduplicates_text_and_widens_ids_and_offsets(self):
         normal = BUILDER.generate_header(self.version, self.messages).decode('ascii')
-        self.assertIn('#define GAMELAUNCH_FIRST_MESSAGE_ID 10000u', normal)
+        self.assertIn('#define CATALOG_FIRST_MESSAGE_ID 10000u', normal)
         self.assertIn('static const unsigned short messageTable[]', normal)
         self.assertIn('MESSAGE_MISSING,', normal)
         self.assertNotIn('messageIds[]', normal)
@@ -75,7 +75,7 @@ class CatalogBuilderTests(unittest.TestCase):
             'sample.third': {'id': 0x7fffffff, 'text': 'Done', 'printf': [], 'requester_button': True},
         }
         wide = BUILDER.generate_header(self.version, messages).decode('ascii')
-        self.assertNotIn('GAMELAUNCH_FIRST_MESSAGE_ID', wide)
+        self.assertNotIn('CATALOG_FIRST_MESSAGE_ID', wide)
         self.assertIn('static const unsigned int messageIds[]', wide)
         self.assertIn('static const unsigned int messageTable[]', wide)
         def array_bytes(name):

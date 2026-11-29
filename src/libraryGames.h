@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_LIBRARY_GAMES_H
-#define GAMELAUNCH_LIBRARY_GAMES_H
+#ifndef LIBRARY_GAMES_H
+#define LIBRARY_GAMES_H
 
 /* Text capacities include the terminating NUL. */
 enum {

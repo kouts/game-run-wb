@@ -51,15 +51,14 @@ def commit_sources(repository):
 class ProbeInstrumentationTests(unittest.TestCase):
     def assert_probes_instrument(self, revision):
         cases = (
-            (build_scan_probe.instrument_sources, {},
-             {'GameLaunchNative.c': 'scan-phases-capture.h', 'repository.c': 'scan-phases-dos.h'}),
-            (build_scan_probe.instrument_sources, dict(timer_only=True),
-             {'GameLaunchNative.c': 'scan-phases-capture.h'}),
-            (build_ui_probe.instrument_sources, {},
-             {'GameLaunchNative.c': 'ui-perf-capture.h', 'nativeListView.c': 'ui-perf-phases.h',
+            (build_scan_probe.instrument_sources, {}, 'scan-phases-capture.h',
+             {'repository.c': 'scan-phases-dos.h'}),
+            (build_scan_probe.instrument_sources, dict(timer_only=True), 'scan-phases-capture.h', {}),
+            (build_ui_probe.instrument_sources, {}, 'ui-perf-capture.h',
+             {'nativeListView.c': 'ui-perf-phases.h',
               'nativePreview.c': 'ui-perf-phases.h'}),
         )
-        for instrument, options, includes in cases:
+        for instrument, options, main_header, includes in cases:
             with self.subTest(probe=instrument.__module__, **options), tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
                 probe_build.stage_sources(work, revision)
@@ -67,8 +66,10 @@ class ProbeInstrumentationTests(unittest.TestCase):
                 record_view = 'library-record-view.h'
                 self.assertEqual((work / 'src' / record_view).read_bytes(),
                                  (smoke.TESTS.parent / record_view).read_bytes())
-                for source, header in includes.items():
-                    app = (work / 'src' / source).read_text()
+                sources = [(smoke.native_main_source(work), main_header)]
+                sources.extend((work / 'src' / name, header) for name, header in includes.items())
+                for source, header in sources:
+                    app = source.read_text()
                     self.assertIn(f'#include "{header}"', app)
                     expected = (smoke.TESTS / header).read_bytes()
                     if header == 'ui-perf-capture.h' and 'static Object *newChoiceRow(' in app:

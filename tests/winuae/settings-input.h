@@ -1,6 +1,6 @@
 /* Test-only geometry observer and guest input for the native preferences dialog. */
 
-#ifdef GAMELAUNCH_SETTINGS_GEOMETRY
+#ifdef SMOKE_SETTINGS_GEOMETRY
 
 #include <stdio.h>
 
@@ -29,7 +29,7 @@ static int settingsControlState(Object *object)
 	return (((struct Gadget *)object)->Flags & GFLG_SELECTED) != 0;
 }
 
-#ifdef GAMELAUNCH_PREVIEW_PRESET_CONTROL
+#ifdef SMOKE_PREVIEW_PRESET_CONTROL
 static void recordPreviewPresetControl(const struct Window *window, Object *checkbox, Object *chooser)
 {
 	const struct Gadget *check = (const struct Gadget *)checkbox;

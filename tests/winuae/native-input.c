@@ -2161,7 +2161,7 @@ static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen,
 #include "scan-bench-input.h"
 #include "ui-perf-input.h"
 
-#ifdef GAMELAUNCH_WAIT_FOR_SMOKE_WINDOW
+#ifdef SMOKE_WAIT_FOR_WINDOW
 static BOOL waitForSmokeWindow(struct Screen *screen)
 {
 	struct WindowState state;
@@ -2224,7 +2224,7 @@ int main(int argc, char **argv)
 		if (rejected)
 			passed = exerciseRejectedSnapshot(io, screen, smokeLibrary);
 		else
-#ifdef GAMELAUNCH_WAIT_FOR_SMOKE_WINDOW
+#ifdef SMOKE_WAIT_FOR_WINDOW
 		if (!waitForSmokeWindow(screen))
 			puts("FAIL: the 68000 native smoke window did not become ready");
 		else

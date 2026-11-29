@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_TEST_SCAN_PHASES_H
-#define GAMELAUNCH_TEST_SCAN_PHASES_H
+#ifndef TEST_SCAN_PHASES_H
+#define TEST_SCAN_PHASES_H
 
 #include <devices/timer.h>
 #include <proto/timer.h>

@@ -1,8 +1,8 @@
-#ifndef GAMELAUNCH_TEST_LIBRARY_RECORD_VIEW_H
-#define GAMELAUNCH_TEST_LIBRARY_RECORD_VIEW_H
+#ifndef TEST_LIBRARY_RECORD_VIEW_H
+#define TEST_LIBRARY_RECORD_VIEW_H
 
 /* Probes also compile inside archived source revisions. */
-#ifdef GAMELAUNCH_LIBRARY_GAMES_H
+#if defined(LIBRARY_GAMES_H) || defined(GAMELAUNCH_LIBRARY_GAMES_H)
 typedef struct GameRecord ProbeGameRecord;
 #define probeLibraryFirst() (liveGameLibrary.first)
 #define probeGameNext(game) ((game)->next)

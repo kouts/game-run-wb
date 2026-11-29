@@ -14,7 +14,7 @@ static BOOL captureGameEditForm(const char *filename, const char *title)
 	return TRUE;
 }
 
-#if defined(GAMELAUNCH_GAME_EDIT_GEOMETRY)
+#if defined(SMOKE_GAME_EDIT_GEOMETRY)
 
 /* Include after the EDIT_* action enum in the disposable build. */
 static Object *gameEditButtons[EDIT_POUET + 1];

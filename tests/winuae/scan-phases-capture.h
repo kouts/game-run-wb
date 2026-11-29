@@ -1,4 +1,4 @@
-/* Included in the benchmark copy of GameLaunchNative.c. */
+/* Included in the benchmark copy of the native main source. */
 #include "benchmark-rows-capture.h"
 #include "scan-phases.h"
 #include "scan-phases-status-input.h"

@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_LAUNCH_CLOCK_H
-#define GAMELAUNCH_LAUNCH_CLOCK_H
+#ifndef LAUNCH_CLOCK_H
+#define LAUNCH_CLOCK_H
 
 #include <devices/timer.h>
 #include <exec/ports.h>

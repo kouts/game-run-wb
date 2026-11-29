@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_BENCHMARK_MEMORY_INPUT_H
-#define GAMELAUNCH_BENCHMARK_MEMORY_INPUT_H
+#ifndef BENCHMARK_MEMORY_INPUT_H
+#define BENCHMARK_MEMORY_INPUT_H
 
 #include <exec/memory.h>
 #include <proto/exec.h>

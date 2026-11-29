@@ -1,6 +1,6 @@
 /* Private messages between the instrumented GameLaunch and the input driver. */
-#ifndef GAMELAUNCH_UI_PERF_WIRE_H
-#define GAMELAUNCH_UI_PERF_WIRE_H
+#ifndef UI_PERF_WIRE_H
+#define UI_PERF_WIRE_H
 
 #include <exec/ports.h>
 

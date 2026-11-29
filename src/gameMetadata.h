@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_GAME_METADATA_H
-#define GAMELAUNCH_GAME_METADATA_H
+#ifndef GAME_METADATA_H
+#define GAME_METADATA_H
 
 #include <exec/types.h>
 

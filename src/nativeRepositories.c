@@ -31,7 +31,7 @@ enum { KEY_TAB = 0x42, KEY_ENTER = 0x43, KEY_RETURN = 0x44, KEY_ESCAPE = 0x45 };
 static void repositoryMessage(struct Window *window, const char *message)
 {
 	struct EasyStruct requester = {
-		sizeof(requester), 0, (STRPTR)gameLaunchMessage(GLMSG_SCAN_DRAWERS_TITLE), "%s", (STRPTR)gameLaunchMessage(GLMSG_SCAN_DRAWERS_ACKNOWLEDGE)
+		sizeof(requester), 0, (STRPTR)catalogMessage(GLMSG_SCAN_DRAWERS_TITLE), "%s", (STRPTR)catalogMessage(GLMSG_SCAN_DRAWERS_ACKNOWLEDGE)
 	};
 	ULONG arguments[] = { (ULONG)message };
 	EasyRequestArgs(window, &requester, NULL, arguments);
@@ -43,7 +43,7 @@ static void repositoryFault(struct Window *window, LONG error)
 	if (Fault(error, REPOSITORY_PREFS_PATH, message, sizeof(message)))
 		repositoryMessage(window, message);
 	else
-		repositoryMessage(window, gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_OPERATION));
+		repositoryMessage(window, catalogMessage(GLMSG_SCAN_DRAWERS_ERROR_OPERATION));
 }
 
 static LONG buildRepositoryRows(struct List *rows, const struct RepositoryDirectory *list)
@@ -114,14 +114,14 @@ static const struct RepositoryDirectory *chooseRepository(struct Window *window,
 	struct FileRequester *requester = AllocAslRequest(ASL_FileRequest, NULL);
 	if (!requester)
 	{
-		repositoryMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		repositoryMessage(window, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		return NULL;
 	}
 	const char *initial = *lastDrawer && repositoryDrawerAvailable(lastDrawer) ? lastDrawer : "";
 	const struct RepositoryDirectory *added = NULL;
 	if (AslRequestTags(requester,
 		ASLFR_Window, window, ASLFR_SleepWindow, TRUE,
-		ASLFR_TitleText, gameLaunchMessage(GLMSG_SCAN_DRAWERS_PICKER_TITLE),
+		ASLFR_TitleText, catalogMessage(GLMSG_SCAN_DRAWERS_PICKER_TITLE),
 		ASLFR_InitialDrawer, initial, ASLFR_InitialShowVolumes, !*initial,
 		ASLFR_DrawersOnly, TRUE, TAG_DONE))
 		added = addRepositoryPath(window, draft, requester->fr_Drawer);
@@ -202,7 +202,7 @@ static const struct RepositoryDirectory *promptRepositoryPath(struct Window *par
 		char text[GAME_PATH_CAPACITY], work[GAME_PATH_CAPACITY], undo[GAME_PATH_CAPACITY];
 	} buffers = {0};
 	Object *dialog = newNativeClassObject(WindowBase,
-		WA_Title, gameLaunchMessage(GLMSG_SCAN_DRAWERS_PATH_TITLE),
+		WA_Title, catalogMessage(GLMSG_SCAN_DRAWERS_PATH_TITLE),
 		WA_InnerWidth, 300, WA_InnerHeight, 54,
 		WA_Activate, TRUE, WA_AutoAdjust, TRUE, WA_CustomScreen, parent->WScreen,
 		WA_DragBar, TRUE, WA_CloseGadget, TRUE,
@@ -218,8 +218,8 @@ static const struct RepositoryDirectory *promptRepositoryPath(struct Window *par
 			End,
 			CHILD_WeightedHeight, 0,
 			LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_CONFIRM), REPO_PATH_ADD),
-				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_PATH_CANCEL),
+				LAYOUT_AddChild, newNativeButton(catalogMessage(GLMSG_SCAN_DRAWERS_ADD_CONFIRM), REPO_PATH_ADD),
+				LAYOUT_AddChild, newNativeButton(catalogMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_PATH_CANCEL),
 			End,
 			CHILD_WeightedHeight, 0,
 		End,
@@ -233,7 +233,7 @@ static const struct RepositoryDirectory *promptRepositoryPath(struct Window *par
 	if (window)
 		added = runRepositoryPathDialog(dialog, window, layout, field, draft);
 	else
-		repositoryMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		repositoryMessage(parent, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 	if (dialog)
 		DisposeObject(dialog);
 	if (blocked)
@@ -283,7 +283,7 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 					break;
 				case REPO_SAVE:
 					if (!saveRepositoryDraft(draft))
-						repositoryMessage(window, gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_SAVE));
+						repositoryMessage(window, catalogMessage(GLMSG_SCAN_DRAWERS_ERROR_SAVE));
 					break;
 				case REPO_DRAWER:
 					added = chooseRepository(window, draft, lastDrawer);
@@ -304,7 +304,7 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 			{
 				if (!refreshRepositoryRows(window, browser, remove, rows, draft->first, added != NULL))
 				{
-					repositoryMessage(window, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+					repositoryMessage(window, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 					return FALSE;
 				}
 				SetGadgetAttrs((struct Gadget *)scan, window, NULL, GA_Disabled, !draft->first, TAG_DONE);
@@ -326,12 +326,12 @@ struct RepositoryDirectory *chooseNativeScanDrawers(struct Window *parent)
 	NewList(&rows);
 	BOOL scanRequested = FALSE;
 	if (buildRepositoryRows(&rows, draft.first) < 0)
-		repositoryMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		repositoryMessage(parent, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 	else
 	{
 		Object *browser = NULL, *remove = NULL, *scan = NULL;
 		Object *dialog = newNativeClassObject(WindowBase,
-			WA_Title, gameLaunchMessage(GLMSG_SCAN_DRAWERS_TITLE),
+			WA_Title, catalogMessage(GLMSG_SCAN_DRAWERS_TITLE),
 			WA_InnerWidth, 388, WA_InnerHeight, 158,
 			WA_Activate, TRUE, WA_AutoAdjust, TRUE,
 			WA_DragBar, TRUE, WA_DepthGadget, TRUE, WA_CloseGadget, TRUE,
@@ -344,21 +344,21 @@ struct RepositoryDirectory *chooseNativeScanDrawers(struct Window *parent)
 					LISTBROWSER_Labels, &rows, LISTBROWSER_Selected, -1,
 				End,
 				LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_BROWSE), REPO_DRAWER),
-					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SCAN_DRAWERS_ADD_TYPE), REPO_BY_PATH),
+					LAYOUT_AddChild, newNativeButton(catalogMessage(GLMSG_SCAN_DRAWERS_ADD_BROWSE), REPO_DRAWER),
+					LAYOUT_AddChild, newNativeButton(catalogMessage(GLMSG_SCAN_DRAWERS_ADD_TYPE), REPO_BY_PATH),
 					LAYOUT_AddChild, remove = ButtonObject,
-						GA_Text, gameLaunchMessage(GLMSG_SCAN_DRAWERS_REMOVE), GA_ID, REPO_REMOVE,
+						GA_Text, catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE), GA_ID, REPO_REMOVE,
 						GA_RelVerify, TRUE, GA_Disabled, TRUE,
 					End,
 				End,
 				CHILD_WeightedHeight, 0,
 				LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SCAN_DRAWERS_SAVE), REPO_SAVE),
+					LAYOUT_AddChild, newNativeButton(catalogMessage(GLMSG_SCAN_DRAWERS_SAVE), REPO_SAVE),
 					LAYOUT_AddChild, scan = ButtonObject,
-						GA_Text, gameLaunchMessage(GLMSG_SCAN_DRAWERS_SCAN), GA_ID, REPO_SCAN,
+						GA_Text, catalogMessage(GLMSG_SCAN_DRAWERS_SCAN), GA_ID, REPO_SCAN,
 						GA_RelVerify, TRUE, GA_Disabled, !draft.first, BUTTON_SoftStyle, FSF_BOLD,
 					End,
-					LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_CANCEL),
+					LAYOUT_AddChild, newNativeButton(catalogMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), REPO_CANCEL),
 				End,
 				CHILD_WeightedHeight, 0,
 			End,
@@ -370,7 +370,7 @@ struct RepositoryDirectory *chooseNativeScanDrawers(struct Window *parent)
 		if (window)
 			scanRequested = runRepositoryEditor(dialog, window, browser, remove, scan, &rows, &draft);
 		else
-			repositoryMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+			repositoryMessage(parent, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		if (dialog)
 			DisposeObject(dialog);
 		if (blocked)

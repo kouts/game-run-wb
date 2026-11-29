@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_GAME_LIST_H
-#define GAMELAUNCH_GAME_LIST_H
+#ifndef GAME_LIST_H
+#define GAME_LIST_H
 
 #include <stddef.h>
 #include <exec/types.h>

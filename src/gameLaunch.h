@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_GAME_LAUNCH_H
-#define GAMELAUNCH_GAME_LAUNCH_H
+#ifndef GAME_LAUNCH_H
+#define GAME_LAUNCH_H
 
 #include <exec/types.h>
 

@@ -15,7 +15,7 @@
 #define OPENURL_UNF_DISABLED (1UL << 1)
 
 #define CAPTURE_PATH "GameLaunchTest:openurl-fixture \"%u\""
-#define CAPTURE_PORT "GAMELAUNCH_TEST_CAPTURE"
+#define CAPTURE_PORT "OPENURL_TEST_CAPTURE"
 #define CAPTURE_LOG "GameLaunchTest:openurl.log"
 
 /* Only fields touched here; the library owns and allocates the complete nodes. */

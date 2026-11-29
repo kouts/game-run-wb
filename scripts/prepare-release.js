@@ -11,10 +11,10 @@ export function prepare(_config, { cwd, nextRelease }) {
 
   const headerPath = join(cwd, "src/version.h");
   const header = readFileSync(headerPath, "utf8");
-  const definition = /^([\t ]*#[\t ]*define[\t ]+GAMELAUNCH_VERSION\b)([^\r\n]*)/gm;
+  const definition = /^([\t ]*#[\t ]*define[\t ]+APP_VERSION\b)([^\r\n]*)/gm;
   const matches = [...header.matchAll(definition)];
   if (matches.length !== 1 || !/^[\t ]+"[0-9]+\.[0-9]+\.[0-9]+"[\t ]*$/.test(matches[0][2])) {
-    throw new Error("Expected exactly one GAMELAUNCH_VERSION string in src/version.h");
+    throw new Error("Expected exactly one APP_VERSION string in src/version.h");
   }
 
   writeFileSync(headerPath, header.replace(definition, (_, prefix) => `${prefix} "${version}"`));

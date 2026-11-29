@@ -1,7 +1,7 @@
 /* GameLaunch text helper declarations. */
 
-#ifndef GAMELAUNCH_STRFUNCS_H
-#define GAMELAUNCH_STRFUNCS_H
+#ifndef STRFUNCS_H
+#define STRFUNCS_H
 
 #include <exec/types.h>
 

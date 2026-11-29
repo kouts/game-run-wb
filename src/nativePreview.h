@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_NATIVE_PREVIEW_H
-#define GAMELAUNCH_NATIVE_PREVIEW_H
+#ifndef NATIVE_PREVIEW_H
+#define NATIVE_PREVIEW_H
 
 #include <intuition/intuition.h>
 #include <utility/hooks.h>

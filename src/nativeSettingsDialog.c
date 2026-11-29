@@ -30,11 +30,11 @@ struct SettingsGadgets
 	       *width, *height, *showDetails, *favourites;
 };
 
-static Object *settingsCheck(ULONG id, enum GameLaunchMessageId label, BOOL checked)
+static Object *settingsCheck(ULONG id, enum CatalogMessageId label, BOOL checked)
 {
 	return newNativeClassObject(CheckBoxBase,
 		GA_ID, id, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-		GA_Text, gameLaunchMessage(label),
+		GA_Text, catalogMessage(label),
 		CHECKBOX_Checked, checked,
 	End;
 }
@@ -88,15 +88,15 @@ static void updateControls(struct Window *window, const struct SettingsGadgets *
 static Object *createSettingsWindow(struct Window *parent, const struct NativeSettings *settings,
 	struct SettingsGadgets *gadgets)
 {
-	const char *titles[] = { gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE_SLAVE), gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE_DRAWER), NULL };
+	const char *titles[] = { catalogMessage(GLMSG_SETTINGS_TITLES_SOURCE_SLAVE), catalogMessage(GLMSG_SETTINGS_TITLES_SOURCE_DRAWER), NULL };
 	const char *sizes[] = {
-		gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE_SMALL), gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE_LARGE),
-		gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE_CUSTOM), NULL,
+		catalogMessage(GLMSG_SETTINGS_PREVIEW_SIZE_SMALL), catalogMessage(GLMSG_SETTINGS_PREVIEW_SIZE_LARGE),
+		catalogMessage(GLMSG_SETTINGS_PREVIEW_SIZE_CUSTOM), NULL,
 	};
 	struct NativeSettingsDraft draft = nativeSettingsDraft(settings);
 
 	return newNativeClassObject(WindowBase,
-		WA_Title, gameLaunchMessage(GLMSG_SETTINGS_TITLE), WA_AutoAdjust, TRUE,
+		WA_Title, catalogMessage(GLMSG_SETTINGS_TITLE), WA_AutoAdjust, TRUE,
 		WA_DragBar, TRUE, WA_CloseGadget, TRUE, WA_Activate, TRUE,
 		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP,
 		WA_CustomScreen, parent->WScreen,
@@ -104,36 +104,36 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 		WINDOW_Layout, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 			LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
 			LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_PREVIEWS),
+				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, catalogMessage(GLMSG_SETTINGS_GROUP_PREVIEWS),
 				LAYOUT_AddChild, newNativeClassObject(LayoutBase,
 					LAYOUT_AddChild, gadgets->shotSize = newNativeClassObject(ChooserBase,
 						GA_ID, SETTINGS_SIZE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, sizes, CHOOSER_Selected, draft.screenshotSize,
 					End,
-					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_SIZE)),
+					CHILD_Label, newNativeLabel(catalogMessage(GLMSG_SETTINGS_PREVIEW_SIZE)),
 				End,
 				LAYOUT_AddChild, newNativeClassObject(LayoutBase,
 					LAYOUT_AddChild, gadgets->width = sizeField(draft.width),
-					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_WIDTH)),
+					CHILD_Label, newNativeLabel(catalogMessage(GLMSG_SETTINGS_PREVIEW_WIDTH)),
 					LAYOUT_AddChild, gadgets->height = sizeField(draft.height),
-					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_PREVIEW_HEIGHT)),
+					CHILD_Label, newNativeLabel(catalogMessage(GLMSG_SETTINGS_PREVIEW_HEIGHT)),
 				End,
 			End,
 			LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_TITLES),
+				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, catalogMessage(GLMSG_SETTINGS_GROUP_TITLES),
 				LAYOUT_AddChild, newNativeClassObject(LayoutBase,
 					LAYOUT_AddChild, gadgets->titles = newNativeClassObject(ChooserBase,
 						GA_ID, SETTINGS_TITLES, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
 						CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, titles,
 						CHOOSER_Selected, draft.titlesFromDirs,
 					End,
-					CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_SETTINGS_TITLES_SOURCE)),
+					CHILD_Label, newNativeLabel(catalogMessage(GLMSG_SETTINGS_TITLES_SOURCE)),
 				End,
 				LAYOUT_AddChild, gadgets->smartSpaces = settingsCheck(0, GLMSG_SETTINGS_TITLES_SPACE_DRAWER_NAMES,
 					draft.addSmartSpaces),
 			End,
 			LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, gameLaunchMessage(GLMSG_SETTINGS_GROUP_BEHAVIOUR),
+				LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, catalogMessage(GLMSG_SETTINGS_GROUP_BEHAVIOUR),
 				LAYOUT_AddChild, gadgets->saveStats = settingsCheck(0, GLMSG_SETTINGS_HISTORY_SAVE_ON_QUIT,
 					draft.saveStatsOnExit),
 				LAYOUT_AddChild, gadgets->filter = settingsCheck(0, GLMSG_SETTINGS_SEARCH_PRESS_RETURN,
@@ -144,9 +144,9 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 					draft.startWithFavourites),
 			End,
 			LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), SETTINGS_SAVE),
-				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_APPLY_FOR_SESSION), SETTINGS_USE),
-				LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), SETTINGS_CANCEL),
+				LAYOUT_AddChild, newNativeButton(catalogMessage(GLMSG_SETTINGS_AND_DRAWERS_SAVE), SETTINGS_SAVE),
+				LAYOUT_AddChild, newNativeButton(catalogMessage(GLMSG_SETTINGS_APPLY_FOR_SESSION), SETTINGS_USE),
+				LAYOUT_AddChild, newNativeButton(catalogMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL), SETTINGS_CANCEL),
 			End,
 		End,
 	End;
@@ -155,7 +155,7 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 static void settingsMessage(struct Window *window, const char *message)
 {
 	struct EasyStruct box = {
-		sizeof(box), 0, (STRPTR)gameLaunchMessage(GLMSG_SETTINGS_TITLE), "%s", (STRPTR)gameLaunchMessage(GLMSG_ACKNOWLEDGE_OK)
+		sizeof(box), 0, (STRPTR)catalogMessage(GLMSG_SETTINGS_TITLE), "%s", (STRPTR)catalogMessage(GLMSG_ACKNOWLEDGE_OK)
 	};
 	ULONG args[] = { (ULONG)message };
 	EasyRequestArgs(window, &box, NULL, args);
@@ -166,14 +166,14 @@ BOOL editNativeSettings(struct Window *parent, struct NativeSettings *settings)
 	CheckBoxBase = OpenLibrary("gadgets/checkbox.gadget", 47);
 	if (!CheckBoxBase)
 	{
-		settingsMessage(parent, gameLaunchMessage(GLMSG_SETTINGS_ERROR_CHECKBOX));
+		settingsMessage(parent, catalogMessage(GLMSG_SETTINGS_ERROR_CHECKBOX));
 		return FALSE;
 	}
 	struct Requester blocker;
 	InitRequester(&blocker);
 	if (!Request(&blocker, parent))
 	{
-		settingsMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		settingsMessage(parent, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		CloseLibrary(CheckBoxBase);
 		CheckBoxBase = NULL;
 		return FALSE;
@@ -186,7 +186,7 @@ BOOL editNativeSettings(struct Window *parent, struct NativeSettings *settings)
 	BOOL applied = FALSE;
 	if (!window)
 	{
-		settingsMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		settingsMessage(parent, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		goto done;
 	}
 	updateControls(window, &gadgets);
@@ -218,12 +218,12 @@ BOOL editNativeSettings(struct Window *parent, struct NativeSettings *settings)
 			struct NativeSettings edited;
 			if (!applyNativeSettingsDraft(settings, &draft, &edited))
 			{
-				settingsMessage(window, gameLaunchMessage(GLMSG_SETTINGS_ERROR_PREVIEW_DIMENSIONS));
+				settingsMessage(window, catalogMessage(GLMSG_SETTINGS_ERROR_PREVIEW_DIMENSIONS));
 				continue;
 			}
 			if (id == SETTINGS_SAVE && !saveNativeSettings(&edited))
 			{
-				settingsMessage(window, gameLaunchMessage(GLMSG_SETTINGS_ERROR_SAVE));
+				settingsMessage(window, catalogMessage(GLMSG_SETTINGS_ERROR_SAVE));
 				continue;
 			}
 			*settings = edited;

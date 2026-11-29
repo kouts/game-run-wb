@@ -13,7 +13,7 @@ all: GameLaunch.native build/GameLaunch.000
 native_modules = fileReplacementDos gameMetadata nativePools fileReplacement libraryCsv textSearch \
 	repository sessionChoices gameList gameLaunch strfuncs nativeGameEdit nativeListView nativeSettings \
 	formatText nativeLocale libraryGames nativeControls savedListFile nativeSettingsDialog \
-	GameLaunchNative nativeRepositories repositoryDraft nativePreview
+	nativeMain nativeRepositories repositoryDraft nativePreview
 # Keep cross-module calls within signed 16-bit PC-relative reach. These
 # modules still call targets outside that range in this link order.
 far_code_modules := libraryGames savedListFile repositoryDraft nativePreview
@@ -38,7 +38,7 @@ define track-inputs
 endef
 
 build/.vbcc-image: FORCE
-	$(call track-inputs,$(call quote,$(GAMELAUNCH_VBCC_IMAGE)))
+	$(call track-inputs,$(call quote,$(VBCC_IMAGE_STAMP)))
 
 build/.vbcc-compile: FORCE
 	$(call track-inputs,$(call quote,$(CC)) $(call quote,$(NATIVE_CFLAGS)) $(call quote,$(NATIVE_NEAR_CODE)) $(call quote,$(far_code_modules)))
@@ -78,13 +78,13 @@ catalog_builder := scripts/build-catalog.py
 catalog_inputs := $(catalog_builder) $(catalog_dir)/GameLaunch.en.json $(catalog_dir)/languages.json
 translation_dir := $(catalog_dir)/translations
 catalogs := $(patsubst $(translation_dir)/%.json,build/catalogs/%/GameLaunch.catalog,$(wildcard $(translation_dir)/*.json))
-message_data := build/GameLaunch_message_data.h
+message_data := build/catalogMessageData.h
 
-$(call native_objects,GameLaunchNative.o nativeControls.o nativeGameEdit.o nativeRepositories.o nativeSettingsDialog.o): src/nativeControls.h
-$(call native_objects,GameLaunchNative.o nativeLocale.o nativeGameEdit.o): build/productIdentity.h
+$(call native_objects,nativeMain.o nativeControls.o nativeGameEdit.o nativeRepositories.o nativeSettingsDialog.o): src/nativeControls.h
+$(call native_objects,nativeMain.o nativeLocale.o nativeGameEdit.o): build/productIdentity.h
 $(call native_objects,nativeLocale.o): src/nativeLocale.h $(message_data)
-$(call native_objects,GameLaunchNative.o): private VERSION_FLAGS = $(VERS_FLAGS) -DGAMELAUNCH_TARGET_CPU=$(notdir $(@D))
-$(call native_objects,GameLaunchNative.o): build/.vbcc-date src/nativeLocale.h $(message_data) src/gameLaunchShortcuts.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
+$(call native_objects,nativeMain.o): private VERSION_FLAGS = $(VERS_FLAGS) -DAPP_TARGET_CPU=$(notdir $(@D))
+$(call native_objects,nativeMain.o): build/.vbcc-date src/nativeLocale.h $(message_data) src/gameLaunchShortcuts.h src/strfuncs.h src/repository.h src/savedListFile.h src/gameLaunch.h src/version.h \
 	src/nativeSettings.h src/nativeRepositories.h src/repositoryDraft.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h src/sessionChoices.h
 $(call native_objects,libraryCsv.o): src/libraryCodec.h src/strfuncs.h
 $(call native_objects,sessionChoices.o): src/sessionChoices.h
@@ -104,7 +104,7 @@ $(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h src
 
 $(call native_objects,gameMetadata.o): src/gameMetadata.h src/repository.h src/nativeSettings.h src/strfuncs.h
 $(call native_objects,gameList.o): src/gameList.h src/strfuncs.h src/sessionChoices.h
-$(call native_objects,GameLaunchNative.o libraryGames.o libraryCsv.o sessionChoices.o repository.o \
+$(call native_objects,nativeMain.o libraryGames.o libraryCsv.o sessionChoices.o repository.o \
 	gameLaunch.o nativeRepositories.o repositoryDraft.o nativeGameEdit.o nativePreview.o \
 	nativeListView.o gameMetadata.o gameList.o): src/libraryGames.h
 $(call native_objects,textSearch.o): src/strfuncs.h

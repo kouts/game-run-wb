@@ -1,12 +1,12 @@
-#ifndef GAMELAUNCH_NATIVE_LOCALE_H
-#define GAMELAUNCH_NATIVE_LOCALE_H
+#ifndef NATIVE_LOCALE_H
+#define NATIVE_LOCALE_H
 
-#include "GameLaunch_message_data.h"
+#include "catalogMessageData.h"
 
 void openNativeLocale(void);
 void closeNativeLocale(void);
 
 /* Catalog text stays valid until closeNativeLocale(). */
-const char *gameLaunchMessage(enum GameLaunchMessageId id);
+const char *catalogMessage(enum CatalogMessageId id);
 
 #endif

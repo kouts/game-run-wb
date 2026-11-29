@@ -6,12 +6,12 @@
 
 enum MessageUsage { MESSAGE_PLAIN, MESSAGE_PRINTF, MESSAGE_REQUESTER_BUTTON, MESSAGE_MISSING };
 
-#define GAMELAUNCH_MESSAGE_TABLE
+#define CATALOG_MESSAGE_TABLE
 #include "nativeLocale.h"
 #include "productIdentity.h"
 
 struct LocaleBase *LocaleBase;
-static struct Catalog *gameLaunchCatalog;
+static struct Catalog *messageCatalog;
 
 void openNativeLocale(void)
 {
@@ -20,21 +20,21 @@ void openNativeLocale(void)
 
 	const struct TagItem tags[] = {
 		{ OC_BuiltInLanguage, (ULONG)"english" },
-		{ OC_Version, GAMELAUNCH_CATALOG_VERSION },
+		{ OC_Version, CATALOG_VERSION },
 		{ TAG_DONE, 0 },
 	};
 	LocaleBase = (struct LocaleBase *)OpenLibrary((CONST_STRPTR)"locale.library", 38);
 	if (LocaleBase)
-		gameLaunchCatalog = OpenCatalogA(NULL, (CONST_STRPTR)APP_FILE_STEM ".catalog", tags);
+		messageCatalog = OpenCatalogA(NULL, (CONST_STRPTR)APP_FILE_STEM ".catalog", tags);
 }
 
 void closeNativeLocale(void)
 {
-	if (gameLaunchCatalog)
-		CloseCatalog(gameLaunchCatalog);
+	if (messageCatalog)
+		CloseCatalog(messageCatalog);
 	if (LocaleBase)
 		CloseLibrary((struct Library *)LocaleBase);
-	gameLaunchCatalog = NULL;
+	messageCatalog = NULL;
 	LocaleBase = NULL;
 }
 
@@ -80,7 +80,7 @@ static int matchingConversions(const char *english, const char *translation)
 	return 1;
 }
 
-static char englishMessages[GAMELAUNCH_ENGLISH_SIZE];
+static char englishMessages[CATALOG_ENGLISH_SIZE];
 
 static char *decodeEnglish(char *out, unsigned char code)
 {
@@ -94,11 +94,11 @@ static char *decodeEnglish(char *out, unsigned char code)
 	return decodeEnglish(out, englishPairs[index + 1]);
 }
 
-const char *gameLaunchMessage(enum GameLaunchMessageId id)
+const char *catalogMessage(enum CatalogMessageId id)
 {
 	const size_t count = sizeof(messageTable) / sizeof(messageTable[0]);
-#ifdef GAMELAUNCH_FIRST_MESSAGE_ID
-	size_t index = (unsigned int)id - GAMELAUNCH_FIRST_MESSAGE_ID;
+#ifdef CATALOG_FIRST_MESSAGE_ID
+	size_t index = (unsigned int)id - CATALOG_FIRST_MESSAGE_ID;
 	if (index >= count)
 		return "";
 #else
@@ -126,9 +126,9 @@ const char *gameLaunchMessage(enum GameLaunchMessageId id)
 			out = decodeEnglish(out, englishPacked[i]);
 	}
 	const char *english = englishMessages + (entry >> 2);
-	if (!gameLaunchCatalog)
+	if (!messageCatalog)
 		return english;
-	const char *text = (const char *)GetCatalogStr(gameLaunchCatalog, id, (CONST_STRPTR)english);
+	const char *text = (const char *)GetCatalogStr(messageCatalog, id, (CONST_STRPTR)english);
 	if (!text || !text[0] || (usage == MESSAGE_PRINTF && !matchingConversions(english, text)) ||
 	    (usage == MESSAGE_REQUESTER_BUTTON && strpbrk(text, "%|\r\n")))
 		return english;

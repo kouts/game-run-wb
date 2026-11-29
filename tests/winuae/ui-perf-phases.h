@@ -1,6 +1,6 @@
 /* Timing and counters for copies of the native UI source used by the benchmark. */
-#ifndef GAMELAUNCH_UI_PERF_PHASES_H
-#define GAMELAUNCH_UI_PERF_PHASES_H
+#ifndef UI_PERF_PHASES_H
+#define UI_PERF_PHASES_H
 
 #include <devices/timer.h>
 #include <proto/timer.h>

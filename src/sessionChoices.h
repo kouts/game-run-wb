@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_SESSION_CHOICES_H
-#define GAMELAUNCH_SESSION_CHOICES_H
+#ifndef SESSION_CHOICES_H
+#define SESSION_CHOICES_H
 
 #include <stddef.h>
 #include <exec/types.h>

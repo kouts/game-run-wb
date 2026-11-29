@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_SCAN_BENCH_STATUS_INPUT_H
-#define GAMELAUNCH_SCAN_BENCH_STATUS_INPUT_H
+#ifndef SCAN_BENCH_STATUS_INPUT_H
+#define SCAN_BENCH_STATUS_INPUT_H
 
 #include <devices/timer.h>
 #include <exec/ports.h>

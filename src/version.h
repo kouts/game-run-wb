@@ -2,7 +2,7 @@
 
 #include "productIdentity.h"
 
-#define GAMELAUNCH_VERSION "1.0.0"
+#define APP_VERSION "1.0.0"
 
 #ifndef RELEASE_DATE
 #define RELEASE_DATE 2025
@@ -12,13 +12,13 @@
 #define SOURCE_REVISION unrecorded
 #endif
 
-#ifndef GAMELAUNCH_TARGET_CPU
-#define GAMELAUNCH_TARGET_CPU 68000
+#ifndef APP_TARGET_CPU
+#define APP_TARGET_CPU 68000
 #endif
 
-#define GAMELAUNCH_STRINGIFY_VALUE(value) #value
-#define GAMELAUNCH_STRINGIFY(value) GAMELAUNCH_STRINGIFY_VALUE(value)
+#define APP_STRINGIFY_VALUE(value) #value
+#define APP_STRINGIFY(value) APP_STRINGIFY_VALUE(value)
 
 #ifndef VERSION
-#define VERSION "$VER: " APP_DISPLAY_NAME " " GAMELAUNCH_VERSION
+#define VERSION "$VER: " APP_DISPLAY_NAME " " APP_VERSION
 #endif

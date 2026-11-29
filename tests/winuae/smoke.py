@@ -947,7 +947,7 @@ def build_probe(shared, source, *, wait_for_window=False):
             shutil.copyfile(header, shared / header.name)
     if source == 'launch-fixture':
         shutil.copyfile(TESTS / 'saved-list-input.h', shared / 'saved-list-input.h')
-    cflags = '-DGAMELAUNCH_WAIT_FOR_SMOKE_WINDOW ' if wait_for_window else ''
+    cflags = '-DSMOKE_WAIT_FOR_WINDOW ' if wait_for_window else ''
     run(str(VBCC), str(shared), '/bin/sh', '-c',
         f'vc +aos68k -cpu=68000 -O2 -c99 -I"$NDK32_INC" {cflags}"$1.c" -lamiga -o "$1"',
         'compile-probe', source)
@@ -1098,10 +1098,10 @@ def instrument_settings(build, preview_preset=False):
     source = build / 'src/nativeSettingsDialog.c'
     shutil.copyfile(TESTS / 'settings-input.h', source.with_name('settings-input.h'))
     text = source.read_text(encoding='utf-8')
-    defines = '#define GAMELAUNCH_SETTINGS_GEOMETRY\n'
+    defines = '#define SMOKE_SETTINGS_GEOMETRY\n'
     legacy = 'SETTINGS_SCREENSHOTS' in text
     if preview_preset and legacy:
-        defines += '#define GAMELAUNCH_PREVIEW_PRESET_CONTROL\n'
+        defines += '#define SMOKE_PREVIEW_PRESET_CONTROL\n'
         end_update = ('\tSetGadgetAttrs((struct Gadget *)gadgets->smartSpaces, window, NULL, '
                       'GA_Disabled, !controls.smartSpacesEnabled, TAG_DONE);\n')
         if text.count(end_update) != 1:
@@ -1156,9 +1156,7 @@ def instrument_repositories(build, *, scan_dialog=False):
     text = source.read_text(encoding='utf-8')
     call = ('recordRepositoryGeometry(window, browser, remove, scan, rows);'
             if scan_dialog else 'recordRepositoryGeometry(window, browser, remove, NULL, rows);')
-    include = ('#define GAMELAUNCH_REPOSITORY_GEOMETRY\n' +
-               ('#define GAMELAUNCH_SCAN_CONSOLIDATION\n' if scan_dialog else '') +
-               '#include "repositories-input.h"\n\nstatic void repositoryMessage')
+    include = '#define SMOKE_REPOSITORY_GEOMETRY\n#include "repositories-input.h"\n\nstatic void repositoryMessage'
     for anchor, replacement in (
         ('static void repositoryMessage', include),
         ('\t\tWait(signal);', f'\t\t{call}\n\t\tWait(signal);'),
@@ -1172,14 +1170,23 @@ def instrument_repositories(build, *, scan_dialog=False):
     source.write_text(text, encoding='utf-8')
 
 
+def catalog_lookup_name(source):
+    return 'catalogMessage' if 'catalogMessage(' in source else 'gameLaunchMessage'
+
+
+def native_main_source(build):
+    source = build / 'src/nativeMain.c'
+    return source if source.is_file() else build / 'src/GameLaunchNative.c'
+
+
 def stage_record_dump(src):
     for name in ('library-record-dump.h', 'library-record-view.h'):
         shutil.copyfile(TESTS.parent / name, src / name)
 
 
 def instrument_damaged_library(build):
-    source = build / 'src/GameLaunchNative.c'
-    text = source.read_text(encoding='utf-8')
+    app = native_main_source(build)
+    text = app.read_text(encoding='utf-8')
     anchor = 'enum SavedListSaveResult saveResult = saveSavedList(savedList);'
     if text.count(anchor) != 1:
         raise RuntimeError('Cannot attach the saved-list attempts observer')
@@ -1198,14 +1205,13 @@ def instrument_damaged_library(build):
 \tif (!observed)
 \t\tputs("{SAVED_LIST_TRACE_FAILURE}");
 '''
-    source.write_text(text.replace(anchor, anchor + observer), encoding='utf-8')
-    for name, anchor, log, value in (
-        ('GameLaunchNative', 'static void showError(struct Window *window, const char *message)\n{',
+    app.write_text(text.replace(anchor, anchor + observer), encoding='utf-8')
+    for source, anchor, log, value in (
+        (app, 'static void showError(struct Window *window, const char *message)\n{',
          'warning', 'message'),
-        ('savedListFile', 'static BPTR acquireUpdate(const struct UpdateDrawer *update)\n{',
+        (build / 'src/savedListFile.c', 'static BPTR acquireUpdate(const struct UpdateDrawer *update)\n{',
          'update', '"acquire"'),
     ):
-        source = build / f'src/{name}.c'
         text = source.read_text(encoding='utf-8')
         if text.count(anchor) != 1:
             raise RuntimeError(f'Cannot attach the saved-list {log} observer')
@@ -1213,9 +1219,8 @@ def instrument_damaged_library(build):
                 f'\n\tif (observation)\n\t{{\n\t\tfputs({value}, observation);'
                 '\n\t\tfputc(\'\\n\', observation);\n\t\tfclose(observation);\n\t}')
         source.write_text(text.replace(anchor, anchor + note), encoding='utf-8')
-    source = build / 'src/GameLaunchNative.c'
-    stage_record_dump(source.parent)
-    text = source.read_text(encoding='utf-8')
+    stage_record_dump(app.parent)
+    text = app.read_text(encoding='utf-8')
     anchor = '\tenum SavedListLoadResult loadResult = loadSavedList(&session.savedList);'
     if text.count(anchor) != 1:
         raise RuntimeError('Cannot capture native records immediately after the load attempt')
@@ -1223,7 +1228,7 @@ def instrument_damaged_library(build):
     if text.count(header) != 1:
         raise RuntimeError('Cannot include the native record dump observer')
     text = text.replace(header, header + '\n#include "library-record-dump.h"')
-    source.write_text(text.replace(anchor, anchor + f'''
+    app.write_text(text.replace(anchor, anchor + f'''
 \tconst char *loadedRecords = "GameLaunchTest:{LIBRARY_SNAPSHOTS}/loaded.records";
 \tFILE *loadCapture = fopen(loadedRecords, "wb");
 \tif (loadCapture)
@@ -1236,7 +1241,7 @@ def instrument_damaged_library(build):
 
 
 def instrument_smoke_saves(build, *, capture_scan=False):
-    source = build / 'src/GameLaunchNative.c'
+    source = native_main_source(build)
     text = source.read_text(encoding='utf-8')
     anchor = '\tenum SavedListSaveResult saveResult = saveSavedList(savedList);'
     if text.count(anchor) != 1:
@@ -1255,7 +1260,7 @@ def instrument_smoke_saves(build, *, capture_scan=False):
 '''
     text = text.replace(anchor, anchor + observer)
     if capture_scan:
-        anchor = '\t\tdrawStatus(ui, gameLaunchMessage(GLMSG_LIBRARY_STATUS_SAVING));'
+        anchor = f'\t\tdrawStatus(ui, {catalog_lookup_name(text)}(GLMSG_LIBRARY_STATUS_SAVING));'
         if text.count(anchor) != 1:
             raise RuntimeError('Cannot capture repository records before the saved-list writer')
         stage_record_dump(source.parent)
@@ -1281,7 +1286,7 @@ def instrument_game_edit(build, workflow):
     shutil.copyfile(TESTS / 'game-edit-input.h', source.with_name('game-edit-input.h'))
     text = source.read_text(encoding='utf-8')
     aligned_dialogs = '#define EditorValue(value, label)' in text
-    observer = '#define GAMELAUNCH_GAME_EDIT_GEOMETRY\n'
+    observer = '#define SMOKE_GAME_EDIT_GEOMETRY\n'
     if aligned_dialogs:
         observer += '#define GAME_EDIT_ALIGNMENT_CANDIDATE\n'
     observer += '#include "game-edit-input.h"\n\n'
@@ -1402,7 +1407,7 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
         text = text.replace(anchor, replacement)
     source.write_text(text, encoding='utf-8')
 
-    source = build / 'src/GameLaunchNative.c'
+    source = native_main_source(build)
     text = source.read_text(encoding='utf-8')
     anchor = 'static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)\n{'
     if text.count(anchor) != 1:
@@ -1411,7 +1416,8 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
     details = '\tif (shown && game)\n\t\tupdateNativePreview(&ui->preview, ui->window, game);'
     if text_fallback and not preview_slot:
         details = details.replace('updateNativePreview(&ui->preview, ui->window, game)', 'showDetailsPreview(ui, game)')
-        label = '\t\tgame && !available ? gameLaunchMessage(GLMSG_DETAILS_PREVIEW_UNAVAILABLE) : "");'
+        label = (f'\t\tgame && !available ? {catalog_lookup_name(text)}'
+                 '(GLMSG_DETAILS_PREVIEW_UNAVAILABLE) : "");')
         if text.count(label) != 1:
             raise RuntimeError('Cannot observe the missing-preview label')
         text = text.replace(label, label + '\n' + r'''	ULONG status = 0;
@@ -1734,7 +1740,7 @@ def stage_search_suite(shared, args, capture):
 
 
 def instrument_native_geometry(build):
-    source = build / 'src/GameLaunchNative.c'
+    source = native_main_source(build)
     anchor = 'static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)\n{'
     recorder = '''static void recordNativeGeometry(const struct NativeWindow *ui)
 {
@@ -1804,7 +1810,7 @@ def instrument_native_geometry(build):
 
 
 def instrument_native_choices(build):
-    source = build / 'src/GameLaunchNative.c'
+    source = native_main_source(build)
     observer = source.with_name('choice-observer.h')
     shutil.copyfile(TESTS / 'choice-observer.h', observer)
     text = source.read_text(encoding='utf-8')
@@ -1853,7 +1859,7 @@ def stage_build(build, shared, plan):
     shutil.copyfile(ROOT / 'scripts/build-catalog.py', build / 'scripts/build-catalog.py')
     if args.workflow in ('settings', 'title-settings'):
         instrument_settings(build, preview_preset=args.workflow == 'title-settings')
-    game_native = (build / 'src/GameLaunchNative.c').read_text(encoding='utf-8')
+    game_native = native_main_source(build).read_text(encoding='utf-8')
     scan_dialog = 'chooseNativeScanDrawers(' in game_native
     if args.workflow == 'repositories' or (args.scan and scan_dialog):
         instrument_repositories(build, scan_dialog=scan_dialog)

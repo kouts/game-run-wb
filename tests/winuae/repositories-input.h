@@ -1,11 +1,11 @@
-#ifndef GAMELAUNCH_REPOSITORIES_INPUT_H
-#define GAMELAUNCH_REPOSITORIES_INPUT_H
+#ifndef REPOSITORIES_INPUT_H
+#define REPOSITORIES_INPUT_H
 
 enum { RP_LIST, RP_DRAWER, RP_PATH, RP_REMOVE, RP_SAVE, RP_CANCEL, RP_SCAN, RP_CONTROLS };
 static const char repositoryGeometryFile[] = "GameLaunchTest:repository-controls.txt";
 static const char pathCancelFile[] = "GameLaunchTest:repository-path-cancel.txt";
 
-#ifdef GAMELAUNCH_REPOSITORY_GEOMETRY
+#ifdef SMOKE_REPOSITORY_GEOMETRY
 
 /* Record the disposable build's actual layout and ListBrowser state. */
 static Object *repositoryButtons[REPO_PATH_CANCEL + 1];

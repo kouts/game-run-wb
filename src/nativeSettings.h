@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_NATIVE_SETTINGS_H
-#define GAMELAUNCH_NATIVE_SETTINGS_H
+#ifndef NATIVE_SETTINGS_H
+#define NATIVE_SETTINGS_H
 
 #include <exec/types.h>
 

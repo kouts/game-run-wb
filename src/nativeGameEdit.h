@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_NATIVE_GAME_EDIT_H
-#define GAMELAUNCH_NATIVE_GAME_EDIT_H
+#ifndef NATIVE_GAME_EDIT_H
+#define NATIVE_GAME_EDIT_H
 
 #include <exec/types.h>
 

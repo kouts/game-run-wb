@@ -41,10 +41,14 @@ def instrument_app(path):
     load = '\tenum SavedListLoadResult loadResult = loadSavedList(&session.savedList);'
     source = path.read_text()
     single_layout = 'static Object *newChoiceRow(' in source
-    window_failure = ('gameLaunchMessage(GLMSG_STARTUP_ERROR_WINDOW)' if 'nativeLocale.h' in source else
+    lookup = smoke.catalog_lookup_name(source)
+    window_failure = (f'{lookup}(GLMSG_STARTUP_ERROR_WINDOW)' if 'nativeLocale.h' in source else
                       'GetMBString(MSG_NativeWindowFailed)')
     print_error = 'formatFile' if '#include "formatText.h"' in source else 'fprintf'
-    first_window = f'\t\t{print_error}(stderr, "GameLaunch: %s\\n", {window_failure});\n'
+    error_format = 'APP_DISPLAY_NAME ": %s\\n"'
+    if error_format not in source:
+        error_format = '"GameLaunch: %s\\n"'
+    first_window = f'\t\t{print_error}(stderr, {error_format}, {window_failure});\n'
     first_window += '\t\tgoto cleanup;\n\t}\n'
     legacy_sort = '\tsortNativeList(list, window);'
     run_start = legacy_sort if legacy_sort in source else '\tstruct NativeListView *list = &ui->list;'
@@ -236,8 +240,8 @@ CODEC_SNAPSHOT = 'codec-phases-snapshot'
 CODEC_REPORT = 'codec-phases.txt'
 
 CODEC_HEADER = """\
-#ifndef GAMELAUNCH_CODEC_PERF_H
-#define GAMELAUNCH_CODEC_PERF_H
+#ifndef CODEC_PERF_H
+#define CODEC_PERF_H
 #include <devices/timer.h>
 #include <proto/timer.h>
 
@@ -466,7 +470,7 @@ static BOOL codecFinish(void)
 
 static void uiPerfClose(void)'''),
     ))
-    instrument(src / 'GameLaunchNative.c', (
+    instrument(smoke.native_main_source(work), (
         ('\ncleanup:\n\tuiPerfClose();', '\ncleanup:'),
         ('\tfreeNativeList(&ui.list);',
          '\tfreeNativeList(&ui.list);\n\tif (result == 0 && !codecFinish())\n\t\tresult = 10;\n\tuiPerfClose();'),
@@ -479,7 +483,7 @@ def instrument_sources(work, memory_sampling=True, codec_phases=False):
         shutil.copyfile(smoke.TESTS / name, work / 'src' / name)
     for name in ('library-record-dump.h', 'library-record-view.h'):
         shutil.copyfile(smoke.TESTS.parent / name, work / 'src' / name)
-    app = work / 'src/GameLaunchNative.c'
+    app = smoke.native_main_source(work)
     if 'static Object *newChoiceRow(' in app.read_text():
         capture = work / 'src/ui-perf-capture.h'
         text = capture.read_text()
@@ -487,7 +491,7 @@ def instrument_sources(work, memory_sampling=True, codec_phases=False):
     if not memory_sampling:
         phases = work / 'src/ui-perf-phases.h'
         phases.write_text('#define UI_PERF_NO_MEMORY_SAMPLING\n' + phases.read_text())
-    instrument_app(work / 'src/GameLaunchNative.c')
+    instrument_app(app)
     instrument_list(work / 'src/nativeListView.c')
     instrument_preview(work / 'src/nativePreview.c')
     if codec_phases:

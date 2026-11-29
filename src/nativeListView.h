@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_NATIVE_LIST_VIEW_H
-#define GAMELAUNCH_NATIVE_LIST_VIEW_H
+#ifndef NATIVE_LIST_VIEW_H
+#define NATIVE_LIST_VIEW_H
 
 #include <stddef.h>
 

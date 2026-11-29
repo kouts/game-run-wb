@@ -30,16 +30,17 @@ def instrument_app(path):
                   '\t\tif (saved == SAVED_LIST_SAVED && !result.error)\n'
                   '\t\t\tscanBenchSaveCommitted();')
     fresh_messages = 'nativeLocale.h' in source
-    save_failure = ('gameLaunchMessage(GLMSG_LIBRARY_ERROR_SAVE)' if fresh_messages else
+    lookup = smoke.catalog_lookup_name(source)
+    save_failure = (f'{lookup}(GLMSG_LIBRARY_ERROR_SAVE)' if fresh_messages else
                     'GetMBString(MSG_ListSaveFailed)')
-    repository_failure = ('gameLaunchMessage(GLMSG_SCAN_DRAWERS_ERROR_LOAD)' if fresh_messages else
+    repository_failure = (f'{lookup}(GLMSG_SCAN_DRAWERS_ERROR_LOAD)' if fresh_messages else
                           'GetMBString(MSG_RepositoryLoadFailed)')
     save_function_end = f'\t\tshowError(window, {save_failure});\n}}'
     refreshed = ('\t\tshowGameCount(ui);\n'
                  '\t\tshowGame(ui, nativeListSelection(&ui->list));')
     if scan_with_progress in source:
         scan = scan_with_progress
-        saving_status = ('gameLaunchMessage(GLMSG_LIBRARY_STATUS_SAVING)' if fresh_messages else
+        saving_status = (f'{lookup}(GLMSG_LIBRARY_STATUS_SAVING)' if fresh_messages else
                          'GetMBString(MSG_SavingGamelist)')
         saving = f'{guard}\n\t{{\n\t\tdrawStatus(ui, {saving_status});\n'
         before_save = f'{saving}{save}\n\t}}'
@@ -164,7 +165,7 @@ def instrument_sources(work, timer_only=False):
     for header in (*smoke.TESTS.glob('scan-phases*.h'), smoke.TESTS / 'benchmark-rows-capture.h',
                    smoke.TESTS.parent / 'library-record-view.h'):
         shutil.copyfile(header, work / 'src' / header.name)
-    instrument_app(work / 'src/GameLaunchNative.c')
+    instrument_app(smoke.native_main_source(work))
     if not timer_only:
         instrument_repository(work / 'src/repository.c')
 

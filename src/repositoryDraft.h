@@ -1,5 +1,5 @@
-#ifndef GAMELAUNCH_REPOSITORY_DRAFT_H
-#define GAMELAUNCH_REPOSITORY_DRAFT_H
+#ifndef REPOSITORY_DRAFT_H
+#define REPOSITORY_DRAFT_H
 
 #include <exec/types.h>
 
