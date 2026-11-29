@@ -98,7 +98,9 @@ def instrument_list(path):
     choices = ('\tif (!built.complete ||\n'
                f'\t    (sidePanel && (!{build_genres} || !{build_chipsets})))')
     if 'static BOOL refreshChoices(' in source:
-        refresh_condition = 'refreshChoices(view, window, event == GAME_LIST_RELOAD)'
+        refresh_condition = 'refreshChoices(view, window)'
+        if 'BOOL reloaded)' in source:
+            refresh_condition = 'refreshChoices(view, window, event == GAME_LIST_RELOAD)'
         refresh_choices = f'\tif (change.reloadChoices && !{refresh_condition})\n\t\treturn NATIVE_LIST_ERROR;'
     else:
         refresh_condition = f'{refresh_genres} && {refresh_chipsets}'

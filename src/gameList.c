@@ -27,8 +27,6 @@ struct GameListTransition changeGameList(struct GameListState *state, enum GameL
 {
 	switch (event)
 	{
-		case GAME_LIST_ATTACH_GENRE:
-			return (struct GameListTransition) { .refresh = TRUE };
 		case GAME_LIST_TOGGLE_HIDDEN:
 			state->hiddenOnly = !state->hiddenOnly;
 			return (struct GameListTransition) { .refresh = TRUE };

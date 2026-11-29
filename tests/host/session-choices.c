@@ -128,7 +128,7 @@ static void expectFilteredRows(const struct SessionChoices *choices, struct Game
 {
 	struct GameListState state = { .hiddenOnly = hidden };
 	struct GameListFilters filters = {
-		.genre = selectedSessionGenre(choices),
+		.genre = sessionChoiceValue(&choices->genres, choices->genres.selected),
 		.chipset = sessionChoiceValue(&choices->chipsets, choices->chipsets.selected),
 		.group = LIBRARY_VIEW_ALL
 	};
@@ -146,7 +146,7 @@ static void checkBundledGenreMerge(void)
 		{ .title = "Deleted", .genre = "Deleted Only", .deleted = 1 }
 	};
 	linkGames(games, sizeof(games) / sizeof(games[0]));
-	assert(refreshSessionChoices(&choices, games, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, games));
 	expectChoices(&choices.genres, (const char *[]) {
 		"Adventure", "Arcade", "Game demo", "Pinball", "Platformer", "Puzzle", "Racing",
 		"Role-playing", "Shoot 'em up", "Sports", "Strategy", "Unknown", "pinball", NULL
@@ -160,7 +160,7 @@ static void checkBundledGenreMerge(void)
 	expectFilteredRows(&choices, games, FALSE, (const char *[]) { NULL });
 
 	struct GenreChoices editor;
-	assert(loadSessionGenreChoices(&choices, games, &editor, "Game demo", "Unspecified"));
+	assert(loadSessionGenreChoices(&choices, &editor, "Game demo", "Unspecified"));
 	assert(editor.selected && !strcmp(sessionGenreEditText(&editor, editor.selected), "Game demo"));
 	free(editor.labels);
 	freeSessionChoices(&choices);
@@ -193,7 +193,7 @@ static void checkSourcesAndUnset(void)
 		assert(fputc('a', file) != EOF);
 	assert(fputs("Ghost Tail\nLast Genre", file) >= 0 && fclose(file) == 0);
 
-	assert(refreshSessionChoices(&choices, games, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, games));
 	expectChoices(&choices.genres, (const char *[]) {
 		"Arcade", "File Genre", "Hidden Genre", "Inconnu", "Last Genre", "Unknown", "arcade", longest, NULL
 	});
@@ -208,7 +208,7 @@ static void checkSourcesAndUnset(void)
 	expectFilteredRows(&choices, games, TRUE, (const char *[]) { "Hidden", NULL });
 
 	struct GenreChoices editor;
-	assert(loadSessionGenreChoices(&choices, games, &editor, "", "Inconnu"));
+	assert(loadSessionGenreChoices(&choices, &editor, "", "Inconnu"));
 	expectEditor(&editor, (const char *[]) {
 		"[1] Inconnu", "Arcade", "File Genre", "Hidden Genre", "Inconnu", "Last Genre", "arcade", longest, NULL
 	}, 0);
@@ -219,7 +219,7 @@ static void checkSourcesAndUnset(void)
 	assert(!strcmp(canonicalGenre(sessionGenreEditText(&editor, 4)), "Inconnu"));
 	free(editor.labels);
 
-	assert(loadSessionGenreChoices(&choices, games, &editor, "Inconnu", "Unbekannt"));
+	assert(loadSessionGenreChoices(&choices, &editor, "Inconnu", "Unbekannt"));
 	assert(editor.selected == 4 && !strcmp(editor.labels[0], "Unbekannt"));
 	free(editor.labels);
 	assert(remove(genreFixturePath) == 0);
@@ -248,8 +248,8 @@ static void checkLocalizedRoundTrip(void)
 			gameLibraryAppend(&liveGameLibrary, record);
 		}
 		struct GameRecord *games = liveGameLibrary.first;
-		assert(refreshSessionChoices(&choices, games, TRUE, TRUE));
-		assert(!selectedSessionGenre(&choices));
+		assert(refreshSessionChoices(&choices, games));
+		assert(!choices.genres.selected);
 		selectChoice(&choices.genres, "Unknown");
 		expectFilteredRows(&choices, games, FALSE, (const char *[]) { "Record 0", "Record 1", NULL });
 
@@ -279,11 +279,11 @@ static void checkLocalizedRoundTrip(void)
 		expectFilteredRows(&choices, games, FALSE, (const char *[]) { "Record 8", NULL });
 		selectChoice(&choices.genres, "Tous les genres");
 		expectFilteredRows(&choices, games, FALSE, (const char *[]) { "Record 11", NULL });
-		assert(chooseSessionValue(&choices.genres, 0) && !selectedSessionGenre(&choices));
+		assert(chooseSessionValue(&choices.genres, 0) && !choices.genres.selected);
 		for (struct GameRecord *game = games; game; game = game->next)
 		{
 			struct GenreChoices editor;
-			assert(loadSessionGenreChoices(&choices, games, &editor, game->genre, locales[locale]));
+			assert(loadSessionGenreChoices(&choices, &editor, game->genre, locales[locale]));
 			assert(!strcmp(editor.labels[0], unset));
 			assert(!strcmp(genreLabel(game->genre, unset), editor.labels[editor.selected]));
 			const char *value = canonicalGenre(sessionGenreEditText(&editor, editor.selected));
@@ -299,7 +299,7 @@ static void checkLocalizedRoundTrip(void)
 		BOOL skipped = FALSE;
 		assert(readLibraryRecords(saved, &skipped) == 0 && !skipped && fclose(saved) == 0);
 		games = liveGameLibrary.first;
-		assert(refreshSessionChoices(&choices, games, TRUE, TRUE));
+		assert(refreshSessionChoices(&choices, games));
 		for (size_t reopened = 0; reopened < sizeof(locales) / sizeof(locales[0]); reopened++)
 		{
 			const struct GameRecord *game = games;
@@ -307,7 +307,7 @@ static void checkLocalizedRoundTrip(void)
 			{
 				struct GenreChoices editor;
 				assert(game && !strcmp(game->genre, canonicalGenre(values[i])));
-				assert(loadSessionGenreChoices(&choices, games, &editor, game->genre, locales[reopened]));
+				assert(loadSessionGenreChoices(&choices, &editor, game->genre, locales[reopened]));
 				assert(!strcmp(canonicalGenre(sessionGenreEditText(&editor, editor.selected)), game->genre));
 				free(editor.labels);
 			}
@@ -328,7 +328,7 @@ static void checkAllChipsetCollision(void)
 		{ .title = "Bracketed literal", .chipset = "[1] All Chips" }
 	};
 	linkGames(games, sizeof(games) / sizeof(games[0]));
-	assert(refreshSessionChoices(&choices, games, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, games));
 	char caption[CHOICE_CAPTION_SIZE];
 	assert(!strcmp(sessionAllChoiceLabel(&choices.chipsets, "All Chipsets", NULL, caption), "[2] All Chipsets"));
 	assert(!strcmp(sessionAllChoiceLabel(&choices.chipsets, "Alle Chips\344tze", NULL, caption),
@@ -352,7 +352,7 @@ static void checkSelectionAcrossChanges(void)
 		{ .title = "B", .genre = "Strategy", .chipset = "AGA" }
 	};
 	linkGames(before, 2);
-	assert(refreshSessionChoices(&choices, before, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, before));
 	selectChoice(&choices.genres, "Strategy");
 	selectChoice(&choices.chipsets, "AGA");
 	assert(!chooseSessionValue(&choices.genres, 2));
@@ -360,14 +360,14 @@ static void checkSelectionAcrossChanges(void)
 
 	/* A rename keeps the filter. A scan moves both selected values to new positions. */
 	strcpy(before[1].title, "Renamed");
-	assert(refreshSessionChoices(&choices, before, TRUE, FALSE));
+	assert(refreshSessionChoices(&choices, before));
 	expectFilteredRows(&choices, before, FALSE, (const char *[]) { "Renamed", NULL });
 	struct GameRecord after[] = {
 		{ .title = "Scanned", .genre = "Strategy", .chipset = "AGA" },
 		{ .title = "A", .genre = "Tabletop", .chipset = "ECS" }
 	};
 	linkGames(after, 2);
-	assert(refreshSessionChoices(&choices, after, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, after));
 	assert(choices.genres.selected == 1 && choices.chipsets.selected == 1);
 	expectSelected(&choices.genres, "Strategy");
 	expectSelected(&choices.chipsets, "AGA");
@@ -375,79 +375,60 @@ static void checkSelectionAcrossChanges(void)
 
 	strcpy(after[0].genre, "Puzzle");
 	writeGenres("Strategy\n");
-	assert(refreshSessionChoices(&choices, after, TRUE, FALSE));
+	assert(refreshSessionChoices(&choices, after));
 	expectSelected(&choices.genres, "Strategy");
 	expectFilteredRows(&choices, after, FALSE, (const char *[]) { NULL });
 	assert(remove(genreFixturePath) == 0);
-	assert(refreshSessionChoices(&choices, after, TRUE, FALSE));
+	assert(refreshSessionChoices(&choices, after));
 	expectChoices(&choices.genres, (const char *[]) { "Puzzle", "Tabletop", "Unknown", NULL });
 	expectSelected(&choices.genres, NULL);
 	expectSelected(&choices.chipsets, "AGA");
 	after[0].deleted = 1;
-	assert(refreshSessionChoices(&choices, after, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, after));
 	expectChoices(&choices.chipsets, (const char *[]) { "ECS", NULL });
 	expectSelected(&choices.chipsets, NULL);
 	expectFilteredRows(&choices, after, FALSE, (const char *[]) { "A", NULL });
-	assert(refreshSessionChoices(&choices, before, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, before));
 	expectSelected(&choices.genres, NULL);
 	expectSelected(&choices.chipsets, NULL);
 	freeSessionChoices(&choices);
 }
 
-static void checkDeferredEditor(void)
+static void checkEditorUsesRefreshedChoices(void)
 {
 	struct SessionChoices choices = {0};
-	struct GameRecord game = { .title = "", .customTitle = "", .genre = "Initial", .chipset = "OCS" };
-	writeGenres("Unused File Genre\n");
-	assert(refreshSessionChoices(&choices, &game, FALSE, TRUE));
-	assert(!choices.genres.count);
-	expectChoices(&choices.chipsets, (const char *[]) { "OCS", NULL });
-	writeGenres("First Editor File\n");
-
-	/* Loading genres on demand must leave the current chipset choices alone. */
-	strcpy(game.chipset, "ECS");
+	struct GameRecord game = { .title = "Playable", .genre = "Initial", .chipset = "OCS" };
 	struct GenreChoices editor;
-	assert(loadSessionGenreChoices(&choices, &game, &editor, game.genre, "Unknown"));
-	expectEditor(&editor, (const char *[]) { "Unknown", "First Editor File", "Initial", NULL }, 2);
-	expectChoices(&choices.chipsets, (const char *[]) { "OCS", NULL });
-	strcpy(game.chipset, "OCS");
-	free(editor.labels);
 
-	strcpy(game.genre, "Edited");
-	writeGenres("Edited File\n");
-	assert(refreshSessionChoices(&choices, &game, FALSE, FALSE));
-	assert(loadSessionGenreChoices(&choices, &game, &editor, game.genre, "Unknown"));
-	expectEditor(&editor, (const char *[]) { "Unknown", "Edited", "Edited File", NULL }, 1);
-	free(editor.labels);
-
-	selectChoice(&choices.genres, "Edited");
-	strcpy(game.genre, "Scanned");
-	writeGenres("At Scan\n");
-	assert(refreshSessionChoices(&choices, &game, FALSE, TRUE));
-	expectSelected(&choices.genres, "Edited");
-	assert(!selectedSessionGenre(&choices));
-	expectFilteredRows(&choices, &game, FALSE, (const char *[]) { game.title, NULL });
-	strcpy(game.genre, "First Post-scan Editor");
-	assert(refreshSessionChoices(&choices, &game, FALSE, FALSE));
-	writeGenres("After Scan\n");
-	assert(loadSessionGenreChoices(&choices, &game, &editor, game.genre, "Unknown"));
-	expectEditor(&editor, (const char *[]) { "Unknown", "After Scan", "First Post-scan Editor", NULL }, 2);
-	expectSelected(&choices.genres, NULL);
-	free(editor.labels);
-	assert(activateSessionGenreFilter(&choices, &game) && !selectedSessionGenre(&choices));
-
-	struct GameRecord other = { .title = "Other game", .customTitle = "", .genre = "Other", .chipset = "" };
-	game.next = &other;
+	/* Startup reads the suggestions. Opening and cancelling an editor uses that snapshot. */
+	writeGenres("At Startup\n");
+	assert(refreshSessionChoices(&choices, &game));
 	selectChoice(&choices.genres, game.genre);
-	assert(refreshSessionChoices(&choices, &game, FALSE, TRUE));
-	expectFilteredRows(&choices, &game, FALSE, (const char *[]) { game.title, other.title, NULL });
-	/* Cancel frees the editor labels while leaving the attached All rows valid. */
-	assert(loadSessionGenreChoices(&choices, &game, &editor, game.genre, "Unknown"));
+	selectChoice(&choices.chipsets, game.chipset);
+	writeGenres("At Edit\n");
+	assert(loadSessionGenreChoices(&choices, &editor, game.genre, "Unknown"));
+	expectEditor(&editor, (const char *[]) { "Unknown", "At Startup", "Initial", NULL }, 2);
 	free(editor.labels);
-	expectSelected(&choices.genres, game.genre);
-	expectFilteredRows(&choices, &game, FALSE, (const char *[]) { game.title, other.title, NULL });
-	assert(activateSessionGenreFilter(&choices, &game));
-	expectFilteredRows(&choices, &game, FALSE, (const char *[]) { game.title, NULL });
+	expectSelected(&choices.genres, "Initial");
+	expectSelected(&choices.chipsets, "OCS");
+
+	/* Refresh after a saved edit takes the new file and remaps the active filter. */
+	strcpy(game.genre, "Edited");
+	assert(refreshSessionChoices(&choices, &game));
+	expectSelected(&choices.genres, NULL);
+	expectSelected(&choices.chipsets, "OCS");
+	assert(loadSessionGenreChoices(&choices, &editor, game.genre, "Unknown"));
+	expectEditor(&editor, (const char *[]) { "Unknown", "At Edit", "Edited", NULL }, 2);
+	free(editor.labels);
+
+	/* Reload picks up the file again. Later file changes wait for the next refresh. */
+	writeGenres("At Scan\n");
+	strcpy(game.genre, "Scanned");
+	assert(refreshSessionChoices(&choices, &game));
+	writeGenres("After Scan\n");
+	assert(loadSessionGenreChoices(&choices, &editor, game.genre, "Unknown"));
+	expectEditor(&editor, (const char *[]) { "Unknown", "At Scan", "Scanned", NULL }, 2);
+	free(editor.labels);
 	assert(remove(genreFixturePath) == 0);
 	freeSessionChoices(&choices);
 }
@@ -456,7 +437,7 @@ static void checkOptionalReadFailure(void)
 {
 	struct SessionChoices choices = {0};
 	struct GameRecord game = { .title = "Playable", .customTitle = "", .genre = "Installed", .chipset = "ECS" };
-	assert(refreshSessionChoices(&choices, &game, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, &game));
 	selectChoice(&choices.genres, "Installed");
 	selectChoice(&choices.chipsets, "ECS");
 	expectFilteredRows(&choices, &game, FALSE, (const char *[]) { "Playable", NULL });
@@ -464,7 +445,7 @@ static void checkOptionalReadFailure(void)
 
 	writeGenres("Partial Suggestion\nAnother Suggestion\n");
 	readsBeforeFailure = 1;
-	assert(refreshSessionChoices(&choices, &game, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, &game));
 	readsBeforeFailure = -1;
 	expectChoices(&choices.genres, (const char *[]) { "Installed", "Unknown", NULL });
 	expectSelected(&choices.genres, "Installed");
@@ -473,11 +454,10 @@ static void checkOptionalReadFailure(void)
 
 	/* Fail the first suggestion allocation regardless of the list allocation order. */
 	failSuggestionAllocation = TRUE;
-	assert(!refreshSessionChoices(&choices, &game, TRUE, TRUE));
+	assert(!refreshSessionChoices(&choices, &game));
 	assert(allocationsBeforeFailure == 0);
 	failSuggestionAllocation = FALSE;
 	allocationsBeforeFailure = -1;
-	assert(choices.genresCurrent && choices.genreFilterActive);
 	expectChoices(&choices.genres, (const char *[]) { "Installed", "Unknown", NULL });
 	expectSelected(&choices.genres, "Installed");
 	expectSelected(&choices.chipsets, "ECS");
@@ -492,17 +472,17 @@ static void checkOwnedValues(void)
 	struct GameRecord *game = malloc(sizeof(*game));
 	assert(game);
 	*game = (struct GameRecord) { .title = "Old record", .genre = "Genre", .chipset = "Chipset" };
-	assert(refreshSessionChoices(&choices, game, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, game));
 	selectChoice(&choices.genres, "Genre");
 	selectChoice(&choices.chipsets, "Chipset");
 	free(game);
 	expectSelected(&choices.genres, "Genre");
 	expectSelected(&choices.chipsets, "Chipset");
 	struct GameRecord replacement = { .title = "Replacement", .customTitle = "", .genre = "Genre", .chipset = "Chipset" };
-	assert(refreshSessionChoices(&choices, &replacement, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, &replacement));
 	expectFilteredRows(&choices, &replacement, FALSE, (const char *[]) { "Replacement", NULL });
 	replacement.deleted = TRUE;
-	assert(refreshSessionChoices(&choices, &replacement, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, &replacement));
 	expectSelected(&choices.genres, NULL);
 	expectSelected(&choices.chipsets, NULL);
 	expectFilteredRows(&choices, &replacement, FALSE, (const char *[]) { NULL });
@@ -513,25 +493,29 @@ static void checkRefreshFailure(void)
 {
 	struct SessionChoices choices = {0};
 	struct GameRecord game = { .genre = "Original", .chipset = "ECS" };
-	assert(refreshSessionChoices(&choices, &game, TRUE, TRUE));
+	assert(refreshSessionChoices(&choices, &game));
 	selectChoice(&choices.genres, "Original");
+	selectChoice(&choices.chipsets, "ECS");
 	strcpy(game.genre, "Edited");
 	strcpy(game.chipset, "AGA");
 
+	const struct SessionChoiceValue *genres = choices.genres.values;
+	const struct SessionChoiceValue *chipsets = choices.chipsets.values;
 	allocationsBeforeFailure = 1;
-	assert(!refreshSessionChoices(&choices, &game, TRUE, FALSE));
+	assert(!refreshSessionChoices(&choices, &game));
+	assert(choices.genres.values == genres && choices.chipsets.values == chipsets);
 	expectSelected(&choices.genres, "Original");
-	expectChoices(&choices.chipsets, (const char *[]) { "ECS", NULL });
+	expectSelected(&choices.chipsets, "ECS");
 	allocationsBeforeFailure = -1;
-	assert(refreshSessionChoices(&choices, &game, TRUE, FALSE));
+	assert(refreshSessionChoices(&choices, &game));
 	expectSelected(&choices.genres, NULL);
 	expectChoices(&choices.chipsets, (const char *[]) { "AGA", NULL });
 
 	struct GenreChoices editor;
 	failEditor = TRUE;
-	assert(!loadSessionGenreChoices(&choices, &game, &editor, game.genre, "Unknown") && !editor.labels);
+	assert(!loadSessionGenreChoices(&choices, &editor, game.genre, "Unknown") && !editor.labels);
 	failEditor = FALSE;
-	assert(loadSessionGenreChoices(&choices, &game, &editor, game.genre, "Unknown"));
+	assert(loadSessionGenreChoices(&choices, &editor, game.genre, "Unknown"));
 	expectEditor(&editor, (const char *[]) { "Unknown", "Edited", NULL }, 1);
 	free(editor.labels);
 	freeSessionChoices(&choices);
@@ -544,10 +528,10 @@ int main(void)
 	checkLocalizedRoundTrip();
 	checkAllChipsetCollision();
 	checkSelectionAcrossChanges();
-	checkDeferredEditor();
+	checkEditorUsesRefreshedChoices();
 	checkOptionalReadFailure();
 	checkOwnedValues();
 	checkRefreshFailure();
-	puts("PASS: current game and file choices, localized unset genre, filter selection and deferred editor refresh");
+	puts("PASS: current game and file choices, localized unset genre, filter selection and editor refresh timing");
 	return 0;
 }

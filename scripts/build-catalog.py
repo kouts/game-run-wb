@@ -150,16 +150,29 @@ def generate_header(version, messages):
     for key, message in messages.items():
         lines.append(f'\t{message_symbol(key)} = {message["id"]},')
     lines.extend(('};', '', '#ifdef GAMELAUNCH_MESSAGE_TABLE',
-                  'static const struct MessageEntry messageTable[] =', '{'))
+                  'static const char englishMessages[] ='))
+    offsets = {}
+    length = 0
+    for message in messages.values():
+        text = message['text']
+        if text not in offsets:
+            offsets[text] = length
+            length += len(text) + 1   # Built-in English is validated as printable ASCII.
+            literal = json.dumps(text).replace('?', r'\?')
+            lines.append(f'\t{literal[:-1]}\\0"')
+    id_type = 'unsigned short' if max(m['id'] for m in messages.values()) <= 65535 else 'unsigned int'
+    offset_type = 'unsigned short' if max(offsets.values()) <= 65535 else 'unsigned int'
+    lines.extend((';', '', 'static const struct MessageEntry', '{',
+                  f'\t{id_type} id;', f'\t{offset_type} offset;', '\tunsigned char usage;',
+                  '} messageTable[] =', '{'))
     for key, message in messages.items():
         usage = 'MESSAGE_PLAIN'
         if message['printf']:
             usage = 'MESSAGE_PRINTF'
         elif message.get('requester_button'):
             usage = 'MESSAGE_REQUESTER_BUTTON'
-        # JSON and C share printable ASCII string syntax. Escape '?' for C trigraphs.
-        literal = json.dumps(message['text']).replace('?', r'\?')
-        lines.append(f'\t{{ {message_symbol(key)}, {usage}, {literal} }},')
+        offset = offsets[message['text']]
+        lines.append(f'\t{{ {message_symbol(key)}, {offset}, {usage} }},')
     lines.extend(('};', '#endif', '', '#endif', ''))
     return '\n'.join(lines).encode('ascii')
 

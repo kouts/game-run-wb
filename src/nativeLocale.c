@@ -6,13 +6,6 @@
 
 enum MessageUsage { MESSAGE_PLAIN, MESSAGE_PRINTF, MESSAGE_REQUESTER_BUTTON };
 
-struct MessageEntry
-{
-	unsigned int id;
-	enum MessageUsage usage;
-	const char *english;
-};
-
 #define GAMELAUNCH_MESSAGE_TABLE
 #include "nativeLocale.h"
 
@@ -100,14 +93,15 @@ const char *gameLaunchMessage(enum GameLaunchMessageId id)
 			first = middle + 1;
 		else
 		{
+			const char *english = englishMessages + message->offset;
 			if (!gameLaunchCatalog)
-				return message->english;
+				return english;
 			const char *text = (const char *)GetCatalogStr(gameLaunchCatalog, id,
-				(CONST_STRPTR)message->english);
+				(CONST_STRPTR)english);
 			if (!text || !text[0] ||
-			    (message->usage == MESSAGE_PRINTF && !matchingConversions(message->english, text)) ||
+			    (message->usage == MESSAGE_PRINTF && !matchingConversions(english, text)) ||
 			    (message->usage == MESSAGE_REQUESTER_BUTTON && strpbrk(text, "%|\r\n")))
-				return message->english;
+				return english;
 			return text;
 		}
 	}

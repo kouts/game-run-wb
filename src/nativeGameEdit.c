@@ -217,7 +217,7 @@ static void followGameLink(struct Window *window, struct Library *browser, const
 		editMessage(window, url);
 }
 
-BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, struct SessionChoices *sessionChoices)
+BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, const struct SessionChoices *sessionChoices)
 {
 	if (!game)
 	{
@@ -226,7 +226,7 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, struct S
 	}
 	struct Library *checkbox = OpenLibrary("gadgets/checkbox.gadget", 47);
 	struct GenreChoices choices = { 0 };
-	if (!checkbox || !loadSessionGenreChoices(sessionChoices, liveGameLibrary.first, &choices,
+	if (!checkbox || !loadSessionGenreChoices(sessionChoices, &choices,
 		game->genre, gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED)))
 	{
 		editMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
@@ -605,10 +605,10 @@ BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
 	return saved;
 }
 
-struct GameRecord *addNativeGame(struct Window *parent, struct SessionChoices *sessionChoices)
+struct GameRecord *addNativeGame(struct Window *parent, const struct SessionChoices *sessionChoices)
 {
 	struct GenreChoices choices = { 0 };
-	if (!loadSessionGenreChoices(sessionChoices, liveGameLibrary.first, &choices, "",
+	if (!loadSessionGenreChoices(sessionChoices, &choices, "",
 		gameLaunchMessage(GLMSG_GAME_GENRE_UNSPECIFIED)))
 	{
 		editMessage(parent, gameLaunchMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));

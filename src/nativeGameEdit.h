@@ -9,9 +9,9 @@ struct SessionChoices;
 struct Window;
 
 /* Return TRUE when the caller needs to save the game list and refresh the view. */
-BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, struct SessionChoices *sessionChoices);
+BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, const struct SessionChoices *sessionChoices);
 BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game);
 /* Return the added entry, or NULL on cancellation. */
-struct GameRecord *addNativeGame(struct Window *parent, struct SessionChoices *sessionChoices);
+struct GameRecord *addNativeGame(struct Window *parent, const struct SessionChoices *sessionChoices);
 
 #endif

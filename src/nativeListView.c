@@ -137,7 +137,7 @@ static BOOL buildChipsetLabels(struct NativeListView *view)
 	return TRUE;
 }
 
-static BOOL refreshChoices(struct NativeListView *view, struct Window *window, BOOL reloaded)
+static BOOL refreshChoices(struct NativeListView *view, struct Window *window)
 {
 	/* Chooser labels can borrow text from the model. Release them before replacing it. */
 	SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL, CHOOSER_Labels, ~0UL, TAG_DONE);
@@ -146,7 +146,7 @@ static BOOL refreshChoices(struct NativeListView *view, struct Window *window, B
 	freeChooserLabels(&view->chipsetLabels);
 
 	struct SessionChoices *choices = &view->choices;
-	if (!refreshSessionChoices(choices, liveGameLibrary.first, TRUE, reloaded))
+	if (!refreshSessionChoices(choices, liveGameLibrary.first))
 		return FALSE;
 	if (!buildGenreLabels(view, prepareGenreCaptions(view)) || !buildChipsetLabels(view))
 		return FALSE;
@@ -273,11 +273,11 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 	if (event == GAME_LIST_TOGGLE_HIDDEN)
 		SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
 			GA_Disabled, view->state.hiddenOnly, TAG_DONE);
-	if (change.reloadChoices && !refreshChoices(view, window, event == GAME_LIST_RELOAD))
+	if (change.reloadChoices && !refreshChoices(view, window))
 		return NATIVE_LIST_ERROR;
 
 	const struct GameListFilters filters = {
-		.genre = selectedSessionGenre(&view->choices),
+		.genre = sessionChoiceValue(&view->choices.genres, view->choices.genres.selected),
 		.chipset = sessionChoiceValue(&view->choices.chipsets, view->choices.chipsets.selected),
 		.group = view->groupIndex
 	};

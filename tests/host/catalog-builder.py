@@ -63,6 +63,22 @@ class CatalogBuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'expected printf conversions'):
             BUILDER.message_bytes('OK', 'OK %s', button, 'ascii')
 
+    def test_english_pool_deduplicates_text_and_widens_ids_and_offsets(self):
+        normal = BUILDER.generate_header(self.version, self.messages).decode('ascii')
+        self.assertIn('unsigned short id;', normal)
+        self.assertIn('unsigned short offset;', normal)
+        messages = {
+            'sample.first': {'id': 1, 'text': 'x' * 65536, 'printf': []},
+            'sample.second': {'id': 65536, 'text': 'Done', 'printf': []},
+            'sample.third': {'id': 0x7fffffff, 'text': 'Done', 'printf': [], 'requester_button': True},
+        }
+        wide = BUILDER.generate_header(self.version, messages).decode('ascii')
+        self.assertIn('unsigned int id;', wide)
+        self.assertIn('unsigned int offset;', wide)
+        self.assertEqual(wide.count(r'"Done\0"'), 1)
+        self.assertIn('{ GLMSG_SAMPLE_SECOND, 65537, MESSAGE_PLAIN }', wide)
+        self.assertIn('{ GLMSG_SAMPLE_THIRD, 65537, MESSAGE_REQUESTER_BUTTON }', wide)
+
     def test_csv_validation_message_fits_the_narrow_requester(self):
         # A600 640px Workbench with Topaz 8 needs room for the requester margins.
         key = 'game_edit.error.title_or_genre'

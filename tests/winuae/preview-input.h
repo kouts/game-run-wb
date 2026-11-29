@@ -234,6 +234,7 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 		if (!click(io, screen, listX, firstRow + 2 * rowHeight) ||
 		    !recordPreviewPixels(screen, "unavailable", "missing", NULL) ||
 		    !expectPreviewLabel("No preview available") ||
+		    !captureLayout("GameLaunchTest:preview-unavailable.ppm") ||
 		    !filterPreviewRows(io, screen, FALSE) ||
 		    !recordPreviewPixels(screen, "unselected", "missing", NULL) ||
 		    !expectPreviewLabel("") || !filterPreviewRows(io, screen, TRUE))

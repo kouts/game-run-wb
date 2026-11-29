@@ -163,22 +163,19 @@ static int __saveds compareGenres(const void *left, const void *right)
 	return strcmp(a->text, b->text);
 }
 
-/* A null list leaves that choice type alone, including the optional genre file. */
 static BOOL collectChoices(struct SessionChoiceList *genres, struct SessionChoiceList *chipsets,
 	const struct GameRecord *games)
 {
-	if (genres && !addChoice(genres, unsetGenre))
+	if (!addChoice(genres, unsetGenre))
 		return FALSE;
 	for (const struct GameRecord *game = games; game; game = game->next)
 	{
 		if (game->deleted)
 			continue;
-		if ((genres && game->genre[0] && !addChoice(genres, game->genre)) ||
-		    (chipsets && game->chipset[0] && !addChoice(chipsets, game->chipset)))
+		if ((game->genre[0] && !addChoice(genres, game->genre)) ||
+		    (game->chipset[0] && !addChoice(chipsets, game->chipset)))
 			return FALSE;
 	}
-	if (!genres)
-		return TRUE;
 	if (!readGenreFile(genres))
 		return FALSE;
 	qsort(genres->values, genres->count, sizeof(*genres->values), compareGenres);
@@ -192,52 +189,18 @@ static void replaceChoices(struct SessionChoiceList *current, struct SessionChoi
 	*current = *updated;
 }
 
-BOOL refreshSessionChoices(struct SessionChoices *choices, const struct GameRecord *games,
-	BOOL genresVisible, BOOL reloaded)
+BOOL refreshSessionChoices(struct SessionChoices *choices, const struct GameRecord *games)
 {
-	BOOL needGenres = genresVisible || (!reloaded && choices->genresCurrent);
 	struct SessionChoiceList genres = {0}, chipsets = {0};
-	if (!collectChoices(needGenres ? &genres : NULL, &chipsets, games))
+	if (!collectChoices(&genres, &chipsets, games))
 	{
 		free(genres.values);
 		free(chipsets.values);
 		return FALSE;
 	}
-	if (needGenres)
-		replaceChoices(&choices->genres, &genres);
+	replaceChoices(&choices->genres, &genres);
 	replaceChoices(&choices->chipsets, &chipsets);
-	choices->genresCurrent = needGenres;
-	choices->genreFilterActive = genresVisible || (!reloaded && choices->genreFilterActive);
 	return TRUE;
-}
-
-static BOOL ensureSessionGenres(struct SessionChoices *choices, const struct GameRecord *games)
-{
-	if (choices->genresCurrent)
-		return TRUE;
-
-	struct SessionChoiceList updated = {0};
-	if (!collectChoices(&updated, NULL, games))
-	{
-		free(updated.values);
-		return FALSE;
-	}
-	replaceChoices(&choices->genres, &updated);
-	choices->genresCurrent = TRUE;
-	return TRUE;
-}
-
-BOOL activateSessionGenreFilter(struct SessionChoices *choices, const struct GameRecord *games)
-{
-	if (!ensureSessionGenres(choices, games))
-		return FALSE;
-	choices->genreFilterActive = TRUE;
-	return TRUE;
-}
-
-const char *selectedSessionGenre(const struct SessionChoices *choices)
-{
-	return choices->genreFilterActive ? sessionChoiceValue(&choices->genres, choices->genres.selected) : NULL;
 }
 
 void freeSessionChoices(struct SessionChoices *choices)
@@ -247,13 +210,11 @@ void freeSessionChoices(struct SessionChoices *choices)
 	*choices = (struct SessionChoices) {0};
 }
 
-BOOL loadSessionGenreChoices(struct SessionChoices *session, const struct GameRecord *games,
-	struct GenreChoices *choices, const char *current, const char *unsetLabel)
+BOOL loadSessionGenreChoices(const struct SessionChoices *session, struct GenreChoices *choices,
+	const char *current, const char *unsetLabel)
 {
 	*choices = (struct GenreChoices) {0};
-	struct SessionChoiceList *genres = &session->genres;
-	if (!ensureSessionGenres(session, games))
-		return FALSE;
+	const struct SessionChoiceList *genres = &session->genres;
 
 	const char **labels = calloc(genres->count + 1, sizeof(*labels));
 	if (!labels)
