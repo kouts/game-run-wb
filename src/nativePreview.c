@@ -70,13 +70,13 @@ static ULONG __saveds renderPreview(struct Hook *hook, Object *space, struct gpR
 	LONG height = preview->pictureHeight;
 	if (!box || width > box->Width || height > box->Height)
 		return 0;
-	/* Pictures and icons sit at the top of the area, level with the game title beside them. */
 	LONG left = box->Left + (box->Width - width) / 2;
+	LONG top = box->Top + (box->Height - height) / 2;
 	if (preview->bitmap)
-		BltBitMapRastPort(preview->bitmap, 0, 0, render->gpr_RPort, left, box->Top, width, height, 0xc0);
+		BltBitMapRastPort(preview->bitmap, 0, 0, render->gpr_RPort, left, top, width, height, 0xc0);
 	else if (preview->icon)
 		DrawIconStateA(render->gpr_RPort, preview->icon, NULL,
-			left - preview->iconLeft, box->Top - preview->iconTop, IDS_NORMAL, borderless);
+			left - preview->iconLeft, top - preview->iconTop, IDS_NORMAL, borderless);
 	return 0;
 }
 

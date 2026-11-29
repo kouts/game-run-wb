@@ -160,8 +160,7 @@ static BOOL measureSolidPreview(struct RastPort *raster, const struct IBox *box,
 	return TRUE;
 }
 
-/* Pictures sit at the top of their area, level with the game title, and centred across it. */
-static BOOL checkTopAlignedPreview(struct Screen *screen, const struct IBox *box, WORD width, WORD height)
+static BOOL checkCenteredPreview(struct Screen *screen, const struct IBox *box, WORD width, WORD height)
 {
 	struct IBox image;
 	WaitBlit();
@@ -171,13 +170,14 @@ static BOOL checkTopAlignedPreview(struct Screen *screen, const struct IBox *box
 	int top = image.Top - box->Top;
 	int right = box->Width - image.Width - left;
 	int bottom = box->Height - image.Height - top;
-	if (image.Width != width || image.Height != height || left - right < -1 || left - right > 1 || top != 0)
+	if (image.Width != width || image.Height != height ||
+	    left - right < -1 || left - right > 1 || top - bottom < -1 || top - bottom > 1)
 	{
 		printf("FAIL: %d x %d preview in %d x %d box has left/right margins %d/%d and top/bottom %d/%d\n",
 			image.Width, image.Height, box->Width, box->Height, left, right, top, bottom);
 		return FALSE;
 	}
-	printf("PASS: %d x %d preview top-aligned and centered across its %d x %d box\n",
+	printf("PASS: %d x %d preview centered in its %d x %d box\n",
 		image.Width, image.Height, box->Width, box->Height);
 	return TRUE;
 }
@@ -193,7 +193,7 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 		puts("FAIL: preview pane too narrow for a background sample");
 		return FALSE;
 	}
-	if (!checkTopAlignedPreview(screen, &box, 80, 48))
+	if (!checkCenteredPreview(screen, &box, 80, 48))
 		return FALSE;
 	/* The observer reports screen coordinates for ReadPixel. */
 	WORD x = box.Left + box.Width / 2;
@@ -201,7 +201,7 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 	struct RastPort *raster = &screen->RastPort;
 	/* This point is inside the large image and outside the small image. */
 	WaitBlit();
-	/* The wide image spans the top of the area, so the background is sampled below it. */
+	/* The background is sampled below the wide image. */
 	LONG background = ReadPixel(raster, box.Left + 2, box.Top + box.Height - 3);
 	LONG large = ReadPixel(raster, x - 25, y);
 	if (background < 0 || large < 0 || large == background)
@@ -225,7 +225,7 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 			small, background);
 		return FALSE;
 	}
-	if (!checkTopAlignedPreview(screen, &box, 42, 64))
+	if (!checkCenteredPreview(screen, &box, 42, 64))
 		return FALSE;
 	puts("PASS: the custom preview scaled wide and tall screenshots to fit");
 	puts("PASS: the smaller screenshot replaced the larger one and cleared the exposed area");

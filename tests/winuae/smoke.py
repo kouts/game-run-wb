@@ -1369,7 +1369,7 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
             .replace('preview->showFallback ? preview->fallbackWidth : preview->pictureWidth', 'preview->pictureWidth')
             .replace('preview->showFallback ? preview->fallbackHeight : preview->pictureHeight', 'preview->pictureHeight')
             .replace('\tfclose(out);', '\tfputs("text-fallback\\n", out);\n\tfclose(out);'))
-    icon_render = ('box->Top - preview->iconTop, IDS_NORMAL, borderless);' if text_fallback
+    icon_render = ('preview->iconTop, IDS_NORMAL, borderless);' if text_fallback
                    else 'bounds.MinY, IDS_NORMAL, borderless);')
     area_return = 'return FALSE;' if text_fallback else 'return;'
     for anchor, replacement in (
