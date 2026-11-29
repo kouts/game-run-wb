@@ -30,7 +30,7 @@ from benchmark_rows import (CSV_LIST, RECORD_TOOL_TIMEOUT, build_csv_record_tool
                             normalized_snapshot, record_rows, saved_list_name, snapshot_name, verify_csv_framing)
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOLS = Path(os.environ.get('AMITOOLS_DIR', Path.home() / '.local/share/amiga-test-tools'))
+TOOLS = Path(os.environ.get('AMITOOLS_DIR', Path.home() / '.local/share/amiga-test-tools/amitools'))
 XDFTOOL = TOOLS / 'bin/xdftool'
 BASE = Path(os.environ.get('WINUAE_BASE', Path.home() / '.local/share/amiga-test-tools/winuae')).expanduser()
 RUN_MARKER = '.launcher-smoke-run'
