@@ -5,8 +5,8 @@
 #include <exec/ports.h>
 
 #define SCAN_BENCH_PORT "GameLaunch/scan-bench-v3"
-#define SCAN_BENCH_ENABLE "GameLaunchTest:scan-ready-mode"
-#define SCAN_BENCH_ROWS "GameLaunchTest:scan-rows.bin"
+#define SCAN_BENCH_ENABLE "LauncherTest:scan-ready-mode"
+#define SCAN_BENCH_ROWS "LauncherTest:scan-rows.bin"
 
 enum ScanBenchState {
 	SCAN_BENCH_ABSENT, SCAN_BENCH_STARTUP, SCAN_BENCH_ARMED, SCAN_BENCH_STARTED,

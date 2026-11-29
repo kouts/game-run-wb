@@ -14,9 +14,9 @@
 #define URL_GETPREFS_MODE_INUSE 3
 #define OPENURL_UNF_DISABLED (1UL << 1)
 
-#define CAPTURE_PATH "GameLaunchTest:openurl-fixture \"%u\""
+#define CAPTURE_PATH "LauncherTest:openurl-fixture \"%u\""
 #define CAPTURE_PORT "OPENURL_TEST_CAPTURE"
-#define CAPTURE_LOG "GameLaunchTest:openurl.log"
+#define CAPTURE_LOG "LauncherTest:openurl.log"
 
 /* Only fields touched here; the library owns and allocates the complete nodes. */
 struct URL_BrowserNodePrefix

@@ -40,8 +40,8 @@ class LaunchBenchmarkTests(unittest.TestCase):
         self.profile.write_text(''.join(f'{key}={value}\n' for key, value in bench.MACHINES[machine].items()) +
                                 'hardfile2=rw,:@DISK@,0,0,0,512,0,,ide0_mainboard\n'
                                 'uaehf0=hdf,rw,:"@DISK@",0,0,0,512,0,,ide0_mainboard\n'
-                                'filesystem2=rw,CTL:GameLaunchTest:@CONTROL@,0\n'
-                                'uaehf1=dir,rw,CTL:GameLaunchTest:@CONTROL@,0\n', encoding='ascii')
+                                'filesystem2=rw,CTL:LauncherTest:@CONTROL@,0\n'
+                                'uaehf1=dir,rw,CTL:LauncherTest:@CONTROL@,0\n', encoding='ascii')
 
     def test_timed_options_preserve_the_ordinary_fixture_and_enforce_matching_cpu(self):
         ordinary = smoke.parse_options(('--native', '--launch', 'whdload'))
@@ -111,9 +111,9 @@ class LaunchBenchmarkTests(unittest.TestCase):
         with patch.object(smoke, 'build_probe', side_effect=lambda directory, name: (directory / name).touch()):
             setup = smoke.stage_launch(self.shared, 'whdload', True, total=203, timed=True)
         self.assertEqual(setup.splitlines()[:6], [
-            'C:Copy GameLaunchTest:launch.prefs ENVARC:gamelaunch.prefs',
-            'IF WARN', '  C:Echo FAIL >GameLaunchTest:result.txt', '  Quit 10', 'ENDIF',
-            'GameLaunchTest:launch-fixture SETUP >GameLaunchTest:launch-setup.log',
+            'C:Copy LauncherTest:launch.prefs ENVARC:gamelaunch.prefs',
+            'IF WARN', '  C:Echo FAIL >LauncherTest:result.txt', '  Quit 10', 'ENDIF',
+            'LauncherTest:launch-fixture SETUP >LauncherTest:launch-setup.log',
         ])
 
     def stage_result(self, rows, plays, shared=None):
@@ -309,7 +309,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
                                                       csv_tool=record_tool)
                     self.assertIn('ui-startup-files launch-present Library.bin', (startup / 'run').read_text())
                     self.assertIn('native-input ui-startup-launch 204', (startup / 'run').read_text())
-                    self.assertIn('Copy SYS:ScanBench/Library.bin GameLaunchTest:startup-before.raw',
+                    self.assertIn('Copy SYS:ScanBench/Library.bin LauncherTest:startup-before.raw',
                                   (startup / 'run').read_text())
                     prefs = (startup / 'launch.prefs').read_bytes()
                     for name, data in {
@@ -348,8 +348,8 @@ class LaunchBenchmarkTests(unittest.TestCase):
                      patch.object(smoke, 'build_probe', side_effect=lambda path, name: (path / name).touch()):
                     plan, = smoke.plan_scenarios(args)
                     smoke.stage_test(shared, plan)
-                self.assertIn('LaunchBench/Library.bin GameLaunchTest:launch-before.raw', (shared / 'run').read_text())
-                self.assertIn('LaunchBench/Library.bin GameLaunchTest:launch-after.raw',
+                self.assertIn('LaunchBench/Library.bin LauncherTest:launch-before.raw', (shared / 'run').read_text())
+                self.assertIn('LaunchBench/Library.bin LauncherTest:launch-after.raw',
                               (shared / 'run-native-app').read_text())
                 self.assertEqual((shared / smoke.LAUNCH_LIBRARY_NAME).read_bytes(), b'Library.bin\n')
                 with patch.object(bench, 'emulator_hash', return_value='a' * 64), \

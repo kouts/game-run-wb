@@ -2,8 +2,8 @@
 #define REPOSITORIES_INPUT_H
 
 enum { RP_LIST, RP_DRAWER, RP_PATH, RP_REMOVE, RP_SAVE, RP_CANCEL, RP_SCAN, RP_CONTROLS };
-static const char repositoryGeometryFile[] = "GameLaunchTest:repository-controls.txt";
-static const char pathCancelFile[] = "GameLaunchTest:repository-path-cancel.txt";
+static const char repositoryGeometryFile[] = "LauncherTest:repository-controls.txt";
+static const char pathCancelFile[] = "LauncherTest:repository-path-cancel.txt";
 
 #ifdef SMOKE_REPOSITORY_GEOMETRY
 
@@ -39,7 +39,7 @@ static void recordRepositoryGeometry(struct Window *window, Object *browser, Obj
 	}
 	if (retries)
 	{
-		FILE *trace = fopen("GameLaunchTest:repository-geometry.log", "a");
+		FILE *trace = fopen("LauncherTest:repository-geometry.log", "a");
 		if (trace)
 		{
 			fprintf(trace, "%s after %d retries\n", file ? "rewrote" : "FAILED to rewrite", retries);
@@ -96,18 +96,18 @@ static const char repositoryPathTitle[] = "Enter a Scan Drawer Path";
 
 static BOOL captureRepositoryFrame(const char *path, const char *title)
 {
-	BPTR helper = Lock("GameLaunchTest:snapshot-frame", ACCESS_READ);
+	BPTR helper = Lock("LauncherTest:snapshot-frame", ACCESS_READ);
 	if (!helper)
 		return TRUE;
 	UnLock(helper);
 	char command[192];
-	snprintf(command, sizeof(command), "GameLaunchTest:snapshot-frame %s ACTIVE \"%s\"", path, title);
+	snprintf(command, sizeof(command), "LauncherTest:snapshot-frame %s ACTIVE \"%s\"", path, title);
 	return SystemTags(command, TAG_DONE) == 0;
 }
 
 static const char initialRepositories[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\n";
-static const char savedRepositories[] = "BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\nRTEST:\nOFFLINE:Archive\n";
-static const char consolidatedSavedRepositories[] = "BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\n";
+static const char savedRepositories[] = "BENCH:Empty\nBENCH:Games\nLauncherTest:Added\nRTEST:\nOFFLINE:Archive\n";
+static const char consolidatedSavedRepositories[] = "BENCH:Empty\nBENCH:Games\nLauncherTest:Added\n";
 static const char addedGameTitle[] = "Added Repository Game";
 static const char existingGameTitle[] = "Existing Repository Game";
 
@@ -200,7 +200,7 @@ static BOOL openRepositoriesEditor(struct IOStdReq *io, struct Screen *screen)
 		if (snapshotWindow(screen, &dialog, repositoriesTitle) && windowAcceptsInput(&dialog))
 		{
 			if (!captured)
-				captured = captureRepositoryFrame("GameLaunchTest:drawers-to-scan-initial.ppm", repositoriesTitle);
+				captured = captureRepositoryFrame("LauncherTest:drawers-to-scan-initial.ppm", repositoriesTitle);
 			puts(unified ? "PASS: Right Amiga+R opened Drawers to Scan" :
 			     "PASS: Right Amiga+E opened Drawers to Scan");
 			return TRUE;
@@ -228,7 +228,7 @@ static BOOL expectRepositoriesFile(const char *expected, const char *stage)
 	BOOL matches = FALSE;
 	for (int retry = 0; retry < 50 && !matches; retry++)
 	{
-		FILE *file = fopen("GameLaunchTest:repos.prefs", "rb");
+		FILE *file = fopen("LauncherTest:repos.prefs", "rb");
 		matches = file && readRepositoryContents(file, expected);
 		if (file)
 			fclose(file);
@@ -287,7 +287,7 @@ static BOOL expectRepositoryState(struct Screen *screen, struct RepositoryState 
 		    readRepositoryState(state, expected, selection, appended))
 		{
 			if (expected[0] && state->control[RP_SCAN].width && !capturedPopulated)
-				capturedPopulated = captureRepositoryFrame("GameLaunchTest:drawers-to-scan-populated.ppm",
+				capturedPopulated = captureRepositoryFrame("LauncherTest:drawers-to-scan-populated.ppm",
 					repositoriesTitle);
 			return TRUE;
 		}
@@ -447,11 +447,11 @@ static BOOL chooseFixtureVolume(struct IOStdReq *io, struct Screen *screen, stru
 		return FALSE;
 	}
 	printf("PASS: the first ASL volume-list row opened '%s'\n", drawer);
-	if (!strcmp(drawer, "GameLaunchTest:"))
+	if (!strcmp(drawer, "LauncherTest:"))
 		return TRUE;
 
 	/* The volume order can vary with the guest. Navigate to the fixture volume by name. */
-	return enterPickerDrawer(io, screen, x, y, drawer, "GameLaunchTest:");
+	return enterPickerDrawer(io, screen, x, y, drawer, "LauncherTest:");
 }
 
 enum RepositoryPickerAction { PICK_CANCEL, PICK_FIXTURE_DRAWER, PICK_CURRENT_DRAWER };
@@ -475,10 +475,10 @@ static BOOL useRepositoryPicker(struct IOStdReq *io, struct Screen *screen,
 			return FALSE;
 	}
 	if (!captured)
-		captured = captureRepositoryFrame("GameLaunchTest:drawer-picker.ppm", drawerPickerTitle);
+		captured = captureRepositoryFrame("LauncherTest:drawer-picker.ppm", drawerPickerTitle);
 	char drawer[256];
 	WORD x, y;
-	const char *expected = action == PICK_CURRENT_DRAWER ? "GameLaunchTest:Added" : "";
+	const char *expected = action == PICK_CURRENT_DRAWER ? "LauncherTest:Added" : "";
 	if (!snapshotDrawerField(screen, drawer, sizeof(drawer), &x, &y) || strcmp(drawer, expected))
 	{
 		printf("FAIL: initial Drawer should contain '%s'\n", expected);
@@ -488,19 +488,19 @@ static BOOL useRepositoryPicker(struct IOStdReq *io, struct Screen *screen,
 	{
 		if (!chooseFixtureVolume(io, screen, &picker))
 			return FALSE;
-		if (!waitForPickerDrawer(screen, &picker, "GameLaunchTest:", drawer, sizeof(drawer), &x, &y))
+		if (!waitForPickerDrawer(screen, &picker, "LauncherTest:", drawer, sizeof(drawer), &x, &y))
 		{
-			printf("FAIL: the fixture volume did not settle at GameLaunchTest: (Drawer '%s')\n", drawer);
+			printf("FAIL: the fixture volume did not settle at LauncherTest: (Drawer '%s')\n", drawer);
 			return FALSE;
 		}
-		if (!enterPickerDrawer(io, screen, x, y, drawer, "GameLaunchTest:Added"))
+		if (!enterPickerDrawer(io, screen, x, y, drawer, "LauncherTest:Added"))
 			return FALSE;
-		if (!waitForPickerDrawer(screen, &picker, "GameLaunchTest:Added", drawer, sizeof(drawer), &x, &y))
+		if (!waitForPickerDrawer(screen, &picker, "LauncherTest:Added", drawer, sizeof(drawer), &x, &y))
 		{
-			printf("FAIL: ASL Drawer did not settle at GameLaunchTest:Added (Drawer '%s')\n", drawer);
+			printf("FAIL: ASL Drawer did not settle at LauncherTest:Added (Drawer '%s')\n", drawer);
 			return FALSE;
 		}
-		puts("PASS: ASL Drawer reached GameLaunchTest:Added after keyboard input");
+		puts("PASS: ASL Drawer reached LauncherTest:Added after keyboard input");
 	}
 	int buttonX = action == PICK_CANCEL ? picker.width * 8 / 9 : picker.width / 9;
 	return click(io, screen, picker.left + buttonX, picker.top + picker.height - picker.borderBottom - 8) &&
@@ -510,13 +510,13 @@ static BOOL useRepositoryPicker(struct IOStdReq *io, struct Screen *screen,
 static BOOL cancelPickerWithUnavailableDrawer(struct IOStdReq *io, struct Screen *screen,
 	const struct RepositoryState *state)
 {
-	if (!Rename("GameLaunchTest:Added", "GameLaunchTest:RemovedAdded"))
+	if (!Rename("LauncherTest:Added", "LauncherTest:RemovedAdded"))
 	{
 		puts("FAIL: could not move the remembered fixture drawer out of the way");
 		return FALSE;
 	}
 	BOOL cancelled = useRepositoryPicker(io, screen, state, PICK_CANCEL);
-	if (!Rename("GameLaunchTest:RemovedAdded", "GameLaunchTest:Added"))
+	if (!Rename("LauncherTest:RemovedAdded", "LauncherTest:Added"))
 	{
 		puts("FAIL: could not restore the remembered fixture drawer");
 		return FALSE;
@@ -533,7 +533,7 @@ static BOOL openRepositoryPath(struct IOStdReq *io, struct Screen *screen,
 	    !waitForRepositoryWindow(screen, repositoryPathTitle, path))
 		return FALSE;
 	if (!captured)
-		captured = captureRepositoryFrame("GameLaunchTest:enter-path.ppm", repositoryPathTitle);
+		captured = captureRepositoryFrame("LauncherTest:enter-path.ppm", repositoryPathTitle);
 	return TRUE;
 }
 
@@ -583,7 +583,7 @@ static BOOL cancelRepositoryPaths(struct IOStdReq *io, struct Screen *screen,
 
 static BOOL repositoryGamesAreUnscanned(void)
 {
-	FILE *file = fopen("GameLaunchTest:gameslist.csv", "r");
+	FILE *file = fopen("LauncherTest:gameslist.csv", "r");
 	if (!file)
 		return FALSE;
 	char line[700];
@@ -603,8 +603,8 @@ static BOOL repositoryGamesAreUnscanned(void)
 
 static BOOL exerciseRepositoryCancel(struct IOStdReq *io, struct Screen *screen, struct RepositoryState *state)
 {
-	const char afterPicker[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\n";
-	const char afterRemembered[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\nGameLaunchTest:Added\n";
+	const char afterPicker[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nLauncherTest:Added\n";
+	const char afterRemembered[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nLauncherTest:Added\nLauncherTest:Added\n";
 	char longPath[256], afterLongPath[sizeof(afterRemembered) + sizeof(longPath)];
 	memset(longPath, 'x', sizeof(longPath) - 1);
 	memcpy(longPath, "OFFLINE:", sizeof("OFFLINE:") - 1);
@@ -642,9 +642,9 @@ static BOOL exerciseRepositorySave(struct IOStdReq *io, struct Screen *screen, s
 	    !clickRepositoryControl(io, screen, state, RP_REMOVE) ||
 	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\n", -1, FALSE, "Remove") ||
 	    !useRepositoryPicker(io, screen, state, PICK_FIXTURE_DRAWER) ||
-	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\n", -1, TRUE, "new editor picker") ||
+	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nLauncherTest:Added\n", -1, TRUE, "new editor picker") ||
 	    !typeRepositoryPath(io, screen, state, "RTEST:") ||
-	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\nRTEST:\n", -1, TRUE, "assign via Return") ||
+	    !expectRepositoryState(screen, state, "BENCH:Empty\nBENCH:Games\nLauncherTest:Added\nRTEST:\n", -1, TRUE, "assign via Return") ||
 	    !typeRepositoryPath(io, screen, state, "OFFLINE:Archive") ||
 	    !expectRepositoryState(screen, state, savedRepositories, -1, TRUE, "offline path via Return") ||
 	    !expectRepositoriesFile(initialRepositories, "editing before Save") ||
@@ -656,7 +656,7 @@ static BOOL exerciseRepositorySave(struct IOStdReq *io, struct Screen *screen, s
 static BOOL exerciseConsolidatedRepositories(struct IOStdReq *io, struct Screen *screen,
 	struct RepositoryState *state)
 {
-	const char afterPicker[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\n";
+	const char afterPicker[] = "BENCH:Games\nBENCH:Empty\nBENCH:Games\nLauncherTest:Added\n";
 	const char afterRemove[] = "BENCH:Empty\nBENCH:Games\n";
 	const struct RepositoryControl *list;
 	if (!expectRepositoriesFile(initialRepositories, "startup") ||
@@ -723,7 +723,7 @@ static BOOL exerciseRepositories(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	/* Keep the typed volume offline until Save. Scan a missing drawer
 	 * under the assign so only GameLaunch's scan error needs dismissal. */
-	if (SystemTags("C:Assign OFFLINE: GameLaunchTest:", TAG_DONE) != 0)
+	if (SystemTags("C:Assign OFFLINE: LauncherTest:", TAG_DONE) != 0)
 	{
 		puts("FAIL: could not assign the offline fixture volume before Scan");
 		return FALSE;
@@ -746,7 +746,7 @@ static BOOL exerciseRepositoriesRestart(struct IOStdReq *io, struct Screen *scre
 		    !expectRepositoryState(screen, &state, consolidatedSavedRepositories, -1, FALSE, "application restart") ||
 		    !typeRepositoryPath(io, screen, &state, "OFFLINE:AfterRestart") ||
 		    !expectRepositoryState(screen, &state,
-			"BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\nOFFLINE:AfterRestart\n",
+			"BENCH:Empty\nBENCH:Games\nLauncherTest:Added\nOFFLINE:AfterRestart\n",
 			-1, TRUE, "post-restart draft edit") ||
 		    !click(io, screen, state.window.left + 5, state.window.top + state.window.borderTop / 2) ||
 		    !waitForGameEditClose(screen, repositoriesTitle) ||
@@ -758,7 +758,7 @@ static BOOL exerciseRepositoriesRestart(struct IOStdReq *io, struct Screen *scre
 	if (!openRepositoriesEditor(io, screen) ||
 	    !expectRepositoryState(screen, &state, savedRepositories, -1, FALSE, "application restart") ||
 	    !typeRepositoryPath(io, screen, &state, "OFFLINE:AfterRestart") ||
-	    !expectRepositoryState(screen, &state, "BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\nRTEST:\n"
+	    !expectRepositoryState(screen, &state, "BENCH:Empty\nBENCH:Games\nLauncherTest:Added\nRTEST:\n"
 		"OFFLINE:Archive\nOFFLINE:AfterRestart\n", -1, TRUE, "post-restart draft edit") ||
 	    !click(io, screen, state.window.left + 5, state.window.top + state.window.borderTop / 2) ||
 	    !waitForGameEditClose(screen, repositoriesTitle) || !expectRepositoriesFile(savedRepositories, "editor Close"))

@@ -34,7 +34,7 @@ static void recordPreviewPresetControl(const struct Window *window, Object *chec
 {
 	const struct Gadget *check = (const struct Gadget *)checkbox;
 	const struct Gadget *preset = (const struct Gadget *)chooser;
-	FILE *file = fopen("GameLaunchTest:preview-preset-control.txt", "w");
+	FILE *file = fopen("LauncherTest:preview-preset-control.txt", "w");
 	if (file)
 	{
 		/* The default right-hand label can leave the centre outside the checkbox glyph. */
@@ -53,7 +53,7 @@ static size_t observedSettingsCount;
 
 static void writeSettingsControls(void)
 {
-	FILE *file = fopen("GameLaunchTest:settings-controls.txt", "w");
+	FILE *file = fopen("LauncherTest:settings-controls.txt", "w");
 	if (!file)
 		return;
 	for (size_t i = 0; i < observedSettingsCount; i++)
@@ -106,7 +106,7 @@ static const char *const settingsControlNames[PREF_COUNT] = {
 	"Show game screenshots", "Preview size", "Show game details at startup",
 };
 static const char settingsWindowTitle[] = "GameLaunch Settings";
-static const char settingsGeometryFile[] = "GameLaunchTest:settings-controls.txt";
+static const char settingsGeometryFile[] = "LauncherTest:settings-controls.txt";
 static const char settingsPreferencesFile[] = "ENVARC:gamelaunch.prefs";
 static const char settingsGameTitle[] = "GameLaunch - Slave Header Title";
 
@@ -525,7 +525,7 @@ static BOOL exerciseTitleSettings(struct IOStdReq *io, struct Screen *screen)
 	    !openSettingsProbe(io, screen, controls))
 		return FALSE;
 	BOOL automaticMetadata = controls[PREF_METADATA][PREF_STATE] == -1;
-	if (automaticMetadata && !DeleteFile("GameLaunchTest:TitleFixture/FastLane/gamelaunch.data"))
+	if (automaticMetadata && !DeleteFile("LauncherTest:TitleFixture/FastLane/gamelaunch.data"))
 		return FALSE;
 	const int changed[] = { PREF_METADATA, PREF_SMART, PREF_TITLE_SOURCE };
 	const char *titles[] = { "Fast Lane", "FastLane", "Slave Header Title" };
@@ -561,7 +561,7 @@ static BOOL expectFittedPreview(struct Screen *screen, const char *kind, ULONG m
 	struct WindowState main = { 0 };
 	for (int attempt = 0; attempt < 50; attempt++)
 	{
-		FILE *file = fopen("GameLaunchTest:preview-state.txt", "r");
+		FILE *file = fopen("LauncherTest:preview-state.txt", "r");
 		if (file)
 		{
 			int fields = fscanf(file, "%15s %d\nbox %d %d %d %d, picture %lu x %lu",
@@ -607,7 +607,7 @@ static BOOL expectUsableLayout(struct Screen *screen, const char *context)
 	return TRUE;
 }
 
-static const char previewPresetControlFile[] = "GameLaunchTest:preview-preset-control.txt";
+static const char previewPresetControlFile[] = "LauncherTest:preview-preset-control.txt";
 
 static BOOL readPreviewPresetControl(int *x, int *y, int *shown, int *disabled)
 {
@@ -674,7 +674,7 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	if (!previewsInDetails && !setPreviewVisibility(io, screen, TRUE))
 		return FALSE;
 	if (!chooseSettingsOption(io, screen, controls, PREF_SCREENSHOT_SIZE, 1, 3) ||
-	    remove("GameLaunchTest:preview-state.txt") != 0 ||
+	    remove("LauncherTest:preview-state.txt") != 0 ||
 	    !clickSettingsControl(io, screen, controls, PREF_SAVE) ||
 	    !waitForSettingsClose(screen) || !expectTitle(screen, settingsGameTitle) ||
 	    !expectFittedPreview(screen, "image", 256, &largeHeight) ||
@@ -692,7 +692,7 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	if (!openPreviewSettingsProbe(io, screen, controls) ||
 	    !expectSettingsStates(controls, saved, sizeof(saved) / sizeof(saved[0]), "Settings after Save") ||
 	    !chooseSettingsOption(io, screen, controls, PREF_SCREENSHOT_SIZE, 0, 3) ||
-	    remove("GameLaunchTest:preview-state.txt") != 0 ||
+	    remove("LauncherTest:preview-state.txt") != 0 ||
 	    !clickSettingsControl(io, screen, controls, PREF_USE) || !waitForSettingsClose(screen) ||
 	    !expectFittedPreview(screen, "image", 96, &smallHeight) ||
 	    !recordPreviewPixels(screen, "settings-small", "image", NULL) ||
@@ -720,7 +720,7 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	if (!openPreviewSettingsProbe(io, screen, controls) ||
 	    !setPreviewVisibility(io, screen, FALSE))
 		return FALSE;
-	if (remove("GameLaunchTest:preview-state.txt") != 0 ||
+	if (remove("LauncherTest:preview-state.txt") != 0 ||
 	    !clickSettingsControl(io, screen, controls, PREF_USE) || !waitForSettingsClose(screen) ||
 	    !expectPreview("hidden"))
 		return FALSE;

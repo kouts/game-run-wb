@@ -42,12 +42,12 @@ def main():
         bench.install_startup(disk, work / 'startup-sequence')
         smoke.build_probe(shared, 'disk-calibration')
         (shared / 'run').write_text(
-            'FailAt 21\nVersion FULL >GameLaunchTest:versions.txt\n'
-            'Version scsi.device FULL >>GameLaunchTest:versions.txt\n'
-            'Info >GameLaunchTest:volumes.txt\n'
-            'GameLaunchTest:disk-calibration >GameLaunchTest:calibration.txt\n'
-            'IF WARN\n  Echo FAIL >GameLaunchTest:result.txt\n'
-            'ELSE\n  Echo PASS >GameLaunchTest:result.txt\nEndIF\n', encoding='ascii')
+            'FailAt 21\nVersion FULL >LauncherTest:versions.txt\n'
+            'Version scsi.device FULL >>LauncherTest:versions.txt\n'
+            'Info >LauncherTest:volumes.txt\n'
+            'LauncherTest:disk-calibration >LauncherTest:calibration.txt\n'
+            'IF WARN\n  Echo FAIL >LauncherTest:result.txt\n'
+            'ELSE\n  Echo PASS >LauncherTest:result.txt\nEndIF\n', encoding='ascii')
         with smoke.runner_lock():
             if smoke.winuae_is_running():
                 raise RuntimeError('Another process owns WinUAE')

@@ -31,27 +31,27 @@ PREFERENCES = ('hide_side_panel=0\nhide_screenshots=0\n'
                'screenshot_width=160\nscreenshot_height=128\n'
                'filter_use_enter=0\nstart_with_favorites=0\nsave_stats_on_exit=0\n')
 RUN_SETUP = '''FailAt 21
-Version FULL >GameLaunchTest:versions.txt
-Version scsi.device FULL >>GameLaunchTest:versions.txt
-Info >GameLaunchTest:volumes.txt
+Version FULL >LauncherTest:versions.txt
+Version scsi.device FULL >>LauncherTest:versions.txt
+Info >LauncherTest:volumes.txt
 '''
 RUN_DRIVER = '''\
-C:Run >NIL: Execute GameLaunchTest:launch-app
-GameLaunchTest:native-input {mode} {rows} >GameLaunchTest:ui-driver.log
+C:Run >NIL: Execute LauncherTest:launch-app
+LauncherTest:native-input {mode} {rows} >LauncherTest:ui-driver.log
 '''
 RUN_SCRIPT = RUN_SETUP + 'Copy SYS:ScanBench/gamelaunch.prefs ENVARC:gamelaunch.prefs\n' + RUN_DRIVER + '''\
 IF WARN
-  Echo FAIL >GameLaunchTest:result.txt
+  Echo FAIL >LauncherTest:result.txt
 ELSE
-  Copy SYS:ScanBench/{filename} GameLaunchTest:{snapshot}
+  Copy SYS:ScanBench/{filename} LauncherTest:{snapshot}
   IF WARN
-    Echo FAIL >GameLaunchTest:result.txt
+    Echo FAIL >LauncherTest:result.txt
   ELSE
-    Echo PASS >GameLaunchTest:result.txt
+    Echo PASS >LauncherTest:result.txt
   ENDIF
 ENDIF
 '''
-STARTUP_CHECK = 'GameLaunchTest:native-input ui-startup-files {library}{argument} {redirect}GameLaunchTest:startup-files.log\n'
+STARTUP_CHECK = 'LauncherTest:native-input ui-startup-files {library}{argument} {redirect}LauncherTest:startup-files.log\n'
 STARTUP_PREFS = 'launch.prefs'
 STARTUP_REFERENCE = 'startup-expected.records'
 STARTUP_LIVE = 'startup-live.records'
@@ -106,12 +106,12 @@ def stage_startup(folder, fixture, tool, *, filename=CSV_LIST, launch_library=No
                 raise ValueError('Encoded launch UI requires a fixture and a CSV control decoder')
             shutil.copyfile(smoke.ROOT / 'assets/genres', folder / 'genres')
             reference = dump_records(csv_tool, folder / CSV_LIST)
-        setup += '''C:Copy GameLaunchTest:launch.prefs ENVARC:gamelaunch.prefs
+        setup += '''C:Copy LauncherTest:launch.prefs ENVARC:gamelaunch.prefs
 IF NOT WARN
-  C:Copy ENVARC:gamelaunch.prefs GameLaunchTest:startup-prefs-before
+  C:Copy ENVARC:gamelaunch.prefs LauncherTest:startup-prefs-before
 ENDIF
 IF WARN
-  Echo FAIL >GameLaunchTest:result.txt
+  Echo FAIL >LauncherTest:result.txt
   Quit 10
 ENDIF
 '''
@@ -134,37 +134,37 @@ ENDIF
     check_before = STARTUP_CHECK.format(library=library, argument=argument, redirect='>')
     check_after = STARTUP_CHECK.format(library=library, argument=argument, redirect='>>')
     app_failed = '''IF WARN
-  Echo 10 >GameLaunchTest:app-rc.txt
+  Echo 10 >LauncherTest:app-rc.txt
   Quit 10
 ENDIF
 '''
     if fixture is not None and filename != CSV_LIST:
         check_before += '''IF WARN
-  Echo FAIL >GameLaunchTest:result.txt
+  Echo FAIL >LauncherTest:result.txt
   Quit 10
 ENDIF
-''' + f'Copy SYS:ScanBench/{filename} GameLaunchTest:startup-before.raw\n'
+''' + f'Copy SYS:ScanBench/{filename} LauncherTest:startup-before.raw\n'
     mode = 'ui-startup-launch' if launch_library else ('ui-startup-records' if check_live_records else 'ui-startup')
     run = setup + check_before + '''IF WARN
-  Echo FAIL >GameLaunchTest:result.txt
+  Echo FAIL >LauncherTest:result.txt
   Quit 10
 ENDIF
 ''' + RUN_DRIVER.format(mode=mode, rows=len(expected)) + '''IF WARN
-  Echo FAIL >GameLaunchTest:result.txt
+  Echo FAIL >LauncherTest:result.txt
 ELSE
-  Echo PASS >GameLaunchTest:result.txt
+  Echo PASS >LauncherTest:result.txt
 ENDIF
 '''
-    launch = bench.LAUNCH_APP.removesuffix('Echo "$RC" >GameLaunchTest:app-rc.txt\n')
+    launch = bench.LAUNCH_APP.removesuffix('Echo "$RC" >LauncherTest:app-rc.txt\n')
     launch += app_failed + check_after + app_failed
     if staged.is_file():
-        launch += f'Copy SYS:ScanBench/{filename} GameLaunchTest:{snapshot_name("saved", filename)}\n' + app_failed
+        launch += f'Copy SYS:ScanBench/{filename} LauncherTest:{snapshot_name("saved", filename)}\n' + app_failed
     if codec_phases and staged.is_file():
-        launch += (f'C:Copy SYS:ScanBench/{CODEC_SNAPSHOT} GameLaunchTest:{CODEC_SNAPSHOT}\n'
+        launch += (f'C:Copy SYS:ScanBench/{CODEC_SNAPSHOT} LauncherTest:{CODEC_SNAPSHOT}\n'
                    + app_failed)
     if launch_library:
-        launch += 'C:Copy ENVARC:gamelaunch.prefs GameLaunchTest:startup-prefs-after\n' + app_failed
-    launch += 'Echo 0 >GameLaunchTest:app-rc.txt\n'
+        launch += 'C:Copy ENVARC:gamelaunch.prefs LauncherTest:startup-prefs-after\n' + app_failed
+    launch += 'Echo 0 >LauncherTest:app-rc.txt\n'
     (folder / 'run').write_text(run, encoding='ascii')
     (folder / 'launch-app').write_text(launch, encoding='ascii')
     return expected

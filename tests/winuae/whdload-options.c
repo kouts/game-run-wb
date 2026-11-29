@@ -30,7 +30,7 @@ static BOOL addTestOptions(struct DiskObject *icon, const char *path, BOOL fileL
 
 int main(int argc, char **argv)
 {
-	const char *path = "GameLaunchTest:Sqrxz/Sqrxz";
+	const char *path = "LauncherTest:Sqrxz/Sqrxz";
 	BOOL fileLog = argc != 2 || strcmp(argv[1], "NOFILELOG");
 	IconBase = OpenLibrary("icon.library", 37);
 	if (!IconBase)

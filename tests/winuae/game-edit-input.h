@@ -4,8 +4,8 @@ static BOOL captureGameEditForm(const char *filename, const char *title)
 {
 	char command[220];
 	snprintf(command, sizeof(command),
-		"GameLaunchTest:snapshot-frame GameLaunchTest:%s.ppm ACTIVE \"%s\" "
-		">GameLaunchTest:%s.log", filename, title, filename);
+		"LauncherTest:snapshot-frame LauncherTest:%s.ppm ACTIVE \"%s\" "
+		">LauncherTest:%s.log", filename, title, filename);
 	if (SystemTagList(command, NULL) != 0)
 	{
 		printf("FAIL: could not capture %s form\n", title);
@@ -53,7 +53,7 @@ static Object *rememberGameEditButton(Object *object, ULONG id)
 
 static void recordGameEditGeometry(struct Window *window, Object *const *controls, size_t count)
 {
-	FILE *file = fopen("GameLaunchTest:game-edit-controls.txt", "w");
+	FILE *file = fopen("LauncherTest:game-edit-controls.txt", "w");
 	if (!file)
 		return;
 	for (size_t i = 0; i < count; i++)
@@ -71,7 +71,7 @@ static void recordGameEditGeometry(struct Window *window, Object *const *control
 
 static void recordGameInformation(struct Window *window, Object *const *fields)
 {
-	FILE *file = fopen("GameLaunchTest:game-information.txt", "w");
+	FILE *file = fopen("LauncherTest:game-information.txt", "w");
 	if (!file)
 		return;
 #if defined(GAME_EDIT_ALIGNMENT_CANDIDATE)
@@ -104,7 +104,7 @@ static void recordGameInformation(struct Window *window, Object *const *fields)
 
 static void recordEditorGenres(struct Window *window, Object *chooser, const struct GenreChoices *choices)
 {
-	FILE *file = fopen("GameLaunchTest:editor-genres.tsv", "a");
+	FILE *file = fopen("LauncherTest:editor-genres.tsv", "a");
 	if (!file)
 		return;
 	ULONG selected = ~0UL;
@@ -123,7 +123,7 @@ static void recordIconTooltypes(struct Window *window, Object *editor)
 	char *text = (char *)DoGadgetMethod((struct Gadget *)editor, window, NULL, GM_TEXTEDITOR_ExportText, NULL);
 	if (!text)
 		return;
-	FILE *file = fopen("GameLaunchTest:real-icon-tooltypes.txt", "w");
+	FILE *file = fopen("LauncherTest:real-icon-tooltypes.txt", "w");
 	if (file)
 	{
 		fputs(text, file);
@@ -140,9 +140,9 @@ static const char editPropertiesTitle[] = "Game Launch Options";
 static const char editAddLegacyTitle[] = "Add a Standalone Game";
 static const char editAddCandidateTitle[] = "Add Game";
 static const char *editAddTitle = editAddLegacyTitle;
-static const char editGeometryFile[] = "GameLaunchTest:game-edit-controls.txt";
-static const char editOldPath[] = "GameLaunchTest:edits/old.slave";
-static const char editNewPath[] = "gamelaunchtest:edits/new.slave";
+static const char editGeometryFile[] = "LauncherTest:game-edit-controls.txt";
+static const char editOldPath[] = "LauncherTest:edits/old.slave";
+static const char editNewPath[] = "LauncherTest:edits/new.slave";
 
 static BOOL gameEditKey(struct IOStdReq *io, UWORD code, UWORD qualifier)
 {
@@ -358,8 +358,8 @@ static BOOL checkCsvValidation(struct IOStdReq *io, struct Screen *screen,
 		{
 			char command[180];
 			snprintf(command, sizeof(command),
-				"GameLaunchTest:snapshot-frame GameLaunchTest:%s.ppm ACTIVE \"GameLaunch\" "
-				">GameLaunchTest:%s.log", capture, capture);
+				"LauncherTest:snapshot-frame LauncherTest:%s.ppm ACTIVE \"GameLaunch\" "
+				">LauncherTest:%s.log", capture, capture);
 			if (SystemTagList(command, NULL) != 0 ||
 			    !click(io, screen, alert.left + alert.width / 2,
 			    alert.top + alert.height - alert.borderBottom - 8))
@@ -423,8 +423,8 @@ static BOOL cancelGameEditPicker(struct IOStdReq *io, struct Screen *screen, int
 	}
 	/* Capture the visible requester before sending the Cancel click. */
 	char command[180];
-	snprintf(command, sizeof(command), "GameLaunchTest:snapshot-frame GameLaunchTest:%s.ppm ACTIVE "
-		"\"Choose a Game File\" >GameLaunchTest:%s.log", capture, capture);
+	snprintf(command, sizeof(command), "LauncherTest:snapshot-frame LauncherTest:%s.ppm ACTIVE "
+		"\"Choose a Game File\" >LauncherTest:%s.log", capture, capture);
 	if (SystemTagList(command, NULL) != 0)
 		return FALSE;
 	printf("%s picker was %d,%d %dx%d, border bottom %d, input classes %08lx\n",
@@ -459,7 +459,7 @@ static BOOL addGameEditFixture(struct IOStdReq *io, struct Screen *screen, BOOL 
 	    (!save && !cancelGameEditPicker(io, screen, positions, GE_FOURTH, editAddTitle, "add-game-picker")) ||
 	    (!save && !checkCsvValidation(io, screen, positions, "", editAddTitle, "csv-add-alert")) ||
 	    !replaceGameEditField(io, screen, positions, GE_FIRST, "", "added") ||
-	    !replaceGameEditField(io, screen, positions, GE_SECOND, "", "gamelaunchtest:edits/extra") ||
+	    !replaceGameEditField(io, screen, positions, GE_SECOND, "", "LauncherTest:edits/extra") ||
 	    !replaceGameEditField(io, screen, positions, GE_THIRD, "Unknown", "Adventure") ||
 	    !clickGameEditControl(io, screen, positions, save ? GE_SAVE : GE_CANCEL))
 		return FALSE;
@@ -500,7 +500,7 @@ static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 	if (!openGameEditProbe(io, screen, 0x17, editInfoTitle, positions) ||
 	    !replaceGameEditField(io, screen, positions, GE_SECOND, "Arcade", "Edited Genre"))
 		return FALSE;
-	FILE *genres = fopen("GameLaunchTest:genres", "a");
+	FILE *genres = fopen("LauncherTest:genres", "a");
 	if (!genres)
 		return FALSE;
 	BOOL written = fputs("Fresh File\n", genres) >= 0;
@@ -618,7 +618,7 @@ static BOOL waitForOpenURL(int index, const char *expected)
 {
 	for (int attempt = 0; attempt < 60; attempt++)
 	{
-		FILE *log = fopen("GameLaunchTest:openurl.log", "r");
+		FILE *log = fopen("LauncherTest:openurl.log", "r");
 		if (log)
 		{
 			char line[160];
@@ -665,7 +665,7 @@ static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen, 
 	    !openGameEditProbe(io, screen, 0x17, editInfoTitle, controls) ||
 	    !captureGameEditForm("game-information-links", editInfoTitle))
 		return FALSE;
-	FILE *file = fopen("GameLaunchTest:game-information.txt", "r");
+	FILE *file = fopen("LauncherTest:game-information.txt", "r");
 	if (!file)
 		return FALSE;
 	const char *expected[] = { "1 1992\n", "1 Fixture Publisher\n", "1 AGA\n", "1 2\n", "1 4\n" };
@@ -806,7 +806,7 @@ static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen, 
 
 static BOOL checkRealIconEditor(BOOL edited)
 {
-	FILE *file = fopen("GameLaunchTest:real-icon-tooltypes.txt", "r");
+	FILE *file = fopen("LauncherTest:real-icon-tooltypes.txt", "r");
 	if (!file)
 		return FALSE;
 	char text[800];
@@ -825,10 +825,10 @@ static BOOL checkRealIconEditor(BOOL edited)
 
 static BOOL captureCancelledIcon(void)
 {
-	FILE *icon = fopen("GameLaunchTest:Sqrxz/Sqrxz.info", "rb");
+	FILE *icon = fopen("LauncherTest:Sqrxz/Sqrxz.info", "rb");
 	if (!icon)
 		return FALSE;
-	FILE *copy = fopen("GameLaunchTest:Sqrxz-after-cancel.info", "wb");
+	FILE *copy = fopen("LauncherTest:Sqrxz-after-cancel.info", "wb");
 	BOOL success = copy != NULL;
 	if (copy)
 	{
@@ -875,7 +875,7 @@ static BOOL exerciseRealIcon(struct IOStdReq *io, struct Screen *screen)
 	    !clickGameEditControl(io, screen, controls, GE_SAVE) ||
 	    !waitForGameEditClose(screen, editPropertiesTitle))
 		return FALSE;
-	remove("GameLaunchTest:real-icon-tooltypes.txt");
+	remove("LauncherTest:real-icon-tooltypes.txt");
 	if (!openGameEditProbe(io, screen, 0x19, editPropertiesTitle, controls) ||
 	    !checkRealIconEditor(TRUE) || !clickGameEditControl(io, screen, controls, GE_CANCEL) ||
 	    !waitForGameEditClose(screen, editPropertiesTitle))

@@ -132,13 +132,13 @@ class UIBenchmarkTests(unittest.TestCase):
                         self.assertEqual(expected[-1], (b'BENCH:Games/0/Run.slave', b'alpha'))
                     self.assertEqual({path.name for path in folder.iterdir()}, files)
                     run, launch = [(folder / name).read_text(encoding='ascii') for name in ('run', 'launch-app')]
-                    self.assertIn(f'ui-startup-files {kind} >GameLaunchTest:startup-files.log', run)
-                    self.assertIn(f'ui-startup {rows} >GameLaunchTest:ui-driver.log', run)
+                    self.assertIn(f'ui-startup-files {kind} >LauncherTest:startup-files.log', run)
+                    self.assertIn(f'ui-startup {rows} >LauncherTest:ui-driver.log', run)
                     self.assertNotIn('Copy SYS:ScanBench/gamelaunch.prefs', run)
                     self.assertLess(run.index('ui-startup-files'), run.index('C:Run'))
                     self.assertLess(launch.index('GameLaunch >'), launch.index('ui-startup-files'))
                     self.assertLess(launch.index('ui-startup-files'), launch.index('Echo 0 >'))
-                    self.assertEqual('GameLaunchTest:saved.csv' in launch, source is not None)
+                    self.assertEqual('LauncherTest:saved.csv' in launch, source is not None)
                     with patch('ui_bench.bench.install_startup') as hook, patch('ui_bench.smoke.disk_tool') as tool:
                         prepare_startup_image(image, disk, binary, folder, startup)
                     self.assertEqual(image.read_bytes(), disk.read_bytes())
@@ -187,7 +187,7 @@ class UIBenchmarkTests(unittest.TestCase):
                         run, launch = [(folder / name).read_text() for name in ('run', 'launch-app')]
                         self.assertIn(f'ui-startup-files {kind} {filename} >', run)
                         self.assertIn(f'ui-startup-files {kind} {filename} >>', launch)
-                        self.assertEqual(f'Copy SYS:ScanBench/{filename} GameLaunchTest:saved.raw' in launch, bool(fixture))
+                        self.assertEqual(f'Copy SYS:ScanBench/{filename} LauncherTest:saved.raw' in launch, bool(fixture))
                         rows = len(expected)
                         (folder / 'ui-driver.log').write_text(f'UI_STARTUP_VERIFIED {rows} rows, empty selection\n')
                         (folder / 'startup-files.log').write_text(f'UI_STARTUP_FILES_VERIFIED {kind}\n' * 2)

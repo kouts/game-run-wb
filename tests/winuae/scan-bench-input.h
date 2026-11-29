@@ -419,7 +419,7 @@ static BOOL exerciseScanBench(struct MsgPort *port, struct IOStdReq *input, stru
 		return FALSE;
 	}
 	const char *snapshotPath = !strcmp(filename, CSV_LIST_NAME) ?
-		"GameLaunchTest:at-marker.csv" : "GameLaunchTest:at-marker.raw";
+		"LauncherTest:at-marker.csv" : "LauncherTest:at-marker.raw";
 	struct timerequest *timer = (struct timerequest *)CreateIORequest(port, sizeof(*timer));
 	BOOL success = FALSE;
 	if (timer && !OpenDevice(TIMERNAME, UNIT_ECLOCK, (struct IORequest *)timer, 0))

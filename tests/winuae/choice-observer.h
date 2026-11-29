@@ -58,17 +58,17 @@ static BOOL recordChoiceGames(FILE *out, const struct NativeWindow *ui)
 
 static void observeNativeChoices(const struct NativeWindow *ui)
 {
-	FILE *request = fopen("GameLaunchTest:choice-request.txt", "r");
+	FILE *request = fopen("LauncherTest:choice-request.txt", "r");
 	if (!request)
 		return;
 	char stage[40];
 	ULONG minimum;
 	BOOL ready = fscanf(request, "%39s %lu", stage, &minimum) == 2 && choiceRefreshSerial >= minimum;
 	fclose(request);
-	if (!ready || remove("GameLaunchTest:choice-request.txt"))
+	if (!ready || remove("LauncherTest:choice-request.txt"))
 		return;
 
-	FILE *out = fopen("GameLaunchTest:choice-states.tsv", "a");
+	FILE *out = fopen("LauncherTest:choice-states.tsv", "a");
 	if (!out)
 		return;
 	const struct NativeListView *view = &ui->list;
@@ -85,7 +85,7 @@ static void observeNativeChoices(const struct NativeWindow *ui)
 		recordChoiceGames(out, ui);
 	if (fclose(out) || !recorded)
 		return;
-	out = fopen("GameLaunchTest:choice-response.txt", "w");
+	out = fopen("LauncherTest:choice-response.txt", "w");
 	if (out)
 	{
 		fprintf(out, "%s %lu %lu %lu %lu\n", stage, choiceRefreshSerial, group, genre, chipset);

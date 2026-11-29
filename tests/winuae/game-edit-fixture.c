@@ -8,8 +8,8 @@
 
 struct Library *IconBase;
 
-static const char oldIcon[] = "GameLaunchTest:edits/old";
-static const char newIcon[] = "GameLaunchTest:edits/new";
+static const char oldIcon[] = "LauncherTest:edits/old";
+static const char newIcon[] = "LauncherTest:edits/new";
 static STRPTR pictureMarker = "*** DON'T EDIT THE FOLLOWING LINES!! ***";
 static STRPTR pictureType = "IM1=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -69,8 +69,8 @@ static STRPTR *nextNewIconsEntry(STRPTR *entries)
 
 static BOOL expectSqrxzIcon(void)
 {
-	struct DiskObject *original = GetDiskObject("GameLaunchTest:Sqrxz-after-cancel");
-	struct DiskObject *saved = GetDiskObject("GameLaunchTest:Sqrxz/Sqrxz");
+	struct DiskObject *original = GetDiskObject("LauncherTest:Sqrxz-after-cancel");
+	struct DiskObject *saved = GetDiskObject("LauncherTest:Sqrxz/Sqrxz");
 	BOOL matched = original && saved && original->do_ToolTypes && saved->do_ToolTypes;
 	unsigned count = 0;
 	if (matched)

@@ -457,7 +457,7 @@ static BOOL codecFinish(void)
 {{
 	if (codecCounts[CODEC_READ_CODEC].calls && !codecWriteSample())
 		return FALSE;
-	FILE *out = fopen("GameLaunchTest:{CODEC_REPORT}", "w");
+	FILE *out = fopen("LauncherTest:{CODEC_REPORT}", "w");
 	if (!out)
 		return FALSE;
 	static const char *const phases[] = {{ {labels} }};

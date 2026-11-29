@@ -1,4 +1,4 @@
-1;"ECS Pilot";"Adventure";"GameLaunchTest:Repository With Spaces/Other Game/Reorder.slave";1;0;0;0;0;"";1988;1;"ECS";
+1;"ECS Pilot";"Adventure";"LauncherTest:Repository With Spaces/Other Game/Reorder.slave";1;0;0;0;0;"";1988;1;"ECS";
 0;"Dune II";"Strategy";"Games:Chipset/Dune2.slave";1;0;0;0;0;"";1992;10;"AGA";
 0;"Dune Trade";"Strategy";"Games:Chipset/DuneTrade.slave";0;0;0;0;0;"";1992;4;"AGA";
 0;"Rally Pro";"Strategy";"Games:Chipset/RallyPro.slave";1;0;0;0;0;"";1993;2;"AGA";
@@ -8,7 +8,7 @@
 0;"File Solo";"File Solo";"Games:Chipset/FileSolo.slave";1;0;0;0;0;"";1996;5;"AGA";
 0;"Record Solo";"Record Solo";"Games:Chipset/RecordSolo.slave";1;0;0;0;0;"";1997;4;"AGA";
 0;"lowercase aga decoy";"Adventure";"Games:Chipset/LowercaseAga.slave";1;0;0;0;0;"";1995;3;"aga";
-0;"OCS Pilot";"Arcade";"GameLaunchTest:Repository With Spaces/Fixture Game/Space Test.slave";1;0;0;0;0;"";1986;1;"OCS";
+0;"OCS Pilot";"Arcade";"LauncherTest:Repository With Spaces/Fixture Game/Space Test.slave";1;0;0;0;0;"";1986;1;"OCS";
 0;"Empty Chipset decoy";"Arcade";"Games:Chipset/EmptyChipset.slave";1;0;0;0;0;"";1996;3;"";
 0;"ECS Runner";"Arcade";"Games:Chipset/ECSRunner.slave";1;0;0;0;0;"";1989;2;"ECS";
 0;"Arcade Hidden";"Arcade";"Games:Chipset/ArcadeHidden.slave";1;0;0;1;0;"";1997;8;"CD32";

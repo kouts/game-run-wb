@@ -168,7 +168,7 @@ static void scanPhaseReport(void)
 			"exnext", "name-from-lock", "metadata-lock", "header", "metadata", "save", "title-index",
 			"info", "info-id-444f5301", "info-id-444f5303", "info-id-444f5307", "info-id-other", "info-failed",
 			"child-lock", "current-dir" };
-		FILE *file = fopen("GameLaunchTest:scan-phases.txt", "w");
+		FILE *file = fopen("LauncherTest:scan-phases.txt", "w");
 		if (file)
 		{
 			fprintf(file, "frequency %lu\n", scanPhaseFrequency);

@@ -23,8 +23,8 @@ PROFILE = (
     'chipset=aga\r\nchipset_compatible=A1200\r\nide=a600/a1200\r\n'
     'hardfile2=rw,:@DISK@,0,0,0,512,0,,ide0_mainboard\r\n'
     'uaehf0=hdf,rw,:"@DISK@",0,0,0,512,0,,ide0_mainboard\r\n'
-    'filesystem2=rw,CTL:GameLaunchTest:@CONTROL@,0\r\n'
-    'uaehf1=dir,rw,CTL:GameLaunchTest:@CONTROL@,0\r\n'
+    'filesystem2=rw,CTL:LauncherTest:@CONTROL@,0\r\n'
+    'uaehf1=dir,rw,CTL:LauncherTest:@CONTROL@,0\r\n'
 )
 
 
@@ -314,11 +314,11 @@ class BenchmarkTests(unittest.TestCase):
         rendered = render_profile(template, disk, r'\\wsl.localhost\Ubuntu\gamelaunch\control')
         self.assertIn(f'hardfile2=rw,:{disk},0,0,0,512,0,,ide0_mainboard', rendered)
         self.assertIn(f'uaehf0=hdf,rw,:"{escaped_disk}",', rendered)
-        self.assertEqual(rendered.count('CTL:GameLaunchTest:'), 2)
+        self.assertEqual(rendered.count('CTL:LauncherTest:'), 2)
 
     def test_profile_rejects_uae_controller_and_additional_mount(self):
-        with self.assertRaisesRegex(ValueError, 'GameLaunchTest control directory'):
-            render_profile(PROFILE.replace('GameLaunchTest:', 'Other:'), 'disk', 'control')
+        with self.assertRaisesRegex(ValueError, 'LauncherTest control directory'):
+            render_profile(PROFILE.replace('LauncherTest:', 'Other:'), 'disk', 'control')
         with self.assertRaisesRegex(ValueError, 'onboard IDE'):
             render_profile(PROFILE.replace('ide0_mainboard', 'uae2'), 'disk', 'control')
         with self.assertRaisesRegex(ValueError, 'Unexpected storage entry'):
@@ -732,7 +732,7 @@ class ReadyScanTests(unittest.TestCase):
                 if 'gameslist.bin' not in script:
                     return boot(template, disk, shared, *args, **kwargs)
                 self.assertIn('scan-bench rescan 1 timing gameslist.bin >', script)
-                self.assertIn('Copy SYS:ScanBench/gameslist.bin GameLaunchTest:saved.raw', script)
+                self.assertIn('Copy SYS:ScanBench/gameslist.bin LauncherTest:saved.raw', script)
                 self.assertEqual((shared / 'starting-gameslist.raw').read_bytes(), opaque)
                 self.assertIn('ScanBench/gameslist.bin', smoke.disk_tool.call_args.args)
                 (shared / 'scan.log').write_text(

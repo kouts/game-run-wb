@@ -30,7 +30,7 @@ static BOOL markLaunchEntry(void)
 
 static BOOL dispatchLibraryName(char name[SAVED_LIST_NAME_LIMIT + 2])
 {
-	BPTR config = Open("GameLaunchTest:launch-library-name", MODE_OLDFILE);
+	BPTR config = Open("LauncherTest:launch-library-name", MODE_OLDFILE);
 	if (!config)
 	{
 		if (IoErr() != ERROR_OBJECT_NOT_FOUND)
@@ -57,7 +57,7 @@ static BOOL captureDispatchLibrary(const char *name, BOOL encoded)
 	if (!source)
 		return FALSE;
 
-	FILE *snapshot = fopen(encoded ? "GameLaunchTest:launch-dispatch.raw" : "GameLaunchTest:launch-dispatch.csv", "wb");
+	FILE *snapshot = fopen(encoded ? "LauncherTest:launch-dispatch.raw" : "LauncherTest:launch-dispatch.csv", "wb");
 	BOOL copied = FALSE;
 	if (snapshot)
 	{
@@ -78,7 +78,7 @@ static BOOL captureDispatchLibrary(const char *name, BOOL encoded)
 static int dispatchFailure(const char *message)
 {
 	fputs(message, stderr);
-	FILE *log = fopen("GameLaunchTest:launch-dispatch-error.txt", "w");
+	FILE *log = fopen("LauncherTest:launch-dispatch-error.txt", "w");
 	if (log)
 	{
 		fputs(message, log);
@@ -127,11 +127,11 @@ static int setup(BOOL keepAppIcon)
 	if (!IconBase)
 		return 10;
 	BOOL saved =
-		putTestIcon("GameLaunchTest:Launch Drawer/Matching Icon", WBPROJECT, gameToolTypes) &&
-		putTestIcon("GameLaunchTest:Launch Drawer/Failure Icon", WBPROJECT, failureToolTypes) &&
-		putTestIcon("GameLaunchTest:Launch Drawer/Cancel Icon", WBPROJECT, cancelToolTypes) &&
-		putTestIcon("GameLaunchTest:Launch Drawer/Workbench Game", WBTOOL, NULL) &&
-		(keepAppIcon || putTestIcon("GameLaunchTest:GameLaunch", WBTOOL, NULL));
+		putTestIcon("LauncherTest:Launch Drawer/Matching Icon", WBPROJECT, gameToolTypes) &&
+		putTestIcon("LauncherTest:Launch Drawer/Failure Icon", WBPROJECT, failureToolTypes) &&
+		putTestIcon("LauncherTest:Launch Drawer/Cancel Icon", WBPROJECT, cancelToolTypes) &&
+		putTestIcon("LauncherTest:Launch Drawer/Workbench Game", WBTOOL, NULL) &&
+		(keepAppIcon || putTestIcon("LauncherTest:GameLaunch", WBTOOL, NULL));
 	CloseLibrary(IconBase);
 	return saved ? 0 : 10;
 }
@@ -156,7 +156,7 @@ static int savedPlays(void)
 
 static int workbenchStart(void)
 {
-	FILE *file = fopen("GameLaunchTest:launch.log", "w");
+	FILE *file = fopen("LauncherTest:launch.log", "w");
 	if (!file)
 		return 10;
 	BOOL written = fprintf(file, "Workbench startup\n%d\n", savedPlays()) > 0;
@@ -173,7 +173,7 @@ static int whdloadStart(BOOL encoded)
 
 	char drawer[256];
 	BOOL located = GetCurrentDirName(drawer, sizeof(drawer));
-	FILE *file = located ? fopen("GameLaunchTest:launch.log", "w") : NULL;
+	FILE *file = located ? fopen("LauncherTest:launch.log", "w") : NULL;
 	const char *slave = (const char *)values[SLAVE];
 	BOOL failed = !file || !strcmp(slave, "Failure Game.slave");
 	if (file)

@@ -56,7 +56,7 @@ static BOOL recordSearchRows(struct IOStdReq *io, struct Screen *screen,
 		puts("FAIL: search fixture exceeded the row observer limit");
 		return FALSE;
 	}
-	FILE *trace = fopen("GameLaunchTest:rows.tsv", "a");
+	FILE *trace = fopen("LauncherTest:rows.tsv", "a");
 	if (!trace)
 		return FALSE;
 	fprintf(trace, "%s\t0\t0\t%d", stage, count);

@@ -54,7 +54,7 @@ static BOOL checkProtectedSave(const char *action, const char *path, int attempt
 	for (int retry = 0; retry < 75; retry++)
 	{
 		int count = 0;
-		FILE *log = fopen("GameLaunchTest:saved-list-attempts.log", "r");
+		FILE *log = fopen("LauncherTest:saved-list-attempts.log", "r");
 		if (log)
 		{
 			char line[8];
@@ -148,7 +148,7 @@ static BOOL dismissSavedListWarning(struct IOStdReq *io, struct Screen *screen)
 
 		const char *title = warning.title;
 		char command[192];
-		snprintf(command, sizeof(command), "GameLaunchTest:snapshot-frame "
+		snprintf(command, sizeof(command), "LauncherTest:snapshot-frame "
 			SMOKE_LIST_SNAPSHOTS "warning.ppm ACTIVE \"%s\" >" SMOKE_LIST_SNAPSHOTS "warning-frame.log", title);
 		if (SystemTagList(command, NULL) != 0)
 		{
@@ -247,10 +247,10 @@ static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, cons
 	}
 
 	if (!gameEditKey(io, KEY_RETURN, 0) ||
-	    !expectDamagedLibraryStatus("GameLaunchTest:joystick-launch.txt", "PASS\n") ||
+	    !expectDamagedLibraryStatus("LauncherTest:joystick-launch.txt", "PASS\n") ||
 	    !checkProtectedSave("launch", path, saveOnExit ? 4 : 5) ||
 	    !snapshot(screen, &main) || !pressWindowMenuKey(io, screen, &main, KEY_QUIT) ||
-	    !expectDamagedLibraryStatus("GameLaunchTest:app-result.txt", "PASS\n"))
+	    !expectDamagedLibraryStatus("LauncherTest:app-result.txt", "PASS\n"))
 		return FALSE;
 	return checkProtectedSave("Quit", path, 5);
 }

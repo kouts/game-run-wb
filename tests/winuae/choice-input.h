@@ -7,7 +7,7 @@ struct ChoiceState
 
 static BOOL captureChoices(const char *stage, ULONG minimum, struct ChoiceState *state)
 {
-	FILE *request = fopen("GameLaunchTest:choice-request.txt", "w");
+	FILE *request = fopen("LauncherTest:choice-request.txt", "w");
 	if (!request)
 		return FALSE;
 	fprintf(request, "%s %lu\n", stage, minimum);
@@ -15,7 +15,7 @@ static BOOL captureChoices(const char *stage, ULONG minimum, struct ChoiceState 
 		return FALSE;
 	for (int retry = 0; retry < 75; retry++)
 	{
-		FILE *response = fopen("GameLaunchTest:choice-response.txt", "r");
+		FILE *response = fopen("LauncherTest:choice-response.txt", "r");
 		if (response)
 		{
 			char observed[40];
@@ -57,7 +57,7 @@ static BOOL chooseChipset(struct IOStdReq *io, struct Screen *screen,
 static BOOL selectObservedGame(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *window, const char *path)
 {
-	FILE *trace = fopen("GameLaunchTest:choice-states.tsv", "r");
+	FILE *trace = fopen("LauncherTest:choice-states.tsv", "r");
 	if (!trace)
 		return FALSE;
 	int row = 0, selected = -1;
@@ -170,13 +170,13 @@ static BOOL editChoiceGame(struct IOStdReq *io, struct Screen *screen, const str
 static BOOL copyChoiceLibrary(const char *stage)
 {
 	char command[128];
-	snprintf(command, sizeof(command), "C:Copy GameLaunchTest:gameslist.csv GameLaunchTest:%s.csv", stage);
+	snprintf(command, sizeof(command), "C:Copy LauncherTest:gameslist.csv LauncherTest:%s.csv", stage);
 	return SystemTagList(command, NULL) == 0;
 }
 
 static BOOL changeChipsetMetadata(void)
 {
-	FILE *file = fopen("GameLaunchTest:Repository With Spaces/Fixture Game/gamelaunch.data", "w");
+	FILE *file = fopen("LauncherTest:Repository With Spaces/Fixture Game/gamelaunch.data", "w");
 	if (!file)
 		return FALSE;
 	BOOL written = fputs("title=OCS Pilot\nchipset=CDTV\n", file) >= 0;
@@ -312,7 +312,7 @@ static BOOL addLocalizedChoice(struct IOStdReq *io, struct Screen *screen, const
 {
 	int controls[GE_COUNT][2];
 	const char *title = unset ? "Added Unset" : "Added Literal";
-	const char *path = unset ? "gamelaunchtest:locunset.slave" : "gamelaunchtest:locliteral.slave";
+	const char *path = unset ? "LauncherTest:locunset.slave" : "LauncherTest:locliteral.slave";
 	if (!openGameEditProbe(io, screen, GL_KEY_ADD_GAME, dialog, controls) ||
 	    !replaceGameEditField(io, screen, controls, GE_FIRST, "", title) ||
 	    !replaceGameEditField(io, screen, controls, GE_SECOND, "", path))

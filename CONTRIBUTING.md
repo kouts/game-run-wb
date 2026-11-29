@@ -100,7 +100,7 @@ export AMITOOLS_DIR=/path/to/amitools
   initial window, such as PAL High Res Laced at 640 × 512.
 
 Close any other WinUAE sessions first. The runner stages the bundled
-fixtures on `GameLaunchTest:` and edits the startup sequence on a copy of
+fixtures on `LauncherTest:` and edits the startup sequence on a copy of
 the hardfile.
 
 ```sh
@@ -217,7 +217,7 @@ The runner rejects a recognized 68020 build on an A600. Boot and calibrate a
 disk copy before relying on its timings or choosing a library size.
 
 Replace the image path with `@DISK@` in both `hardfile2` and `uaehf0`, and
-use `@CONTROL@` in both `filesystem2` and `uaehf1` for the `GameLaunchTest:`
+use `@CONTROL@` in both `filesystem2` and `uaehf1` for the `LauncherTest:`
 control directory. Set `use_gui=no`. The ROM, profile, and disk images stay
 outside Git.
 

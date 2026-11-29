@@ -2,7 +2,7 @@
 
 int main(void)
 {
-	FILE *out = fopen("GameLaunchTest:joystick-launch.txt", "w");
+	FILE *out = fopen("LauncherTest:joystick-launch.txt", "w");
 	if (!out)
 		return 10;
 	fputs("PASS\n", out);

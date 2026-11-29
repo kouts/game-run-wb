@@ -48,6 +48,8 @@ SCREENSHOT_FILE = 'preview.iff'
 SAVED_LIST_UPDATE_DRAWER = '.gameslist-save'
 HISTORICAL_PREVIEW_NAME = 'GameLaunch.iff'
 HISTORICAL_PREVIEW = TESTS / 'fixtures/historical-preview.iff'
+# Older prebuilt probes refer to the shared mount by its former assign.
+HISTORICAL_TEST_ASSIGN = b'  C:Assign GameLaunchTest: LauncherTest:\n'
 DAMAGED_LIBRARY_WORKFLOWS = ('skipped-rows', 'rejected-snapshot')
 SAVED_LIST_TRACE_FAILURE = 'FAIL: could not record a saved-list attempt'
 SMOKE_STORAGE_WORKFLOWS = ('game-edit', 'search-suite', 'real-repositories', *DAMAGED_LIBRARY_WORKFLOWS)
@@ -125,7 +127,7 @@ LAUNCH_TARGETS = {
     'cancelled': 'Cancelled Game.slave',
     'no-icon': 'No Icon.slave',
 }
-LAUNCH_DRAWER = 'GameLaunchTest:Launch Drawer'
+LAUNCH_DRAWER = 'LauncherTest:Launch Drawer'
 LAUNCH_BENCH_DRAWER = 'SYS:LaunchBench'
 LAUNCH_BENCH_ROWS = (203, 3000)
 LAUNCH_BENCH_WORKLOAD = 'synthetic-whdload-padded-v1'
@@ -147,7 +149,7 @@ LAUNCH_HOST_MOUNTS = ('win32.map_drives', 'win32.map_drives_auto', 'win32.map_cd
                       'win32.map_net_drives', 'win32.map_removable_drives')
 LAUNCH_HOST_HOOKS = ('win32.exec_before', 'win32.exec_after')
 SCAN_DRAWER = 'Repository With Spaces'
-SCAN_REPOSITORY = f'GameLaunchTest:{SCAN_DRAWER}'
+SCAN_REPOSITORY = f'LauncherTest:{SCAN_DRAWER}'
 SCAN_GAME_PATH = f'{SCAN_REPOSITORY}/Fixture Game/Space Test.slave'
 CHOICE_REORDER_PATH = f'{SCAN_REPOSITORY}/Other Game/Reorder.slave'
 REAL_REPOSITORIES = ('First Repository', 'Second Repository')
@@ -175,10 +177,10 @@ def launch_rows(case, played=False, total=2):
     rows = [
         ['0', 'Launch Fixture', 'Unknown', f'{LAUNCH_DRAWER}/{LAUNCH_TARGETS[case]}',
          '1', '5' if played else '4', '1' if played else '0', '0', '0', '', '1992', '1', 'ECS'],
-        ['0', 'Existing Favourite', 'Arcade', 'GameLaunchTest:Untouched',
+        ['0', 'Existing Favourite', 'Arcade', 'LauncherTest:Untouched',
          '1', '9', '1', '1', '0', 'Keep Me', '1994', '1', 'AGA'],
     ]
-    rows.extend(['0', f'Padding Game {i:04d}', 'Arcade', f'GameLaunchTest:Padding/{i:04d}.slave',
+    rows.extend(['0', f'Padding Game {i:04d}', 'Arcade', f'LauncherTest:Padding/{i:04d}.slave',
                  '1', '0', '0', '0', '0', '', '1994', '1', 'ECS'] for i in range(1, total - 1))
     return rows
 
@@ -471,9 +473,9 @@ def verify_smoke_library(shared, args):
         elif stage == 'info-save':
             expected[0][2], expected[0][4], expected[0][7], expected[0][9] = b'Adventure', 1, 1, b'edited'
         elif stage == 'properties-save':
-            expected[1][3] = b'gamelaunchtest:edits/new.slave'
+            expected[1][3] = b'LauncherTest:edits/new.slave'
         elif stage == 'add-save':
-            expected.append([0, b'added', b'Adventure', b'gamelaunchtest:edits/extra',
+            expected.append([0, b'added', b'Adventure', b'LauncherTest:edits/extra',
                              0, 0, 0, 0, 0, b'', 0, 0, b''])
         elif stage == 'rename-save':
             expected[1][9] = b'renamed'
@@ -504,8 +506,8 @@ def choice_locale_expected_snapshots(before, language):
     normalized = replace_genre(before, b'Blank', b'', b'Unknown')
     unset = replace_genre(normalized, title, literal, b'Unknown')
     edited = replace_genre(unset, b'Edit Unset', b'Unknown', literal)
-    added = edited + b'0;"Added Literal";"%s";"gamelaunchtest:locliteral.slave";0;0;0;0;0;"";0;0;"";\n' % literal
-    final = added + b'0;"Added Unset";"Unknown";"gamelaunchtest:locunset.slave";0;0;0;0;0;"";0;0;"";\n'
+    added = edited + b'0;"Added Literal";"%s";"LauncherTest:locliteral.slave";0;0;0;0;0;"";0;0;"";\n' % literal
+    final = added + b'0;"Added Unset";"Unknown";"LauncherTest:locunset.slave";0;0;0;0;0;"";0;0;"";\n'
     return {
         'info-cancel': before, 'info-unset-save': unset, 'info-literal-save': edited,
         'add-cancel': edited, 'add-literal': added, 'add-unset': final,
@@ -644,7 +646,7 @@ def verify_saved_list(shared, args):
     if args.workflow == 'hidden-genres':
         expected = saved_rows(original)
         expected[0][2] = 'Edited Genre'
-        expected.append(['0', 'scanned fixture', 'Scanned Genre', 'GameLaunchTest:Hidden Scan/Game.slave',
+        expected.append(['0', 'scanned fixture', 'Scanned Genre', 'LauncherTest:Hidden Scan/Game.slave',
                          '0', '0', '0', '0', '0', '', '0', '0', ''])
         if saved_rows(saved) != expected:
             raise RuntimeError('The hidden-panel genre edit or scan saved unexpected records')
@@ -669,16 +671,16 @@ def verify_saved_list(shared, args):
         return
     if args.workflow == 'repositories':
         expected = saved_rows(original)
-        for title, path in (('Added Repository Game', 'GameLaunchTest:Added/Run.slave'),
-                            ('Existing Repository Game', 'GameLaunchTest:Bench/Games/Run.slave')):
+        for title, path in (('Added Repository Game', 'LauncherTest:Added/Run.slave'),
+                            ('Existing Repository Game', 'LauncherTest:Bench/Games/Run.slave')):
             expected.append(['0', title, 'Unknown', path, '0', '0', '0', '0', '0', '', '0', '0', ''])
         if saved_rows(saved) != expected:
             raise RuntimeError('Save followed by scan did not visit repositories in reverse file order')
         repository_prefs = shared / 'repos.prefs'
         repository_bytes = repository_prefs.read_bytes() if repository_prefs.exists() else None
         if repository_bytes not in (
-                b'BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\n',
-                b'BENCH:Empty\nBENCH:Games\nGameLaunchTest:Added\nRTEST:\nOFFLINE:Archive\n'):
+                b'BENCH:Empty\nBENCH:Games\nLauncherTest:Added\n',
+                b'BENCH:Empty\nBENCH:Games\nLauncherTest:Added\nRTEST:\nOFFLINE:Archive\n'):
             raise RuntimeError('Save Drawers did not persist the exact scanned draft')
         if (shared / 'first-app-result.txt').read_text(encoding='ascii').strip() != 'PASS':
             raise RuntimeError('GameLaunch did not exit cleanly before reopening repositories after restart')
@@ -688,13 +690,13 @@ def verify_saved_list(shared, args):
         for drawer, title in SAVED_REPO_GAMES:
             if args.workflow == 'title-storage' and title == 'Repository Alpha':
                 title = 'Repository Altered'
-            expected.append(['0', title, 'Unknown', f'GameLaunchTest:{drawer}/Game.slave',
+            expected.append(['0', title, 'Unknown', f'LauncherTest:{drawer}/Game.slave',
                              '0', '0', '0', '0', '0', '', '0', '0', ''])
         if saved_rows(saved) != expected:
             raise RuntimeError('Saved multi-repository scan results did not match')
         return
     if args.workflow == 'title-settings':
-        expected = ['0', 'Slave Header Title', 'Unknown', 'GameLaunchTest:TitleFixture/FastLane/Game.slave',
+        expected = ['0', 'Slave Header Title', 'Unknown', 'LauncherTest:TitleFixture/FastLane/Game.slave',
                     '0', '0', '0', '0', '0', '', '0', '0', '']
         if saved_rows(saved) != [expected]:
             raise RuntimeError('Title settings changed the wrong record or created a duplicate')
@@ -956,22 +958,22 @@ def build_probe(shared, source, *, wait_for_window=False):
 def stage_app_script(shared, fault, workbench_start=False, packaged=False, desktop_start=False, *, case=None,
                      library=CSV_LIST, package_cpu=None):
     directory = shared if case is None else shared / case
-    output = 'GameLaunchTest:' if case is None else f'GameLaunchTest:{case}/'
+    output = 'LauncherTest:' if case is None else f'LauncherTest:{case}/'
     status = output + ('app-result.txt' if case is None else 'app-result.tmp')
     member = 'GameLaunch.000' if package_cpu == '68000' else 'GameLaunch'
-    executable = f'GameLaunchTest:{PACKAGE_DRAWER}/{member}' if packaged else 'GameLaunchTest:GameLaunch'
+    executable = f'LauncherTest:{PACKAGE_DRAWER}/{member}' if packaged else 'LauncherTest:GameLaunch'
     launch = f'C:WBLoad {executable}' if workbench_start else executable
     if desktop_start:
         build_probe(shared, 'workbench-start')
-        launch = f'GameLaunchTest:workbench-start {executable}'
+        launch = f'LauncherTest:workbench-start {executable}'
     on_success = ''
     if fault == 'app-exit':
         # Let the standard app handle its UI, then return an error from the launch command.
-        (directory / 'fail-after-app').write_text('FailAt 21\nGameLaunchTest:GameLaunch\nQuit 10\n',
+        (directory / 'fail-after-app').write_text('FailAt 21\nLauncherTest:GameLaunch\nQuit 10\n',
                                                  encoding='ascii')
         launch = f'Execute {output}fail-after-app'
     elif fault == 'changed-fixture':
-        on_success = f'  C:Echo changed >>GameLaunchTest:{library}\n'
+        on_success = f'  C:Echo changed >>LauncherTest:{library}\n'
 
     publish = '' if case is None else f'C:Rename {status} {output}app-result.txt\n'
     (directory / 'run-native-app').write_text(
@@ -1002,11 +1004,11 @@ def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, ti
     preferences = launch_preferences(save_on_exit, real_library=library is not None)
     (shared / 'launch.prefs').write_text(preferences, encoding='ascii')
     fixture_mode = 'SETUP_KEEP_APP_ICON' if keep_app_icon else 'SETUP'
-    stop_on_error = 'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+    stop_on_error = 'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
     return (
-        'C:Copy GameLaunchTest:launch.prefs ENVARC:gamelaunch.prefs\n'
+        'C:Copy LauncherTest:launch.prefs ENVARC:gamelaunch.prefs\n'
         + (stop_on_error if timed else '')
-        + f'GameLaunchTest:launch-fixture {fixture_mode} >GameLaunchTest:launch-setup.log\n'
+        + f'LauncherTest:launch-fixture {fixture_mode} >LauncherTest:launch-setup.log\n'
         + stop_on_error
     )
 
@@ -1017,9 +1019,9 @@ def stage_timed_launch(shared, filename=CSV_LIST):
     prefs_after = ''
     if filename != CSV_LIST:
         prefs_after = (
-            '    C:Copy ENVARC:gamelaunch.prefs GameLaunchTest:launch-prefs-after\n'
+            '    C:Copy ENVARC:gamelaunch.prefs LauncherTest:launch-prefs-after\n'
             '    IF WARN\n'
-            '      C:Echo FAIL >GameLaunchTest:app-result.txt\n'
+            '      C:Echo FAIL >LauncherTest:app-result.txt\n'
             '      Quit 10\n'
             '    ENDIF\n'
         )
@@ -1027,21 +1029,21 @@ def stage_timed_launch(shared, filename=CSV_LIST):
         'FailAt 21\n'
         'Stack 65536\n'
         f'CD {LAUNCH_BENCH_DRAWER}\n'
-        f'{LAUNCH_BENCH_DRAWER}/GameLaunch >GameLaunchTest:app.log\n'
+        f'{LAUNCH_BENCH_DRAWER}/GameLaunch >LauncherTest:app.log\n'
         'IF NOT WARN\n'
-        f'  C:Copy {library} GameLaunchTest:{after}\n'
+        f'  C:Copy {library} LauncherTest:{after}\n'
         '  IF NOT WARN\n'
         + prefs_after +
-        '    C:Echo PASS >GameLaunchTest:app-result.txt\n'
+        '    C:Echo PASS >LauncherTest:app-result.txt\n'
         '    Quit\n'
         '  ENDIF\n'
         'ENDIF\n'
-        'C:Echo FAIL >GameLaunchTest:app-result.txt\n', encoding='ascii')
+        'C:Echo FAIL >LauncherTest:app-result.txt\n', encoding='ascii')
     return (
         f'C:Assign GameLaunchApp: {LAUNCH_BENCH_DRAWER}\n'
-        f'C:Copy {library} GameLaunchTest:{before}\n'
+        f'C:Copy {library} LauncherTest:{before}\n'
         'IF WARN\n'
-        '  C:Echo FAIL >GameLaunchTest:result.txt\n'
+        '  C:Echo FAIL >LauncherTest:result.txt\n'
         '  Quit 10\n'
         'ENDIF\n'
     )
@@ -1051,21 +1053,21 @@ def stage_real_whdload(shared, file_log):
     shutil.copytree(SQRXZ, shared / 'Sqrxz')
     (shared / 'whdload.prefs').write_text(
         'NoNetwork\nNoReq\nSplashDelay=0\nConfigDelay=0\nWriteDelay=0\n'
-        'CoreDumpPath=GameLaunchTest:\nExecuteCleanup=Execute GameLaunchTest:whdload-cleanup\n',
+        'CoreDumpPath=LauncherTest:\nExecuteCleanup=Execute LauncherTest:whdload-cleanup\n',
         encoding='ascii')
     (shared / 'whdload-cleanup').write_text(
-        'C:Copy GameLaunchTest:gameslist.csv GameLaunchTest:before-quit.csv\n'
+        'C:Copy LauncherTest:gameslist.csv LauncherTest:before-quit.csv\n'
         'IF WARN\n  Quit 10\nENDIF\n'
-        'C:Echo RETURNED >GameLaunchTest:whdload-return.txt\n', encoding='ascii')
+        'C:Echo RETURNED >LauncherTest:whdload-return.txt\n', encoding='ascii')
     (shared / 'launch.prefs').write_text('save_stats_on_exit=1\n', encoding='ascii')
     build_probe(shared, 'whdload-options')
     option = '' if file_log else ' NOFILELOG'
-    stop_on_error = 'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+    stop_on_error = 'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
     return stop_on_error.join((
-        'C:Version C:WHDLoad FILE >GameLaunchTest:whdload-version.txt\n',
-        'C:Copy GameLaunchTest:whdload.prefs S:WHDLoad.prefs\n',
-        'C:Copy GameLaunchTest:launch.prefs ENVARC:gamelaunch.prefs\n',
-        f'GameLaunchTest:whdload-options{option}\n',
+        'C:Version C:WHDLoad FILE >LauncherTest:whdload-version.txt\n',
+        'C:Copy LauncherTest:whdload.prefs S:WHDLoad.prefs\n',
+        'C:Copy LauncherTest:launch.prefs ENVARC:gamelaunch.prefs\n',
+        f'LauncherTest:whdload-options{option}\n',
         '',
     ))
 
@@ -1137,7 +1139,7 @@ def instrument_title_storage(build):
 		if (row->ln_Succ)
 			GetListBrowserNodeAttrs(row, LBNA_UserData, &game, LBNA_Column, COL_TITLE,
 				LBNCA_Text, &title, TAG_DONE);
-		FILE *snapshot = fopen("GameLaunchTest:title-storage.txt", "w");
+		FILE *snapshot = fopen("LauncherTest:title-storage.txt", "w");
 		if (snapshot)
 		{
 			fprintf(snapshot, "%lx\\n%s\\n", game, title ? (const char *)title : "");
@@ -1195,7 +1197,7 @@ def instrument_damaged_library(build):
 \tchar attempt[] = {{
 \t\tsaveResult == SAVED_LIST_WARN_PROTECTED || saveResult == SAVED_LIST_PROTECTED ? 'P' : 'W', '\\n'
 \t}};
-\tBPTR trace = Open("GameLaunchTest:saved-list-attempts.log", MODE_READWRITE);
+\tBPTR trace = Open("LauncherTest:saved-list-attempts.log", MODE_READWRITE);
 \tBOOL observed = FALSE;
 \tif (trace)
 \t{{
@@ -1215,7 +1217,7 @@ def instrument_damaged_library(build):
         text = source.read_text(encoding='utf-8')
         if text.count(anchor) != 1:
             raise RuntimeError(f'Cannot attach the saved-list {log} observer')
-        note = (f'\n\tFILE *observation = fopen("GameLaunchTest:saved-list-{log}.log", "a");'
+        note = (f'\n\tFILE *observation = fopen("LauncherTest:saved-list-{log}.log", "a");'
                 f'\n\tif (observation)\n\t{{\n\t\tfputs({value}, observation);'
                 '\n\t\tfputc(\'\\n\', observation);\n\t\tfclose(observation);\n\t}')
         source.write_text(text.replace(anchor, anchor + note), encoding='utf-8')
@@ -1229,7 +1231,7 @@ def instrument_damaged_library(build):
         raise RuntimeError('Cannot include the native record dump observer')
     text = text.replace(header, header + '\n#include "library-record-dump.h"')
     app.write_text(text.replace(anchor, anchor + f'''
-\tconst char *loadedRecords = "GameLaunchTest:{LIBRARY_SNAPSHOTS}/loaded.records";
+\tconst char *loadedRecords = "LauncherTest:{LIBRARY_SNAPSHOTS}/loaded.records";
 \tFILE *loadCapture = fopen(loadedRecords, "wb");
 \tif (loadCapture)
 \t{{
@@ -1248,7 +1250,7 @@ def instrument_smoke_saves(build, *, capture_scan=False):
         raise RuntimeError('Cannot attach the native saved-list completion observer')
     observer = f'''
 \tchar saveAttempt = saveResult == SAVED_LIST_SAVED ? 'S' : 'F';
-\tBPTR saveTrace = Open("GameLaunchTest:{LIBRARY_SNAPSHOTS}/saves.log", MODE_READWRITE);
+\tBPTR saveTrace = Open("LauncherTest:{LIBRARY_SNAPSHOTS}/saves.log", MODE_READWRITE);
 \tBOOL saveTraceWritten = FALSE;
 \tif (saveTrace)
 \t{{
@@ -1269,7 +1271,7 @@ def instrument_smoke_saves(build, *, capture_scan=False):
             raise RuntimeError('Cannot include the native record dump observer')
         text = text.replace(header, header + '\n#include "library-record-dump.h"')
         text = text.replace(anchor, anchor + f'''
-\t\tconst char *scanRecords = "GameLaunchTest:{LIBRARY_SNAPSHOTS}/scan-before-save.records";
+\t\tconst char *scanRecords = "LauncherTest:{LIBRARY_SNAPSHOTS}/scan-before-save.records";
 \t\tFILE *scanCapture = fopen(scanRecords, "wb");
 \t\tif (scanCapture)
 \t\t{{
@@ -1349,7 +1351,7 @@ static BOOL previewDrawn;
 
 void recordPreviewState(const struct NativePreview *preview, const struct Window *window)
 {
-	FILE *out = fopen("GameLaunchTest:preview-state.txt", "w");
+	FILE *out = fopen("LauncherTest:preview-state.txt", "w");
 	if (!out)
 		return;
 	if (preview->area)
@@ -1380,7 +1382,7 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
     if preview_slot:
         record_state = record_state.replace('\tfclose(out);', r'''	fputs("preview-slot\n", out);
 	fclose(out);
-	out = fopen("GameLaunchTest:preview-label.txt", "w");
+	out = fopen("LauncherTest:preview-label.txt", "w");
 	if (out)
 	{
 		if (preview->missingText)
@@ -1422,7 +1424,7 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
             raise RuntimeError('Cannot observe the missing-preview label')
         text = text.replace(label, label + '\n' + r'''	ULONG status = 0;
 	GetAttr(GA_Text, ui->previewStatus, &status);
-	FILE *file = fopen("GameLaunchTest:preview-label.txt", "w");
+	FILE *file = fopen("LauncherTest:preview-label.txt", "w");
 	if (file)
 	{
 		if (status)
@@ -1460,8 +1462,8 @@ def stage_native_package(build, shared, archive_path=None):
     shutil.copyfile(archive_path, shared / archive)
     manifest = archive_path.with_suffix('.lha.manifest.json')
     shutil.copyfile(manifest, (shared / archive).with_suffix('.lha.manifest.json'))
-    return (f'C:LhA x GameLaunchTest:{archive} GameLaunchTest: >GameLaunchTest:unpack.log\n'
-            'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n')
+    return (f'C:LhA x LauncherTest:{archive} LauncherTest: >LauncherTest:unpack.log\n'
+            'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n')
 
 
 def stage_locale_preferences(disk, work, language):
@@ -1509,7 +1511,7 @@ def stage_real_repositories(shared):
     archive_drawers = sorted(collection.iterdir())
     if len(archive_drawers) != 200 or any(not drawer.is_dir() for drawer in archive_drawers):
         raise RuntimeError('The real repository scan needs the 200 extracted WHDLoad drawers')
-    repositories = tuple(f'GameLaunchTest:{name}' for name in REAL_REPOSITORIES)
+    repositories = tuple(f'LauncherTest:{name}' for name in REAL_REPOSITORIES)
     expected = []
     for repository, selected, excluded in zip(repositories, (archive_drawers[:100], archive_drawers[100:]),
                                               (archive_drawers[100:], archive_drawers[:100])):
@@ -1544,23 +1546,23 @@ def solid_ilbm(width, height):
     return b'FORM' + struct.pack('>I', len(form)) + form
 
 
-def app_input_commands(input_mode, capture, app_script='GameLaunchTest:run-native-app',
-                       probe_log='>GameLaunchTest:probe.log'):
+def app_input_commands(input_mode, capture, app_script='LauncherTest:run-native-app',
+                       probe_log='>LauncherTest:probe.log'):
     return (f'C:Run >NIL: Execute {app_script}\n' + capture +
-            f'GameLaunchTest:{input_mode} {probe_log}\n')
+            f'LauncherTest:{input_mode} {probe_log}\n')
 
 
 def core_suite_commands(capture):
     commands = []
-    stop_on_error = 'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+    stop_on_error = 'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
     for check in CORE_CHECKS:
         input_mode = 'native-input' if check == 'window' else f'native-input {check}'
         commands.append(
-            f'C:Echo "Core check {check}" >>GameLaunchTest:probe.log\n' +
+            f'C:Echo "Core check {check}" >>LauncherTest:probe.log\n' +
             app_input_commands(input_mode, capture if check == 'window' else '',
-                               probe_log='>>GameLaunchTest:probe.log') + stop_on_error +
+                               probe_log='>>LauncherTest:probe.log') + stop_on_error +
             'C:Wait 1\n'
-            f'C:Rename GameLaunchTest:app-result.txt GameLaunchTest:{check}-app-result.txt\n' +
+            f'C:Rename LauncherTest:app-result.txt LauncherTest:{check}-app-result.txt\n' +
             stop_on_error)
     return ''.join(commands)
 
@@ -1642,7 +1644,7 @@ def stage_damaged_library(shared, args):
             # Keep two good rows, then a complete row with an invalid escape and a valid suffix row.
             _, first, _ = data.split(b'\n', 2)
             fields = first.split(b'\t')
-            fields[1], fields[3] = b'unread', b'GameLaunchTest:edits/unread.slave'
+            fields[1], fields[3] = b'unread', b'LauncherTest:edits/unread.slave'
             suffix = b'\t'.join(fields) + b'\n'
             fields[1] = br'bad\q'
             damaged = data + b'\t'.join(fields) + b'\n' + suffix
@@ -1702,23 +1704,23 @@ def stage_search_suite(shared, args, capture):
         stage_row_preferences(directory / 'rows.prefs', check)
         stage_app_script(shared, args.fault if index == 0 else None, case=check, library=filename)
 
-        output = f'GameLaunchTest:{check}/'
+        output = f'LauncherTest:{check}/'
         fail_case = (f'C:Echo FAIL >{output}result.txt\n'
-                     'C:Echo FAIL >GameLaunchTest:result.txt\n'
+                     'C:Echo FAIL >LauncherTest:result.txt\n'
                      'Quit 10\n')
         stop_on_error = 'IF WARN\n' + fail_case + 'ENDIF\n'
-        move_rows = ('IF EXISTS GameLaunchTest:rows.tsv\n'
-                     f'C:Rename GameLaunchTest:rows.tsv {output}rows.tsv\n' + stop_on_error +
+        move_rows = ('IF EXISTS LauncherTest:rows.tsv\n'
+                     f'C:Rename LauncherTest:rows.tsv {output}rows.tsv\n' + stop_on_error +
                      'ENDIF\n')
         # The app wrapper publishes its exit marker after closing the log and saved list.
         driver = f'native-input {check}' + (f' {filename}' if filename != CSV_LIST else '')
         commands.append(
             f'C:Echo RUNNING >{output}result.txt\n'
-            f'C:Copy {output}{original_name} GameLaunchTest:{filename}\n' + stop_on_error +
+            f'C:Copy {output}{original_name} LauncherTest:{filename}\n' + stop_on_error +
             f'C:Copy {output}rows.prefs ENVARC:{PREFERENCES_FILE}\n' + stop_on_error +
             # A geometrically identical previous window must not satisfy the next startup wait.
-            'IF EXISTS GameLaunchTest:native-geometry.txt\n'
-            '  C:Delete GameLaunchTest:native-geometry.txt\n' + stop_on_error +
+            'IF EXISTS LauncherTest:native-geometry.txt\n'
+            '  C:Delete LauncherTest:native-geometry.txt\n' + stop_on_error +
             'ENDIF\n' +
             app_input_commands(driver, capture if index == 0 else '',
                                output + 'run-native-app', f'>{output}probe.log') +
@@ -1733,7 +1735,7 @@ def stage_search_suite(shared, args, capture):
             f'  Skip wait{index} BACK\n'
             'ENDIF\n'
             f'Lab collect{index}\n' + move_rows +
-            f'C:Copy GameLaunchTest:{filename} {output}{saved_name}\n' + stop_on_error +
+            f'C:Copy LauncherTest:{filename} {output}{saved_name}\n' + stop_on_error +
             f'IF NOT EXISTS {output}app-result.txt\n' + fail_case + 'ENDIF\n'
             f'C:Echo PASS >{output}result.txt\n' + stop_on_error)
     return ''.join(commands)
@@ -1751,7 +1753,7 @@ def instrument_native_geometry(build):
 	const struct Gadget *chipset = (const struct Gadget *)ui->list.chipsets;
 	const struct Gadget *launch = (const struct Gadget *)ui->launch;
 	const struct Gadget *details = (const struct Gadget *)ui->detailsToggle;
-	FILE *file = fopen("GameLaunchTest:native-geometry.txt", "w");
+	FILE *file = fopen("LauncherTest:native-geometry.txt", "w");
 	if (file)
 	{
 		fprintf(file, "%d %d %d %d %d %d %d %d %d\\n", ui->window->Width,
@@ -1929,8 +1931,8 @@ def stage_test(shared, plan):
             if args.time_launch and args.storage:
                 stage_encoded_launch(shared, args)
                 setup += (
-                    'C:Copy ENVARC:gamelaunch.prefs GameLaunchTest:launch-prefs-before\n'
-                    'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+                    'C:Copy ENVARC:gamelaunch.prefs LauncherTest:launch-prefs-before\n'
+                    'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
                 )
         elif args.workflow == 'real-repositories':
             stage_real_repositories(shared)
@@ -1952,17 +1954,17 @@ def stage_test(shared, plan):
             if plan.name == 'chipset':
                 (shared / 'genres').write_text('File Solo\n', encoding='ascii')
             stage_row_preferences(shared / 'rows.prefs', plan.name)
-            setup = f'C:Copy GameLaunchTest:rows.prefs ENVARC:{PREFERENCES_FILE}\n'
+            setup = f'C:Copy LauncherTest:rows.prefs ENVARC:{PREFERENCES_FILE}\n'
         if plan.name in CHOICE_LOCALES:
             # The information editor reads metadata beside the staged game paths.
             (shared / 'Genres').mkdir()
-            setup += 'C:Assign Games: GameLaunchTest:\n'
+            setup += 'C:Assign Games: LauncherTest:\n'
             for filename in ('locliteral.slave', 'locunset.slave'):
                 (shared / filename).touch()
         if plan.name == 'chipset':
             # Game Information reads metadata beside the library row's path.
             (shared / SCAN_DRAWER / 'Chipset').mkdir(parents=True)
-            setup += f'C:Assign Games: "GameLaunchTest:{SCAN_DRAWER}"\n'
+            setup += f'C:Assign Games: "LauncherTest:{SCAN_DRAWER}"\n'
         if args.scan or plan.name == 'chipset':
             game = shared / SCAN_DRAWER / 'Fixture Game'
             game.mkdir(parents=True)
@@ -1982,7 +1984,7 @@ def stage_test(shared, plan):
                 (shared / 'repos.prefs').write_text(f'{SCAN_REPOSITORY}\n', encoding='ascii')
         if args.workflow == 'settings':
             (shared / 'settings.prefs').write_text('filter_use_enter=1\n', encoding='ascii')
-            setup = f'C:Copy GameLaunchTest:settings.prefs ENVARC:{PREFERENCES_FILE}\n'
+            setup = f'C:Copy LauncherTest:settings.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow == 'title-settings':
             drawer = shared / 'TitleFixture/FastLane'
             drawer.mkdir(parents=True)
@@ -1992,10 +1994,10 @@ def stage_test(shared, plan):
             struct.pack_into('>H', header, 68, 40)
             (drawer / 'Game.slave').write_bytes(header + b'Slave Header Title\0')
             (drawer / METADATA_FILE).write_text('title=Metadata Title\n', encoding='ascii')
-            (shared / 'repos.prefs').write_text('GameLaunchTest:TitleFixture\n', encoding='ascii')
+            (shared / 'repos.prefs').write_text('LauncherTest:TitleFixture\n', encoding='ascii')
             (shared / 'settings.prefs').write_text('hide_screenshots=1\n', encoding='ascii')
             (drawer / SCREENSHOT_FILE).write_bytes(solid_ilbm(160, 320))
-            setup = f'C:Copy GameLaunchTest:settings.prefs ENVARC:{PREFERENCES_FILE}\n'
+            setup = f'C:Copy LauncherTest:settings.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow == 'repositories':
             (shared / 'repos.prefs').write_text('BENCH:Games\nBENCH:Empty\nBENCH:Games\n', encoding='ascii')
             for name, title in (('Added', 'Added Repository Game'), ('Bench/Games', 'Existing Repository Game')):
@@ -2007,9 +2009,9 @@ def stage_test(shared, plan):
             (shared / 'Typed').mkdir()
             (shared / 'repository.prefs').write_text(
                 'use_metadata_title=1\nhide_screenshots=1\n', encoding='ascii')
-            setup = ('C:Assign BENCH: GameLaunchTest:Bench\n'
-                     'C:Assign RTEST: GameLaunchTest:Typed\n'
-                     f'C:Copy GameLaunchTest:repository.prefs ENVARC:{PREFERENCES_FILE}\nC:CD GameLaunchTest:\n')
+            setup = ('C:Assign BENCH: LauncherTest:Bench\n'
+                     'C:Assign RTEST: LauncherTest:Typed\n'
+                     f'C:Copy LauncherTest:repository.prefs ENVARC:{PREFERENCES_FILE}\nC:CD LauncherTest:\n')
         if args.workflow in ('scan-repositories', 'title-storage'):
             for drawer, title in SAVED_REPO_GAMES:
                 repository = shared / drawer
@@ -2017,12 +2019,12 @@ def stage_test(shared, plan):
                 (repository / 'Game.slave').touch()
                 (repository / METADATA_FILE).write_text(f'title={title}\n', encoding='ascii')
             (shared / 'repos.prefs').write_text(
-                'GameLaunchTest:First Repository\nGameLaunchTest:Missing Repository\nGameLaunchTest:Second Repository\n',
+                'LauncherTest:First Repository\nLauncherTest:Missing Repository\nLauncherTest:Second Repository\n',
                 encoding='ascii')
             if args.workflow == 'title-storage':
                 (shared / 'title-storage.prefs').write_text(
                     'use_metadata_title=1\nhide_screenshots=1\nsave_stats_on_exit=0\n', encoding='ascii')
-                setup = f'C:Copy GameLaunchTest:title-storage.prefs ENVARC:{PREFERENCES_FILE}\n'
+                setup = f'C:Copy LauncherTest:title-storage.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow in ('game-edit', 'skipped-rows'):
             edits = shared / 'edits'
             edits.mkdir()
@@ -2031,21 +2033,21 @@ def stage_test(shared, plan):
             (edits / METADATA_FILE).write_text('by=Fixture Publisher\n', encoding='ascii')
             build_probe(shared, 'game-edit-fixture')
             shutil.copyfile(shared / 'game-edit-fixture', edits / 'extra')
-            setup = ('GameLaunchTest:game-edit-fixture SETUP >GameLaunchTest:game-edit-setup.log\n'
-                     'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n')
+            setup = ('LauncherTest:game-edit-fixture SETUP >LauncherTest:game-edit-setup.log\n'
+                     'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n')
         if args.workflow == 'skipped-rows':
             repository = shared / 'Protected Scan'
             repository.mkdir()
             (repository / 'Game.slave').touch()
             (repository / METADATA_FILE).write_text('title=scanned fixture\n', encoding='ascii')
-            (shared / 'repos.prefs').write_text('GameLaunchTest:Protected Scan\n', encoding='ascii')
+            (shared / 'repos.prefs').write_text('LauncherTest:Protected Scan\n', encoding='ascii')
             (shared / 'skipped-rows.prefs').write_text(
                 'use_metadata_title=1\nhide_screenshots=1\n'
                 f'save_stats_on_exit={int(args.save_stats_on_exit)}\n', encoding='ascii')
             build_probe(shared, 'joystick-fixture')
             shutil.copyfile(shared / 'joystick-fixture', edits / 'extra')
             shutil.copyfile(ROOT / 'assets/GameLaunch.info', edits / 'extra.info')
-            setup += f'C:Copy GameLaunchTest:skipped-rows.prefs ENVARC:{PREFERENCES_FILE}\n'
+            setup += f'C:Copy LauncherTest:skipped-rows.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow == 'game-information':
             edits = shared / 'edits'
             edits.mkdir()
@@ -2054,8 +2056,8 @@ def stage_test(shared, plan):
                 'by=Fixture Publisher\nlemon=101\nhol=202\npouet=303\n', encoding='ascii')
             if not openurl_absent(args):
                 build_probe(shared, 'openurl-fixture')
-                setup = ('GameLaunchTest:openurl-fixture SETUP >GameLaunchTest:openurl-setup.log\n'
-                         'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n')
+                setup = ('LauncherTest:openurl-fixture SETUP >LauncherTest:openurl-setup.log\n'
+                         'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n')
         if args.workflow == 'hidden-genres':
             shutil.copyfile(TESTS / 'fixtures/genre-names.txt', shared / 'genres')
             edits = shared / 'edits'
@@ -2066,10 +2068,10 @@ def stage_test(shared, plan):
             repository.mkdir()
             (repository / 'Game.slave').touch()
             (repository / METADATA_FILE).write_text('title=scanned fixture\ngenre=Scanned Genre\n', encoding='ascii')
-            (shared / 'repos.prefs').write_text('GameLaunchTest:Hidden Scan\n', encoding='ascii')
+            (shared / 'repos.prefs').write_text('LauncherTest:Hidden Scan\n', encoding='ascii')
             (shared / 'hidden-genres.prefs').write_text(
                 'hide_side_panel=1\nhide_screenshots=1\nuse_metadata_title=1\n', encoding='ascii')
-            setup = f'C:Copy GameLaunchTest:hidden-genres.prefs ENVARC:{PREFERENCES_FILE}\n'
+            setup = f'C:Copy LauncherTest:hidden-genres.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow == 'desktop':
             (shared / 'edits').mkdir()
         if args.workflow == 'real-icon':
@@ -2093,7 +2095,7 @@ def stage_test(shared, plan):
             (shared / 'preview.prefs').write_text(
                 'hide_screenshots=0\nscreenshot_width=80\nscreenshot_height=64\n'
                 'save_stats_on_exit=0\n', encoding='ascii')
-            setup = f'C:Copy GameLaunchTest:preview.prefs ENVARC:{PREFERENCES_FILE}\n'
+            setup = f'C:Copy LauncherTest:preview.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow in ('joystick', 'joystick-autosense'):
             build_probe(shared, 'joystick-fixture')
             shutil.copyfile(shared / 'joystick-fixture', shared / 'Joystick Game')
@@ -2103,24 +2105,24 @@ def stage_test(shared, plan):
         if packaged:
             build_probe(shared, 'package-probe')
             language = {'locale': ' FRENCH', 'locale-de': ' GERMAN'}.get(args.workflow, '')
-            install_data = (f'C:Copy GameLaunchTest:gameslist.csv GameLaunchTest:{PACKAGE_DRAWER}/gameslist.csv\n'
+            install_data = (f'C:Copy LauncherTest:gameslist.csv LauncherTest:{PACKAGE_DRAWER}/gameslist.csv\n'
                             if args.launch else '')
             setup = (extract + install_data +
-                     f'C:Assign GameLaunchApp: GameLaunchTest:{PACKAGE_DRAWER}\n'
-                     f'GameLaunchTest:package-probe{language} >GameLaunchTest:package.log\n'
-                     'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n' +
+                     f'C:Assign GameLaunchApp: LauncherTest:{PACKAGE_DRAWER}\n'
+                     f'LauncherTest:package-probe{language} >LauncherTest:package.log\n'
+                     'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n' +
                      setup)
         elif args.time_launch:
             setup = stage_timed_launch(shared, filename) + setup
         elif args.launch:
-            setup = 'C:Assign GameLaunchApp: GameLaunchTest:\n' + setup
+            setup = 'C:Assign GameLaunchApp: LauncherTest:\n' + setup
         capture = ''
         if args.capture or args.workflow in ('game-edit', 'game-information') or \
                 args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
             build_probe(shared, 'snapshot-frame')
         if args.capture and args.workflow != 'rejected-snapshot':
-            capture = ('GameLaunchTest:snapshot-frame >GameLaunchTest:capture.log\n'
-                       'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n')
+            capture = ('LauncherTest:snapshot-frame >LauncherTest:capture.log\n'
+                       'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n')
         driver, *parameters = plan.driver
         if getattr(args, 'native_cpu', None) == '68000' and not packaged:
             build_probe(shared, driver, wait_for_window=True)
@@ -2138,41 +2140,41 @@ def stage_test(shared, plan):
             else:
                 command = setup + app_input_commands(' '.join((driver, *parameters)), capture)
         if args.workflow in ('game-edit', 'skipped-rows'):
-            command += ('IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
-                        'GameLaunchTest:game-edit-fixture VERIFY >>GameLaunchTest:probe.log\n')
+            command += ('IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
+                        'LauncherTest:game-edit-fixture VERIFY >>LauncherTest:probe.log\n')
         if args.workflow == 'real-icon':
-            command += ('IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
-                        'GameLaunchTest:game-edit-fixture VERIFY-SQRXZ >>GameLaunchTest:probe.log\n')
+            command += ('IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
+                        'LauncherTest:game-edit-fixture VERIFY-SQRXZ >>LauncherTest:probe.log\n')
         if args.workflow == 'repositories':
-            stop_on_error = 'IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+            stop_on_error = 'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
             command += (stop_on_error +
                         'C:Wait 1\n'
-                        'C:Rename GameLaunchTest:app-result.txt GameLaunchTest:first-app-result.txt\n'
-                        'IF EXISTS GameLaunchTest:native-geometry.txt\n'
-                        '  C:Delete GameLaunchTest:native-geometry.txt\n' + stop_on_error +
+                        'C:Rename LauncherTest:app-result.txt LauncherTest:first-app-result.txt\n'
+                        'IF EXISTS LauncherTest:native-geometry.txt\n'
+                        '  C:Delete LauncherTest:native-geometry.txt\n' + stop_on_error +
                         'ENDIF\n'
-                        'C:Run >NIL: Execute GameLaunchTest:run-native-app\n'
-                        'GameLaunchTest:native-input repositories-restart >>GameLaunchTest:probe.log\n')
+                        'C:Run >NIL: Execute LauncherTest:run-native-app\n'
+                        'LauncherTest:native-input repositories-restart >>LauncherTest:probe.log\n')
         if args.workflow == 'title-settings':
-            command += ('IF WARN\n  C:Echo FAIL >GameLaunchTest:result.txt\n  Quit 10\nENDIF\n'
+            command += ('IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
                         'C:Wait 1\n'
-                        'C:Rename GameLaunchTest:app-result.txt GameLaunchTest:first-app-result.txt\n'
-                        'C:Delete GameLaunchTest:preview-state.txt QUIET\n'
-                        'C:Run >NIL: Execute GameLaunchTest:run-native-app\n'
-                        'GameLaunchTest:native-input title-settings-restart >>GameLaunchTest:probe.log\n')
+                        'C:Rename LauncherTest:app-result.txt LauncherTest:first-app-result.txt\n'
+                        'C:Delete LauncherTest:preview-state.txt QUIET\n'
+                        'C:Run >NIL: Execute LauncherTest:run-native-app\n'
+                        'LauncherTest:native-input title-settings-restart >>LauncherTest:probe.log\n')
     else:
         driver, = plan.driver
         build_probe(shared, driver)
-        command = f'GameLaunchTest:{driver} >GameLaunchTest:probe.log\n'
+        command = f'LauncherTest:{driver} >LauncherTest:probe.log\n'
 
     (shared / 'run').write_text(
         'FailAt 21\n'
-        'C:Version >GameLaunchTest:version.txt\n'
+        'C:Version >LauncherTest:version.txt\n'
         + command +
         'IF WARN\n'
-        '  C:Echo FAIL >GameLaunchTest:result.txt\n'
+        '  C:Echo FAIL >LauncherTest:result.txt\n'
         'ELSE\n'
-        '  C:Echo PASS >GameLaunchTest:result.txt\n'
+        '  C:Echo PASS >LauncherTest:result.txt\n'
         'ENDIF\n', encoding='ascii')
 
 
@@ -3017,7 +3019,7 @@ def render_launch_profile(template, disk, shared, machine):
     settings = profile_settings(profile)
     disk_geometry = '0,0,0,512,0,,ide0_mainboard'
     quoted_disk = disk.replace('\\', '\\\\')
-    control_mount = f'rw,CTL:GameLaunchTest:{shared},0'
+    control_mount = f'rw,CTL:LauncherTest:{shared},0'
     mounts = {'hardfile2': f'rw,:{disk},{disk_geometry}',
               'uaehf0': f'hdf,rw,:"{quoted_disk}",{disk_geometry}',
               'filesystem2': control_mount, 'uaehf1': f'dir,{control_mount}'}
@@ -3120,7 +3122,8 @@ def prepare_guest(plan, work, shared):
     if data.count(marker) != 1:
         raise RuntimeError('Baseline startup sequence does not contain exactly one LoadWB line')
     startup.write_bytes(data.replace(marker, marker +
-        b'C:Wait 3\nIF EXISTS GameLaunchTest:run\n  Execute GameLaunchTest:run\nEndIF\n'))
+        b'C:Wait 3\nIF EXISTS LauncherTest:run\n' + HISTORICAL_TEST_ASSIGN +
+        b'  Execute LauncherTest:run\nEndIF\n'))
     disk_tool(disk, 'rename', 'S/Startup-Sequence', 'S/Original-Startup-Sequence',
               '+', 'write', str(startup), 'S/Startup-Sequence')
 
@@ -3148,8 +3151,8 @@ def prepare_guest(plan, work, shared):
     if args.workflow in ('joystick', 'joystick-autosense'):
         lines = [line for line in lines if not line.startswith('joyport1mode=')]
         lines.append('joyport1mode=djoy' if args.workflow == 'joystick-autosense' else 'joyport1mode=cd32joy')
-    lines.extend([f'filesystem2=rw,DH1:GameLaunchTest:{shared_win},0',
-                  f'uaehf1=dir,rw,DH1:GameLaunchTest:{shared_win},0'])
+    lines.extend([f'filesystem2=rw,DH1:LauncherTest:{shared_win},0',
+                  f'uaehf1=dir,rw,DH1:LauncherTest:{shared_win},0'])
     config = work / 'test.uae'
     config.write_text('\n'.join(lines) + '\n', encoding='cp1252')
     config_win = windows_path(config)

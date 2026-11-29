@@ -1,4 +1,4 @@
-#define SMOKE_LIST_DRAWER "GameLaunchTest:"
+#define SMOKE_LIST_DRAWER "LauncherTest:"
 #define SMOKE_LIST_SNAPSHOTS SMOKE_LIST_DRAWER "library-snapshots/"
 #define SMOKE_LIST_SAVES SMOKE_LIST_SNAPSHOTS "saves.log"
 enum { SMOKE_LIST_PATH_SIZE = sizeof(SMOKE_LIST_DRAWER) + SAVED_LIST_NAME_LIMIT };

@@ -50,7 +50,7 @@ struct NativeGeometry
 
 static BOOL readNativeGeometry(const struct WindowState *state, struct NativeGeometry *geometry)
 {
-	FILE *file = fopen("GameLaunchTest:native-geometry.txt", "r");
+	FILE *file = fopen("LauncherTest:native-geometry.txt", "r");
 	if (!file)
 		return FALSE;
 	int fields = fscanf(file, "%d %d %d %d %d %d %d %d %d",
@@ -509,7 +509,7 @@ static BOOL waitForSavedList(const char *text)
 	BOOL found = FALSE;
 	for (int retry = 0; retry < 100 && !found; retry++)
 	{
-		FILE *file = fopen("GameLaunchTest:gameslist.csv", "r");
+		FILE *file = fopen("LauncherTest:gameslist.csv", "r");
 		if (file)
 		{
 			char line[700];
@@ -608,7 +608,7 @@ static BOOL exerciseRealWHDLoad(struct IOStdReq *io, struct Screen *screen)
 			puts("FAIL: GameLaunch reported a real WHDLoad launch error");
 			return FALSE;
 		}
-		FILE *marker = fopen("GameLaunchTest:whdload-return.txt", "r");
+		FILE *marker = fopen("LauncherTest:whdload-return.txt", "r");
 		if (marker)
 		{
 			BOOL completed = fgetc(marker) != EOF;
@@ -760,7 +760,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 		BOOL launched = FALSE;
 		for (int retry = 0; retry < 50 && !launched; retry++)
 		{
-			FILE *log = fopen("GameLaunchTest:launch.log", "r");
+			FILE *log = fopen("LauncherTest:launch.log", "r");
 			if (log)
 			{
 				launched = fgetc(log) != EOF;
@@ -1068,7 +1068,7 @@ static BOOL recordRows(struct IOStdReq *io, struct Screen *screen,
 		printf("FAIL: %s exceeded the visible row limit\n", stage);
 		return FALSE;
 	}
-	FILE *trace = fopen("GameLaunchTest:rows.tsv", "a");
+	FILE *trace = fopen("LauncherTest:rows.tsv", "a");
 	if (!trace)
 		return FALSE;
 	fprintf(trace, "%s\t%d\t%d\t%d", stage, genre, chipset, count);
@@ -1125,7 +1125,7 @@ static BOOL exercisePackagedGuide(struct IOStdReq *io, struct Screen *screen, co
 			}
 			if (parent)
 			{
-				FILE *launch = fopen("GameLaunchTest:launch.log", "r");
+				FILE *launch = fopen("LauncherTest:launch.log", "r");
 				if (launch)
 				{
 					fclose(launch);
@@ -1246,12 +1246,12 @@ static BOOL checkGameHighlight(struct IOStdReq *io, struct Screen *screen,
 
 static BOOL captureLayout(const char *path)
 {
-	BPTR helper = Lock("GameLaunchTest:snapshot-frame", ACCESS_READ);
+	BPTR helper = Lock("LauncherTest:snapshot-frame", ACCESS_READ);
 	if (!helper)
 		return TRUE;
 	UnLock(helper);
 	char command[96];
-	snprintf(command, sizeof(command), "GameLaunchTest:snapshot-frame %s", path);
+	snprintf(command, sizeof(command), "LauncherTest:snapshot-frame %s", path);
 	return SystemTags(command, TAG_DONE) == 0;
 }
 
@@ -1541,11 +1541,11 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 	    !click(io, screen, x, firstRow + 2 * rowHeight) || !expectTitle(screen, "GameLaunch - Dune [1]"))
 	{
 		printf("Selection probe coordinates %d,%d, row height %d\n", x, firstRow, rowHeight);
-		captureLayout("GameLaunchTest:failed-selection.ppm");
+		captureLayout("LauncherTest:failed-selection.ppm");
 		return FALSE;
 	}
 	puts("PASS: loaded the saved game list");
-	if (!mode[0] && !captureLayout("GameLaunchTest:gamelaunch-wide.ppm"))
+	if (!mode[0] && !captureLayout("LauncherTest:gamelaunch-wide.ppm"))
 		return FALSE;
 	struct NativeGeometry menus = { 0 };
 	if (!mode[0] && (!readNativeGeometry(&state, &menus) ||
@@ -1621,7 +1621,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		return FALSE;
 	}
 	struct NativeGeometry compact;
-	if (!mode[0] && !captureLayout("GameLaunchTest:gamelaunch-compact.ppm"))
+	if (!mode[0] && !captureLayout("LauncherTest:gamelaunch-compact.ppm"))
 		return FALSE;
 	if (!settledNativeGeometry(screen, &resized, &compact) || !compact.compact ||
 	    compact.searchWidth < compact.listWidth / 2 ||
@@ -1684,8 +1684,8 @@ static BOOL scanTemporaryRepository(struct IOStdReq *io, struct Screen *screen, 
 	if (cancel)
 		return clickRepositoryControl(io, screen, &state, RP_CANCEL) &&
 		       waitForGameEditClose(screen, repositoriesTitle);
-	return typeRepositoryPath(io, screen, &state, "GameLaunchTest:Repository With Spaces") &&
-	       expectRepositoryState(screen, &state, "GameLaunchTest:Repository With Spaces\n",
+	return typeRepositoryPath(io, screen, &state, "LauncherTest:Repository With Spaces") &&
+	       expectRepositoryState(screen, &state, "LauncherTest:Repository With Spaces\n",
 	                             -1, TRUE, "one-time scan draft") &&
 	       waitForScanDialog(screen) && pressScanDefault(io) &&
 	       waitForGameEditClose(screen, repositoriesTitle);
@@ -1799,7 +1799,7 @@ static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen
 	return exitWorkflow(io, screen);
 }
 
-static const char titleStorageSnapshot[] = "GameLaunchTest:title-storage.txt";
+static const char titleStorageSnapshot[] = "LauncherTest:title-storage.txt";
 
 static BOOL expectRebuiltTitle(const char *expected, ULONG *identity)
 {
@@ -1853,7 +1853,7 @@ static BOOL exerciseTitleStorage(struct IOStdReq *io, struct Screen *screen)
 	    !saveRebuiltTitle(io, screen, ordinary, custom) || !expectRebuiltTitle(custom, &identity) ||
 	    !saveRebuiltTitle(io, screen, custom, ordinary) || !expectRebuiltTitle(ordinary, &identity))
 		return FALSE;
-	FILE *metadata = fopen("GameLaunchTest:First Repository/gamelaunch.data", "w");
+	FILE *metadata = fopen("LauncherTest:First Repository/gamelaunch.data", "w");
 	if (!metadata)
 		return FALSE;
 	BOOL wrote = fputs("title=Repository Altered\n", metadata) >= 0;
@@ -1993,7 +1993,7 @@ static BOOL exerciseJoystick(struct IOStdReq *io, struct Screen *screen, BOOL di
 		return FALSE;
 	for (int attempt = 0; attempt < 100; attempt++)
 	{
-		FILE *launch = fopen("GameLaunchTest:joystick-launch.txt", "r");
+		FILE *launch = fopen("LauncherTest:joystick-launch.txt", "r");
 		if (launch)
 		{
 			fclose(launch);

@@ -53,34 +53,31 @@ EXTRA_MEMORY = re.compile(r'fastmem_size_k|(?:fastmem\d+|z3mem\d*|a3000mem|mbres
 RECORDED_SETTINGS = ('cpu_model', 'cpu_speed', 'cpu_multiplier', 'cachesize', 'cycle_exact', 'chipset',
                      'chipset_compatible', 'chipmem_size', 'fastmem_size', 'bogomem_size', 'z3mem_size',
                      'cpuboard_type')
-STARTUP = b'''
-IF EXISTS GameLaunchTest:run
-  Execute GameLaunchTest:run
-EndIF
-'''
+STARTUP = (b'\nIF EXISTS LauncherTest:run\n' + smoke.HISTORICAL_TEST_ASSIGN +
+           b'  Execute LauncherTest:run\nEndIF\n')
 RUN_SCRIPT = '''FailAt 21
-Version FULL >GameLaunchTest:versions.txt
-Version scsi.device FULL >>GameLaunchTest:versions.txt
-Info >GameLaunchTest:volumes.txt
+Version FULL >LauncherTest:versions.txt
+Version scsi.device FULL >>LauncherTest:versions.txt
+Info >LauncherTest:volumes.txt
 Copy SYS:ScanBench/gamelaunch.prefs ENVARC:gamelaunch.prefs
-C:Run >NIL: Execute GameLaunchTest:launch-app
-GameLaunchTest:native-input scan-bench >GameLaunchTest:scan.log
+C:Run >NIL: Execute LauncherTest:launch-app
+LauncherTest:native-input scan-bench >LauncherTest:scan.log
 IF WARN
-  Echo FAIL >GameLaunchTest:result.txt
+  Echo FAIL >LauncherTest:result.txt
 ELSE
-  Copy SYS:ScanBench/gameslist.csv GameLaunchTest:saved.csv
+  Copy SYS:ScanBench/gameslist.csv LauncherTest:saved.csv
   IF WARN
-    Echo FAIL >GameLaunchTest:result.txt
+    Echo FAIL >LauncherTest:result.txt
   ELSE
-    Echo PASS >GameLaunchTest:result.txt
+    Echo PASS >LauncherTest:result.txt
   ENDIF
 EndIF
 '''
 LAUNCH_APP = '''FailAt 21
 Stack 65536
 CD SYS:ScanBench
-SYS:ScanBench/GameLaunch >GameLaunchTest:app.log
-Echo "$RC" >GameLaunchTest:app-rc.txt
+SYS:ScanBench/GameLaunch >LauncherTest:app.log
+Echo "$RC" >LauncherTest:app-rc.txt
 '''
 GUEST_SCRIPTS = {'run': RUN_SCRIPT, 'launch-app': LAUNCH_APP, 'repos.prefs': REPOSITORIES}
 
@@ -94,7 +91,7 @@ def scan_guest_scripts(rows, *, rescan, sample_memory, filename=CSV_LIST):
     if filename != CSV_LIST:
         invocation += f' {filename}'
     run = RUN_SCRIPT.replace(f'SYS:ScanBench/{CSV_LIST}', f'SYS:ScanBench/{filename}').replace(driver, invocation)
-    run = run.replace('GameLaunchTest:saved.csv', 'GameLaunchTest:' + snapshot_name('saved', filename))
+    run = run.replace('LauncherTest:saved.csv', 'LauncherTest:' + snapshot_name('saved', filename))
     scripts = dict(GUEST_SCRIPTS, run=run)
     if rows is not None:
         scripts['scan-ready-mode'] = 'enabled\n'
@@ -225,8 +222,8 @@ def render_profile(template, disk, shared, machine=DEFAULT_MACHINE):
                 # Old templates omit the device field. WinUAE still needs its colon before a UNC path.
                 line = line.replace(',@DISK@', ',:@DISK@').replace(',"@DISK@"', ',:"@DISK@"')
             if token == '@CONTROL@':
-                if line.count(':GameLaunchTest:@CONTROL@') != 1:
-                    raise ValueError(f'{key} must describe the GameLaunchTest control directory')
+                if line.count(':LauncherTest:@CONTROL@') != 1:
+                    raise ValueError(f'{key} must describe the LauncherTest control directory')
             line = line.replace(token, path)
             seen.add(key)
         elif re.fullmatch(r'(?:hardfile|filesystem|uaehf)\d*', key):

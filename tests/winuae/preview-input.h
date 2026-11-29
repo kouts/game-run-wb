@@ -3,7 +3,7 @@ static BOOL expectPreview(const char *kind)
 	char line[64] = "";
 	for (int attempt = 0; attempt < 50; attempt++)
 	{
-		FILE *file = fopen("GameLaunchTest:preview-state.txt", "r");
+		FILE *file = fopen("LauncherTest:preview-state.txt", "r");
 		if (file)
 		{
 			BOOL read = fgets(line, sizeof(line), file) != NULL;
@@ -24,7 +24,7 @@ static BOOL expectPreview(const char *kind)
 
 static BOOL previewStateHasLine(const char *marker)
 {
-	FILE *file = fopen("GameLaunchTest:preview-state.txt", "r");
+	FILE *file = fopen("LauncherTest:preview-state.txt", "r");
 	if (!file)
 		return FALSE;
 	char line[128];
@@ -43,7 +43,7 @@ static BOOL expectPreviewLabel(const char *expected)
 {
 	for (int attempt = 0; attempt < 50; attempt++)
 	{
-		FILE *file = fopen("GameLaunchTest:preview-label.txt", "r");
+		FILE *file = fopen("LauncherTest:preview-label.txt", "r");
 		if (file)
 		{
 			char label[80] = "";
@@ -66,7 +66,7 @@ static BOOL expectPreviewGeometry(const char *kind, struct IBox *box,
 	ULONG pictureWidth = 0, pictureHeight = 0;
 	for (int attempt = 0; attempt < 50; attempt++)
 	{
-		FILE *file = fopen("GameLaunchTest:preview-state.txt", "r");
+		FILE *file = fopen("LauncherTest:preview-state.txt", "r");
 		if (file)
 		{
 			int fields = fscanf(file, "%15s %d\nbox %d %d %d %d, picture %lu x %lu",
@@ -94,7 +94,7 @@ static BOOL recordPreviewPixels(struct Screen *screen, const char *label, const 
 {
 	if (!expectPreview(kind))
 		return FALSE;
-	FILE *file = fopen("GameLaunchTest:preview-state.txt", "r");
+	FILE *file = fopen("LauncherTest:preview-state.txt", "r");
 	if (!file)
 		return FALSE;
 	char source[16];
@@ -129,7 +129,7 @@ static BOOL recordPreviewPixels(struct Screen *screen, const char *label, const 
 
 static BOOL filterPreviewRows(struct IOStdReq *io, struct Screen *screen, BOOL clear)
 {
-	if (remove("GameLaunchTest:preview-state.txt") != 0)
+	if (remove("LauncherTest:preview-state.txt") != 0)
 		return FALSE;
 	struct WindowState state;
 	/* The preview fixture uses Enter to apply search. Refocus before each submission. */
@@ -262,7 +262,7 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 	    !recordPreviewPixels(screen, "unavailable", "missing", NULL) ||
 	    !expectPreviewLabel(label) ||
 	    (slot && !checkPreviewPlaceholder(screen, &box)) ||
-	    !captureLayout("GameLaunchTest:preview-unavailable.ppm") ||
+	    !captureLayout("LauncherTest:preview-unavailable.ppm") ||
 	    !filterPreviewRows(io, screen, FALSE) ||
 	    !recordPreviewPixels(screen, "unselected", "missing", NULL) ||
 	    !expectPreviewLabel("") || !filterPreviewRows(io, screen, TRUE))
@@ -276,10 +276,10 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 static BOOL checkReselectedPreviewAssets(struct IOStdReq *io, struct Screen *screen,
 	WORD listX, WORD firstRow, WORD rowHeight)
 {
-	const char *image = "GameLaunchTest:Preview Image/preview.iff";
-	const char *removed = "GameLaunchTest:preview-image.off";
-	const char *original = "GameLaunchTest:preview-original.iff";
-	const char *replacement = "GameLaunchTest:preview-replacement.iff";
+	const char *image = "LauncherTest:Preview Image/preview.iff";
+	const char *removed = "LauncherTest:preview-image.off";
+	const char *original = "LauncherTest:preview-original.iff";
+	const char *replacement = "LauncherTest:preview-replacement.iff";
 	WORD iconRow = firstRow + rowHeight;
 	if (!click(io, screen, listX, firstRow) ||
 	    !expectPreviewGeometry("image", NULL, 80, 48, 64) ||
@@ -299,8 +299,8 @@ static BOOL checkReselectedPreviewAssets(struct IOStdReq *io, struct Screen *scr
 	    !click(io, screen, listX, firstRow) || !expectPreview("image"))
 		return FALSE;
 	puts("PASS: a removed screenshot used the missing-preview state and returned when restored");
-	const char *icon = "GameLaunchTest:Preview Icon/icon.info";
-	const char *hidden = "GameLaunchTest:preview-icon.off";
+	const char *icon = "LauncherTest:Preview Icon/icon.info";
+	const char *hidden = "LauncherTest:preview-icon.off";
 	if (!click(io, screen, listX, iconRow) || !expectPreview("icon") || !Rename(icon, hidden))
 		return FALSE;
 	Delay(50);

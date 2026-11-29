@@ -5,7 +5,7 @@
 #include <exec/ports.h>
 #include <proto/timer.h>
 
-#define LAUNCH_CLOCK_PORT "GameLaunchTest.LaunchClock"
+#define LAUNCH_CLOCK_PORT "LauncherTest.LaunchClock"
 
 /* The input driver keeps timer.device open until the fixture has recorded its entry. */
 struct LaunchClock

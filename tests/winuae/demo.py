@@ -17,27 +17,27 @@ GAME_COUNT = 203
 CONTROL_INPUTS = {'binary': 'GameLaunch', 'fixture': 'gameslist.csv', 'snapshot': 'snapshot-frame'}
 PREFERENCES = 'start_with_favorites=0\n'
 RUN_SCRIPT = '''FailAt 21
-C:Version >GameLaunchTest:version.txt
-C:Info >GameLaunchTest:volumes.txt
-C:Copy GameLaunchTest:gamelaunch.prefs ENVARC:gamelaunch.prefs >GameLaunchTest:setup.log
+C:Version >LauncherTest:version.txt
+C:Info >LauncherTest:volumes.txt
+C:Copy LauncherTest:gamelaunch.prefs ENVARC:gamelaunch.prefs >LauncherTest:setup.log
 IF WARN
-  C:Echo FAIL >GameLaunchTest:capture-result.txt
+  C:Echo FAIL >LauncherTest:capture-result.txt
   Quit 10
 ENDIF
-C:Run >NIL: Execute GameLaunchTest:launch-app
+C:Run >NIL: Execute LauncherTest:launch-app
 C:Wait 5
-GameLaunchTest:snapshot-frame >GameLaunchTest:capture.log
+LauncherTest:snapshot-frame >LauncherTest:capture.log
 IF WARN
-  C:Echo FAIL >GameLaunchTest:capture-result.txt
+  C:Echo FAIL >LauncherTest:capture-result.txt
 ELSE
-  C:Echo PASS >GameLaunchTest:capture-result.txt
+  C:Echo PASS >LauncherTest:capture-result.txt
 ENDIF
 '''
 LAUNCH_APP = '''FailAt 21
 Stack 65536
-CD GameLaunchTest:
-GameLaunchTest:GameLaunch >GameLaunchTest:app.log
-C:Echo "$RC" >GameLaunchTest:app-rc.txt
+CD LauncherTest:
+LauncherTest:GameLaunch >LauncherTest:app.log
+C:Echo "$RC" >LauncherTest:app-rc.txt
 '''
 
 

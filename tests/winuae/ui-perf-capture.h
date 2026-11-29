@@ -154,8 +154,8 @@ static BOOL uiPerfSnapshot(const struct NativeWindow *ui, struct UiPerfMessage *
 static BOOL uiPerfCaptureRows(const struct NativeWindow *ui, struct UiPerfMessage *request)
 {
 	static const char *const captures[] = {
-		"GameLaunchTest:startup-rows.bin", "GameLaunchTest:launch-ui-favourites.bin",
-		"GameLaunchTest:launch-ui-search.bin", "GameLaunchTest:launch-ui-restored.bin",
+		"LauncherTest:startup-rows.bin", "LauncherTest:launch-ui-favourites.bin",
+		"LauncherTest:launch-ui-search.bin", "LauncherTest:launch-ui-restored.bin",
 	};
 	return !uiPerfActive && uiPerfSamples[UI_STARTUP].recorded &&
 		request->stage < sizeof(captures) / sizeof(captures[0]) &&
@@ -167,7 +167,7 @@ static BOOL uiPerfDumpLiveRecords(void)
 {
 	if (uiPerfActive || !uiPerfSamples[UI_STARTUP].recorded)
 		return FALSE;
-	FILE *out = fopen("GameLaunchTest:startup-live.records", "wb");
+	FILE *out = fopen("LauncherTest:startup-live.records", "wb");
 	if (!out)
 		return FALSE;
 	BOOL wrote = dumpLibraryRecords(out);
@@ -184,7 +184,7 @@ static BOOL uiPerfCaptureLaunchPreview(const struct NativeWindow *ui)
 	const ProbeGameRecord *game = nativeListSelection(&ui->list);
 	if (!game)
 		return FALSE;
-	FILE *out = fopen("GameLaunchTest:launch-ui-selection.path", "wb");
+	FILE *out = fopen("LauncherTest:launch-ui-selection.path", "wb");
 	if (!out)
 		return FALSE;
 	BOOL wrote = fputs(game->path, out) >= 0;
@@ -260,7 +260,7 @@ static void uiPerfClose(void)
 			"selection", "choices", "row-alloc", "move", "preview", "default-load", "game-load",
 			"default-decode", "game-decode", "icon-attempt", "render",
 			"csv-load", "window-open", "startup-ready", "preview-layout", "layout-mode" };
-		FILE *out = fopen("GameLaunchTest:ui-perf.txt", "w");
+		FILE *out = fopen("LauncherTest:ui-perf.txt", "w");
 		if (out)
 		{
 			fprintf(out, "frequency %lu\n", uiPerfFrequency);
