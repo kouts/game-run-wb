@@ -9,5 +9,6 @@ Object *newNativeClassObject(struct Library *classLibrary, ...);
 
 Object *newNativeButton(const char *text, ULONG id);
 Object *newNativeLabel(const char *text);
+Object *newTextLine(const char *text, BOOL bold);
 
 #endif

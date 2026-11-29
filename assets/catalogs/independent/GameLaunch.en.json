@@ -54,7 +54,7 @@
       "id": 10008,
       "text": "Game File",
       "printf": [],
-      "context": "Editable path to the file that will start the game."
+      "context": "Editable path to the game file in Add Game and Game Launch Options."
     },
     "add_game.game_title": {
       "id": 10009,
@@ -70,7 +70,7 @@
     },
     "add_game.title": {
       "id": 10011,
-      "text": "Add a Standalone Game",
+      "text": "Add Game",
       "printf": [],
       "context": "Title of the manual add editor. The menu command has its own label."
     },
@@ -218,6 +218,12 @@
       "printf": [],
       "context": "Accept game information edits or commit launch path and icon tooltype edits, depending on the dialog."
     },
+    "game_file.browse": {
+      "id": 10143,
+      "text": "Browse...",
+      "printf": [],
+      "context": "Open the file picker from the Game File row in Add Game and Game Launch Options."
+    },
     "game_file.error.access": {
       "id": 10032,
       "text": "Could not access the game file.",
@@ -286,7 +292,7 @@
     },
     "game_info.year": {
       "id": 10043,
-      "text": "Release Year",
+      "text": "Year",
       "printf": [],
       "context": "Read-only known release year, displayed in a separate numeric field."
     },
@@ -307,12 +313,6 @@
       "text": "Could not write the tooltypes to the game icon.",
       "printf": [],
       "context": "Persisting accepted tooltypes with PutIconTags failed."
-    },
-    "launch_options.file": {
-      "id": 10048,
-      "text": "Launch File",
-      "printf": [],
-      "context": "Editable path to either a WHDLoad slave file or a standalone executable."
     },
     "launch_options.reserved_tooltype": {
       "id": 10049,

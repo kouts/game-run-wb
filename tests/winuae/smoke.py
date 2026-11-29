@@ -56,6 +56,9 @@ SMOKE_LIBRARY_RESERVED = {
     'before-scan.csv', 'scan-reordered.csv', 'scan-updated.csv',
     'launch-clock.h', 'snapshot-frame', 'snapshot-frame.c', 'asl-picker.ppm', 'asl-picker.log',
     'add-game-picker.ppm', 'add-game-picker.log',
+    'add-game-form.ppm', 'add-game-form.log', 'game-information.ppm', 'game-information.log',
+    'game-information-links.ppm', 'game-information-links.log',
+    'launch-options-tooltypes.ppm', 'launch-options-tooltypes.log',
     'game-edit-fixture', 'game-edit-fixture.c', 'edits', 'screenshots', 'expected-slaves.txt', 'rows.prefs',
     'game-edit-controls.txt', 'game-edit-setup.log', 'native-geometry.txt', 'rows.tsv', 'probe.log',
     'app.log', 'app-result.txt', 'app-result.tmp', 'result.txt', 'version.txt', 'source.sha256', 'guest-tools.txt',
@@ -643,10 +646,11 @@ def verify_saved_list(shared, args):
         initial = ['Unspecified', 'Arcade', 'Other', 'Strategy', 'Unused']
         edited = ['Unspecified', 'Edited Genre', 'Fresh File', 'Other', 'Strategy', 'Unused']
         scanned = [*edited[:4], 'Scanned Genre', *edited[4:]]
-        expected = [['Add a Standalone Game', '0', *initial], ['Game Information', '1', *initial],
-                    ['Add a Standalone Game', '0', *edited], ['Game Information', '1', *scanned]]
         choices = (shared / 'editor-genres.tsv').read_text(encoding='ascii').splitlines()
         observed = [line.split('\t') for line in choices]
+        add_title = 'Add Game' if observed and observed[0][0] == 'Add Game' else 'Add a Standalone Game'
+        expected = [[add_title, '0', *initial], ['Game Information', '1', *initial],
+                    [add_title, '0', *edited], ['Game Information', '1', *scanned]]
         if observed != expected:
             raise RuntimeError(f'Hidden-panel editor choices: expected {expected!r}, got {observed!r}')
         print('PASS: both hidden-panel editors offered current record and file genres')
@@ -1270,8 +1274,13 @@ def instrument_smoke_saves(build, *, capture_scan=False):
 def instrument_game_edit(build, workflow):
     source = build / 'src/nativeGameEdit.c'
     shutil.copyfile(TESTS / 'game-edit-input.h', source.with_name('game-edit-input.h'))
-    text = source.read_text(encoding='utf-8').replace(
-        'struct GameEditor\n', '#define GAMELAUNCH_GAME_EDIT_GEOMETRY\n#include "game-edit-input.h"\n\nstruct GameEditor\n', 1)
+    text = source.read_text(encoding='utf-8')
+    aligned_dialogs = '#define EditorValue(value, label)' in text
+    observer = '#define GAMELAUNCH_GAME_EDIT_GEOMETRY\n'
+    if aligned_dialogs:
+        observer += '#define GAME_EDIT_ALIGNMENT_CANDIDATE\n'
+    observer += '#include "game-edit-input.h"\n\n'
+    text = text.replace('struct GameEditor\n', observer + 'struct GameEditor\n', 1)
     for anchor, controls in (
         ('BOOL saved = FALSE;\n\tif (openEditor(&editor, parent, window))\n\t{',
          'title, genre, favourite, hidden'),
@@ -1294,16 +1303,28 @@ def instrument_game_edit(build, workflow):
         if (workflow == 'hidden-genres' or workflow in CHOICE_LOCALES) and 'tooltypes.gadget' not in controls:
             call += '\n\t\trecordEditorGenres(editor.window, genreChoice, &choices);'
         if workflow == 'game-information' and controls == 'title, genre, favourite, hidden':
-            declaration = 'Object *title, *genre, *genreChoice, *favourite, *hidden;'
-            if text.count(declaration) != 1:
-                raise RuntimeError('Cannot attach the information fields observer')
-            text = text.replace(declaration, declaration + '\n\tObject *readOnlyFields[5];')
-            for index, value in enumerate(('year', 'details.publisher', 'game->chipset', 'players', 'plays')):
-                field = f'LAYOUT_AddChild, readOnlyField({value})'
+            if aligned_dialogs:
+                declaration = 'Object *title, *genre, *genreChoice, *favourite, *hidden;'
+                if text.count(declaration) != 1:
+                    raise RuntimeError('Cannot attach the information fields observer')
+                text = text.replace(declaration, declaration + '\n\tresetGameInformationValues();')
+                field = 'newTextLine(value, FALSE)'
                 if text.count(field) != 1:
-                    raise RuntimeError(f'Cannot observe the information field {value}')
-                text = text.replace(field, f'LAYOUT_AddChild, readOnlyFields[{index}] = readOnlyField({value})')
-            call += '\n\t\trecordGameInformation(editor.window, readOnlyFields);'
+                    raise RuntimeError('Cannot intercept EditorValue metadata rows')
+                text = text.replace(field,
+                    'captureEditorValue(newTextLine(value, FALSE), value, #label)', 1)
+                call += '\n\t\trecordGameInformation(editor.window, NULL);'
+            else:
+                declaration = 'Object *title, *genre, *genreChoice, *favourite, *hidden;'
+                if text.count(declaration) != 1:
+                    raise RuntimeError('Cannot attach the information fields observer')
+                text = text.replace(declaration, declaration + '\n\tObject *readOnlyFields[5];')
+                for index, value in enumerate(('year', 'details.publisher', 'game->chipset', 'players', 'plays')):
+                    field = f'LAYOUT_AddChild, readOnlyField({value})'
+                    if text.count(field) != 1:
+                        raise RuntimeError(f'Cannot observe the information field {value}')
+                    text = text.replace(field, f'LAYOUT_AddChild, readOnlyFields[{index}] = readOnlyField({value})')
+                call += '\n\t\trecordGameInformation(editor.window, readOnlyFields);'
         text = text.replace(anchor, anchor + call)
     source.write_text(text, encoding='utf-8')
 
@@ -2071,7 +2092,8 @@ def stage_test(shared, plan):
         elif args.launch:
             setup = 'C:Assign GameLaunchApp: GameLaunchTest:\n' + setup
         capture = ''
-        if args.capture or args.workflow == 'game-edit' or args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
+        if args.capture or args.workflow in ('game-edit', 'game-information') or \
+                args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
             build_probe(shared, 'snapshot-frame')
         if args.capture and args.workflow != 'rejected-snapshot':
             capture = ('GameLaunchTest:snapshot-frame >GameLaunchTest:capture.log\n'

@@ -346,20 +346,6 @@ static BOOL launchGame(struct Window *window, struct GameRecord *game, struct Na
 	return result.saveOnExit;
 }
 
-/* Text gadgets for status and details. button.gadget keeps the GA_Text pointer. */
-static Object *newTextLine(const char *text, BOOL bold)
-{
-	return ButtonObject,
-		GA_ReadOnly, TRUE,
-		GA_Underscore, 0,
-		GA_Text, text,
-		BUTTON_BevelStyle, BVS_NONE,
-		BUTTON_Transparent, TRUE,
-		BUTTON_Justification, BCJ_LEFT,
-		bold ? BUTTON_SoftStyle : TAG_IGNORE, FSF_BOLD,
-	End;
-}
-
 static void disposeObjects(Object **objects, size_t count)
 {
 	for (size_t i = 0; i < count; i++)

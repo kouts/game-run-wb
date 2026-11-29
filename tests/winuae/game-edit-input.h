@@ -1,9 +1,44 @@
 /* Test-only geometry observer and real input for the native game dialogs. */
 
+static BOOL captureGameEditForm(const char *filename, const char *title)
+{
+	char command[220];
+	snprintf(command, sizeof(command),
+		"GameLaunchTest:snapshot-frame GameLaunchTest:%s.ppm ACTIVE \"%s\" "
+		">GameLaunchTest:%s.log", filename, title, filename);
+	if (SystemTagList(command, NULL) != 0)
+	{
+		printf("FAIL: could not capture %s form\n", title);
+		return FALSE;
+	}
+	return TRUE;
+}
+
 #if defined(GAMELAUNCH_GAME_EDIT_GEOMETRY)
 
 /* Include after the EDIT_* action enum in the disposable build. */
 static Object *gameEditButtons[EDIT_POUET + 1];
+static Object *gameInformationValues[5];
+static char gameInformationText[5][96];
+static char gameInformationLabels[5][48];
+static unsigned gameInformationValueCount;
+
+static void resetGameInformationValues(void)
+{
+	gameInformationValueCount = 0;
+}
+
+static Object *captureEditorValue(Object *object, const char *value, const char *label)
+{
+	if (gameInformationValueCount < 5)
+	{
+		unsigned index = gameInformationValueCount++;
+		gameInformationValues[index] = object;
+		snprintf(gameInformationText[index], sizeof(gameInformationText[index]), "%s", value ? value : "");
+		snprintf(gameInformationLabels[index], sizeof(gameInformationLabels[index]), "%s", label);
+	}
+	return object;
+}
 
 static Object *rememberGameEditButton(Object *object, ULONG id)
 {
@@ -39,6 +74,16 @@ static void recordGameInformation(struct Window *window, Object *const *fields)
 	FILE *file = fopen("GameLaunchTest:game-information.txt", "w");
 	if (!file)
 		return;
+#if defined(GAME_EDIT_ALIGNMENT_CANDIDATE)
+	fputs("EDITORVALUES\n", file);
+	for (unsigned i = 0; i < gameInformationValueCount; i++)
+	{
+		struct Gadget *gadget = (struct Gadget *)gameInformationValues[i];
+		fprintf(file, "%s\t%d\t%d\t%d\t%d\t%s\n", gameInformationLabels[i],
+			window->LeftEdge + gadget->LeftEdge, window->TopEdge + gadget->TopEdge,
+			gadget->Width, gadget->Height, gameInformationText[i]);
+	}
+#else
 	for (int i = 0; i < 5; i++)
 	{
 		ULONG text = 0, readOnly = 0;
@@ -46,6 +91,7 @@ static void recordGameInformation(struct Window *window, Object *const *fields)
 		GetAttr(GA_ReadOnly, fields[i], &readOnly);
 		fprintf(file, "%d %s\n", readOnly != 0, text ? (const char *)text : "");
 	}
+#endif
 	for (int i = EDIT_LEMON; i <= EDIT_POUET; i++)
 	{
 		struct Gadget *button = (struct Gadget *)gameEditButtons[i];
@@ -91,7 +137,9 @@ static void recordIconTooltypes(struct Window *window, Object *editor)
 enum { GE_FIRST, GE_SECOND, GE_THIRD, GE_FOURTH, GE_SAVE, GE_CANCEL, GE_COUNT };
 static const char editInfoTitle[] = "Game Information";
 static const char editPropertiesTitle[] = "Game Launch Options";
-static const char editAddTitle[] = "Add a Standalone Game";
+static const char editAddLegacyTitle[] = "Add a Standalone Game";
+static const char editAddCandidateTitle[] = "Add Game";
+static const char *editAddTitle = editAddLegacyTitle;
 static const char editGeometryFile[] = "GameLaunchTest:game-edit-controls.txt";
 static const char editOldPath[] = "GameLaunchTest:edits/old.slave";
 static const char editNewPath[] = "gamelaunchtest:edits/new.slave";
@@ -186,6 +234,7 @@ static BOOL waitForGameEditMain(struct Screen *screen, struct WindowState *main,
 static BOOL openGameEditProbe(struct IOStdReq *io, struct Screen *screen, UWORD menuKey,
 	const char *title, int positions[GE_COUNT][2])
 {
+	BOOL addGameTitle = !strcmp(title, editAddLegacyTitle) || !strcmp(title, editAddCandidateTitle);
 	remove(editGeometryFile);
 	struct WindowState main;
 	if (!snapshot(screen, &main) ||
@@ -196,7 +245,23 @@ static BOOL openGameEditProbe(struct IOStdReq *io, struct Screen *screen, UWORD 
 	struct WindowState dialog;
 	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
 	{
-		if (snapshotWindow(screen, &dialog, title) && windowAcceptsInput(&dialog))
+		BOOL ready = FALSE;
+		if (addGameTitle)
+		{
+			if (snapshotWindow(screen, &dialog, editAddCandidateTitle) && windowAcceptsInput(&dialog))
+			{
+				editAddTitle = editAddCandidateTitle;
+				ready = TRUE;
+			}
+			else if (snapshotWindow(screen, &dialog, editAddLegacyTitle) && windowAcceptsInput(&dialog))
+			{
+				editAddTitle = editAddLegacyTitle;
+				ready = TRUE;
+			}
+		}
+		else
+			ready = snapshotWindow(screen, &dialog, title) && windowAcceptsInput(&dialog);
+		if (ready)
 		{
 			FILE *file = fopen(editGeometryFile, "r");
 			if (file)
@@ -318,6 +383,7 @@ static BOOL editInfoFixture(struct IOStdReq *io, struct Screen *screen, BOOL sav
 {
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x17, editInfoTitle, positions) ||
+	    !captureGameEditForm("game-information", editInfoTitle) ||
 	    (!save && !checkCsvValidation(io, screen, positions, "alpha", editInfoTitle, "csv-info-alert")) ||
 	    !replaceGameEditField(io, screen, positions, GE_FIRST, "alpha", "edited") ||
 	    !replaceGameEditField(io, screen, positions, GE_SECOND, "Arcade", "Adventure") ||
@@ -372,6 +438,7 @@ static BOOL editPropertiesFixture(struct IOStdReq *io, struct Screen *screen, BO
 {
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x19, editPropertiesTitle, positions) ||
+	    !captureGameEditForm("launch-options-tooltypes", editPropertiesTitle) ||
 	    (!save && !cancelGameEditPicker(io, screen, positions, GE_THIRD, editPropertiesTitle, "asl-picker")) ||
 	    !replaceGameEditField(io, screen, positions, GE_FIRST, editOldPath, editNewPath) ||
 	    !gameEditKey(io, 0x44, 0))
@@ -388,6 +455,7 @@ static BOOL addGameEditFixture(struct IOStdReq *io, struct Screen *screen, BOOL 
 {
 	int positions[GE_COUNT][2];
 	if (!openGameEditProbe(io, screen, 0x20, editAddTitle, positions) ||
+	    !captureGameEditForm("add-game-form", editAddTitle) ||
 	    (!save && !cancelGameEditPicker(io, screen, positions, GE_FOURTH, editAddTitle, "add-game-picker")) ||
 	    (!save && !checkCsvValidation(io, screen, positions, "", editAddTitle, "csv-add-alert")) ||
 	    !replaceGameEditField(io, screen, positions, GE_FIRST, "", "added") ||
@@ -594,20 +662,97 @@ static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen, 
 		return FALSE;
 	Delay(30);
 	if (!selectGameEditFirstRow(io, screen, "GameLaunch - alpha") ||
-	    !openGameEditProbe(io, screen, 0x17, editInfoTitle, controls))
+	    !openGameEditProbe(io, screen, 0x17, editInfoTitle, controls) ||
+	    !captureGameEditForm("game-information-links", editInfoTitle))
 		return FALSE;
 	FILE *file = fopen("GameLaunchTest:game-information.txt", "r");
 	if (!file)
 		return FALSE;
 	const char *expected[] = { "1 1992\n", "1 Fixture Publisher\n", "1 AGA\n", "1 2\n", "1 4\n" };
-	char value[80] = "";
-	for (unsigned i = 0; i < sizeof(expected) / sizeof(expected[0]); i++)
-		if (!fgets(value, sizeof(value), file) || strcmp(value, expected[i]))
+	const char *expectedValues[] = { "1992", "Fixture Publisher", "AGA", "2", "4" };
+	const char *expectedLabels[] = {
+		"GLMSG_GAME_INFO_YEAR", "GLMSG_GAME_INFO_PUBLISHER", "GLMSG_GAME_CHIPSET",
+		"GLMSG_GAME_INFO_PLAYERS", "GLMSG_GAME_INFO_PLAY_COUNT"
+	};
+	int valuePoints[5][2] = { { 0 } };
+	int valueX[5] = { 0 }, valueY[5] = { 0 };
+	char value[192] = "";
+	if (!fgets(value, sizeof(value), file))
+	{
+		fclose(file);
+		return FALSE;
+	}
+	BOOL editorValues = !strcmp(value, "EDITORVALUES\n");
+	if (editorValues)
+	{
+		struct WindowState infoWindow;
+		if (!waitForGameEditWindow(screen, editInfoTitle, &infoWindow))
 		{
-			printf("FAIL: read-only information row %u got %s, expected %s", i, value, expected[i]);
 			fclose(file);
 			return FALSE;
 		}
+	unsigned seenValues = 0;
+	for (unsigned line = 0; line < sizeof(expectedLabels) / sizeof(expectedLabels[0]); line++)
+		{
+			char label[48], text[96];
+			int x, y, width, height;
+			if (!fgets(value, sizeof(value), file) ||
+			    sscanf(value, "%47[^\t]\t%d\t%d\t%d\t%d\t%95[^\n]", label,
+				   &x, &y, &width, &height, text) != 6)
+			{
+				printf("FAIL: could not parse EditorValue row: %s", value);
+				fclose(file);
+				return FALSE;
+			}
+			unsigned index;
+			for (index = 0; index < sizeof(expectedLabels) / sizeof(expectedLabels[0]); index++)
+				if (!strcmp(label, expectedLabels[index]))
+					break;
+			if (index == sizeof(expectedLabels) / sizeof(expectedLabels[0]) ||
+			    (seenValues & (1U << index)) || strcmp(text, expectedValues[index]) ||
+			    width <= 0 || height <= 0 || x < infoWindow.left || y < infoWindow.top ||
+			    x + width > infoWindow.left + infoWindow.width ||
+			    y + height > infoWindow.top + infoWindow.height)
+			{
+				printf("FAIL: EditorValue row had invalid label, value, or bounds: %s", value);
+				fclose(file);
+				return FALSE;
+			}
+			seenValues |= 1U << index;
+			valueX[index] = x;
+			valueY[index] = y;
+			valuePoints[index][0] = x + width / 2;
+			valuePoints[index][1] = y + height / 2;
+		}
+	if (seenValues != 0x1f)
+	{
+		puts("FAIL: Game Information did not record all five EditorValue labels");
+		fclose(file);
+		return FALSE;
+	}
+	for (unsigned i = 1; i < 5; i++)
+		if (valueY[i] <= valueY[i - 1] || valueX[i] != valueX[0])
+		{
+			printf("FAIL: EditorValue rows are not ordered/aligned at row %u (%d,%d vs %d,%d)\n",
+			       i, valueX[i], valueY[i], valueX[0], valueY[0]);
+			fclose(file);
+			return FALSE;
+		}
+	}
+	else if (strcmp(value, expected[0]))
+	{
+		printf("FAIL: read-only information row 0 got %s, expected %s", value, expected[0]);
+		fclose(file);
+		return FALSE;
+	}
+	if (!editorValues)
+		for (unsigned i = 1; i < sizeof(expected) / sizeof(expected[0]); i++)
+			if (!fgets(value, sizeof(value), file) || strcmp(value, expected[i]))
+			{
+				printf("FAIL: read-only information row %u got %s, expected %s", i, value, expected[i]);
+				fclose(file);
+				return FALSE;
+			}
 	int buttons[3][2];
 	for (int i = 0; links && i < 3; i++)
 		if (fscanf(file, "%d %d", &buttons[i][0], &buttons[i][1]) != 2)
@@ -629,6 +774,17 @@ static BOOL exerciseGameInformation(struct IOStdReq *io, struct Screen *screen, 
 		return FALSE;
 	}
 	puts("PASS: Information displayed the expected five read-only fields");
+	if (editorValues)
+		for (int i = 0; i < 5; i++)
+		{
+			struct WindowState stillOpen;
+			if (!click(io, screen, valuePoints[i][0], valuePoints[i][1]) ||
+			    !waitForGameEditWindow(screen, editInfoTitle, &stillOpen))
+			{
+				printf("FAIL: read-only value row %d activated or closed Game Information\n", i);
+				return FALSE;
+			}
+		}
 	const char *urls[] = {
 		"https://www.lemonamiga.com/games/details.php?id=101",
 		"https://amiga.abime.net/games/view/game/id/202",

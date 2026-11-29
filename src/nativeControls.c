@@ -1,5 +1,7 @@
 /* Shared ReAction button and label constructors. */
 #include <stdarg.h>
+#include <gadgets/button.h>
+#include <images/bevel.h>
 #include <intuition/gadgetclass.h>
 #include <proto/intuition.h>
 #include <proto/label.h>
@@ -15,6 +17,20 @@ Object *newNativeButton(const char *text, ULONG id)
 Object *newNativeLabel(const char *text)
 {
 	return LabelObject, LABEL_Text, text, End;
+}
+
+/* button.gadget keeps the GA_Text pointer. */
+Object *newTextLine(const char *text, BOOL bold)
+{
+	return ButtonObject,
+		GA_ReadOnly, TRUE,
+		GA_Underscore, 0,
+		GA_Text, text,
+		BUTTON_BevelStyle, BVS_NONE,
+		BUTTON_Transparent, TRUE,
+		BUTTON_Justification, BCJ_LEFT,
+		bold ? BUTTON_SoftStyle : TAG_IGNORE, FSF_BOLD,
+	End;
 }
 
 /* Each primary ReAction class used here exports GetClass at vector -30.

@@ -9,6 +9,7 @@ printable ASCII for Workbench fonts.
 
 IDs 10021 and 10045 are reserved for the retired Hide Details and Play
 footer buttons. ID 10087 is reserved for the retired Settings menu heading.
+ID 10048 is reserved for the retired Launch File caption.
 IDs 10080, 10093, and 10101 are reserved for the retired Scan Drawers menu
 item, direct scan picker title, and startup scan drawer error.
 IDs 10117 and 10127 are reserved for the retired preview visibility and

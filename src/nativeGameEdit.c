@@ -16,7 +16,6 @@
 #include <proto/exec.h>
 #include <proto/icon.h>
 #include <proto/intuition.h>
-#include <proto/label.h>
 #include <proto/layout.h>
 #include <proto/string.h>
 #include <proto/window.h>
@@ -149,15 +148,33 @@ static ULONG nextEditorAction(struct GameEditor *editor)
 
 static Object *editorActions(enum GameLaunchMessageId save, enum GameLaunchMessageId cancel)
 {
-	return newNativeClassObject(LayoutBase,
+	return newNativeClassObject(LayoutBase, LAYOUT_EvenSize, TRUE,
 		LAYOUT_AddChild, newNativeButton(gameLaunchMessage(save), EDIT_SAVE),
 		LAYOUT_AddChild, newNativeButton(gameLaunchMessage(cancel), EDIT_CANCEL),
 	End;
 }
 
-static Object *readOnlyField(const char *value)
+/* The widest caption sets the column width. Long values clip within the row. */
+#define EditorValue(value, label) \
+	LAYOUT_AddChild, newTextLine(value, FALSE), CHILD_Label, newNativeLabel(gameLaunchMessage(label)), \
+	CHILD_MinWidth, 24, CHILD_WeightedHeight, 0
+
+static Object *editorField(const char *value, ULONG capacity)
 {
-	return newNativeClassObject(StringBase, GA_ReadOnly, TRUE, STRINGA_TextVal, value, End;
+	return newNativeClassObject(StringBase,
+		GA_TabCycle, TRUE, STRINGA_MaxChars, capacity, STRINGA_TextVal, value, End;
+}
+
+static Object *genreRow(Object **field, Object **chooser, const char *value, const struct GenreChoices *choices)
+{
+	return newNativeClassObject(LayoutBase,
+		LAYOUT_AddChild, *field = editorField(value, GAME_GENRE_CAPACITY),
+		LAYOUT_AddChild, *chooser = newNativeClassObject(ChooserBase,
+			GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
+			CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, choices->labels, CHOOSER_MaxLabels, SHRT_MAX,
+			CHOOSER_Selected, choices->selected, End,
+		CHILD_WeightedWidth, 0,
+	End;
 }
 
 static const char *stringValue(Object *gadget)
@@ -252,41 +269,35 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game, const st
 	const char *original = gameListTitle(game, display, sizeof(display));
 	Object *title, *genre, *genreChoice, *favourite, *hidden;
 	Object *layout = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
-		LAYOUT_AddChild, title = newNativeClassObject(StringBase,
-			GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_TITLE_CAPACITY, STRINGA_TextVal, original, End,
-		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
-		LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-			LAYOUT_AddChild, genre = newNativeClassObject(StringBase,
-				GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_GENRE_CAPACITY, STRINGA_TextVal,
-				genreLabel(game->genre, ""), End,
-			CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_INFO_GENRE)),
-			LAYOUT_AddChild, genreChoice = newNativeClassObject(ChooserBase,
-				GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-				CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, choices.labels, CHOOSER_MaxLabels, SHRT_MAX,
-				CHOOSER_Selected, choices.selected, End,
-			CHILD_WeightedWidth, 0,
-		End,
-		LAYOUT_AddChild, readOnlyField(year), CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_INFO_YEAR)),
-		LAYOUT_AddChild, readOnlyField(details.publisher), CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_INFO_PUBLISHER)),
-		LAYOUT_AddChild, readOnlyField(game->chipset), CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_CHIPSET)),
-		LAYOUT_AddChild, readOnlyField(players), CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_INFO_PLAYERS)),
-		LAYOUT_AddChild, readOnlyField(plays), CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_INFO_PLAY_COUNT)),
+		LAYOUT_AddChild, title = editorField(original, GAME_TITLE_CAPACITY),
+		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)), CHILD_WeightedHeight, 0,
+		LAYOUT_AddChild, genreRow(&genre, &genreChoice, genreLabel(game->genre, ""), &choices),
+		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_INFO_GENRE)), CHILD_WeightedHeight, 0,
 		LAYOUT_AddChild, newNativeClassObject(LayoutBase,
 			LAYOUT_AddChild, favourite = NewObject(checkboxClass, NULL,
 				GA_Text, gameLaunchMessage(GLMSG_GAME_INFO_FAVOURITE), GA_TabCycle, TRUE, GA_RelVerify, TRUE,
 				CHECKBOX_Checked, game->favourite != 0, End,
+			CHILD_WeightedWidth, 0,
 			LAYOUT_AddChild, hidden = NewObject(checkboxClass, NULL,
 				GA_Text, gameLaunchMessage(GLMSG_GAME_INFO_HIDDEN), GA_TabCycle, TRUE, GA_RelVerify, TRUE,
 				CHECKBOX_Checked, game->hidden != 0, End,
+			CHILD_WeightedWidth, 0,
 		End,
+		CHILD_Label, LCLABEL_NOLABEL, CHILD_WeightedHeight, 0,
+		EditorValue(year, GLMSG_GAME_INFO_YEAR),
+		EditorValue(details.publisher, GLMSG_GAME_INFO_PUBLISHER),
+		EditorValue(game->chipset, GLMSG_GAME_CHIPSET),
+		EditorValue(players, GLMSG_GAME_INFO_PLAYERS),
+		EditorValue(plays, GLMSG_GAME_INFO_PLAY_COUNT),
 		links ? LAYOUT_AddChild : TAG_IGNORE, links ? (newNativeClassObject(LayoutBase,
 			lemon ? LAYOUT_AddChild : TAG_IGNORE, lemon ? newNativeButton(linkNames[0], EDIT_LEMON) : NULL,
 			hol ? LAYOUT_AddChild : TAG_IGNORE, hol ? newNativeButton(linkNames[1], EDIT_HOL) : NULL,
 			pouet ? LAYOUT_AddChild : TAG_IGNORE, pouet ? newNativeButton(linkNames[2], EDIT_POUET) : NULL,
 		End) : NULL,
-		LAYOUT_AddChild, editorActions(GLMSG_GAME_EDIT_SAVE, GLMSG_GAME_EDIT_CANCEL),
+		links ? CHILD_WeightedHeight : TAG_IGNORE, 0,
+		LAYOUT_AddChild, editorActions(GLMSG_GAME_EDIT_SAVE, GLMSG_GAME_EDIT_CANCEL), CHILD_WeightedHeight, 0,
 	End;
-	Object *window = editorWindow(parent, gameLaunchMessage(GLMSG_GAME_INFO_TITLE), 380, 206, layout);
+	Object *window = editorWindow(parent, gameLaunchMessage(GLMSG_GAME_INFO_TITLE), 380, links ? 160 : 144, layout);
 
 	struct GameEditor editor = { 0 };
 	BOOL saved = FALSE;
@@ -360,8 +371,7 @@ static BOOL pickGameFile(struct Window *window, Object *field)
 	return chosen;
 }
 
-static Object *browseRow(Object **path, const char *initial, struct PathBuffers *buffers,
-	enum GameLaunchMessageId label)
+static Object *browseRow(Object **path, const char *initial, struct PathBuffers *buffers)
 {
 	return newNativeClassObject(LayoutBase,
 		LAYOUT_AddChild, *path = newNativeClassObject(StringBase,
@@ -369,8 +379,7 @@ static Object *browseRow(Object **path, const char *initial, struct PathBuffers 
 			STRINGA_Buffer, buffers->contents, STRINGA_WorkBuffer, buffers->work, STRINGA_UndoBuffer, buffers->undo,
 			STRINGA_MaxChars, GAME_PATH_CAPACITY, STRINGA_TextVal, initial,
 		End,
-		CHILD_Label, newNativeLabel(gameLaunchMessage(label)),
-		LAYOUT_AddChild, newNativeButton("...", EDIT_BROWSE), CHILD_WeightedWidth, 0,
+		LAYOUT_AddChild, newNativeButton(gameLaunchMessage(GLMSG_GAME_FILE_BROWSE), EDIT_BROWSE), CHILD_WeightedWidth, 0,
 	End;
 }
 
@@ -554,17 +563,16 @@ BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
 	struct TooltypeEditor tooltypes = { 0 };
 	Object *path;
 	Object *layout = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
-		LAYOUT_AddChild, readOnlyField(game->customTitle[0] ? game->customTitle : game->title),
-		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_GAME_EDIT_GAME_TITLE)),
-		LAYOUT_AddChild, browseRow(&path, game->path, &buffers, GLMSG_LAUNCH_OPTIONS_FILE),
-		CHILD_WeightedHeight, 0,
+		EditorValue(game->customTitle[0] ? game->customTitle : game->title, GLMSG_GAME_EDIT_GAME_TITLE),
+		LAYOUT_AddChild, browseRow(&path, game->path, &buffers),
+		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_ADD_GAME_FILE)), CHILD_WeightedHeight, 0,
 		library ? LAYOUT_AddChild : TAG_IGNORE, library ? (tooltypes.gadget = NewObject(__TEXTEDITOR_GetClass(library), NULL,
 			GA_TabCycle, TRUE, GA_TEXTEDITOR_WrapBorder, 0, GA_TEXTEDITOR_ReadOnly, TRUE,
 		End) : NULL,
-		library ? CHILD_Label : TAG_IGNORE, library ? (LabelObject, LABEL_Text, gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TOOLTYPES), End) : NULL,
+		library ? CHILD_Label : TAG_IGNORE, library ? newNativeLabel(gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TOOLTYPES)) : NULL,
 		LAYOUT_AddChild, editorActions(GLMSG_GAME_EDIT_SAVE, GLMSG_GAME_EDIT_CANCEL), CHILD_WeightedHeight, 0,
 	End;
-	Object *window = editorWindow(parent, gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TITLE), 432, library ? 200 : 82, layout);
+	Object *window = editorWindow(parent, gameLaunchMessage(GLMSG_LAUNCH_OPTIONS_TITLE), 432, library ? 156 : 60, layout);
 	struct GameEditor editor = { 0 };
 	BOOL saved = FALSE;
 	if (openEditor(&editor, parent, window) && loadTooltypes(editor.window, &tooltypes, game->path))
@@ -618,22 +626,15 @@ struct GameRecord *addNativeGame(struct Window *parent, const struct SessionChoi
 	struct PathBuffers buffers = { 0 };
 	Object *title, *genre, *path, *genreChoice;
 	Object *layout = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE,
-		LAYOUT_AddChild, title = newNativeClassObject(StringBase,
-			GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_TITLE_CAPACITY, End,
-		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_ADD_GAME_GAME_TITLE)),
-		LAYOUT_AddChild, browseRow(&path, "", &buffers, GLMSG_ADD_GAME_FILE),
-		LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-			LAYOUT_AddChild, genre = newNativeClassObject(StringBase,
-				GA_TabCycle, TRUE, STRINGA_MaxChars, GAME_GENRE_CAPACITY, End,
-			CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_ADD_GAME_GENRE)),
-			LAYOUT_AddChild, genreChoice = newNativeClassObject(ChooserBase,
-				GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-				CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, choices.labels, CHOOSER_MaxLabels, SHRT_MAX, End,
-			CHILD_WeightedWidth, 0,
-		End,
-		LAYOUT_AddChild, editorActions(GLMSG_ADD_GAME_ADD, GLMSG_ADD_GAME_CANCEL),
+		LAYOUT_AddChild, title = editorField("", GAME_TITLE_CAPACITY),
+		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_ADD_GAME_GAME_TITLE)), CHILD_WeightedHeight, 0,
+		LAYOUT_AddChild, browseRow(&path, "", &buffers),
+		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_ADD_GAME_FILE)), CHILD_WeightedHeight, 0,
+		LAYOUT_AddChild, genreRow(&genre, &genreChoice, "", &choices),
+		CHILD_Label, newNativeLabel(gameLaunchMessage(GLMSG_ADD_GAME_GENRE)), CHILD_WeightedHeight, 0,
+		LAYOUT_AddChild, editorActions(GLMSG_ADD_GAME_ADD, GLMSG_ADD_GAME_CANCEL), CHILD_WeightedHeight, 0,
 	End;
-	Object *window = editorWindow(parent, gameLaunchMessage(GLMSG_ADD_GAME_TITLE), 408, 100, layout);
+	Object *window = editorWindow(parent, gameLaunchMessage(GLMSG_ADD_GAME_TITLE), 408, 80, layout);
 	struct GameEditor editor = { 0 };
 	struct GameRecord *added = NULL;
 	if (openEditor(&editor, parent, window))

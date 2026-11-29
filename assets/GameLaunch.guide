@@ -58,7 +58,7 @@ GameLaunch uses the preferred language in Workbench Locale settings when a match
 3. Use @{b}Save Drawers@{ub} if you want to reuse the list. Choose @{b}Scan@{ub} to scan each displayed drawer and its subdrawers. GameLaunch adds WHDLoad games and standalone games with an exe= entry in gamelaunch.data. The status line shows the current drawer during scanning and returns to the game count when the list refreshes.
 4. Double-click a title to start it. You can also select it and choose @{b}Game > Play@{ub}, or press Return or Enter while the game list is active.
 
-For a standalone game or demo, choose @{b}Library > Add Game...@{ub}, enter a title and the path to its executable, and choose @{b}Add@{ub}.
+For a standalone game or demo, choose @{b}Library > Add Game...@{ub}. Enter a title and type the Game File path or use @{b}Browse...@{ub} to pick the file. Enter a genre or choose one next to its field, then choose @{b}Add@{ub}.
 @ENDNODE
 
 @NODE "MAINWIN" "Browse your library"
@@ -114,7 +114,7 @@ The key after a command is its shortcut. Hold the right Amiga key and press that
 
 @NODE "INFO" "Game information"
 @{lindent 3}
-Select a game and choose @{b}Game > Edit Game Information...@{ub}. The window shows what is known about the game, such as release year, publisher, chipset, number of players, and how many times you have played it.
+Select a game and choose @{b}Game > Edit Game Information...@{ub}. Below the editable fields are the year, publisher, chipset, number of players, and how many times you have played the game.
 
 You can change the title or genre, mark the game as a favourite, or hide it. Choose Save to keep the changes or Cancel to drop them. To bring a hidden game back, choose @{b}View > Hidden Games Only@{ub}, open the game's information, and clear its hidden status.
 
@@ -123,7 +123,7 @@ If the game's metadata supplies database IDs and OpenURL is installed, links to 
 
 @NODE "PROPS" "Game Launch Options"
 @{lindent 3}
-Select a game and choose @{b}Game > Launch Options...@{ub}. Type a new executable path, or use the @{b}...@{ub} button to pick the file. The path must point to a file that exists.
+Select a game and choose @{b}Game > Launch Options...@{ub}. Type the Game File path or use @{b}Browse...@{ub} to pick the file. The path must point to a file that exists.
 
 If the game has an icon, a tooltype editor is shown as well, so you can change the icon's settings for that game. Saving the tooltypes keeps any NewIcons image data in the icon.
 
