@@ -273,8 +273,6 @@ static BOOL checkUiStartupFiles(const char *library, const char *filename)
 		"SYS:ScanBench/" APP_PREFERENCES_FILE, "SYS:ScanBench/" APP_PREFERENCES_FILE ".previous",
 		"SYS:ScanBench/" APP_PREFERENCES_FILE ".pending", "SYS:ScanBench/" APP_PREFERENCES_FILE ".lock",
 		"SYS:ScanBench/repos.prefs", "SYS:ScanBench/.gameslist-save",
-		/* Also check the staging path used by probes built from 8feb915. */
-		"SYS:ScanBench/.launcher-save",
 	};
 	char path[SAVED_LIST_PATH_SIZE];
 	BOOL launchCsv = !strcmp(library, "launch-csv");
