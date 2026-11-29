@@ -73,7 +73,7 @@ The English genre choices are All Genres and Unspecified. When a saved value has
 
 After an edit or scan, a filter keeps its selected value if it is still available. If the value disappears, that filter switches to All. Leave a game's genre field empty to show it as Unspecified. The saved list uses the reserved genre Unknown.
 
-Click the Title, Year, or Players column to sort by it. When Details is visible, selecting a row shows the game's information and preview. GameLaunch looks for GameLaunch.iff in the game's drawer, then tries the game's icon. The image is centred in the preview area. Details shows No preview available when neither can be displayed.
+Click the Title, Year, or Players column to sort by it. When Details is visible, selecting a row shows the game's information beside the preview frame. GameLaunch looks for GameLaunch.iff in the game's drawer, then tries the game's icon. The frame centres the image, or shows No preview when neither is available. A narrow frame shows N/A.
 
 Use @{b}View > Show Details@{ub} to open or collapse Details. Return in Find Titles submits a search. Return or Enter with the game list active starts the selected title.
 

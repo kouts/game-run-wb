@@ -92,7 +92,7 @@ $(call native_objects,nativeRepositories.o): src/nativeRepositories.h src/reposi
 $(call native_objects,repositoryDraft.o): src/repositoryDraft.h src/fileReplacement.h src/strfuncs.h
 $(call native_objects,nativeGameEdit.o): src/nativeGameEdit.h src/nativeLocale.h $(message_data) src/strfuncs.h \
 	src/sessionChoices.h src/repository.h src/nativeSettings.h src/gameMetadata.h src/gameList.h
-$(call native_objects,nativePreview.o): src/nativePreview.h src/nativeSettings.h src/strfuncs.h
+$(call native_objects,nativePreview.o): src/nativePreview.h src/nativeSettings.h src/nativeLocale.h $(message_data) src/strfuncs.h
 $(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h src/nativeLocale.h $(message_data) \
 	src/sessionChoices.h src/strfuncs.h
 

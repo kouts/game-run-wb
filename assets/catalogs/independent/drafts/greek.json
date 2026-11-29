@@ -24,7 +24,7 @@
     "details.chipset": "Chipset: %s",
     "details.empty": "Επιλέξτε παιχνίδι για να δείτε τα στοιχεία του.",
     "details.genre": "Είδος: %s",
-    "details.preview_unavailable": "Δεν υπάρχει προεπισκόπηση",
+    "details.preview_unavailable": "Χωρίς εικόνα",
     "details.players": "Παίκτες: %ld",
     "details.show": "Εμφάνιση λεπτομερειών",
     "details.year": "Έτος: %ld",

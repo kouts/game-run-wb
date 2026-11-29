@@ -1336,6 +1336,7 @@ def instrument_preview(build):
     source = build / 'src/nativePreview.c'
     text = source.read_text(encoding='utf-8')
     text_fallback = 'DEFAULT_SCREENSHOT_FILE' not in text
+    preview_slot = 'static void drawMissingPreview(' in text
     record_state = r'''
 static BOOL previewDrawn;
 
@@ -1369,9 +1370,19 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
             .replace('preview->showFallback ? preview->fallbackWidth : preview->pictureWidth', 'preview->pictureWidth')
             .replace('preview->showFallback ? preview->fallbackHeight : preview->pictureHeight', 'preview->pictureHeight')
             .replace('\tfclose(out);', '\tfputs("text-fallback\\n", out);\n\tfclose(out);'))
+    if preview_slot:
+        record_state = record_state.replace('\tfclose(out);', r'''	fputs("preview-slot\n", out);
+	fclose(out);
+	out = fopen("GameLaunchTest:preview-label.txt", "w");
+	if (out)
+	{
+		if (preview->missingText)
+			fputs(preview->missingText, out);
+		fclose(out);
+	}''')
     icon_render = ('preview->iconTop, IDS_NORMAL, borderless);' if text_fallback
                    else 'bounds.MinY, IDS_NORMAL, borderless);')
-    area_return = 'return FALSE;' if text_fallback else 'return;'
+    area_return = 'return FALSE;' if 'BOOL updateNativePreview(' in text else 'return;'
     for anchor, replacement in (
         ('#include <string.h>', '#include <stdio.h>\n#include <string.h>'),
         ('static struct GfxBase *GfxBase;', 'static struct GfxBase *GfxBase;\n' + record_state),
@@ -1396,7 +1407,7 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
         raise RuntimeError('Cannot observe previews at startup')
     declaration = 'extern void recordPreviewState(const struct NativePreview *preview, const struct Window *window);'
     details = '\tif (shown && game)\n\t\tupdateNativePreview(&ui->preview, ui->window, game);'
-    if text_fallback:
+    if text_fallback and not preview_slot:
         details = details.replace('updateNativePreview(&ui->preview, ui->window, game)', 'showDetailsPreview(ui, game)')
         label = '\t\tgame && !available ? gameLaunchMessage(GLMSG_DETAILS_PREVIEW_UNAVAILABLE) : "");'
         if text.count(label) != 1:

@@ -22,7 +22,7 @@ static BOOL expectPreview(const char *kind)
 	return FALSE;
 }
 
-static BOOL usesPreviewLabel(void)
+static BOOL previewStateHasLine(const char *marker)
 {
 	FILE *file = fopen("GameLaunchTest:preview-state.txt", "r");
 	if (!file)
@@ -30,13 +30,18 @@ static BOOL usesPreviewLabel(void)
 	char line[128];
 	BOOL found = FALSE;
 	while (fgets(line, sizeof(line), file))
-		if (!strcmp(line, "text-fallback\n"))
+		if (!strcmp(line, marker))
 		{
 			found = TRUE;
 			break;
 		}
 	fclose(file);
 	return found;
+}
+
+static BOOL usesPreviewLabel(void)
+{
+	return previewStateHasLine("text-fallback\n");
 }
 
 static BOOL expectPreviewLabel(const char *expected)
@@ -182,6 +187,33 @@ static BOOL checkCenteredPreview(struct Screen *screen, const struct IBox *box, 
 	return TRUE;
 }
 
+static BOOL checkPreviewPlaceholder(struct Screen *screen, const struct IBox *box)
+{
+	struct RastPort *raster = &screen->RastPort;
+	WaitBlit();
+	LONG background = ReadPixel(raster, box->Left, box->Top);
+	int left = box->Width, right = -1, top = box->Height, bottom = -1;
+	for (int y = 0; y < box->Height; y++)
+		for (int x = 0; x < box->Width; x++)
+			if (ReadPixel(raster, box->Left + x, box->Top + y) != background)
+			{
+				if (x < left) left = x;
+				if (x > right) right = x;
+				if (y < top) top = y;
+				if (y > bottom) bottom = y;
+			}
+	/* Glyph ink can have small side bearings and unused ascender or descender space. */
+	if (right < left || bottom - top >= screen->Font->ta_YSize ||
+	    abs(left + right - (box->Width - 1)) > 4 || abs(top + bottom - (box->Height - 1)) > 4)
+	{
+		printf("FAIL: missing-preview label was not centered in the %d x %d preview slot\n",
+			box->Width, box->Height);
+		return FALSE;
+	}
+	puts("PASS: missing-preview text was drawn in the center of the image slot");
+	return TRUE;
+}
+
 static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 	WORD listX, WORD firstRow, WORD rowHeight)
 {
@@ -231,9 +263,12 @@ static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
 	puts("PASS: the smaller screenshot replaced the larger one and cleared the exposed area");
 	if (usesPreviewLabel())
 	{
+		BOOL slot = previewStateHasLine("preview-slot\n");
+		const char *label = slot ? "No preview" : "No preview available";
 		if (!click(io, screen, listX, firstRow + 2 * rowHeight) ||
 		    !recordPreviewPixels(screen, "unavailable", "missing", NULL) ||
-		    !expectPreviewLabel("No preview available") ||
+		    !expectPreviewLabel(label) ||
+		    (slot && !checkPreviewPlaceholder(screen, &box)) ||
 		    !captureLayout("GameLaunchTest:preview-unavailable.ppm") ||
 		    !filterPreviewRows(io, screen, FALSE) ||
 		    !recordPreviewPixels(screen, "unselected", "missing", NULL) ||
@@ -324,6 +359,7 @@ static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	Delay(5);
 	BOOL label = usesPreviewLabel();
+	const char *missing = previewStateHasLine("preview-slot\n") ? "No preview" : "No preview available";
 	const char *sources[] = { "image", "icon", label ? "missing" : "default" };
 	WORD x = nativeGameX(&state);
 	WORD y = nativeFirstRowY(&state);
@@ -334,7 +370,7 @@ static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen)
 	{
 		if (!click(io, screen, x, y + i * nativeRowHeight(&state)) || !expectPreview(sources[i]) ||
 		    !recordPreviewPixels(screen, sources[i], sources[i], NULL) ||
-		    (label && !expectPreviewLabel(i == 2 ? "No preview available" : "")))
+		    (label && !expectPreviewLabel(i == 2 ? missing : "")))
 			return FALSE;
 	}
 	puts("PASS: preview drew the scaled file and icon and used the missing-preview state");

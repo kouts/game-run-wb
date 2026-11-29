@@ -38,8 +38,8 @@ for more details. [AmigaGuide](assets/GameLaunch.guide)
 
 Use **View > Show Details** to see the selected game's information and
 preview. GameLaunch tries the game's screenshot, then its icon. When neither
-can be displayed, Details shows **No preview available**. Set **Preview Size**
-under **GameLaunch > Settings...**.
+can be displayed, the preview frame shows **No preview**, or **N/A** in a
+narrow frame. Set **Preview Size** under **GameLaunch > Settings...**.
 
 ## Build from source
 

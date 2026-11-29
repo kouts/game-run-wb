@@ -142,9 +142,9 @@
     },
     "details.preview_unavailable": {
       "id": 10140,
-      "text": "No preview available",
+      "text": "No preview",
       "printf": [],
-      "context": "Details status when the selected game has no usable screenshot or icon. Keep it short."
+      "context": "Centred inside the preview frame when there is no usable screenshot or icon. Use a short label."
     },
     "details.players": {
       "id": 10022,

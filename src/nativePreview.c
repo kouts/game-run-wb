@@ -7,6 +7,7 @@
 #include <dos/dosextens.h>
 #include <intuition/cghooks.h>
 #include <intuition/imageclass.h>
+#include <images/bevel.h>
 #include <workbench/icon.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -21,6 +22,7 @@
 #include <reaction/reaction_macros.h>
 
 #include "nativePreview.h"
+#include "nativeLocale.h"
 #include "strfuncs.h"
 #undef SetGadgetAttrs
 
@@ -29,8 +31,8 @@
 
 #define GAME_SCREENSHOT_FILE "GameLaunch.iff"
 
-/* A 2-pixel allowance on each side keeps the SPACE_AreaBox at least as large as the preview. */
-enum { PREVIEW_FRAME = 4 };
+/* Allow for the read-only bevel around the preview slot. */
+enum { PREVIEW_FRAME = 8 };
 /*
  * The Small preset, which is also the default, saves 160 x 128 like earlier releases. The details
  * strip fits it into 120 x 96, which still holds a typical 120 x 96 game icon.
@@ -43,9 +45,11 @@ static struct GfxBase *GfxBase;
 
 /* Measure and draw without the icon border so the image fits the preview canvas. */
 static struct TagItem borderless[] = { { ICONDRAWA_Borderless, TRUE }, { TAG_DONE, 0 } };
+static const char shortMissingPreview[] = "N/A";
 
 static void clearPreview(struct NativePreview *preview)
 {
+	preview->missingText = NULL;
 	if (preview->picture)
 	{
 		WaitBlit();
@@ -60,15 +64,49 @@ static void clearPreview(struct NativePreview *preview)
 	}
 }
 
+static void drawMissingPreview(const char *label, const struct IBox *box, const struct gpRender *render)
+{
+	struct RastPort *raster = render->gpr_RPort;
+	if (!GfxBase || raster->TxHeight > box->Height)
+		return;
+	ULONG length = strlen(label);
+	struct TextExtent extent;
+	TextExtent(raster, (STRPTR)label, length, &extent);
+	LONG width = extent.te_Extent.MaxX - extent.te_Extent.MinX + 1;
+	if (width > box->Width)
+	{
+		label = shortMissingPreview;
+		length = sizeof(shortMissingPreview) - 1;
+		TextExtent(raster, (STRPTR)label, length, &extent);
+		width = extent.te_Extent.MaxX - extent.te_Extent.MinX + 1;
+		if (width > box->Width)
+			return;
+	}
+	struct RastPort text = *raster;
+	const struct DrawInfo *draw = render->gpr_GInfo ? render->gpr_GInfo->gi_DrInfo : NULL;
+	SetAPen(&text, draw ? draw->dri_Pens[TEXTPEN] : 1);
+	SetDrMd(&text, JAM1);
+	Move(&text, box->Left + (box->Width - width) / 2 - extent.te_Extent.MinX,
+		box->Top + (box->Height - text.TxHeight) / 2 + text.TxBaseline);
+	Text(&text, (STRPTR)label, length);
+}
+
 static ULONG __saveds renderPreview(struct Hook *hook, Object *space, struct gpRender *render)
 {
 	const struct NativePreview *preview = hook->h_Data;
 	ULONG value = 0;
 	GetAttr(SPACE_AreaBox, space, &value);
 	const struct IBox *box = (const struct IBox *)value;
+	if (!box)
+		return 0;
+	if (preview->missingText)
+	{
+		drawMissingPreview(preview->missingText, box, render);
+		return 0;
+	}
 	LONG width = preview->pictureWidth;
 	LONG height = preview->pictureHeight;
-	if (!box || width > box->Width || height > box->Height)
+	if (width > box->Width || height > box->Height)
 		return 0;
 	LONG left = box->Left + (box->Width - width) / 2;
 	LONG top = box->Top + (box->Height - height) / 2;
@@ -176,10 +214,10 @@ static void loadGamePreview(struct NativePreview *preview, struct Window *window
 	clearPreview(preview);
 }
 
-BOOL updateNativePreview(struct NativePreview *preview, struct Window *window, const struct GameRecord *game)
+void updateNativePreview(struct NativePreview *preview, struct Window *window, const struct GameRecord *game)
 {
 	if (!preview->area)
-		return FALSE;
+		return;
 	/* The empty-selection prompt needs no preview resources. */
 	clearPreview(preview);
 	if (game)
@@ -190,10 +228,11 @@ BOOL updateNativePreview(struct NativePreview *preview, struct Window *window, c
 		process->pr_WindowPtr = (APTR)~0UL;
 		loadGamePreview(preview, window, game);
 		process->pr_WindowPtr = oldWindow;
+		if (!preview->bitmap && !preview->icon)
+			preview->missingText = gameLaunchMessage(GLMSG_DETAILS_PREVIEW_UNAVAILABLE);
 	}
 	struct gpRender render = { GM_RENDER, NULL, window->RPort, GREDRAW_REDRAW };
 	DoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);
-	return preview->bitmap || preview->icon;
 }
 
 void configureNativePreview(struct NativePreview *preview, const struct Screen *screen,
@@ -224,12 +263,18 @@ void configureNativePreview(struct NativePreview *preview, const struct Screen *
 		height = maxHeight;
 	preview->width = width;
 	preview->height = height;
+	/* Keep the fallback legible even when the requested image is extremely narrow. */
+	struct IntuiText compactLabel = { .ITextFont = screen->Font, .IText = (UBYTE *)shortMissingPreview };
+	ULONG slotWidth = IntuiTextLength(&compactLabel);
+	if (slotWidth < width)
+		slotWidth = width;
+	slotWidth += PREVIEW_FRAME;
 	preview->renderHook.h_Entry = (HOOKFUNC)HookEntry;
 	preview->renderHook.h_SubEntry = (HOOKFUNC)renderPreview;
 	preview->renderHook.h_Data = preview;
 	preview->area = SpaceObject,
-		/* The render box excludes the frame, which is wider at the sides than at the top. */
-		SPACE_MinWidth, preview->width + PREVIEW_FRAME,
+		SPACE_BevelStyle, BVS_DISPLAY,
+		SPACE_MinWidth, slotWidth,
 		SPACE_MinHeight, preview->height + PREVIEW_FRAME,
 		SPACE_Transparent, FALSE, /* Clear before drawing another preview. */
 		GA_ReadOnly, TRUE,
@@ -239,9 +284,9 @@ void configureNativePreview(struct NativePreview *preview, const struct Screen *
 	{
 		SetGadgetAttrs((struct Gadget *)placement, NULL, NULL,
 			LAYOUT_Inverted, TRUE,
-			LAYOUT_AddChild, preview->area, CHILD_WeightedWidth, 0, CHILD_WeightedHeight, 0,
-			/* The strip doesn't stretch the area, so pin the box to the full preview size. */
-			CHILD_MinWidth, preview->width + PREVIEW_FRAME,
+			/* Fill the row vertically even when the text is taller than the preview. */
+			LAYOUT_AddChild, preview->area, CHILD_WeightedWidth, 0,
+			CHILD_MinWidth, slotWidth,
 			CHILD_MinHeight, preview->height + PREVIEW_FRAME,
 			LAYOUT_Inverted, FALSE, TAG_DONE);
 	}
