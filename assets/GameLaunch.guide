@@ -74,7 +74,7 @@ The English genre choices are All Genres and Unspecified. When a saved value has
 
 After an edit or scan, a filter keeps its selected value if it is still available. If the value disappears, that filter switches to All. Leave a game's genre field empty to show it as Unspecified. The saved list uses the reserved genre Unknown.
 
-Click the Title, Year, or Players column to sort by it. When Details is visible, selecting a row shows the game's information and preview. GameLaunch looks for GameLaunch.iff in the game's drawer, then tries the game's icon, then uses the GameLaunch.iff supplied with the program.
+Click the Title, Year, or Players column to sort by it. When Details is visible, selecting a row shows the game's information and preview. GameLaunch looks for GameLaunch.iff in the game's drawer, then tries the game's icon. Details shows No preview available when neither can be displayed.
 
 Use @{b}View > Show Details@{ub} to open or collapse Details. Return in Find Titles submits a search. Return or Enter with the game list active starts the selected title.
 
@@ -206,7 +206,7 @@ Clear the Find Titles field and choose All Games, All Chipsets, and All Genres. 
 Check that WHDLoad is in C: and that the game is still at the path shown in @{b}Game > Launch Options...@{ub}. Try the game's own icon to rule out a problem with its WHDLoad install.
 
 @{b}Help or screenshots are missing@{ub}
-Keep GameLaunch.guide, GameLaunch.iff, GameLaunch.info and genres next to the executable. Keep the optional Catalogs drawer there if you use translations. If you use your own screenshots, check that MultiView can show them.
+Keep GameLaunch.guide, GameLaunch.info and genres next to the executable. Keep the optional Catalogs drawer there if you use translations. If you use your own screenshots, check that MultiView can show them.
 @ENDNODE
 
 @NODE "FILES" "Library files"
@@ -218,7 +218,6 @@ GameLaunch keeps these files in its own drawer.
 * repos.prefs lists the game drawers to scan.
 * genres holds the supplied genre suggestions. Add your own suggestions with one name per line, up to 31 bytes each. Lines starting with # are comments. Genres already assigned to games also appear in the editor and the filter. Chipset choices come from the games in the library.
 * gamelaunch.prefs holds the settings. It can be in ENVARC: instead.
-* GameLaunch.iff is the default screenshot.
 @{lindent 3}
 
 A game's own drawer can hold gamelaunch.data with information about the game and GameLaunch.iff with its screenshot.

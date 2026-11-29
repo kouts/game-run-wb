@@ -140,6 +140,12 @@
       ],
       "context": "Compact details line. The value is a stored genre or the localized unspecified-genre fallback."
     },
+    "details.preview_unavailable": {
+      "id": 10140,
+      "text": "No preview available",
+      "printf": [],
+      "context": "Details status when the selected game has no usable screenshot or icon. Keep it short."
+    },
     "details.players": {
       "id": 10022,
       "text": "Players - %ld",

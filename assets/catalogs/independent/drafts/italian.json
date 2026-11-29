@@ -24,6 +24,7 @@
     "details.chipset": "Chipset - %s",
     "details.empty": "Seleziona un gioco per vederne i dettagli.",
     "details.genre": "Genere - %s",
+    "details.preview_unavailable": "Nessuna anteprima disponibile",
     "details.players": "Giocatori - %ld",
     "details.show": "Mostra i dettagli",
     "details.year": "Anno - %ld",

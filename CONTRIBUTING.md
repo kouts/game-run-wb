@@ -12,7 +12,7 @@ You need Git, Make, a C99 compiler, and Python 3.9 or later in a Unix-like
 build environment. The Amiga build runs the VBCC image pinned in
 [`config/vbcc-image`](config/vbcc-image) on a running Docker engine.
 
-The guide, icon, default screenshot, and default genres are in `assets/`.
+The guide, Workbench icon, and default genres are in `assets/`.
 Translation sources are in `assets/catalogs/`, and the build and
 development scripts are in `scripts/`.
 
@@ -36,8 +36,7 @@ and keeps the host test entries. The Amiga executables are still built with
 VBCC.
 
 For a manual check in a guest, `./scripts/build-workbench-test-drawer.sh`
-stages both executables, the Workbench icon, the default screenshot, and the
-LhA archive in `tmp/`.
+stages both executables, the Workbench icon, and the LhA archive in `tmp/`.
 
 ### Testing strategy
 

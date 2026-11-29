@@ -23,12 +23,12 @@ mkdir -p -- "$output"
 staged=$(mktemp -d "$output/.GameLaunch-build.XXXXXX")
 install -m 755 -- "$build/build/GameLaunch" "$staged/GameLaunch"
 install -m 755 -- "$build/build/GameLaunch.000" "$staged/GameLaunch.000"
-cp -p -- "$build/assets/GameLaunch.info" "$build/assets/GameLaunch.iff" "$staged/"
+cp -p -- "$build/assets/GameLaunch.info" "$staged/"
 cp -p -- "$build/build/GameLaunch.lha" "$build/build/GameLaunch.lha.manifest.json" "$staged/"
 
 exec {output_lock}<"$output"
 flock "$output_lock"
-artifacts=(GameLaunch GameLaunch.000 GameLaunch.info GameLaunch.iff GameLaunch.lha GameLaunch.lha.manifest.json)
+artifacts=(GameLaunch GameLaunch.000 GameLaunch.info GameLaunch.lha GameLaunch.lha.manifest.json)
 for name in "${artifacts[@]}"; do
     if [[ -d $output/$name ]]; then
         printf 'Cannot replace a directory with the build output: %s\n' "$output/$name" >&2

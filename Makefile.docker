@@ -99,5 +99,5 @@ build/.shipped-catalogs: FORCE
 
 release-native: build/GameLaunch.lha build/GameLaunch.lha.manifest.json
 
-build/GameLaunch.lha build/GameLaunch.lha.manifest.json &: build/GameLaunch build/GameLaunch.000 $(catalogs) build/.shipped-catalogs $(catalog_inputs) scripts/package-release.sh assets/GameLaunch.guide assets/GameLaunch.info assets/GameLaunch.iff assets/genres LICENSE
+build/GameLaunch.lha build/GameLaunch.lha.manifest.json &: build/GameLaunch build/GameLaunch.000 $(catalogs) build/.shipped-catalogs $(catalog_inputs) scripts/package-release.sh assets/GameLaunch.guide assets/GameLaunch.info assets/genres LICENSE
 	sh scripts/package-release.sh $(catalogs)

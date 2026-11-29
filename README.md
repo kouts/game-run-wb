@@ -33,7 +33,9 @@ Choose **GameLaunch > Open Guide** or press **Help** in the game list
 for more details. [AmigaGuide](assets/GameLaunch.guide)
 
 Use **View > Show Details** to see the selected game's information and
-preview. Set **Preview Size** under **GameLaunch > Settings...**.
+preview. GameLaunch tries the game's screenshot, then its icon. When neither
+can be displayed, Details shows **No preview available**. Set **Preview Size**
+under **GameLaunch > Settings...**.
 
 ## Build from source
 
@@ -60,7 +62,7 @@ GameLaunch keeps your library in these files.
 | `genres`           | Genre names               | GameLaunch drawer                                           |
 | `gamelaunch.prefs` | Settings                  | `ENVARC:` or GameLaunch drawer                              |
 | `gamelaunch.data`  | Optional game information | Each game's drawer                                          |
-| `GameLaunch.iff`   | Screenshot                | Each game's drawer or the GameLaunch drawer for the default |
+| `GameLaunch.iff`   | Screenshot                | Each game's drawer                                          |
 
 To back up your setup, quit GameLaunch and copy the first four files.
 GameLaunch reads `ENVARC:gamelaunch.prefs` before the copy in its own drawer.
@@ -77,8 +79,8 @@ The packaged guide lists contributors and translators. See the
 [catalog documentation](assets/catalogs/independent/README.md) for draft
 credits and the review required before a catalog can ship.
 
-The default screenshot and the Workbench icon were made for GameLaunch.
-Their sources are described in the [artwork notes](assets/artwork/README.md).
+The Workbench icon was made for GameLaunch. Its source is described in the
+[artwork notes](assets/artwork/README.md).
 
 GameLaunch is licensed under the
 [GNU General Public License, version 3 or later](LICENSE).

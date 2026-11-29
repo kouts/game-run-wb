@@ -333,15 +333,13 @@ def saved_rows(path):
 def verify_package(shared, args):
     drawer = shared / PACKAGE_DRAWER
     archive = shared / f'{PACKAGE_DRAWER}.lha'
-    expected = {'GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide',
-                'GameLaunch.iff', 'genres', 'LICENSE'}
+    expected = {'GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide', 'genres', 'LICENSE'}
     manifest = json.loads(archive.with_suffix('.lha.manifest.json').read_text(encoding='ascii'))
     if manifest['archive_sha256'] != hashlib.sha256(archive.read_bytes()).hexdigest():
         raise RuntimeError('The release manifest describes a different archive')
     hashes = manifest['files']
-    # Retained archives also list and hash the former notices member.
-    if 'HISTORICAL-NOTICES' in hashes:
-        expected.add('HISTORICAL-NOTICES')
+    # Retained archives can contain the former notices and fallback picture.
+    expected.update(hashes.keys() & {'HISTORICAL-NOTICES', 'GameLaunch.iff'})
     catalogs = set(hashes) - expected
     if not expected.issubset(hashes) or any(
             not re.fullmatch(r'Catalogs/[^/]+/GameLaunch\.catalog', name) for name in catalogs):
@@ -1297,6 +1295,7 @@ def instrument_game_edit(build, workflow):
 def instrument_preview(build):
     source = build / 'src/nativePreview.c'
     text = source.read_text(encoding='utf-8')
+    text_fallback = 'DEFAULT_SCREENSHOT_FILE' not in text
     record_state = r'''
 static BOOL previewDrawn;
 
@@ -1324,13 +1323,23 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
 	fclose(out);
 }
 '''
+    if text_fallback:
+        record_state = (record_state
+            .replace('preview->showFallback ? "default" : "missing"', '"missing"')
+            .replace('preview->showFallback ? preview->fallbackWidth : preview->pictureWidth', 'preview->pictureWidth')
+            .replace('preview->showFallback ? preview->fallbackHeight : preview->pictureHeight', 'preview->pictureHeight')
+            .replace('\tfclose(out);', '\tfputs("text-fallback\\n", out);\n\tfclose(out);'))
+    icon_render = ('box->Top - preview->iconTop, IDS_NORMAL, borderless);' if text_fallback
+                   else 'bounds.MinY, IDS_NORMAL, borderless);')
+    area_return = 'return FALSE;' if text_fallback else 'return;'
     for anchor, replacement in (
         ('#include <string.h>', '#include <stdio.h>\n#include <string.h>'),
         ('static struct GfxBase *GfxBase;', 'static struct GfxBase *GfxBase;\n' + record_state),
-        ('\tif (!preview->area)\n\t\treturn;\n',
-         '\tif (!preview->area)\n\t{\n\t\trecordPreviewState(preview, window);\n\t\treturn;\n\t}\n'),
+        (f'\tif (!preview->area)\n\t\t{area_return}\n',
+         '\tif (!preview->area)\n\t{\n\t\trecordPreviewState(preview, window);\n'
+         f'\t\t{area_return}\n\t}}\n'),
         ('width, height, 0xc0);', 'width, height, 0xc0), previewDrawn = TRUE;'),
-        ('bounds.MinY, IDS_NORMAL, borderless);', 'bounds.MinY, IDS_NORMAL, borderless), previewDrawn = TRUE;'),
+        (icon_render, icon_render[:-1] + ', previewDrawn = TRUE;'),
         ('DoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);',
          'previewDrawn = FALSE;\n\tDoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);\n'
          '\trecordPreviewState(preview, window);'),
@@ -1347,6 +1356,21 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
         raise RuntimeError('Cannot observe previews at startup')
     declaration = 'extern void recordPreviewState(const struct NativePreview *preview, const struct Window *window);'
     details = '\tif (shown && game)\n\t\tupdateNativePreview(&ui->preview, ui->window, game);'
+    if text_fallback:
+        details = details.replace('updateNativePreview(&ui->preview, ui->window, game)', 'showDetailsPreview(ui, game)')
+        label = '\t\tgame && !available ? gameLaunchMessage(GLMSG_DETAILS_PREVIEW_UNAVAILABLE) : "");'
+        if text.count(label) != 1:
+            raise RuntimeError('Cannot observe the missing-preview label')
+        text = text.replace(label, label + '\n' + r'''	ULONG status = 0;
+	GetAttr(GA_Text, ui->previewStatus, &status);
+	FILE *file = fopen("GameLaunchTest:preview-label.txt", "w");
+	if (file)
+	{
+		if (status)
+			fputs((const char *)status, file);
+		fclose(file);
+	}
+'''.rstrip())
     if text.count(details) != 1:
         raise RuntimeError('Cannot observe an empty preview after the details pane is rebuilt')
     text = text.replace('static BOOL setDetailsVisible(', declaration + '\n\nstatic BOOL setDetailsVisible(', 1)
@@ -1906,7 +1930,7 @@ def stage_test(shared, plan):
             (drawer / METADATA_FILE).write_text('title=Metadata Title\n', encoding='ascii')
             (shared / 'repos.prefs').write_text('GameLaunchTest:TitleFixture\n', encoding='ascii')
             (shared / 'settings.prefs').write_text('hide_screenshots=1\n', encoding='ascii')
-            (shared / SCREENSHOT_FILE).write_bytes(solid_ilbm(160, 320))
+            (drawer / SCREENSHOT_FILE).write_bytes(solid_ilbm(160, 320))
             setup = f'C:Copy GameLaunchTest:settings.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow == 'repositories':
             (shared / 'repos.prefs').write_text('BENCH:Games\nBENCH:Empty\nBENCH:Games\n', encoding='ascii')

@@ -28,7 +28,6 @@
 #undef GetIconRectangleA
 
 #define GAME_SCREENSHOT_FILE "GameLaunch.iff"
-#define DEFAULT_SCREENSHOT_FILE "PROGDIR:" GAME_SCREENSHOT_FILE
 
 /* A 2-pixel allowance on each side keeps the SPACE_AreaBox at least as large as the preview. */
 enum { PREVIEW_FRAME = 4 };
@@ -42,22 +41,11 @@ static struct Library *DataTypesBase;
 static struct Library *SpaceBase;
 static struct GfxBase *GfxBase;
 
-static void releaseFallback(struct NativePreview *preview)
-{
-	if (preview->fallback)
-	{
-		WaitBlit();
-		DisposeDTObject(preview->fallback);
-	}
-	preview->fallback = NULL;
-	preview->fallbackBitmap = NULL;
-	preview->fallbackScreen = NULL;
-	preview->showFallback = FALSE;
-}
+/* Measure and draw without the icon border so the image fits the preview canvas. */
+static struct TagItem borderless[] = { { ICONDRAWA_Borderless, TRUE }, { TAG_DONE, 0 } };
 
 static void clearPreview(struct NativePreview *preview)
 {
-	preview->showFallback = FALSE;
 	if (preview->picture)
 	{
 		WaitBlit();
@@ -78,42 +66,17 @@ static ULONG __saveds renderPreview(struct Hook *hook, Object *space, struct gpR
 	ULONG value = 0;
 	GetAttr(SPACE_AreaBox, space, &value);
 	const struct IBox *box = (const struct IBox *)value;
-	if (!box)
-		return 0;
-	struct BitMap *bitmap = preview->bitmap;
 	LONG width = preview->pictureWidth;
 	LONG height = preview->pictureHeight;
-	if (!bitmap && !preview->icon && preview->showFallback)
-	{
-		bitmap = preview->fallbackBitmap;
-		width = preview->fallbackWidth;
-		height = preview->fallbackHeight;
-	}
+	if (!box || width > box->Width || height > box->Height)
+		return 0;
 	/* Pictures and icons sit at the top of the area, level with the game title beside them. */
-	if (bitmap)
-	{
-		if (width <= box->Width && height <= box->Height)
-			BltBitMapRastPort(bitmap, 0, 0, render->gpr_RPort,
-				box->Left + (box->Width - width) / 2, box->Top, width, height, 0xc0);
-	}
+	LONG left = box->Left + (box->Width - width) / 2;
+	if (preview->bitmap)
+		BltBitMapRastPort(preview->bitmap, 0, 0, render->gpr_RPort, left, box->Top, width, height, 0xc0);
 	else if (preview->icon)
-	{
-		/*
-		 * The rectangle includes the icon border even for frameless icons, so a 120 x 96 icon
-		 * would not fit the 120 x 96 canvas. The image is measured and drawn without it.
-		 */
-		struct TagItem borderless[] = { { ICONDRAWA_Borderless, TRUE }, { TAG_DONE, 0 } };
-		struct Rectangle bounds;
-		if (GetIconRectangleA(render->gpr_RPort, preview->icon, NULL, &bounds, borderless))
-		{
-			LONG width = bounds.MaxX - bounds.MinX + 1;
-			LONG height = bounds.MaxY - bounds.MinY + 1;
-			if (width <= box->Width && height <= box->Height)
-				DrawIconStateA(render->gpr_RPort, preview->icon, NULL,
-					box->Left + (box->Width - width) / 2 - bounds.MinX,
-					box->Top - bounds.MinY, IDS_NORMAL, borderless);
-		}
-	}
+		DrawIconStateA(render->gpr_RPort, preview->icon, NULL,
+			left - preview->iconLeft, box->Top - preview->iconTop, IDS_NORMAL, borderless);
 	return 0;
 }
 
@@ -177,27 +140,6 @@ static BOOL loadPicture(struct NativePreview *preview, struct Window *window, co
 	return TRUE;
 }
 
-/* Decode the bundled fallback once per screen and size, then keep it apart from game pictures. */
-static void showFallbackPreview(struct NativePreview *preview, struct Window *window)
-{
-	if (preview->fallback && preview->fallbackScreen == window->WScreen)
-	{
-		preview->showFallback = TRUE;
-		return;
-	}
-	releaseFallback(preview);
-	if (!loadPicture(preview, window, DEFAULT_SCREENSHOT_FILE))
-		return;
-	preview->fallback = preview->picture;
-	preview->fallbackBitmap = preview->bitmap;
-	preview->fallbackWidth = preview->pictureWidth;
-	preview->fallbackHeight = preview->pictureHeight;
-	preview->fallbackScreen = window->WScreen;
-	preview->picture = NULL;
-	preview->bitmap = NULL;
-	preview->showFallback = TRUE;
-}
-
 static void loadGamePreview(struct NativePreview *preview, struct Window *window, const struct GameRecord *game)
 {
 	char path[GAME_PATH_CAPACITY];
@@ -215,18 +157,34 @@ static void loadGamePreview(struct NativePreview *preview, struct Window *window
 	if (!preview->icon)
 		preview->icon = GetDiskObject(game->path);
 	if (!preview->icon)
-		showFallbackPreview(preview, window);
+		return;
+
+	struct Rectangle bounds;
+	if (GetIconRectangleA(window->RPort, preview->icon, NULL, &bounds, borderless))
+	{
+		ULONG width = bounds.MaxX - bounds.MinX + 1;
+		ULONG height = bounds.MaxY - bounds.MinY + 1;
+		if (width && height && width <= preview->width && height <= preview->height)
+		{
+			preview->pictureWidth = width;
+			preview->pictureHeight = height;
+			preview->iconLeft = bounds.MinX;
+			preview->iconTop = bounds.MinY;
+			return;
+		}
+	}
+	clearPreview(preview);
 }
 
-void updateNativePreview(struct NativePreview *preview, struct Window *window, const struct GameRecord *game)
+BOOL updateNativePreview(struct NativePreview *preview, struct Window *window, const struct GameRecord *game)
 {
 	if (!preview->area)
-		return;
-	/* An empty selection shows the text-only details, so nothing is decoded until a game is chosen. */
+		return FALSE;
+	/* The empty-selection prompt needs no preview resources. */
 	clearPreview(preview);
 	if (game)
 	{
-		/* Browsing an offline game should use the fallback instead of an insert-volume requester. */
+		/* Automatic preview reads should never put up an insert-volume requester. */
 		struct Process *process = (struct Process *)FindTask(NULL);
 		APTR oldWindow = process->pr_WindowPtr;
 		process->pr_WindowPtr = (APTR)~0UL;
@@ -235,6 +193,7 @@ void updateNativePreview(struct NativePreview *preview, struct Window *window, c
 	}
 	struct gpRender render = { GM_RENDER, NULL, window->RPort, GREDRAW_REDRAW };
 	DoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);
+	return preview->bitmap || preview->icon;
 }
 
 void configureNativePreview(struct NativePreview *preview, const struct Screen *screen,
@@ -263,9 +222,6 @@ void configureNativePreview(struct NativePreview *preview, const struct Screen *
 		width = maxWidth;
 	if (height > maxHeight)
 		height = maxHeight;
-	/* The cached fallback is scaled to the previous box. */
-	if (width != preview->width || height != preview->height)
-		releaseFallback(preview);
 	preview->width = width;
 	preview->height = height;
 	preview->renderHook.h_Entry = (HOOKFUNC)HookEntry;
@@ -300,7 +256,6 @@ void detachNativePreview(struct NativePreview *preview)
 void closeNativePreview(struct NativePreview *preview)
 {
 	clearPreview(preview);
-	releaseFallback(preview);
 	if (SpaceBase)
 		CloseLibrary(SpaceBase);
 	if (DataTypesBase)

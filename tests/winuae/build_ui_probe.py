@@ -153,6 +153,8 @@ def instrument_preview(path):
          '\n\tuiPerfRecord(UI_PREVIEW_LAYOUT, started);\n}\n\nvoid configureNativePreview('),
     ) if rethink in source else ()
     cached = 'static void showFallbackPreview(' in source
+    has_default = 'DEFAULT_SCREENSHOT_FILE' in source
+    area_return = 'return FALSE;' if 'BOOL updateNativePreview(' in source else 'return;'
     wrapper = '''static BOOL loadPicture(struct NativePreview *preview, struct Window *window, const char *path)
 {
 	BOOL fallback = !strcmp(path, DEFAULT_SCREENSHOT_FILE);
@@ -175,6 +177,8 @@ static struct DiskObject *loadMeasuredIcon(const char *path)
 }
 
 '''
+    if not has_default:
+        wrapper = wrapper.replace('!strcmp(path, DEFAULT_SCREENSHOT_FILE)', 'FALSE')
     render = '\tstruct gpRender render = { GM_RENDER, NULL, window->RPort, GREDRAW_REDRAW };'
     # A cached fallback is shown without loading, so report what renderPreview will draw.
     shown = ((render, '\tuiPerfShowPicture(preview);\n' + render),
@@ -207,12 +211,13 @@ void updateNativePreview(''')) if cached else ()
         *fallback_draw,
         ('static BOOL loadPicture(', 'static BOOL loadMeasuredPicture('),
         ('\tObject *picture = NewDTObject(path,',
-         '\tuiPerfHit(!strcmp(path, DEFAULT_SCREENSHOT_FILE) ? UI_DEFAULT_DECODE : UI_GAME_DECODE);\n'
+         ('\tuiPerfHit(!strcmp(path, DEFAULT_SCREENSHOT_FILE) ? UI_DEFAULT_DECODE : UI_GAME_DECODE);\n'
+          if has_default else '\tuiPerfHit(UI_GAME_DECODE);\n') +
          '\tObject *picture = NewDTObject(path,'),
         (loader, wrapper + loader),
         *shown,
-        ('\tif (!preview->area)\n\t\treturn;\n',
-         '\tif (!preview->area)\n\t\treturn;\n\tULONG started = uiPerfStamp();\n'),
+        (f'\tif (!preview->area)\n\t\t{area_return}\n',
+         f'\tif (!preview->area)\n\t\t{area_return}\n\tULONG started = uiPerfStamp();\n'),
         ('\tDoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);',
          '\tDoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);\n'
          '\tuiPerfRecord(UI_PREVIEW, started);'),

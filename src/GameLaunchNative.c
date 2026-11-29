@@ -101,13 +101,13 @@ struct NativeWindow
 	struct Window *window;
 	struct NativeListView list;
 	struct NativePreview preview;
-	Object *previewPlacement, *status;
+	Object *previewPlacement, *previewStatus, *status;
 	Object *details, *detailsStrip, *detailsPage;
 	Object *detailTitle, *detailLines[DETAIL_LINES];
 	/* The details page shows the prompt for an empty selection and the game otherwise. */
 	ULONG detailsPageShown;
 	BOOL detailsShown, searchFocused, hintShown;
-	ULONG chipsetWidth, groupChoiceWidth, genreChoiceWidth, searchWidth, textWidthMin;
+	ULONG chipsetWidth, groupChoiceWidth, genreChoiceWidth, searchWidth, textWidthMin, previewStatusWidth;
 	const struct NativeScreenshotPreferences *screenshotPreferences;
 	char title[WINDOW_TITLE_SIZE];
 	char statusText[GAME_TITLE_CAPACITY];
@@ -448,6 +448,13 @@ static void showDetailsText(struct NativeWindow *ui, const struct GameRecord *ga
 		setText(window, ui->detailLines[line], ui->detailText[line]);
 }
 
+static void showDetailsPreview(struct NativeWindow *ui, const struct GameRecord *game)
+{
+	BOOL available = updateNativePreview(&ui->preview, ui->window, game);
+	setText(ui->window, ui->previewStatus,
+		game && !available ? gameLaunchMessage(GLMSG_DETAILS_PREVIEW_UNAVAILABLE) : "");
+}
+
 /*
  * A game shows its page before its preview loads. The prompt covers the area after the preview
  * is released, so an empty selection draws only the prompt.
@@ -458,7 +465,7 @@ static void showSelectedDetails(struct NativeWindow *ui, const struct GameRecord
 	if (game)
 		showDetailsPage(ui, DETAILS_GAME);
 	if (game || ui->detailsPageShown == DETAILS_GAME)
-		updateNativePreview(&ui->preview, ui->window, game);
+		showDetailsPreview(ui, game);
 	showDetailsPage(ui, game ? DETAILS_GAME : DETAILS_PROMPT);
 }
 
@@ -542,7 +549,7 @@ static void removeChild(struct NativeWindow *ui, Object *parent, Object **child)
 
 /*
  * The strip pages between a prompt centred over the whole pane and the game page. The game page
- * holds the preview area, then the title, the detail lines and a filler that keeps them at the top.
+ * holds the preview beside the game title, detail lines and preview status.
  */
 static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 {
@@ -550,7 +557,7 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 	BOOL created = parts[0] != NULL;
 	for (int line = 0; line < DETAIL_LINES; line++)
 		created = (parts[line + 1] = newTextLine(ui->detailText[line], FALSE)) && created;
-	created = (parts[DETAIL_LINES + 1] = VLayoutObject, End) && created;
+	created = (parts[DETAIL_LINES + 1] = newTextLine("", FALSE)) && created;
 	created = (parts[DETAIL_LINES + 2] = ButtonObject,
 		GA_ReadOnly, TRUE,
 		GA_Underscore, 0,
@@ -571,9 +578,8 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 			LAYOUT_AddChild, parts[2], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
 			LAYOUT_AddChild, parts[3], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
 			LAYOUT_AddChild, parts[4], CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
-			LAYOUT_AddChild, parts[5],
+			LAYOUT_AddChild, parts[DETAIL_LINES + 1], CHILD_MinWidth, ui->previewStatusWidth,
 		End,
-		CHILD_MinWidth, ui->textWidthMin,
 	End;
 	/* A long translated prompt is clipped rather than widening the window. */
 	Object *prompt = game ? VLayoutObject,
@@ -605,6 +611,7 @@ static Object *newDetailsStrip(struct NativeWindow *ui, ULONG page)
 	ui->detailsPage = pages;
 	ui->detailsPageShown = page;
 	ui->previewPlacement = game;
+	ui->previewStatus = parts[DETAIL_LINES + 1];
 	ui->detailTitle = parts[0];
 	for (int line = 0; line < DETAIL_LINES; line++)
 		ui->detailLines[line] = parts[line + 1];
@@ -619,7 +626,7 @@ static BOOL showDetails(struct NativeWindow *ui, struct Screen *screen, BOOL sho
 	{
 		detachNativePreview(&ui->preview);
 		removeChild(ui, ui->details, &ui->detailsStrip);
-		ui->previewPlacement = ui->detailsPage = NULL;
+		ui->previewPlacement = ui->previewStatus = ui->detailsPage = NULL;
 		ui->detailTitle = NULL;
 		for (int line = 0; line < DETAIL_LINES; line++)
 			ui->detailLines[line] = NULL;
@@ -648,7 +655,7 @@ static BOOL setDetailsVisible(struct NativeWindow *ui, BOOL shown)
 	DoMethod(ui->object, WM_RETHINK);
 	const struct GameRecord *game = nativeListSelection(&ui->list);
 	if (shown && game)
-		updateNativePreview(&ui->preview, ui->window, game);
+		showDetailsPreview(ui, game);
 	return TRUE;
 }
 
@@ -681,6 +688,8 @@ static void measureControls(struct NativeWindow *ui, struct Screen *screen)
 	ui->searchWidth = textWidth(screen, "nnnnnnnnnn");
 	/* Status and details text is clipped rather than widening the window. */
 	ui->textWidthMin = textWidth(screen, "nnnnnnnnnnnn");
+	/* Leave room for the localized preview status and the text gadget's padding. */
+	ui->previewStatusWidth = textWidth(screen, gameLaunchMessage(GLMSG_DETAILS_PREVIEW_UNAVAILABLE)) + 8;
 }
 
 /*

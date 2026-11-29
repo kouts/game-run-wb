@@ -15,7 +15,7 @@ package="$stage/$drawer"
 mkdir "$package"
 install -m 755 build/GameLaunch "$package/GameLaunch"
 install -m 755 build/GameLaunch.000 "$package/GameLaunch.000"
-cp assets/GameLaunch.info assets/genres assets/GameLaunch.iff assets/GameLaunch.guide LICENSE "$package/"
+cp assets/GameLaunch.info assets/genres assets/GameLaunch.guide LICENSE "$package/"
 
 python3 scripts/build-catalog.py stage "$package" "$@"
 

@@ -637,8 +637,7 @@ class ScenarioTests(unittest.TestCase):
     def test_packaged_launch_installs_its_list_after_extracting_the_exact_archive(self):
         archive = self.work / 'release.lha'
         archive.write_bytes(b'prebuilt archive')
-        names = ('GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide', 'GameLaunch.iff',
-                 'genres', 'LICENSE')
+        names = ('GameLaunch', 'GameLaunch.000', 'GameLaunch.info', 'GameLaunch.guide', 'genres', 'LICENSE')
         archive.with_suffix('.lha.manifest.json').write_text(json.dumps({
             'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
             'files': dict.fromkeys(names, hashlib.sha256(b'').hexdigest()),

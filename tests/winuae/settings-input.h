@@ -660,7 +660,7 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	if (!expectTitle(screen, settingsGameTitle) || !openPreviewSettingsProbe(io, screen, controls))
 		return FALSE;
 	BOOL previewsInDetails = controls[PREF_SCREENSHOTS][PREF_STATE] == -1;
-	if (!expectPreview(previewsInDetails ? "default" : "hidden"))
+	if (!expectPreview(previewsInDetails ? "image" : "hidden"))
 		return FALSE;
 	static const struct SettingsState session[] = {
 		{ PREF_FILTER, 1 }, { PREF_TITLE_SOURCE, 0 }, { PREF_SMART, 0 }, { PREF_METADATA, 0 },
@@ -676,8 +676,8 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	    remove("GameLaunchTest:preview-state.txt") != 0 ||
 	    !clickSettingsControl(io, screen, controls, PREF_SAVE) ||
 	    !waitForSettingsClose(screen) || !expectTitle(screen, settingsGameTitle) ||
-	    !expectFittedPreview(screen, "default", 256, &largeHeight) ||
-	    !recordPreviewPixels(screen, "settings-large", "default", NULL) ||
+	    !expectFittedPreview(screen, "image", 256, &largeHeight) ||
+	    !recordPreviewPixels(screen, "settings-large", "image", NULL) ||
 	    !expectUsableLayout(screen, "large preview"))
 		return FALSE;
 	static const char *const large[] = {
@@ -693,8 +693,8 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	    !chooseSettingsOption(io, screen, controls, PREF_SCREENSHOT_SIZE, 0, 3) ||
 	    remove("GameLaunchTest:preview-state.txt") != 0 ||
 	    !clickSettingsControl(io, screen, controls, PREF_USE) || !waitForSettingsClose(screen) ||
-	    !expectFittedPreview(screen, "default", 96, &smallHeight) ||
-	    !recordPreviewPixels(screen, "settings-small", "default", NULL) ||
+	    !expectFittedPreview(screen, "image", 96, &smallHeight) ||
+	    !recordPreviewPixels(screen, "settings-small", "image", NULL) ||
 	    !expectUsableLayout(screen, "small preview"))
 		return FALSE;
 	/* The Small preset fits the details strip at 96 pixels whenever Large had room for more. */
@@ -732,7 +732,7 @@ static BOOL exerciseDisplaySettings(struct IOStdReq *io, struct Screen *screen)
 	    !setPreviewVisibility(io, screen, TRUE) ||
 	    !clickSettingsControl(io, screen, controls, PREF_DETAILS) ||
 	    !clickSettingsControl(io, screen, controls, PREF_SAVE) ||
-	    !waitForSettingsClose(screen) || !expectPreview("default"))
+	    !waitForSettingsClose(screen) || !expectPreview("image"))
 		return FALSE;
 	/* Unchecked Show options are stored as hide values; the session keeps the details strip. */
 	static const char *const startup[] = {
