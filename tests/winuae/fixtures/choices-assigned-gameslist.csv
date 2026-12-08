@@ -1,0 +1,4 @@
+0;"Puzzle One";"Puzzle";"Games:Choices/One.slave";1;0;0;0;0;"";1994;1;"AGA";
+0;"Puzzle Two";"Puzzle";"Games:Choices/Two.slave";1;0;0;0;0;"";1995;2;"ECS";
+0;"Hidden Puzzle";"Puzzle";"Games:Choices/Hidden.slave";1;0;0;1;0;"";1996;3;"AGA";
+0;"Removed Puzzle";"Removed";"Games:Choices/Removed.slave";1;0;0;0;1;"";1997;4;"Removed";

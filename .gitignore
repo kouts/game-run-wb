@@ -1,0 +1,8 @@
+/build/
+/node_modules/
+/tmp/
+__pycache__/
+/Disk.info
+/_UAEFSDB.___
+.agents
+.vscode

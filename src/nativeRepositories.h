@@ -1,0 +1,12 @@
+#ifndef NATIVE_REPOSITORIES_H
+#define NATIVE_REPOSITORIES_H
+
+#include "repositoryDraft.h"
+
+struct Window;
+
+/* True publishes the draft to the caller, including an accepted empty draft. */
+BOOL chooseNativeScanDrawers(struct Window *parent, struct RepositoryDraft *draft,
+	const struct RepositoryDirectory *repositories);
+
+#endif

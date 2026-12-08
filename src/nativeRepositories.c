@@ -1,0 +1,233 @@
+#include <string.h>
+
+#include <clib/alib_protos.h>
+#include <libraries/asl.h>
+#include <proto/asl.h>
+#include <proto/button.h>
+#include <proto/dos.h>
+#include <proto/exec.h>
+#include <proto/intuition.h>
+#include <proto/layout.h>
+#include <proto/listbrowser.h>
+#include <proto/window.h>
+#include <reaction/reaction_macros.h>
+
+#include "libraryGames.h"
+#include "nativeControls.h"
+#include "nativeLocale.h"
+#include "nativeRepositories.h"
+#include "savedListFile.h"
+#undef SetGadgetAttrs
+
+enum { REPO_LIST = 1, REPO_DRAWER, REPO_REMOVE = 4, REPO_SAVE, REPO_CANCEL };
+enum { KEY_ENTER = 0x43, KEY_RETURN = 0x44 };
+
+static void repositoryMessage(struct Window *window, const char *message)
+{
+	showNativeMessage(window, catalogMessage(GLMSG_SCAN_DRAWERS_TITLE),
+		catalogMessage(GLMSG_SCAN_DRAWERS_ACKNOWLEDGE), message);
+}
+
+static void repositoryFault(struct Window *window, LONG error)
+{
+	char message[160];
+	if (Fault(error, SAVED_LIST_FILE, message, sizeof(message)))
+		repositoryMessage(window, message);
+	else
+		repositoryMessage(window, catalogMessage(GLMSG_SCAN_DRAWERS_ERROR_OPERATION));
+}
+
+static LONG buildRepositoryRows(struct List *rows, const struct RepositoryDirectory *list)
+{
+	LONG count = 0;
+	for (const struct RepositoryDirectory *entry = list; entry; entry = entry->next)
+	{
+		struct Node *row = AllocListBrowserNode(1, LBNA_UserData, entry,
+			LBNA_Column, 0, LBNCA_CopyText, TRUE, LBNCA_Text, entry->path, TAG_DONE);
+		if (!row)
+			return -1;
+		AddTail(rows, row);
+		count++;
+	}
+	return count;
+}
+
+static struct Node *selectedRepositoryRow(Object *browser)
+{
+	ULONG row = nativeAttribute(browser, LISTBROWSER_SelectedNode, 0);
+	return row == ~0UL ? NULL : (struct Node *)row;
+}
+
+static void updateRepositoryRemove(struct Window *window, Object *browser, Object *remove)
+{
+	setNativeAttribute(remove, window, GA_Disabled, selectedRepositoryRow(browser) == NULL);
+}
+
+static BOOL refreshRepositoryRows(struct Window *window, Object *browser, Object *remove,
+	struct List *rows, const struct RepositoryDirectory *list, BOOL appended)
+{
+	setNativeAttribute(browser, window, LISTBROWSER_Labels, ~0UL);
+	FreeListBrowserList(rows);
+	LONG count = buildRepositoryRows(rows, list);
+	if (count < 0)
+		return FALSE;
+	SetGadgetAttrs((struct Gadget *)browser, window, NULL, LISTBROWSER_Labels, rows,
+		LISTBROWSER_Selected, -1, appended ? LISTBROWSER_MakeVisible : LISTBROWSER_Top,
+		appended ? count - 1 : 0, TAG_DONE);
+	updateRepositoryRemove(window, browser, remove);
+	return TRUE;
+}
+
+static BOOL removeSelectedRepository(Object *browser, struct RepositoryDraft *draft)
+{
+	struct Node *row = selectedRepositoryRow(browser);
+	if (!row)
+		return FALSE;
+	ULONG selected = 0;
+	GetListBrowserNodeAttrs(row, LBNA_UserData, &selected, TAG_DONE);
+	return removeRepositoryDraftEntry(draft, (const struct RepositoryDirectory *)selected);
+}
+
+static const struct RepositoryDirectory *chooseRepository(struct Window *window, struct RepositoryDraft *draft,
+	const char *lastDrawer)
+{
+	struct FileRequester *requester = AllocAslRequest(ASL_FileRequest, NULL);
+	if (!requester)
+	{
+		repositoryMessage(window, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		return NULL;
+	}
+	const char *initial = *lastDrawer && repositoryDrawerAvailable(lastDrawer) ? lastDrawer : "";
+	const struct RepositoryDirectory *added = NULL;
+	if (AslRequestTags(requester,
+		ASLFR_Window, window, ASLFR_SleepWindow, TRUE,
+		ASLFR_TitleText, catalogMessage(GLMSG_SCAN_DRAWERS_PICKER_TITLE),
+		ASLFR_InitialDrawer, initial, ASLFR_InitialShowVolumes, !*initial,
+		ASLFR_DrawersOnly, TRUE, TAG_DONE))
+	{
+		added = addRepositoryDraftEntry(draft, (const char *)requester->fr_Drawer);
+		if (!added)
+			repositoryFault(window, IoErr());
+	}
+	FreeAslRequest(requester);
+	return added;
+}
+
+static const char *repositoryPrimaryText(const struct RepositoryDraft *draft)
+{
+	return catalogMessage(draft->first ? GLMSG_SCAN_DRAWERS_SAVE_SCAN : GLMSG_SCAN_DRAWERS_SAVE);
+}
+
+static const char *repositoryHintText(const struct RepositoryDraft *draft)
+{
+	return draft->first ? " " : catalogMessage(GLMSG_SCAN_DRAWERS_EMPTY_HINT);
+}
+
+static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *browser, Object *remove,
+	Object *primary, Object *hint, struct List *rows, struct RepositoryDraft *draft)
+{
+	char lastDrawer[GAME_PATH_CAPACITY] = "";
+	ULONG signal = nativeAttribute(dialog, WINDOW_SigMask, 0);
+	for (;;)
+	{
+		ULONG action = nextNativeDialogAction(dialog, signal, REPO_CANCEL, 0);
+		if (action == (WMHI_RAWKEY | KEY_RETURN) || action == (WMHI_RAWKEY | KEY_ENTER))
+			action = REPO_SAVE;
+
+		const struct RepositoryDirectory *added = NULL;
+		BOOL removed = FALSE;
+		switch (action)
+		{
+			case REPO_CANCEL:
+				return FALSE;
+			case REPO_SAVE:
+				if (repositoryDraftCanAccept(draft))
+					return TRUE;
+				break;
+			case REPO_DRAWER:
+				added = chooseRepository(window, draft, lastDrawer);
+				break;
+			case REPO_LIST:
+				updateRepositoryRemove(window, browser, remove);
+				break;
+			case REPO_REMOVE:
+				removed = removeSelectedRepository(browser, draft);
+				break;
+		}
+		if (added && repositoryDrawerAvailable(added->path))
+			strcpy(lastDrawer, added->path);
+		if (added || removed)
+		{
+			if (!refreshRepositoryRows(window, browser, remove, rows, draft->first, added != NULL))
+			{
+				repositoryMessage(window, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+				return FALSE;
+			}
+			SetGadgetAttrs((struct Gadget *)primary, window, NULL, GA_Text, repositoryPrimaryText(draft),
+				GA_Disabled, !repositoryDraftCanAccept(draft), TAG_DONE);
+			setNativeAttribute(hint, window, GA_Text, (ULONG)repositoryHintText(draft));
+		}
+	}
+}
+
+BOOL chooseNativeScanDrawers(struct Window *parent, struct RepositoryDraft *draft,
+	const struct RepositoryDirectory *repositories)
+{
+	if (!openRepositoryDraft(draft, repositories))
+	{
+		repositoryFault(parent, IoErr());
+		return FALSE;
+	}
+	struct List rows;
+	NewList(&rows);
+	BOOL accepted = FALSE;
+	if (buildRepositoryRows(&rows, draft->first) < 0)
+		repositoryMessage(parent, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+	else
+	{
+		Object *browser = NULL, *remove = NULL, *primary = NULL, *hint = NULL;
+		Object *layout = newNativeOuterLayout(0,
+			LAYOUT_AddChild, newTextLine(catalogMessage(GLMSG_SCAN_DRAWERS_LOCATIONS), NATIVE_TEXT_LEFT),
+			CHILD_WeightedHeight, 0,
+			LAYOUT_AddChild, browser = newNativeDialogList(REPO_LIST, &rows, -1, FALSE),
+			LAYOUT_AddChild, hint = newTextLine(repositoryHintText(draft), NATIVE_TEXT_LEFT),
+			CHILD_WeightedHeight, 0,
+			LAYOUT_AddChild, newNativeClassObject(LayoutBase,
+				LAYOUT_AddChild, newCatalogButton(GLMSG_SCAN_DRAWERS_ADD_BROWSE, REPO_DRAWER),
+				CHILD_WeightedWidth, 200,
+				LAYOUT_AddChild, remove = ButtonObject,
+					GA_Text, catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE), GA_ID, REPO_REMOVE,
+					GA_RelVerify, TRUE, GA_Disabled, TRUE,
+				End,
+			End,
+			CHILD_WeightedHeight, 0,
+			LAYOUT_AddChild, newNativeClassObject(LayoutBase,
+				LAYOUT_AddChild, primary = ButtonObject,
+					GA_Text, repositoryPrimaryText(draft), GA_ID, REPO_SAVE,
+					GA_RelVerify, TRUE, GA_Disabled, !repositoryDraftCanAccept(draft), BUTTON_SoftStyle, FSF_BOLD,
+				End,
+				CHILD_WeightedWidth, 200,
+				LAYOUT_AddChild, newCatalogButton(GLMSG_SETTINGS_AND_DRAWERS_CANCEL, REPO_CANCEL),
+			End,
+			CHILD_WeightedHeight, 0,
+		End;
+		Object *dialog = newNativeDialog(parent, catalogMessage(GLMSG_SCAN_DRAWERS_TITLE), 388, 180, layout, TRUE);
+		struct Requester blocker;
+		InitRequester(&blocker);
+		BOOL blocked = parent && Request(&blocker, parent);
+		struct Window *window = dialog ? RA_OpenWindow(dialog) : NULL;
+		if (window)
+			accepted = runRepositoryEditor(dialog, window, browser, remove, primary, hint, &rows, draft);
+		else
+			repositoryMessage(parent, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
+		disposeNativeObject(dialog);
+		if (blocked)
+			EndRequest(&blocker, parent);
+		if (parent)
+			ActivateWindow(parent);
+	}
+	FreeListBrowserList(&rows);
+	if (!accepted)
+		discardRepositoryDraft(draft);
+	return accepted;
+}

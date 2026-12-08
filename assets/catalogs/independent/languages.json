@@ -1,0 +1,8 @@
+{
+  "french": {"native_name": "français", "encoding": "iso-8859-1", "codeset": 4},
+  "german": {"native_name": "deutsch", "encoding": "iso-8859-1", "codeset": 4},
+  "italian": {"native_name": "italiano", "encoding": "iso-8859-1", "codeset": 4},
+  "portuguese": {"native_name": "português", "encoding": "iso-8859-1", "codeset": 4},
+  "greek": {"native_name": "greek", "encoding": "iso-8859-7", "codeset": 10},
+  "turkish": {"native_name": "türkçe", "encoding": "iso-8859-9", "codeset": 12}
+}
