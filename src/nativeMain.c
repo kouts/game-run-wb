@@ -87,7 +87,8 @@ enum WindowAction {
 	CMD_TOGGLE_HIDDEN_ONLY,
 	CMD_OPEN_SETTINGS,
 	CMD_TOGGLE_DETAILS,
-	CMD_REMOVE_STANDALONE_GAME
+	CMD_REMOVE_STANDALONE_GAME,
+	CMD_BACK_UP_GAME_DATA
 };
 enum { KEY_UP = 0x4c, KEY_DOWN = 0x4d, KEY_RIGHT = 0x4e, KEY_LEFT = 0x4f,
 	KEY_RETURN = 0x44, KEY_ENTER = 0x43 };
@@ -394,6 +395,25 @@ static BOOL importSelectedMetadata(struct NativeWindow *ui, struct SavedListSess
 		message = warning;
 	}
 	showNativeMessage(window, title, catalogMessage(GLMSG_ACKNOWLEDGE_OK), message);
+	return TRUE;
+}
+
+/* Write every active game to a chosen file. Only a closed backup reports success. */
+static BOOL backUpGameData(struct Window *window)
+{
+	const char *title = catalogMessage(GLMSG_BACKUP_TITLE);
+	char path[GAME_PATH_CAPACITY], text[GAME_TITLE_CAPACITY];
+	enum NativeFilePickResult picked = pickNativeFile(window, title, "", path);
+	if (picked == NATIVE_FILE_CANCELLED)
+		return FALSE;
+	long games = picked == NATIVE_FILE_CHOSEN ? writeGameDataBackup(path) : -1;
+	if (games < 0)
+	{
+		showError(window, catalogMessage(GLMSG_BACKUP_ERROR_WRITE));
+		return FALSE;
+	}
+	formatText(text, sizeof(text), catalogMessage(games == 1 ? GLMSG_BACKUP_ONE : GLMSG_BACKUP_MANY), games);
+	showNativeMessage(window, title, catalogMessage(GLMSG_ACKNOWLEDGE_OK), text);
 	return TRUE;
 }
 
@@ -1178,6 +1198,10 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 						return FALSE;
 					break;
 
+				case CMD_BACK_UP_GAME_DATA:
+					backUpGameData(window);
+					break;
+
 				case CMD_SCAN_LIBRARY:
 					if (!scanSelectedRepository(ui, session))
 						return FALSE;
@@ -1227,6 +1251,7 @@ static const struct MenuEntry
 	{ GLMSG_MENU_MANAGE_LIBRARY_ADD_GAME, CMD_ADD_STANDALONE_GAME, GL_SHORTCUT_ADD_GAME },
 	{ GLMSG_MENU_MANAGE_LIBRARY_REMOVE_GAME, CMD_REMOVE_STANDALONE_GAME, "", NM_ITEMDISABLED },
 	{ GLMSG_MENU_MANAGE_LIBRARY_IMPORT_METADATA, CMD_IMPORT_METADATA, "" },
+	{ GLMSG_MENU_MANAGE_LIBRARY_BACK_UP, CMD_BACK_UP_GAME_DATA, "" },
 	{ GLMSG_MENU_VIEW_TITLE, 0, "" },
 	{ GLMSG_DETAILS_SHOW, CMD_TOGGLE_DETAILS, "", CHECKIT | MENUTOGGLE },
 	{ GLMSG_MENU_MANAGE_LIBRARY_HIDDEN_ONLY, CMD_TOGGLE_HIDDEN_ONLY, GL_SHORTCUT_HIDDEN_ONLY, CHECKIT | MENUTOGGLE },

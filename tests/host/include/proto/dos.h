@@ -1,12 +1,11 @@
 #ifndef TEST_PROTO_DOS_H
 #define TEST_PROTO_DOS_H
 
-#include <exec/types.h>
-
-typedef long BPTR;
+#include <dos/dos.h>
 
 enum {
 	SHARED_LOCK = -2,
+	EXCLUSIVE_LOCK = -1,
 	DOS_FIB = 2,
 	MODE_OLDFILE = 1005,
 	MODE_NEWFILE = 1006,
@@ -29,6 +28,8 @@ enum {
 	OFFSET_BEGINNING = -1,
 	OFFSET_CURRENT = 0,
 	OFFSET_END = 1,
+	LOCK_DIFFERENT = -1,
+	LOCK_SAME = 0,
 };
 
 struct InfoData { LONG id_DiskType; };
@@ -52,6 +53,10 @@ BOOL ExNext(BPTR, struct FileInfoBlock *);
 BOOL NameFromLock(BPTR, char *, LONG);
 BOOL AddPart(char *, const char *, LONG);
 const char *FilePart(const char *);
+BPTR GetProgramDir(void);
+LONG SameLock(BPTR, BPTR);
+struct MsgPort;
+LONG ReadLink(struct MsgPort *, BPTR, STRPTR, STRPTR, ULONG);
 struct TagItem;
 BPTR ParentDir(BPTR);
 BPTR CurrentDir(BPTR);

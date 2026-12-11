@@ -1311,7 +1311,7 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 	static const struct {
 		const char *label;
 		const char *key;
-	} entries[][5] = {
+	} entries[][6] = {
 		{ { APP_DISPLAY_NAME }, { "About " APP_DISPLAY_NAME "...", GL_SHORTCUT_ABOUT }, { "Open Guide" },
 		  { "Settings...", GL_SHORTCUT_SETTINGS }, { "Quit", GL_SHORTCUT_QUIT } },
 		{ { "Game" }, { "Play" }, { "Edit Game Information...", GL_SHORTCUT_EDIT_INFO },
@@ -1375,6 +1375,11 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 					label = "Import Game Metadata...";
 					key = NULL;
 				}
+				else if (i == 5 && item)
+				{
+					label = "Back Up Game Data...";
+					key = NULL;
+				}
 				else
 					break;
 			}
@@ -1394,7 +1399,7 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 				mask |= ITEMENABLED;
 				/* The core fixture selects a scanned game, so removal must be disabled. */
 			}
-			if (scanDialog && group == 2 && i == 4)
+			if (scanDialog && group == 2 && i >= 4)
 			{
 				mask |= ITEMENABLED;
 				flags |= ITEMENABLED;
@@ -2439,24 +2444,25 @@ static BOOL pickMenuItemAt(struct IOStdReq *io, struct Screen *screen, const cha
 	return TRUE;
 }
 
-static BOOL waitForMetadataWindow(struct Screen *screen, struct WindowState *window, BOOL requester)
+/* A command's ASL picker has a close gadget, while its result requester does not. */
+static BOOL waitForCommandWindow(struct Screen *screen, struct WindowState *window, const char *title, BOOL requester)
 {
 	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
 	{
-		if (snapshotWindow(screen, window, "Import Game Metadata") &&
+		if (snapshotWindow(screen, window, title) &&
 		    !!(window->inputEvents & IDCMP_CLOSEWINDOW) == requester && windowAcceptsInput(window))
 			return TRUE;
 		Delay(GAME_EDIT_POLL_TICKS);
 	}
-	puts(requester ? "FAIL: metadata ASL file requester did not open" :
-		"FAIL: metadata completion requester did not open");
-	if (snapshotWindow(screen, window, "Import Game Metadata"))
-		printf("Metadata requester state: flags %08lx active %d closewindow %d\n",
+	printf(requester ? "FAIL: '%s' ASL file requester did not open\n" :
+		"FAIL: '%s' result requester did not open\n", title);
+	if (snapshotWindow(screen, window, title))
+		printf("Command requester state: flags %08lx active %d closewindow %d\n",
 			(unsigned long)window->inputEvents, window->active,
 			!!(window->inputEvents & IDCMP_CLOSEWINDOW));
 	ULONG lock = LockIBase(0);
 	for (struct Window *open = screen->FirstWindow; open; open = open->NextWindow)
-		printf("Metadata requester window: %s active %d flags %08lx\n",
+		printf("Command requester window: %s active %d flags %08lx\n",
 			open->Title ? open->Title : "(untitled)", open == IntuitionBase->ActiveWindow,
 			(unsigned long)open->IDCMPFlags);
 	UnlockIBase(lock);
@@ -2480,19 +2486,21 @@ static BOOL waitForImportList(struct Screen *screen, struct WindowState *main)
 	return FALSE;
 }
 
+static const char metadataTitle[] = "Import Game Metadata";
+
 static BOOL openMetadataRequester(struct IOStdReq *io, struct Screen *screen, struct WindowState *requester)
 {
 	return pickMenuItemAt(io, screen, "Library", 3, "Import Game Metadata...", 0) &&
-		waitForMetadataWindow(screen, requester, TRUE);
+		waitForCommandWindow(screen, requester, metadataTitle, TRUE);
 }
 
-static BOOL metadataFileField(struct Screen *screen, int position[2], char *current, size_t capacity)
+static BOOL commandFileField(struct Screen *screen, const char *title, int position[2], char *current, size_t capacity)
 {
 	BOOL found = FALSE;
 	ULONG lock = LockIBase(0);
 	for (const struct Window *window = screen->FirstWindow; window; window = window->NextWindow)
 	{
-		if (!window->Title || strcmp(window->Title, "Import Game Metadata"))
+		if (!window->Title || strcmp(window->Title, title))
 			continue;
 		/* The ASL File field is below Drawer when the pattern field is disabled. */
 		for (const struct Gadget *gadget = window->FirstGadget; gadget; gadget = gadget->NextGadget)
@@ -2520,36 +2528,37 @@ static BOOL metadataFileField(struct Screen *screen, int position[2], char *curr
 	return found;
 }
 
-static BOOL finishMetadataPicker(struct IOStdReq *io, struct Screen *screen, BOOL cancel)
+/* Enter file and choose OK, or choose Cancel when file is NULL. */
+static BOOL finishCommandPicker(struct IOStdReq *io, struct Screen *screen, const char *title, const char *file)
 {
 	struct WindowState requester;
-	if (!waitForMetadataWindow(screen, &requester, TRUE))
+	if (!waitForCommandWindow(screen, &requester, title, TRUE))
 		return FALSE;
 	if (requester.top + requester.height > screen->Height &&
 	    (!dragVertically(io, screen, requester.left + requester.width / 2,
 		requester.top + requester.borderTop / 2, 16 - requester.top) ||
-	     !waitForMetadataWindow(screen, &requester, TRUE)))
+	     !waitForCommandWindow(screen, &requester, title, TRUE)))
 		return FALSE;
 	Delay(8);
-	if (!cancel)
+	if (file)
 	{
 		int field[1][2];
 		char current[256];
-		if (!metadataFileField(screen, field[0], current, sizeof(current)) ||
-		    !replaceGameEditField(io, screen, field, 0, current, "A.csv"))
+		if (!commandFileField(screen, title, field[0], current, sizeof(current)) ||
+		    !replaceGameEditField(io, screen, field, 0, current, file))
 		{
-			puts("FAIL: could not enter A.csv in the metadata picker's File field");
+			printf("FAIL: could not enter %s in the '%s' picker's File field\n", file, title);
 			return FALSE;
 		}
 	}
-	WORD buttonX = cancel ? requester.width - requester.width / 9 : requester.width / 9;
+	WORD buttonX = file ? requester.width / 9 : requester.width - requester.width / 9;
 	return click(io, screen, requester.left + buttonX,
 		requester.top + requester.height - requester.borderBottom - 8);
 }
 
-static BOOL expectMetadataMessages(const char *const *expected, size_t count)
+static BOOL expectCommandMessages(const char *path, const char *const *expected, size_t count)
 {
-	FILE *file = fopen("LauncherTest:metadata-import-results.txt", "r");
+	FILE *file = fopen(path, "r");
 	if (!file)
 		return count == 0;
 	char line[128];
@@ -2563,7 +2572,7 @@ static BOOL expectMetadataMessages(const char *const *expected, size_t count)
 		line[strcspn(line, "\r\n")] = '\0';
 		if (strcmp(line, expected[i]))
 		{
-			printf("FAIL: metadata result %lu was '%s', expected '%s'\n",
+			printf("FAIL: command result %lu was '%s', expected '%s'\n",
 				(unsigned long)i, line, expected[i]);
 			fclose(file);
 			return FALSE;
@@ -2574,6 +2583,8 @@ static BOOL expectMetadataMessages(const char *const *expected, size_t count)
 	return complete;
 }
 
+static const char metadataResults[] = "LauncherTest:metadata-import-results.txt";
+
 static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen,
 	const char *mode, const char *library)
 {
@@ -2583,28 +2594,171 @@ static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen,
 		one ? "No games updated.\tGames shown - 3" : "No games updated.\tNo games in this view."
 	};
 	struct WindowState main, requester;
-	remove("LauncherTest:metadata-import-results.txt");
+	remove(metadataResults);
 	if (!waitForImportList(screen, &main) ||
 	    !openMetadataRequester(io, screen, &requester) ||
-	    !finishMetadataPicker(io, screen, TRUE) ||
+	    !finishCommandPicker(io, screen, metadataTitle, NULL) ||
 	    !waitForImportList(screen, &main) ||
-	    !expectMetadataMessages(NULL, 0) ||
+	    !expectCommandMessages(metadataResults, NULL, 0) ||
 	    !captureSmokeList(library, "metadata-cancel", 0))
 		return FALSE;
 	if (!one && (!click(io, screen, nativeSearchX(&main), nativeSearchY(&main)) ||
 	    !typeGameEditText(io, "zznomatch") || !gameEditKey(io, 0x44, 0)))
 		return FALSE;
-	if (!openMetadataRequester(io, screen, &requester) || !finishMetadataPicker(io, screen, FALSE) ||
-	    !waitForMetadataWindow(screen, &requester, FALSE) || !expectMetadataMessages(messages, 1) ||
+	if (!openMetadataRequester(io, screen, &requester) || !finishCommandPicker(io, screen, metadataTitle, "A.csv") ||
+	    !waitForCommandWindow(screen, &requester, metadataTitle, FALSE) ||
+	    !expectCommandMessages(metadataResults, messages, 1) ||
 	    !pressRequesterDefault(io) || !waitForImportList(screen, &main) ||
 	    !captureSmokeList(library, "metadata-first", 1))
 		return FALSE;
 	puts("PASS: metadata file picker Cancel is silent and accepted CSV reports the updated count");
-	if (!openMetadataRequester(io, screen, &requester) || !finishMetadataPicker(io, screen, FALSE) ||
-	    !waitForMetadataWindow(screen, &requester, FALSE) || !expectMetadataMessages(messages, 2) ||
+	if (!openMetadataRequester(io, screen, &requester) || !finishCommandPicker(io, screen, metadataTitle, "A.csv") ||
+	    !waitForCommandWindow(screen, &requester, metadataTitle, FALSE) ||
+	    !expectCommandMessages(metadataResults, messages, 2) ||
 	    !pressRequesterDefault(io) || !waitForImportList(screen, &main))
 		return FALSE;
 	puts("PASS: repeating an import reports no updates and dismissal returns to the list");
+	return exitWorkflow(io, screen);
+}
+
+static const char backupTitle[] = "Back Up Game Data";
+static const char backupResults[] = "LauncherTest:game-data-backup-results.txt";
+static const char backupFile[] = "LauncherTest:Backup.csv";
+
+/* Choose the Library command, then Cancel (NULL file) or enter file and dismiss its result requester. */
+static BOOL backUpThroughMenu(struct IOStdReq *io, struct Screen *screen, const char *file, const char *result)
+{
+	struct WindowState window;
+	if (!pickMenuItemAt(io, screen, "Library", 4, "Back Up Game Data...", 0) ||
+	    !waitForCommandWindow(screen, &window, backupTitle, TRUE) ||
+	    !finishCommandPicker(io, screen, backupTitle, file))
+		return FALSE;
+	return !file || (waitForCommandWindow(screen, &window, result, FALSE) && pressRequesterDefault(io));
+}
+
+/* Report whether a file holds exactly the expected bytes. */
+static BOOL fileHolds(const char *path, const char *expected)
+{
+	char buffer[64];
+	size_t length = strlen(expected);
+	FILE *file = fopen(path, "rb");
+	if (!file)
+		return FALSE;
+	size_t count = fread(buffer, 1, sizeof(buffer), file);
+	return !fclose(file) && count == length && !memcmp(buffer, expected, length);
+}
+
+/* Report whether no object exists at path. */
+static BOOL fileAbsent(const char *path)
+{
+	BPTR lock = Lock(path, SHARED_LOCK);
+	UnLock(lock);
+	return !lock && IoErr() == ERROR_OBJECT_NOT_FOUND;
+}
+
+/* Make a RAM: soft link to target, choose it as the backup and expect the result requester. */
+static BOOL backUpThroughLink(struct IOStdReq *io, struct Screen *screen, const char *alias, const char *target,
+	const char *result)
+{
+	if (!MakeLink((STRPTR)alias, (LONG)target, LINK_SOFT))
+	{
+		printf("FAIL: could not make the soft link %s (DOS error %ld)\n", alias, (long)IoErr());
+		return FALSE;
+	}
+	struct WindowState main;
+	BOOL finished = backUpThroughMenu(io, screen, alias, result) && waitForImportList(screen, &main);
+	return DeleteFile((STRPTR)alias) && finished;
+}
+
+/*
+ * The full library refuses an existing saved list through a case variant and a
+ * differently named soft link. The empty library backs up 0 games, then deletes
+ * the saved list: its name stays reserved in the program drawer, a dangling soft
+ * link to it is refused, a soft link to an unrelated existing file writes that
+ * file and a gameslist.csv elsewhere is allowed. Typed names avoid hyphens.
+ */
+static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen,
+	const char *mode, const char *library)
+{
+	static const char failed[] = "Could not write the game data backup.";
+	static const char alert[] = APP_DISPLAY_NAME " Error";
+	static const char elsewhere[] = "RAM:gameslist.csv";
+	static const char unrelated[] = "RAM:unrelated.csv";
+	static const char marker[] = "GameRunWB game data\n";
+	BOOL empty = !strcmp(mode, "game-data-backup-empty");
+	static const char none[] = "Backed up 0 games.";
+	static const char *const full[] = { "Backed up 4 games.", failed, failed, failed };
+	static const char *const absent[] = { none, failed, failed, none, none, failed };
+	const char *const *messages = empty ? absent : full;
+	int count = empty ? 6 : 4;
+	struct WindowState main;
+	remove(backupResults);
+	if (!waitForImportList(screen, &main) || !backUpThroughMenu(io, screen, NULL, NULL) ||
+	    !waitForImportList(screen, &main) || !expectCommandMessages(backupResults, NULL, 0) ||
+	    !captureSmokeList(library, "backup-cancel", 0))
+		return FALSE;
+	if (!fileAbsent(backupFile))
+	{
+		puts("FAIL: cancelling the backup picker created a backup file");
+		return FALSE;
+	}
+	puts("PASS: backup picker Cancel writes nothing and shows no requester");
+	if (!backUpThroughMenu(io, screen, "Backup.csv", backupTitle) || !waitForImportList(screen, &main) ||
+	    !expectCommandMessages(backupResults, messages, 1))
+		return FALSE;
+	puts("PASS: Library > Back Up Game Data... reports the number of backed-up games");
+	if (!empty)
+	{
+		/* PROGDIR: is LauncherTest:, and the case-insensitive name reaches the same library file. */
+		if (!backUpThroughMenu(io, screen, "LauncherTest:GAMESLIST.CSV", alert) ||
+		    !waitForImportList(screen, &main) || !expectCommandMessages(backupResults, messages, 2))
+			return FALSE;
+		puts("PASS: choosing the saved game list through an equivalent path is refused");
+		if (!backUpThroughLink(io, screen, "RAM:libraryalias.csv", library, alert) ||
+		    !expectCommandMessages(backupResults, messages, 3) || !captureSmokeList(library, "backup-refused", 0))
+			return FALSE;
+		puts("PASS: choosing the saved game list through a differently named soft link is refused");
+	}
+	else
+	{
+		if (!DeleteFile((STRPTR)library) ||
+		    !backUpThroughMenu(io, screen, "PROGDIR:GamesList.csv", alert) || !waitForImportList(screen, &main) ||
+		    !expectCommandMessages(backupResults, messages, 2) || !fileAbsent(library))
+		{
+			puts("FAIL: the absent saved game list was not reserved");
+			return FALSE;
+		}
+		puts("PASS: the saved game list name stays reserved in the program drawer before the file exists");
+		if (!backUpThroughLink(io, screen, "RAM:alias.csv", library, alert) ||
+		    !expectCommandMessages(backupResults, messages, 3) || !fileAbsent(library))
+		{
+			puts("FAIL: a dangling soft link reached the absent saved game list");
+			return FALSE;
+		}
+		puts("PASS: a dangling soft link to the absent saved game list is refused");
+		FILE *earlier = fopen(unrelated, "wb");
+		if (!earlier || fputs("An earlier, longer backup that the new one replaces.\n", earlier) < 0 || fclose(earlier) ||
+		    !backUpThroughLink(io, screen, "RAM:linked.csv", unrelated, backupTitle) ||
+		    !expectCommandMessages(backupResults, messages, 4) || !fileHolds(unrelated, marker) ||
+		    !DeleteFile((STRPTR)unrelated) || !fileAbsent(library))
+		{
+			puts("FAIL: a soft link to an unrelated existing file did not receive the backup");
+			return FALSE;
+		}
+		puts("PASS: a soft link to an unrelated existing file receives the backup before the first save");
+		if (!backUpThroughMenu(io, screen, elsewhere, backupTitle) || !waitForImportList(screen, &main) ||
+		    !expectCommandMessages(backupResults, messages, 5) || !fileHolds(elsewhere, marker) ||
+		    !DeleteFile((STRPTR)elsewhere))
+		{
+			puts("FAIL: a gameslist.csv backup in another drawer was not written");
+			return FALSE;
+		}
+		puts("PASS: a gameslist.csv backup in another drawer is written");
+	}
+	if (!backUpThroughMenu(io, screen, "Missing/Backup.csv", alert) || !waitForImportList(screen, &main) ||
+	    !expectCommandMessages(backupResults, messages, count))
+		return FALSE;
+	puts("PASS: a backup that cannot be created reports the write error");
 	return exitWorkflow(io, screen);
 }
 
@@ -2706,6 +2860,7 @@ int main(int argc, char **argv)
 		return 10;
 	if (!strcmp(mode, "game-edit") || !strcmp(mode, "game-edit-title-instance") ||
 	    !strcmp(mode, "metadata-import") || !strcmp(mode, "metadata-import-one") ||
+	    !strcmp(mode, "game-data-backup") || !strcmp(mode, "game-data-backup-empty") ||
 	    !strcmp(mode, "edit-reopen") || !strcmp(mode, "real-repositories") ||
 	    !strcmp(mode, "live-search") || !strcmp(mode, "enter-search"))
 		if (argc > 3 || !smokeListPath(smokeLibrary, argc == 3 ? argv[2] : CSV_LIST_NAME) ||
@@ -2759,6 +2914,8 @@ int main(int argc, char **argv)
 			passed = exerciseGameEditInstanceTitle(io, screen, smokeLibrary);
 		else if (!strcmp(mode, "metadata-import") || !strcmp(mode, "metadata-import-one"))
 			passed = exerciseMetadataImport(io, screen, mode, smokeLibrary);
+		else if (!strcmp(mode, "game-data-backup") || !strcmp(mode, "game-data-backup-empty"))
+			passed = exerciseGameDataBackup(io, screen, mode, smokeLibrary);
 		else if (!strcmp(mode, "hidden-genres"))
 			passed = exerciseHiddenGenres(io, screen);
 		else if (skipped)

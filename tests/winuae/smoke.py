@@ -56,12 +56,15 @@ HISTORICAL_PREVIEW = TESTS / 'fixtures/historical-preview.iff'
 DAMAGED_LIBRARY_WORKFLOWS = ('skipped-rows', 'rejected-snapshot')
 SAVED_LIST_TRACE_FAILURE = 'FAIL: could not record a saved-list attempt'
 METADATA_IMPORT_WORKFLOWS = ('metadata-import', 'metadata-import-one')
+GAME_DATA_BACKUP_WORKFLOWS = ('game-data-backup', 'game-data-backup-empty')
+GAME_DATA_BACKUP_MARKER = b'GameRunWB game data\n'
+GAME_DATA_BACKUP_RESULTS = 'game-data-backup-results.txt'
 SMOKE_STORAGE_WORKFLOWS = ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS, 'search-suite', 'real-repositories',
                            *DAMAGED_LIBRARY_WORKFLOWS)
 LIBRARY_SNAPSHOTS = 'library-snapshots'
 SMOKE_LIBRARY_RESERVED = {
     LIBRARY_SNAPSHOTS, ARCHIVE_FILENAME.lower(), 'run', 'run-native-app', 'fail-after-app',
-    'a.csv', 'metadata-import-results.txt',
+    'a.csv', 'metadata-import-results.txt', 'backup.csv', 'missing', GAME_DATA_BACKUP_RESULTS,
     'native-input', 'native-input.c', 'product-identity.h',
     'choice-request.txt', 'choice-response.txt', 'choice-states.tsv',
     'before-scan.csv', 'scan-reordered.csv', 'scan-updated.csv',
@@ -680,6 +683,37 @@ def verify_smoke_library(shared, args):
     verify_game_info_chooser(shared, 'Arcade', 144)
 
 
+def verify_game_data_backup(shared, args):
+    before = smoke_snapshot(shared, args, 'before')
+    verify_unchanged_saved_list(before, smoke_snapshot(shared, args, 'backup-cancel'))
+    if (shared / LIBRARY_SNAPSHOTS / 'saves.log').read_bytes() != b'':
+        raise RuntimeError('Backing up game data should not save the library')
+    rows = before.read_bytes().split(b'\n@\n', 1)[1]
+    backup = (shared / 'Backup.csv').read_bytes()
+    if backup != GAME_DATA_BACKUP_MARKER + rows:
+        raise RuntimeError(f'Unexpected game data backup bytes: {backup!r}')
+    games = len(rows.splitlines())
+    failed = 'Could not write the game data backup.'
+    counted = f'Backed up {games} game.' if games == 1 else f'Backed up {games} games.'
+    if args.workflow == 'game-data-backup-empty':
+        # The driver deletes the saved list after the first backup; its name must stay reserved.
+        expected = [counted, failed, failed, counted, counted, failed]
+        if any(path.name.lower() == CSV_LIST for path in shared.iterdir()):
+            raise RuntimeError('A backup created the absent saved game list')
+    else:
+        expected = [counted, failed, failed, failed]
+        final = smoke_snapshot(shared, args, 'after-exit')
+        shutil.copyfile(shared / CSV_LIST, final)
+        verify_unchanged_saved_list(before, smoke_snapshot(shared, args, 'backup-refused'))
+        verify_unchanged_saved_list(before, final)
+    results = (shared / GAME_DATA_BACKUP_RESULTS).read_text(encoding='ascii').splitlines()
+    if results != expected:
+        raise RuntimeError(f'Unexpected game data backup requesters: {results!r}')
+    if (shared / 'Missing').exists():
+        raise RuntimeError('A failed backup created its missing drawer')
+    print(f'PASS: the native backup holds the marker and all {games} saved rows without the locations header')
+
+
 def verify_game_info_chooser(shared, current, selected, *, require_picker=False,
                              picker_selected=None, require_pal_geometry=False):
     catalog_path = ROOT / 'assets/genres'
@@ -883,6 +917,9 @@ def verify_saved_list(shared, args):
         return
     if args.workflow in ('game-edit', 'edit-reopen', 'real-repositories', *METADATA_IMPORT_WORKFLOWS):
         verify_smoke_library(shared, args)
+        return
+    if args.workflow in GAME_DATA_BACKUP_WORKFLOWS:
+        verify_game_data_backup(shared, args)
         return
     if args.workflow == 'game-edit-title-instance':
         expected = saved_rows(original)
@@ -1820,6 +1857,23 @@ def instrument_metadata_import(build):
     source.write_text(text.replace(anchor, observer + anchor), encoding='utf-8')
 
 
+def instrument_game_data_backup(build):
+    source = native_main_source(build)
+    text = source.read_text(encoding='utf-8')
+    anchors = ('\t\tshowError(window, catalogMessage(GLMSG_BACKUP_ERROR_WRITE));',
+               '\tshowNativeMessage(window, title, catalogMessage(GLMSG_ACKNOWLEDGE_OK), text);')
+    for anchor, message in zip(anchors, ('catalogMessage(GLMSG_BACKUP_ERROR_WRITE)', 'text')):
+        if text.count(anchor) != 1:
+            raise RuntimeError('Cannot attach the game data backup requester observer')
+        indent = anchor[:len(anchor) - len(anchor.lstrip('\t'))]
+        observer = (f'{indent}FILE *observation = fopen("LauncherTest:{GAME_DATA_BACKUP_RESULTS}", "a");\n'
+                    f'{indent}if (observation)\n{indent}{{\n'
+                    f'{indent}\tfprintf(observation, "%s\\n", {message});\n'
+                    f'{indent}\tfclose(observation);\n{indent}}}\n')
+        text = text.replace(anchor, observer + anchor)
+    source.write_text(text, encoding='utf-8')
+
+
 def instrument_preview(build):
     source = build / 'src/nativePreview.c'
     text = source.read_text(encoding='utf-8')
@@ -2197,7 +2251,8 @@ def stage_smoke_library(shared, args):
         expect_smoke_records(records, expected, 'Reopen input library')
     elif args.storage_fixture:
         expect_smoke_records(records, smoke_csv_records(shared, args.fixture), 'Starting smoke library')
-    if args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', 'real-repositories', *METADATA_IMPORT_WORKFLOWS) or (
+    if args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', 'real-repositories', *METADATA_IMPORT_WORKFLOWS,
+                                              *GAME_DATA_BACKUP_WORKFLOWS) or (
             args.workflow in CHOICE_LOCALES and not choice_reopen):
         (snapshots / 'saves.log').touch()
     if args.workflow != 'search-suite':
@@ -2518,7 +2573,10 @@ def stage_build(build, shared, plan):
         instrument_game_edit(build, args.workflow, translated_title_label=getattr(args, 'test_catalog', None) == 'french-editor')
     if args.workflow in METADATA_IMPORT_WORKFLOWS:
         instrument_metadata_import(build)
-    if choice_producer or args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS, 'edit-reopen', 'real-repositories'):
+    if args.workflow in GAME_DATA_BACKUP_WORKFLOWS:
+        instrument_game_data_backup(build)
+    if choice_producer or args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS,
+                                                                 *GAME_DATA_BACKUP_WORKFLOWS, 'edit-reopen', 'real-repositories'):
         instrument_smoke_saves(build, capture_scan=args.workflow == 'real-repositories' or args.recover_save,
                                capture_import=args.workflow in METADATA_IMPORT_WORKFLOWS)
     if args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
@@ -2601,7 +2659,8 @@ def stage_test(shared, plan):
     if plan.verification != 'probe':
         packaged = args.packaged
         filename = smoke_library_name(args)
-        if args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS, 'edit-reopen', 'real-repositories', *CHOICE_LOCALES):
+        if args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS,
+                                                  *GAME_DATA_BACKUP_WORKFLOWS, 'edit-reopen', 'real-repositories', *CHOICE_LOCALES):
             stage_smoke_library(shared, args)
         elif args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
             stage_damaged_library(shared, args)
@@ -3169,7 +3228,8 @@ def parse_options(argv):
     scenario.add_argument('--hidden', action='store_true', help='verify the native hidden-only menu')
     scenario.add_argument('--workflow', choices=('core-suite', 'search-suite', 'settings',
                                                  'repositories', 'scan-outcomes', 'keyboard',
-                                                 'game-edit', *METADATA_IMPORT_WORKFLOWS, *DAMAGED_LIBRARY_WORKFLOWS, 'hidden-genres', 'preview',
+                                                 'game-edit', *METADATA_IMPORT_WORKFLOWS, *GAME_DATA_BACKUP_WORKFLOWS,
+                                                 *DAMAGED_LIBRARY_WORKFLOWS, 'hidden-genres', 'preview',
                                                  'joystick', 'joystick-autosense', 'locale', 'locale-de',
                                                  'scan-repositories', 'title-storage', 'title-collision-real', 'desktop',
                                                  'game-information', 'real-repositories',

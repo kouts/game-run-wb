@@ -1,7 +1,9 @@
 /* Startup, session protection and replacement for the default gameslist.csv. */
 
 #include <errno.h>
+#include <string.h>
 
+#include <dos/dosextens.h>
 #include <proto/dos.h>
 
 #include "fileReplacement.h"
@@ -9,6 +11,7 @@
 #include "savedListFile.h"
 #include "libraryCodec.h"
 #include "repositoryDraft.h"
+#include "strfuncs.h"
 
 struct UpdateDrawer
 {
@@ -207,4 +210,81 @@ enum SavedListSaveResult saveRemovedStandaloneGame(struct SavedListSession *sess
 	if (!game || !gameIsStandalone(game))
 		return SAVED_LIST_SAVE_FAILED;
 	return saveEditedGameList(session, game, NULL);
+}
+
+static const struct GameRecord *countBackupRow(const struct GameRecord *game, void *context)
+{
+	if (!gameIsActive(game))
+		return NULL;
+	++*(long *)context;
+	return game;
+}
+
+/* Lock the saved list into *library, or leave 0 when it does not exist. FALSE for any other failure. */
+static BOOL lockSavedList(BPTR *library)
+{
+	return (*library = Lock(SAVED_LIST_FILE, SHARED_LOCK)) != 0 || IoErr() == ERROR_OBJECT_NOT_FOUND;
+}
+
+long writeGameDataBackup(const char *path)
+{
+	static const char marker[] = GAME_DATA_BACKUP_MARKER "\n";
+	if (strlen(path) >= GAME_PATH_CAPACITY)
+		return -1;
+	/* DOS refuses an exclusive lock or a replacement while the saved list is locked. */
+	BPTR library;
+	/* A saved list that exists but cannot be locked refuses every backup. */
+	if (!lockSavedList(&library))
+		return -1;
+	BOOL absent = !library;
+	/*
+	 * The destination is resolved once from its held drawer, which is the
+	 * current directory until it opens. A drawer path ending in a slash names
+	 * that drawer.
+	 */
+	char buffer[GAME_PATH_CAPACITY];
+	const char *name = (const char *)FilePart(path);
+	size_t length = name - path;
+	memcpy(buffer, path, length);
+	buffer[length] = '\0';
+	BPTR parent = Lock(buffer, SHARED_LOCK), program = GetProgramDir();
+	struct FileStream *file = NULL;
+	/* Before the saved list exists, its name stays reserved in the program drawer. */
+	if (parent && !(absent && equalTextIgnoringCase(name, SAVED_LIST_NAME) && program &&
+		SameLock(parent, program) == LOCK_SAME))
+	{
+		BPTR previous = CurrentDir(parent);
+		LONG error;
+		/*
+		 * An existing file, also through a soft link, opens from its exclusive lock.
+		 * A saved list first saved meanwhile is locked until the backup opens; a
+		 * saved list reached through the target cannot be locked, so it refuses.
+		 */
+		BPTR target = Lock((STRPTR)name, EXCLUSIVE_LOCK);
+		if (target)
+		{
+			if (absent && !lockSavedList(&library))
+				UnLock(target);
+			else
+				file = openLockedFileStream(target, SAVED_LIST_BUFFER_SIZE);
+		}
+		/*
+		 * Only a missing name is created. While the saved list is absent, the
+		 * drawer must also report no soft link under that name, which could lead
+		 * there: the FFS reports a missing name, the RAM handler the wrong type.
+		 */
+		else if (IoErr() == ERROR_OBJECT_NOT_FOUND && (!absent ||
+			(ReadLink(((struct FileLock *)BADDR(parent))->fl_Task, parent, (STRPTR)name, buffer, sizeof(buffer)) <= 0 &&
+			((error = IoErr()) == ERROR_OBJECT_NOT_FOUND || error == ERROR_OBJECT_WRONG_TYPE))))
+			file = openFileStream(name, FILE_STREAM_WRITE, SAVED_LIST_BUFFER_SIZE);
+		CurrentDir(previous);
+	}
+	UnLock(parent);
+	UnLock(library);
+	if (!file)
+		return -1;
+	long games = 0;
+	BOOL written = writeStream(file, marker, sizeof(marker) - 1) &&
+		writeLibraryRecordsWith(file, countBackupRow, &games);
+	return closeFileStream(file) && written ? games : -1;
 }

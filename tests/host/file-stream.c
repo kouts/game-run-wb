@@ -45,6 +45,11 @@ struct FileStream *fileStreamFromFile(FILE *file, enum FileStreamMode mode)
 	return wrap(file, mode, FALSE);
 }
 
+struct FileStream *fileStreamOwningFile(FILE *file, enum FileStreamMode mode)
+{
+	return wrap(file, mode, TRUE);
+}
+
 FILE *fileStreamFile(struct FileStream *stream)
 {
 	return stream->file;

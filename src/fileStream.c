@@ -20,7 +20,8 @@ struct FileStream
 
 enum { FALLBACK_BUFFER_SIZE = 256 };
 
-struct FileStream *openFileStream(const char *path, enum FileStreamMode mode, size_t bufferSize)
+/* Open path, or the file held by an exclusive lock, which is then emptied. */
+static struct FileStream *openStream(const char *path, BPTR lock, BOOL writing, size_t bufferSize)
 {
 	/* Like setvbuf, a large buffer that cannot be allocated falls back to a small one. */
 	struct FileStream *stream = AllocVec(sizeof(*stream) + bufferSize, MEMF_ANY);
@@ -29,19 +30,30 @@ struct FileStream *openFileStream(const char *path, enum FileStreamMode mode, si
 		bufferSize = FALLBACK_BUFFER_SIZE;
 		stream = AllocVec(sizeof(*stream) + bufferSize, MEMF_ANY);
 	}
+	BPTR handle = 0;
 	if (!stream)
-	{
 		SetIoErr(ERROR_NO_FREE_STORE);
-		return NULL;
-	}
-	BOOL writing = mode == FILE_STREAM_WRITE;
-	stream->handle = Open(path, writing ? MODE_NEWFILE : MODE_OLDFILE);
-	if (!stream->handle)
+	else if (!lock)
+		handle = Open(path, writing ? MODE_NEWFILE : MODE_OLDFILE);
+	else if ((handle = OpenFromLock(lock)) != 0)
 	{
+		/* The handle owns the lock now. A truncation that fails or reports an error closes it. */
+		lock = 0;
+		if (SetFileSize(handle, 0, OFFSET_BEGINNING) || IoErr())
+		{
+			Close(handle);
+			handle = 0;
+		}
+	}
+	if (!handle)
+	{
+		if (lock)
+			UnLock(lock);
 		/* FreeVec leaves IoErr() for the caller. */
 		FreeVec(stream);
 		return NULL;
 	}
+	stream->handle = handle;
 	stream->next = stream->buffer;
 	stream->end = writing ? stream->buffer + bufferSize : stream->buffer;
 	stream->size = bufferSize;
@@ -49,6 +61,16 @@ struct FileStream *openFileStream(const char *path, enum FileStreamMode mode, si
 	stream->atEnd = FALSE;
 	stream->failed = FALSE;
 	return stream;
+}
+
+struct FileStream *openFileStream(const char *path, enum FileStreamMode mode, size_t bufferSize)
+{
+	return openStream(path, 0, mode == FILE_STREAM_WRITE, bufferSize);
+}
+
+struct FileStream *openLockedFileStream(BPTR lock, size_t bufferSize)
+{
+	return openStream(NULL, lock, TRUE, bufferSize);
 }
 
 static BOOL fill(struct FileStream *stream)

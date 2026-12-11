@@ -309,6 +309,11 @@ independent eighth field. Snapshot promotion publishes locations and game
 rows together. A row-only file opens without locations. The pre-release
 `repos.prefs` file is retired.
 
+A game data backup from Library → Back Up Game Data… starts with the line
+`GameRunWB game data`. One native game record per active game follows,
+including hidden games, written by the same row writer as `gameslist.csv`.
+The backup has no locations header.
+
 For a paired scan with an older build, pass `--snapshot-locations candidate`
 and `--same-records baseline candidate` to the benchmark. The harness stages
 the same location in the format each build reads. It compares all decoded

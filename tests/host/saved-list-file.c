@@ -1,13 +1,17 @@
 /* File-layer characterization adapted from the CSV buffering host oracle. */
+#define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
+#include <dos/dosextens.h>
 #include <proto/dos.h>
 
+#include "file-stream-host.h"
 #include "savedListFile.h"
 #include "libraryGames.h"
 #include "metadataImport.h"
@@ -42,13 +46,22 @@ static LONG dosError;
 static FILE *updateHandle;
 static const char *heldLock;
 static enum { OPEN_NORMAL, OPEN_DOS_FAILED, OPEN_BEFORE_DOS, OPEN_DOS_NO_MEMORY } readOpen;
-static BOOL failRead, failBuffer, failFlush, failedFlush, failLine, failLocation;
+static BOOL failRead, failBuffer, failFlush, failedFlush, failLine, failLocation, failLibraryLock, failLockedOpen;
+static LONG readLinkError;
+static const char *firstSaveDuringLock;
+static BOOL libraryHeldAtOpen;
 static BOOL failPromotion, failRollback, failDiscardPrevious;
 static int rowsBeforeFailure = -1, importAllocationsBeforeFailure = -1;
 static BOOL importing;
 static unsigned int lineRequests, rowRequests, resizeRequests, bufferRequests, readOpens;
 static char moves[8];
 static size_t moveCount;
+static struct stat heldLocks[4];
+static char lockPaths[4][GAME_PATH_CAPACITY];
+static BOOL lockHeld[4], lockExclusive[4];
+static unsigned int lockRequests, writeOpens;
+static BPTR currentDir;
+struct FileLock testFileLock;
 
 static void fileError(void)
 {
@@ -67,32 +80,185 @@ LONG SetIoErr(LONG error)
 	return previousError;
 }
 
-BPTR Lock(const char *path, LONG mode)
+/* A held lock on the same object as info, or 0. */
+static BPTR heldLockOn(const struct stat *info)
 {
-	assert(mode == SHARED_LOCK);
-	assert(!strcmp(path, drawer) || !strcmp(path, current) ||
-		!strcmp(path, previous) || !strcmp(path, staged) || !strcmp(path, writeLock));
+	for (size_t i = 0; i < sizeof(lockHeld) / sizeof(*lockHeld); i++)
+		if (lockHeld[i] && heldLocks[i].st_dev == info->st_dev && heldLocks[i].st_ino == info->st_ino)
+			return (BPTR)i + 1;
+	return 0;
+}
+
+/*
+ * Each lock remembers its object, so a write open sees equivalent paths as one
+ * file, and the path it was named by, which relative names under it extend.
+ */
+static BPTR holdLock(const char *object, const char *path, LONG mode)
+{
 	struct stat info;
 	int previousErrno = errno;
-	if (stat(path, &info) == 0)
-		return 1;
-	fileError();
-	errno = previousErrno;
+	if (stat(object, &info) != 0)
+	{
+		fileError();
+		errno = previousErrno;
+		return 0;
+	}
+	BPTR held = heldLockOn(&info);
+	if (held && (mode == EXCLUSIVE_LOCK || lockExclusive[held - 1]))
+	{
+		dosError = ERROR_OBJECT_IN_USE;
+		return 0;
+	}
+	for (size_t i = 0; i < sizeof(lockHeld) / sizeof(*lockHeld); i++)
+		if (!lockHeld[i])
+		{
+			lockHeld[i] = TRUE;
+			lockExclusive[i] = mode == EXCLUSIVE_LOCK;
+			heldLocks[i] = info;
+			snprintf(lockPaths[i], sizeof(lockPaths[i]), "%s", path);
+			return (BPTR)i + 1;
+		}
+	assert(!"too many test locks");
 	return 0;
+}
+
+/* A name without a device is relative to the current directory's lock. */
+static const char *dosPath(const char *path, char *buffer, size_t size)
+{
+	if (!currentDir || strchr(path, ':'))
+		return path;
+	assert(lockHeld[currentDir - 1]);
+	snprintf(buffer, size, "%s%s", lockPaths[currentDir - 1], path);
+	return buffer;
+}
+
+BPTR CurrentDir(BPTR lock)
+{
+	BPTR previousDir = currentDir;
+	assert(!lock || (lock > 0 && lockHeld[lock - 1]));
+	currentDir = lock;
+	return previousDir;
+}
+
+static void expectNoLocks(void)
+{
+	for (size_t i = 0; i < sizeof(lockHeld) / sizeof(*lockHeld); i++)
+		assert(!lockHeld[i]);
+}
+
+enum { PROGRAM_LOCK = 99 };
+
+/* Backup drawers end in a colon or slash; the program drawer is the working directory. */
+BPTR Lock(const char *name, LONG mode)
+{
+	char buffer[2 * GAME_PATH_CAPACITY];
+	const char *path = dosPath(name, buffer, sizeof(buffer));
+	size_t length = strlen(path);
+	assert(mode == SHARED_LOCK || (mode == EXCLUSIVE_LOCK && currentDir));
+	lockRequests++;
+	/* Another task's first save lands while the destination name resolves. */
+	if (mode == EXCLUSIVE_LOCK && firstSaveDuringLock)
+	{
+		FILE *file = fopen(current, "wb");
+		assert(file && fputs(firstSaveDuringLock, file) >= 0 && fclose(file) == 0);
+		firstSaveDuringLock = NULL;
+	}
+	if (failLibraryLock && !strcmp(path, current))
+	{
+		dosError = ERROR_NO_FREE_STORE;
+		return 0;
+	}
+	if (length < 8 ? !length : !strcmp(path + length - 8, "PROGDIR:"))
+		return holdLock(".", path, mode);
+	return holdLock(path, path, mode);
+}
+
+const char *FilePart(const char *path)
+{
+	const char *name = path;
+	for (; *path; path++)
+		if (*path == ':' || *path == '/')
+			name = path + 1;
+	return name;
+}
+
+/* Like the FFS, report a soft link's target, or ERROR_LINE_TOO_LONG when it does not fit. */
+LONG ReadLink(struct MsgPort *port, BPTR lock, STRPTR name, STRPTR buffer, ULONG size)
+{
+	char path[2 * GAME_PATH_CAPACITY];
+	struct stat info;
+	assert(port == testFileLock.fl_Task && lock > 0 && lockHeld[lock - 1] && !strchr(name, '/'));
+	snprintf(path, sizeof(path), "%s%s", lockPaths[lock - 1], name);
+	if (readLinkError)
+	{
+		dosError = readLinkError;
+		return -1;
+	}
+	if (lstat(path, &info) != 0 || !S_ISLNK(info.st_mode))
+	{
+		dosError = errno == ENOENT ? ERROR_OBJECT_NOT_FOUND : ERROR_OBJECT_WRONG_TYPE;
+		return -1;
+	}
+	ssize_t length = readlink(path, buffer, size);
+	if (length < 0 || (size_t)length >= size)
+	{
+		dosError = ERROR_LINE_TOO_LONG;
+		return -1;
+	}
+	buffer[length] = '\0';
+	return length;
+}
+
+BPTR GetProgramDir(void)
+{
+	return PROGRAM_LOCK;
+}
+
+LONG SameLock(BPTR left, BPTR right)
+{
+	struct stat program;
+	assert(stat(".", &program) == 0 && right == PROGRAM_LOCK && left > 0 && lockHeld[left - 1]);
+	return heldLocks[left - 1].st_dev == program.st_dev && heldLocks[left - 1].st_ino == program.st_ino ?
+		LOCK_SAME : LOCK_DIFFERENT;
+}
+
+int savedListTestSetvbuf(FILE *file, char *buffer, int mode, size_t size);
+
+/* Like OpenFromLock and SetFileSize: the stream owns the exclusive lock and empties the file. */
+struct FileStream *openLockedFileStream(BPTR lock, size_t bufferSize)
+{
+	char path[GAME_PATH_CAPACITY];
+	assert(lock > 0 && lockHeld[lock - 1] && lockExclusive[lock - 1] && currentDir && lockHeld[currentDir - 1]);
+	snprintf(path, sizeof(path), "%s", lockPaths[lock - 1]);
+	struct stat library;
+	libraryHeldAtOpen = stat(current, &library) == 0 && heldLockOn(&library) && heldLockOn(&library) != lock;
+	UnLock(lock);
+	if (failLockedOpen)
+	{
+		dosError = ERROR_OBJECT_WRONG_TYPE;
+		return NULL;
+	}
+	writeOpens++;
+	FILE *file = fopen(path, "r+b");
+	assert(file && ftruncate(fileno(file), 0) == 0 && savedListTestSetvbuf(file, NULL, _IOFBF, bufferSize) == 0);
+	return fileStreamOwningFile(file, FILE_STREAM_WRITE);
 }
 
 BPTR CreateDir(const char *path)
 {
 	assert(!strcmp(path, drawer));
 	if (mkdir(path, 0700) == 0)
-		return 1;
+		return holdLock(path, path, SHARED_LOCK);
 	dosError = errno == EEXIST ? ERROR_OBJECT_EXISTS : ERROR_OBJECT_IN_USE;
 	return 0;
 }
 
 void UnLock(BPTR lock)
 {
-	assert(lock == 1);
+	if (!lock)
+		return;
+	assert(lock > 0 && (size_t)lock <= sizeof(lockHeld) / sizeof(*lockHeld) && lockHeld[lock - 1]);
+	lockHeld[lock - 1] = FALSE;
 }
 
 BPTR Open(const char *path, LONG mode)
@@ -155,8 +321,19 @@ BOOL DeleteFile(const char *path)
 	return FALSE;
 }
 
-FILE *savedListTestOpen(const char *path, const char *mode)
+FILE *savedListTestOpen(const char *name, const char *mode)
 {
+	/* Like MODE_NEWFILE, a write open fails while any lock is held on the same object. */
+	char buffer[2 * GAME_PATH_CAPACITY];
+	const char *path = dosPath(name, buffer, sizeof(buffer));
+	struct stat info;
+	if (mode[0] == 'w')
+		writeOpens++;
+	if (mode[0] == 'w' && stat(path, &info) == 0 && heldLockOn(&info))
+	{
+		dosError = ERROR_OBJECT_IN_USE;
+		return NULL;
+	}
 	if (!strcmp(path, current) && mode[0] == 'r')
 	{
 		readOpens++;
@@ -214,7 +391,7 @@ void *savedListTestMalloc(size_t size)
 {
 	if (importing)
 		return failImportAllocation() ? NULL : malloc(size);
-	if (size <= sizeof(struct GameMetadata) + GAME_PUBLISHER_CAPACITY)
+	if (size <= sizeof(struct GameMetadata) + 2 * GAME_PUBLISHER_CAPACITY)
 		return malloc(size);
 	assert(size == 933);
 	lineRequests++;
@@ -785,6 +962,203 @@ static void checkAtomicLocationsAndStandalone(void)
 	puts("PASS: atomic location recovery, removed and standalone rows forgotten after save, Publisher cleanup and restart");
 }
 
+#define BACKUP_MARKER GAME_DATA_BACKUP_MARKER "\n"
+enum { CSV_LIMIT_ROW = 1024 };
+#define BACKUP_PUNCTUATED "0;\"Semi; \"Quoted\", Alpha's\";\"Arcade\";\"Games:Semi; \"A\"/Alpha's.slave\";" \
+	"3;7;1;5;0;\"Custom; \"Title\"\";1992;2;\"AGA\";\"Pub; \"Co\"\";\"Dev, Ltd\";18;\n"
+#define BACKUP_HIDDEN "0;\"Hidden\";\"Other\";\"Games:Hidden/Hidden.slave\";0;0;0;1;0;\"\";0;0;\"\";\n"
+#define BACKUP_SHORT "0;\"Short\";\"Unknown\";\"Short.slave\";0;0;0;0;0;\"\";0;0;\"\";\"\";\"\";127;\n"
+#define BACKUP_STANDALONE "0;\"Tool\";\"Unknown\";\"Work:Tool\";1;2;0;0;0;\"\";0;0;\"\";\"Solo\";\n"
+#define BACKUP_REMOVED "0;\"Gone\";\"Unknown\";\"Games:Gone.slave\";0;0;0;0;0;\"\";0;0;\"\";\n"
+
+static long backUp(const char *path)
+{
+	long games = writeGameDataBackup(path);
+	assert(!currentDir);
+	expectNoLocks();
+	expectMoves("");
+	expectMissing(drawer);
+	return games;
+}
+
+static void checkGameDataBackup(void)
+{
+	static const char library[] = "@locations\nPGames:\nDGames:\n@\n" BACKUP_PUNCTUATED BACKUP_HIDDEN
+		BACKUP_REMOVED BACKUP_SHORT BACKUP_STANDALONE BACKUP_REMOVED;
+	static const char backup[] = BACKUP_MARKER BACKUP_PUNCTUATED BACKUP_HIDDEN BACKUP_SHORT
+		"0;\"Tool\";\"Unknown\";\"Work:Tool\";1;2;0;0;-1;\"\";0;0;\"\";\"Solo\";\n";
+	static const char target[] = "backup.csv";
+	struct SavedListSession session = {0};
+	writeFixture(current, library);
+	lineRequests = rowRequests = bufferRequests = 0;
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	expectAllocations(1, 6, 1);
+	struct GameRecord *row = liveGameLibrary.first->next->next;
+	row->deleted = GAME_SCAN_UNSEEN;
+	row->next->next->deleted = GAME_STANDALONE;
+	row->next->next->next->deleted = GAME_SCAN_RETARGET_SEEN;
+
+	writeFixture(target, BACKUP_MARKER BACKUP_PUNCTUATED BACKUP_PUNCTUATED BACKUP_PUNCTUATED BACKUP_PUNCTUATED);
+	assert(backUp(target) == 4);
+	expectFixture(target, backup);
+	expectFixture(current, library);
+	expectAllocations(0, 0, 1);
+
+	/* Equivalent paths of an existing library are refused before the backup opens. */
+	assert(link(current, "library-link.csv") == 0 && symlink(current, "library-alias.csv") == 0);
+	const char *const equivalents[] = { current, "./" SAVED_LIST_FILE, "library-link.csv", "library-alias.csv" };
+	writeOpens = 0;
+	for (size_t i = 0; i < sizeof(equivalents) / sizeof(*equivalents); i++)
+	{
+		assert(backUp(equivalents[i]) == -1);
+		expectFixture(current, library);
+	}
+	assert(writeOpens == 0);
+	assert(remove("library-link.csv") == 0 && remove("library-alias.csv") == 0);
+	expectAllocations(0, 0, 0);
+
+	assert(backUp("Missing/backup.csv") == -1);
+	expectMissing("Missing");
+	failFlush = TRUE;
+	assert(backUp(target) == -1);
+	failFlush = failedFlush = FALSE;
+	expectFixture(current, library);
+	expectAllocations(0, 0, 1);
+
+	/* The longest native fields keep their bytes in the backup. */
+	char longest[CSV_LIMIT_ROW], text[5][GAME_PATH_CAPACITY];
+	memset(text, 0, sizeof(text));
+	memset(text[0], 't', GAME_TITLE_CAPACITY - 1);
+	memset(text[1], 'p', GAME_PATH_CAPACITY - 1);
+	memset(text[2], 'c', GAME_PUBLISHER_CAPACITY - 1);
+	memset(text[3], 'g', GAME_GENRE_CAPACITY - 1);
+	memset(text[4], 'h', GAME_CHIPSET_CAPACITY - 1);
+	int length = snprintf(longest, sizeof(longest), "@locations\n@\n-2147483648;\"%s\";\"%s\";\"%s\";"
+		"2147483647;0;0;0;-1;\"%s\";-2147483648;2147483647;\"%s\";\"%s\";\"%s\";127;\n",
+		text[0], text[3], text[1], text[0], text[4], text[2], text[2]);
+	assert(length > 0 && (size_t)length < sizeof(longest));
+	gameLibraryClear(&liveGameLibrary);
+	writeFixture(current, longest);
+	assert(loadSavedList(&session) == SAVED_LIST_READY && liveGameLibrary.first && !liveGameLibrary.first->next);
+	assert(backUp(target) == 1);
+	char *rowStart = strchr(strchr(longest, '\n') + 1, '\n') + 1;
+	char expected[CSV_LIMIT_ROW];
+	snprintf(expected, sizeof(expected), BACKUP_MARKER "%s", rowStart);
+	expectFixture(target, expected);
+	expectAllocations(1, 1, 2);
+
+	/* A saved list that exists but cannot be locked refuses every backup. */
+	failLibraryLock = TRUE;
+	assert(backUp(target) == -1);
+	failLibraryLock = FALSE;
+	expectFixture(target, expected);
+	expectFixture(current, longest);
+
+	gameLibraryClear(&liveGameLibrary);
+	assert(backUp(target) == 0);
+	expectFixture(target, BACKUP_MARKER);
+	expectFixture(current, longest);
+	expectAllocations(0, 0, 1);
+
+	/* Before the saved list exists, its name stays reserved in the program drawer under any spelling. */
+	writeFixture(current, "@locations\n@\n" BACKUP_PUNCTUATED);
+	gameLibraryClear(&liveGameLibrary);
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	assert(remove(current) == 0 && symlink(".", "Install") == 0 && mkdir("Other", 0700) == 0);
+	const char *const reserved[] = { current, "PROGDIR:GamesList.CSV", "gameslist.csv",
+		"Install/GAMESLIST.csv", "Missing/gameslist.csv" };
+	writeOpens = 0;
+	for (size_t i = 0; i < sizeof(reserved) / sizeof(*reserved); i++)
+	{
+		assert(backUp(reserved[i]) == -1);
+		expectMissing(reserved[i]);
+	}
+	assert(writeOpens == 0);
+	expectMissing("Missing");
+
+	/* Soft links that could lead to the absent saved list are refused, even past the ReadLink buffer. */
+	char longLink[2 * GAME_PATH_CAPACITY] = "";
+	while (strlen(longLink) <= GAME_PATH_CAPACITY)
+		strcat(longLink, "./");
+	strcat(longLink, "../" SAVED_LIST_FILE);
+	assert(symlink("../" SAVED_LIST_FILE, "Other/alias.csv") == 0 && symlink("alias.csv", "Other/chain.csv") == 0 &&
+		symlink(longLink, "Other/long.csv") == 0);
+	const char *const aliases[] = { "Other/alias.csv", "Other/chain.csv", "Other/long.csv" };
+	writeOpens = 0;
+	for (size_t i = 0; i < sizeof(aliases) / sizeof(*aliases); i++)
+	{
+		assert(backUp(aliases[i]) == -1);
+		expectMissing(current);
+		assert(remove(aliases[i]) == 0);
+	}
+
+	/* Only the drawer's definite report of no such link lets a new file be created. */
+	readLinkError = ERROR_NO_FREE_STORE;
+	assert(backUp("Other/fresh.csv") == -1);
+	readLinkError = 0;
+	expectMissing("Other/fresh.csv");
+	assert(writeOpens == 0);
+
+	/* A soft link resolved to an existing unrelated file opens that file from its lock. */
+	struct stat info;
+	writeFixture("Other/existing.csv", BACKUP_MARKER BACKUP_PUNCTUATED BACKUP_PUNCTUATED);
+	assert(symlink("existing.csv", "Other/unrelated.csv") == 0);
+	failLockedOpen = TRUE;
+	assert(backUp("Other/unrelated.csv") == -1);
+	failLockedOpen = FALSE;
+	expectFixture("Other/existing.csv", BACKUP_MARKER BACKUP_PUNCTUATED BACKUP_PUNCTUATED);
+	assert(writeOpens == 0 && backUp("Other/unrelated.csv") == 1 && writeOpens == 1);
+	expectFixture("Other/existing.csv", BACKUP_MARKER BACKUP_PUNCTUATED);
+	assert(lstat("Other/unrelated.csv", &info) == 0 && S_ISLNK(info.st_mode));
+	assert(!libraryHeldAtOpen);
+
+	/* A first save reached through the alias during resolution refuses with no open; a distinct one stays locked. */
+	assert(symlink("../" SAVED_LIST_FILE, "Other/alias.csv") == 0);
+	firstSaveDuringLock = EMPTY_HEADER;
+	assert(backUp("Other/alias.csv") == -1 && !firstSaveDuringLock && writeOpens == 1);
+	expectFixture(current, EMPTY_HEADER);
+	assert(remove(current) == 0 && remove("Other/alias.csv") == 0);
+	firstSaveDuringLock = EMPTY_HEADER;
+	assert(backUp("Other/unrelated.csv") == 1 && writeOpens == 2 && libraryHeldAtOpen);
+	expectFixture("Other/existing.csv", BACKUP_MARKER BACKUP_PUNCTUATED);
+	expectFixture(current, EMPTY_HEADER);
+	assert(remove(current) == 0 && remove("Other/unrelated.csv") == 0 && remove("Other/existing.csv") == 0);
+
+	/* The RAM handler reports a missing name to ReadLink as the wrong type, which is not a link. */
+	readLinkError = ERROR_OBJECT_WRONG_TYPE;
+	assert(backUp("Other/fresh.csv") == 1 && writeOpens == 3);
+	readLinkError = 0;
+	expectFixture("Other/fresh.csv", BACKUP_MARKER BACKUP_PUNCTUATED);
+	assert(remove("Other/fresh.csv") == 0);
+	expectMissing(current);
+
+	/* Paths longer than the native capacity are refused before any lock or file. */
+	char oversize[GAME_PATH_CAPACITY + 1] = "Other/";
+	memset(oversize + 6, 'x', GAME_PATH_CAPACITY - 7);
+	lockRequests = 0;
+	assert(backUp(oversize) == 1);
+	expectFixture(oversize, BACKUP_MARKER BACKUP_PUNCTUATED);
+	assert(remove(oversize) == 0 && lockRequests == 3);
+	oversize[GAME_PATH_CAPACITY - 1] = 'x';
+	lockRequests = 0;
+	assert(backUp(oversize) == -1 && lockRequests == 0);
+	expectMissing(oversize);
+	const char *const allowed[] = { "Other/gameslist.csv", "PROGDIR:gameslist.csv.bak" };
+	for (size_t i = 0; i < sizeof(allowed) / sizeof(*allowed); i++)
+	{
+		assert(backUp(allowed[i]) == 1);
+		expectFixture(allowed[i], BACKUP_MARKER BACKUP_PUNCTUATED);
+		assert(remove(allowed[i]) == 0);
+	}
+	gameLibraryClear(&liveGameLibrary);
+	assert(backUp(target) == 0);
+	expectFixture(target, BACKUP_MARKER);
+	expectMissing(current);
+	assert(remove(target) == 0 && remove("Install") == 0 && rmdir("Other") == 0);
+	freeNativeRepositories(session.repositories);
+	puts("PASS: game data backup writes active native rows after the marker, refuses the library and reports failures");
+}
+
 static const char catalogue[] = "metadata.csv";
 
 static struct MetadataImportResult runImport(struct SavedListSession *session)
@@ -1092,5 +1466,6 @@ int main(void)
 	checkAtomicLocationsAndStandalone();
 	checkMetadataImport();
 	checkEditorImportIntent();
+	checkGameDataBackup();
 	return 0;
 }

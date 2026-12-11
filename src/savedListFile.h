@@ -3,7 +3,8 @@
 
 #include "libraryCodec.h"
 
-#define SAVED_LIST_FILE "PROGDIR:gameslist.csv"
+#define SAVED_LIST_NAME "gameslist.csv"
+#define SAVED_LIST_FILE "PROGDIR:" SAVED_LIST_NAME
 #define SAVED_LIST_UPDATE_DRAWER "PROGDIR:.gameslist-save"
 
 struct GameRecord;
@@ -39,5 +40,14 @@ enum SavedListSaveResult saveRepositoryScan(struct SavedListSession *session, st
 /* Omit a standalone row. The caller publishes and releases it after promotion. */
 enum SavedListSaveResult saveRemovedStandaloneGame(struct SavedListSession *session,
 	const struct GameRecord *game);
+
+#define GAME_DATA_BACKUP_MARKER "GameRunWB game data"
+/*
+ * Write the marker line and every active game row to path, without the
+ * locations header. The saved list is refused under any equivalent path,
+ * including before it exists, and so is a path of GAME_PATH_CAPACITY bytes or more.
+ * Return the number of games once the file has closed, or -1.
+ */
+long writeGameDataBackup(const char *path);
 
 #endif

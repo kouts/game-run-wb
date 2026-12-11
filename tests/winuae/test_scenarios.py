@@ -73,6 +73,59 @@ class ScenarioTests(unittest.TestCase):
         self.assertIn('metadata-import-results.txt', main_text)
         self.assertIn('publisher, developer, yearField', editor_text)
 
+    def test_game_data_backup_workflows_plan_their_libraries(self):
+        for workflow in ('game-data-backup', 'game-data-backup-empty'):
+            with self.subTest(workflow=workflow):
+                plan, = self.plans('--native', '--workflow', workflow)
+                self.assertEqual(plan.options.fixture.name, f'{workflow}-gameslist.csv')
+                self.assertEqual(plan.driver, ('native-input', workflow))
+
+    def test_game_data_backup_instrumentation_matches_current_native_source(self):
+        build = self.work / 'backup-build'
+        source = build / 'src'
+        source.mkdir(parents=True)
+        shutil.copyfile(smoke.ROOT / 'src/nativeMain.c', source / 'nativeMain.c')
+        smoke.instrument_game_data_backup(build)
+        text = (source / 'nativeMain.c').read_text(encoding='utf-8')
+        self.assertEqual(text.count('game-data-backup-results.txt'), 2)
+
+    def test_game_data_backup_verification_requires_marker_rows_and_messages(self):
+        args = smoke.parse_options(['--native', '--workflow', 'game-data-backup'])
+        snapshots = self.shared / smoke.LIBRARY_SNAPSHOTS
+        snapshots.mkdir()
+        library = (smoke.TESTS / 'fixtures/game-data-backup-gameslist.csv').read_bytes()
+        for stage in ('before', 'backup-cancel', 'backup-refused'):
+            smoke.smoke_snapshot(self.shared, args, stage).write_bytes(library)
+        (snapshots / 'saves.log').touch()
+        (self.shared / smoke.CSV_LIST).write_bytes(library)
+        rows = library.split(b'\n@\n', 1)[1]
+        (self.shared / 'Backup.csv').write_bytes(smoke.GAME_DATA_BACKUP_MARKER + rows)
+        failed = 'Could not write the game data backup.'
+        (self.shared / smoke.GAME_DATA_BACKUP_RESULTS).write_text(
+            f'Backed up 4 games.\n{failed}\n{failed}\n{failed}\n', encoding='ascii')
+        smoke.verify_game_data_backup(self.shared, args)
+        (self.shared / 'Backup.csv').write_bytes(library)
+        with self.assertRaisesRegex(RuntimeError, 'backup bytes'):
+            smoke.verify_game_data_backup(self.shared, args)
+
+    def test_empty_game_data_backup_requires_the_saved_list_to_stay_absent(self):
+        args = smoke.parse_options(['--native', '--workflow', 'game-data-backup-empty'])
+        snapshots = self.shared / smoke.LIBRARY_SNAPSHOTS
+        snapshots.mkdir()
+        library = (smoke.TESTS / 'fixtures/game-data-backup-empty-gameslist.csv').read_bytes()
+        for stage in ('before', 'backup-cancel'):
+            smoke.smoke_snapshot(self.shared, args, stage).write_bytes(library)
+        (snapshots / 'saves.log').touch()
+        (self.shared / 'Backup.csv').write_bytes(smoke.GAME_DATA_BACKUP_MARKER)
+        failed = 'Could not write the game data backup.'
+        (self.shared / smoke.GAME_DATA_BACKUP_RESULTS).write_text(
+            f'Backed up 0 games.\n{failed}\n{failed}\nBacked up 0 games.\nBacked up 0 games.\n{failed}\n',
+            encoding='ascii')
+        smoke.verify_game_data_backup(self.shared, args)
+        (self.shared / 'GamesList.csv').write_bytes(smoke.GAME_DATA_BACKUP_MARKER)
+        with self.assertRaisesRegex(RuntimeError, 'absent saved game list'):
+            smoke.verify_game_data_backup(self.shared, args)
+
     def test_title_storage_uses_native_scan_then_restart_workflow(self):
         plans = self.plans('--native', '--workflow', 'title-storage')
         self.assertEqual(len(plans), 1)

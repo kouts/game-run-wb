@@ -894,6 +894,42 @@
       "text": "Could not read the WHDLoad Database CSV.",
       "printf": [],
       "context": "Error when the chosen import file is unreadable or has no supported rows."
+    },
+    "menu.manage_library.back_up": {
+      "id": 10165,
+      "text": "Back Up Game Data...",
+      "printf": [],
+      "context": "Library command to save every game's data to a GameRunWB CSV chosen in a file picker."
+    },
+    "backup.title": {
+      "id": 10166,
+      "text": "Back Up Game Data",
+      "printf": [],
+      "context": "Title of the backup file picker and completion requester."
+    },
+    "backup.one": {
+      "id": 10167,
+      "text": "Backed up 1 game.",
+      "printf": [],
+      "context": "Completion after writing a backup that contains one game."
+    },
+    "backup.many": {
+      "id": 10168,
+      "text": "Backed up %ld games.",
+      "printf": [
+        {
+          "name": "game_count",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Completion after writing a backup that contains zero or two or more games."
+    },
+    "backup.error_write": {
+      "id": 10169,
+      "text": "Could not write the game data backup.",
+      "printf": [],
+      "context": "Error when the chosen backup file cannot be created, written or closed, including when it is the saved game list."
     }
   }
 }

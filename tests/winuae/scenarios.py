@@ -24,6 +24,7 @@ FIXTURES = {
     'sort': 'sort', 'favourites': 'favourites', 'play-history': 'play-history',
     'game-edit': 'game-edit', 'desktop': 'game-edit', 'game-information': 'game-edit',
     'metadata-import': 'metadata-import', 'metadata-import-one': 'metadata-import',
+    'game-data-backup': 'game-data-backup', 'game-data-backup-empty': 'game-data-backup-empty',
     'title-collision-real': 'native',
     'game-edit-title-instance': 'game-edit-instance',
     'hidden-genres': 'game-edit',

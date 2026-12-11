@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 #include <exec/types.h>
+#include <dos/dos.h>
 
 struct FileStream;
 
@@ -13,6 +14,9 @@ enum { FILE_STREAM_END = -1 };
 /* Write mode creates or truncates the file and holds an exclusive lock until close.
  * A NULL result leaves the reason in IoErr(), ERROR_NO_FREE_STORE for no memory. */
 struct FileStream *openFileStream(const char *path, enum FileStreamMode mode, size_t bufferSize);
+/* Write mode on an exclusive lock on a file: open the locked file without a second
+ * path lookup and empty it. The stream owns the lock; a NULL result releases it. */
+struct FileStream *openLockedFileStream(BPTR lock, size_t bufferSize);
 /* Report FALSE when a write, the final flush or the DOS close failed.
  * A read error stays visible through streamFailed() until the stream closes. */
 BOOL closeFileStream(struct FileStream *stream);
