@@ -5,6 +5,8 @@
 #define SCAN_OUTCOMES_MORE "LauncherTest:MoreScan"
 #define SCAN_OUTCOMES_OVERLAP SCAN_OUTCOMES_MORE "/GameTwo"
 #define SCAN_OUTCOMES_FAILED "LauncherTest:FailedScan"
+#define SCAN_OUTCOMES_ALL SCAN_OUTCOMES_FIRST "\n" SCAN_OUTCOMES_OVERLAP "\n" SCAN_OUTCOMES_MORE "\n"
+#define SCAN_OUTCOMES_READDED SCAN_OUTCOMES_OVERLAP "\n" SCAN_OUTCOMES_MORE "\n" SCAN_OUTCOMES_FIRST "\n"
 
 static BOOL waitForScanOutcomeStatus(const char *expected)
 {
@@ -133,38 +135,25 @@ static const char *scanOutcomeCsvBody(const char *bytes)
 	return marker ? marker + 3 : NULL;
 }
 
-static BOOL expectScanOutcomeRows(const char *expected, const char *stage)
+static BOOL expectScanOutcomeRecords(int expected, const char *last, const char *absent, const char *stage)
 {
-	char actual[2048];
-	char retired[2048];
+	char csv[2048];
 	size_t size;
-	const char *expectedBody = scanOutcomeCsvBody(expected);
-	if (!expectedBody || !readScanOutcomeCsv(actual, sizeof(actual), &size))
+	if (!readScanOutcomeCsv(csv, sizeof(csv), &size))
 		return FALSE;
-	const char *actualBody = scanOutcomeCsvBody(actual);
-	strncpy(retired, expectedBody, sizeof(retired) - 1);
-	retired[sizeof(retired) - 1] = '\0';
-	for (char *line = retired; *line; )
-	{
-		unsigned fields = 0;
-		char *at = line;
-		while (*at && *at != '\n')
+	const char *body = scanOutcomeCsvBody(csv);
+	const char *lastRecord = body;
+	int records = 0;
+	for (const char *at = body; at && *at; at++)
+		if (*at == '\n')
 		{
-			if (*at++ == ';' && ++fields == 8)
-			{
-				if (at[0] == '0' && at[1] == ';')
-					at[0] = '2';
-				break;
-			}
+			records++;
+			if (at[1])
+				lastRecord = at + 1;
 		}
-		line = strchr(line, '\n');
-		if (!line)
-			break;
-		line++;
-	}
-	if (!actualBody || strlen(actualBody) != strlen(retired) || strcmp(actualBody, retired))
+	if (!body || records != expected || (absent && strstr(body, absent)) || (last && strcmp(lastRecord, last)))
 	{
-		printf("FAIL: saved game records changed beyond scanned-to-dormant membership after %s\n", stage);
+		printf("FAIL: saved scan records differ after %s\n", stage);
 		return FALSE;
 	}
 	return TRUE;
@@ -315,7 +304,7 @@ static BOOL exerciseFailedScanOutcomeSave(struct IOStdReq *io, struct Screen *sc
 		expectRepositoriesFile("", "failed library save") &&
 		dismissScanOutcomeError(io, screen, APP_DISPLAY_NAME " Error", NULL) &&
 		waitForScanOutcomeStatus("Could not save the scanned library.\n") &&
-		expectScanOutcomeRequesterCount(3, "failed library save") &&
+		expectScanOutcomeRequesterCount(5, "failed library save") &&
 		expectScanOutcomeCsv(csv, size, "failed library save");
 	BOOL removed = !blocked || DeleteFile(lock);
 	if (!DeleteFile(drawer) || !removed)
@@ -326,11 +315,41 @@ static BOOL exerciseFailedScanOutcomeSave(struct IOStdReq *io, struct Screen *sc
 	return failed;
 }
 
+/* A removed row left in memory would match the re-added path and count no new game. */
+static BOOL forgetAndReaddScanOutcomeLocation(struct IOStdReq *io, struct Screen *screen,
+	struct RepositoryState *state)
+{
+	static const char all[] = SCAN_OUTCOMES_ALL;
+	static const char withoutFirst[] = SCAN_OUTCOMES_OVERLAP "\n" SCAN_OUTCOMES_MORE "\n";
+	static const char readded[] = SCAN_OUTCOMES_READDED;
+	static const char freshRow[] =
+		"0;\"Game One\";\"Unknown\";\"" SCAN_OUTCOMES_FIRST "/GameOne/Run.slave\";0;0;0;0;0;\"\";0;0;\"\";\n";
+	if (!openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, state, all, -1, FALSE, "remove scanned location draft") ||
+	    !removeFirstScanOutcomeLocation(io, screen, state, all) ||
+	    !clickRepositoryControl(io, screen, state, RP_SAVE) || !waitForGameEditClose(screen, repositoriesTitle) ||
+	    !acknowledgeScanOutcome(io, screen, "Scan complete. No new games found.", "Games shown - 2\n", 4) ||
+	    !expectRepositoriesFile(withoutFirst, "removing a scanned location") ||
+	    !expectScanOutcomeRecords(2, NULL, SCAN_OUTCOMES_FIRST "/", "removing a scanned location") ||
+	    !openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, state, withoutFirst, -1, FALSE, "re-add scanned location draft") ||
+	    !typeRepositoryPath(io, screen, state, SCAN_OUTCOMES_FIRST) ||
+	    !expectRepositoryState(screen, state, readded, -1, TRUE, "re-added scanned location") ||
+	    !clickRepositoryControl(io, screen, state, RP_SAVE) || !waitForGameEditClose(screen, repositoriesTitle) ||
+	    !acknowledgeScanOutcome(io, screen, "Scan complete. 1 new game added.", "Games shown - 3\n", 5) ||
+	    !expectRepositoriesFile(readded, "re-adding a scanned location") ||
+	    !expectScanOutcomeRecords(3, freshRow, NULL, "re-adding a scanned location"))
+		return FALSE;
+	puts("PASS: removing a scanned location forgot its game and re-adding it saved a fresh row as a new game");
+	return TRUE;
+}
+
 static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 {
 	static const char first[] = SCAN_OUTCOMES_FIRST "\n";
 	static const char plusOverlap[] = SCAN_OUTCOMES_FIRST "\n" SCAN_OUTCOMES_OVERLAP "\n";
-	static const char all[] = SCAN_OUTCOMES_FIRST "\n" SCAN_OUTCOMES_OVERLAP "\n" SCAN_OUTCOMES_MORE "\n";
+	static const char all[] = SCAN_OUTCOMES_ALL;
+	static const char readded[] = SCAN_OUTCOMES_READDED;
 	struct RepositoryState state;
 	struct WindowState main;
 	ULONG empty, populated, emptied;
@@ -418,20 +437,23 @@ static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 	}
 	puts("PASS: overlapping locations added two distinct games");
 
-	if (!openRepositoriesEditor(io, screen) ||
-	    !expectRepositoryState(screen, &state, all, -1, FALSE, "clear locations draft"))
+	if (!forgetAndReaddScanOutcomeLocation(io, screen, &state))
 		return FALSE;
-	for (const char *rows = all; *rows; rows = strchr(rows, '\n') + 1)
+
+	if (!openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, &state, readded, -1, FALSE, "clear locations draft"))
+		return FALSE;
+	for (const char *rows = readded; *rows; rows = strchr(rows, '\n') + 1)
 		if (!removeFirstScanOutcomeLocation(io, screen, &state, rows))
 			return FALSE;
 	if (!expectRepositoryPrimaryState(&state, FALSE, "last saved location removed") ||
 	    !gameEditKey(io, 0x43, 0) || !waitForGameEditClose(screen, repositoriesTitle) ||
 	    !expectRepositoriesFile("", "keypad Enter Save Locations") ||
-	    !expectScanOutcomeRequesterCount(3, "Save Locations with no scan roots") ||
-	    !expectScanOutcomeRows(csv, "clearing locations") ||
+	    !expectScanOutcomeRequesterCount(5, "Save Locations with no scan roots") ||
+	    !expectScanOutcomeCsv("@locations\n@\n", 13, "clearing locations") ||
 	    !readScanOutcomeCsv(csv, sizeof(csv), &csvSize))
 		return FALSE;
-	puts("PASS: keypad Enter saved the empty location list and preserved the library");
+	puts("PASS: keypad Enter saved the empty location list and forgot the removed games");
 
 	if (!exerciseFailedScanOutcomeSave(io, screen, csv, csvSize))
 		return FALSE;
@@ -441,7 +463,7 @@ static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 	       click(io, screen, nativeSearchX(&main), nativeSearchY(&main)) &&
 	       typeGameEditText(io, "zznomatch") && gameEditKey(io, KEY_RETURN, 0) &&
 	       waitForScanOutcomeStatus("No games yet. Choose Library > Scan for Games.\n") &&
-	       expectScanOutcomeRequesterCount(3, "empty no-match filter") &&
+	       expectScanOutcomeRequesterCount(5, "empty no-match filter") &&
 	       exitWorkflow(io, screen);
 }
 

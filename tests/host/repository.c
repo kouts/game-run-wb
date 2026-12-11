@@ -628,14 +628,13 @@ static void checkSavedSiblingTitleCollision(void)
 	assert(scanTestRoot("SavedSibling", NULL).added == 1);
 	struct GameRecord saved = *liveGameLibrary.first;
 	strcpy(saved.customTitle, "My Title");
-	saved.deleted = GAME_DORMANT;
 	saved.hidden = 1;
 	struct GameRecord *original = reloadEditedGame(&saved, "", "", GAME_CLEAR_YEAR);
 
 	writeSlave("SavedSibling/NewIntro.slave", "Saved Sibling");
 	slaveOpens = 0;
 	struct RepositoryScanResult result = scanTestRoot("SavedSibling", NULL);
-	assert(result.error == 0 && result.save == SAVED_LIST_SAVED && result.added == 2);
+	assert(result.error == 0 && result.save == SAVED_LIST_SAVED && result.added == 1);
 	assert(slaveOpens == 1);
 	checkTitleAt("SavedSibling/Original.slave", "Saved Sibling", 0);
 	checkTitleAt("SavedSibling/NewIntro.slave", "New Intro", 0);
@@ -835,10 +834,20 @@ static void checkReconciliation(void)
 	struct RepositoryDirectory similar = { .next = &matching, .path = "Sync/Games2", .resolved = "Sync/Games2" };
 	struct RepositoryDirectory unavailable = { .next = &similar, .path = "Repo/Offline", .resolved = "dh1:gaMES" };
 
+	saveResult = SAVED_LIST_SAVE_FAILED;
 	struct RepositoryScanResult result = scanTestRepositories(&unavailable, NULL);
+	assert(result.error == ERROR_OBJECT_IN_USE && result.save == SAVED_LIST_SAVE_FAILED);
+	assert(gameIsActive(removed) && gameIsActive(other) && gameIsActive(offline));
+	saveResult = SAVED_LIST_SAVED;
+
+	result = scanTestRepositories(&unavailable, NULL);
 	assert(result.error == ERROR_OBJECT_IN_USE && result.save == SAVED_LIST_SAVED && result.added == 0);
-	assert(removed->deleted == GAME_DORMANT && other->deleted == GAME_DORMANT);
+	assert(removed->deleted == GAME_SCAN_UNSEEN && other->deleted == GAME_SCAN_UNSEEN);
+	assert(!gameIsActive(removed) && !gameIsActive(other) && liveGameLibrary.first == removed);
 	assert(gameIsActive(overlap) && gameIsActive(sibling) && gameIsActive(offline) && gameIsStandalone(manual));
+	forgetRemovedGames();
+	assert(liveGameLibrary.first == overlap && overlap->next == sibling && sibling->next == manual);
+	assert(manual->next == offline && !offline->next && liveGameLibrary.last == offline);
 
 	unsigned int before = saves;
 	result = scanTestRepositories(&unavailable, NULL);
@@ -846,8 +855,8 @@ static void checkReconciliation(void)
 
 	result = scanTestRepositories(NULL, NULL);
 	assert(result.error == 0 && result.save == SAVED_LIST_SAVED && result.added == 0);
-	assert(overlap->deleted == GAME_DORMANT && sibling->deleted == GAME_DORMANT &&
-		offline->deleted == GAME_DORMANT && gameIsStandalone(manual));
+	forgetRemovedGames();
+	assert(liveGameLibrary.first == manual && !manual->next && liveGameLibrary.last == manual);
 	gameLibraryClear(&liveGameLibrary);
 }
 
@@ -857,13 +866,6 @@ static void checkAssignRetargetAndRollback(void)
 	writeFixtureFile("SyncNew/A.slave", "");
 	writeFixtureFile("SyncNew/B.slave", "");
 	struct GameRecord *old = syncGame("SyncOld/Missing.slave", GAME_SCANNED);
-	struct GameRecord *restored = syncGame("SyncNew/A.slave", GAME_DORMANT);
-	strcpy(restored->customTitle, "Recovered title");
-	restored->hidden = restored->favourite = restored->recentlyPlayed = 1;
-	restored->playCount = 27;
-	struct GameMetadata *publisher = copyGameMetadata("Recovered studio", "", 0);
-	assert(publisher);
-	restored->metadata = publisher;
 	struct RepositoryDirectory alias = { .path = "ScanAlias:" };
 	scanAliasTarget = "SyncOld";
 	listingTest.drawer = "SyncOld";
@@ -883,8 +885,7 @@ static void checkAssignRetargetAndRollback(void)
 	unsigned int before = saves;
 	result = scanTestRepositories(&alias, NULL);
 	assert(result.error == ERROR_OBJECT_WRONG_TYPE && result.added == 0 && saves == before);
-	assert(gameIsActive(old) && restored->deleted == GAME_DORMANT);
-	assert(liveGameLibrary.last == restored && !restored->next && !strcmp(alias.resolved, "SyncOld"));
+	assert(gameIsActive(old) && liveGameLibrary.last == old && !old->next && !strcmp(alias.resolved, "SyncOld"));
 
 	scanAliasTarget = "OfflineAssign";
 	listingTest.drawer = NULL;
@@ -894,20 +895,20 @@ static void checkAssignRetargetAndRollback(void)
 	saveResult = SAVED_LIST_SAVE_FAILED;
 	result = scanTestRepositories(&alias, NULL);
 	assert(!result.error && result.added == 0 && result.save == SAVED_LIST_SAVE_FAILED);
-	assert(liveGameLibrary.first == old && old->next == restored && liveGameLibrary.last == restored);
-	assert(!restored->next && gameIsActive(old) && restored->deleted == GAME_DORMANT);
-	assert(restored->playCount == 27 && restored->recentlyPlayed && restored->metadata == publisher);
+	assert(liveGameLibrary.first == old && !old->next && liveGameLibrary.last == old && gameIsActive(old));
 
 	/* Retry uses the committed coverage. A successful complete traversal
-	 * switches the assign while the old row and the restored edits survive.
+	 * switches the assign and forgets the old row after the caller reloads.
 	 */
 	strcpy(alias.resolved, "SyncOld");
 	saveResult = SAVED_LIST_SAVED;
 	result = scanTestRepositories(&alias, NULL);
 	assert(!result.error && result.added == 2 && result.save == SAVED_LIST_SAVED);
-	assert(old->deleted == GAME_DORMANT && gameIsActive(restored) && restored->next);
-	assert(!strcmp(restored->customTitle, "Recovered title") && restored->hidden && restored->favourite);
-	assert(restored->playCount == 27 && restored->recentlyPlayed && restored->metadata == publisher);
+	assert(old->deleted == GAME_SCAN_UNSEEN && liveGameLibrary.first == old);
+	forgetRemovedGames();
+	const struct GameRecord *first = liveGameLibrary.first;
+	assert(first && !strcmp(first->path, "SyncNew/A.slave") && gameIsActive(first));
+	assert(first->next && first->next == liveGameLibrary.last && gameIsActive(first->next));
 	assert(!strcmp(alias.resolved, "SyncNew"));
 	gameLibraryClear(&liveGameLibrary);
 	scanAliasTarget = "Canonical";
@@ -944,7 +945,9 @@ static void checkFailedRetargetCoverage(void)
 	result = scanTestRepositories(&keep, NULL);
 	assert(result.error == ERROR_OBJECT_WRONG_TYPE && result.added == 0 && result.save == SAVED_LIST_SAVED);
 	assert(listingTest.calls == 3 && !strcmp(alias.resolved, "RetargetOld"));
-	assert(gameIsActive(old) && new->deleted == GAME_DORMANT && gameIsActive(overlap));
+	assert(gameIsActive(old) && new->deleted == GAME_SCAN_UNSEEN && gameIsActive(overlap));
+	forgetRemovedGames();
+	assert(liveGameLibrary.first == old && old->next == overlap && liveGameLibrary.last == overlap);
 
 	gameLibraryClear(&liveGameLibrary);
 	scanAliasTarget = "Canonical";

@@ -303,9 +303,9 @@ Each value immediately follows its tag and is literal through the LF line
 ending. Paths can contain semicolons and quotes and have a limit of 255 bytes.
 An empty `D` value indicates unresolved coverage. An `@` line ends the header,
 including when there are zero locations. Game rows follow in their existing
-order. The ninth field records membership, with `0` for active scanned games,
-`-1` for active standalone games and `2` for retired scanned games. Hidden is
-the independent eighth field. Snapshot promotion publishes locations and game
+order. The ninth field records membership, with `0` for scanned games and
+`-1` for standalone games. Removed games are omitted. Hidden is the
+independent eighth field. Snapshot promotion publishes locations and game
 rows together. A row-only file opens without locations. The pre-release
 `repos.prefs` file is retired.
 

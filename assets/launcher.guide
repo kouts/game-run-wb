@@ -49,7 +49,7 @@ Keep {app_stem}.guide, genres, and any supplied Catalogs drawer beside the execu
 1. Choose @{b}Library > Scan for Games...@{ub} or press Right Amiga+R.
 2. Choose @{b}Add Location...@{ub} to browse to a drawer or volume with installed WHDLoad games or demos. You can also type a path, volume name, or assign in the requester's @{b}Drawer@{ub} field.
 3. Choose @{b}Save & Scan@{ub} to remember the list and search all those locations and their subdrawers.
-4. When scanning succeeds, a message shows how many games were added or restored. Choose @{b}OK@{ub} to return to the list. Double-click a title to play.
+4. When scanning succeeds, a message shows how many new games were added. Choose @{b}OK@{ub} to return to the list. Double-click a title to play.
 
 @{" Find and play games " LINK "MAINWIN" 0}
 @{" Manage scan locations " LINK "REPOS" 0}
@@ -111,7 +111,7 @@ Choose @{b}Library > Add Standalone Game...@{ub} to add a game or demo you can s
 3. Enter or choose a @{b}Genre:@{ub} if you want to filter by it later.
 4. Choose @{b}Add@{ub} to save the game to your library.
 
-To remove a manually added entry, select it and choose @{b}Library > Remove Standalone Game...@{ub}. Confirm to remove the entry from your library. The executable and its drawer stay on disk. A later scan can find it again if it is an installed WHDLoad game. To keep the entry and hide it from your usual views, check @{b}Hidden@{ub} in @{b}Game > Edit Information...@{ub}.
+To remove a manually added entry, select it and choose @{b}Library > Remove Standalone Game...@{ub}. Confirm to remove the entry and its saved details from your library. The executable and its drawer stay on disk. A later scan can find it again if it is an installed WHDLoad game. To keep the entry and hide it from your usual views, check @{b}Hidden@{ub} in @{b}Game > Edit Information...@{ub}.
 
 @ENDNODE
 
@@ -121,11 +121,11 @@ Choose @{b}Library > Scan for Games...@{ub} to open the scan dialog. It starts w
 
 Choose @{b}Add Location...@{ub} to open the Workbench requester. Browse to a location or type a drawer path, volume name, or assign in the @{b}Drawer@{ub} field and confirm. You can add a location on a volume that is currently offline. Select a location and choose @{b}Remove@{ub} to take it off the draft list.
 
-@{b}Save & Scan@{ub} closes the dialog, scans the listed locations and saves the locations and game list together. Scanned games leave the active library if they belong only to a removed location or a complete scan finds their file missing. An offline location or incomplete scan keeps the games it could not verify. If you remove the last location, @{b}Save Locations@{ub} keeps the empty list and the manually added games. Return or keypad Enter activates the enabled action. Choose @{b}Cancel@{ub}, press Escape, or close the window to discard your edits.
+@{b}Save & Scan@{ub} closes the dialog, scans the listed locations and saves the locations and game list together. Scanned games leave the active library if they belong only to a removed location or a complete scan finds their file missing. Their edited information, favourites, Hidden preference and play history are removed with them. An offline location or incomplete scan keeps the games it could not verify. If you remove the last location, @{b}Save Locations@{ub} keeps the empty list and the manually added games. Return or keypad Enter activates the enabled action. Choose @{b}Cancel@{ub}, press Escape, or close the window to discard your edits.
 
 New WHDLoad games get titles from their drawers, with spaces added for readability. For example, FastLane becomes Fast Lane. When slaves in one drawer would share a title, new entries use distinct names embedded in the slaves where available, then readable names from the slave filenames. A fresh scan can discover Superfrog and Superfrog Intro separately, even though they share a drawer. The list adds a number if titles still match.
 
-When a game is rediscovered, its saved title, edited information, favourites, Hidden preference and play history come back with it. Use @{b}Game > Edit Information...@{ub} to change a title.
+Rescans keep the saved title, edited information, favourites, Hidden preference and play history of games that stay in the library. A game found again after it left the library returns as a new game with its discovered title. Use @{b}Game > Edit Information...@{ub} to change a title.
 @ENDNODE
 
 @NODE "SETTINGS" "Settings"

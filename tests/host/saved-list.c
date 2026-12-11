@@ -136,31 +136,22 @@ static void checkEditorValidation(void)
 
 static void checkSavedMembership(void)
 {
-	static const struct { int in, out; } cases[] = {
-		{ GAME_SCAN_UNSEEN, GAME_DORMANT },
-		{ GAME_SCAN_RESTORED, GAME_SCANNED },
-		{ GAME_SCAN_RETARGET_SEEN, GAME_SCANNED },
-		{ GAME_SCAN_RETARGET_RESTORED, GAME_DORMANT },
-		{ GAME_SCAN_UNSEEN - 1, GAME_SCAN_UNSEEN - 1 },
-		{ GAME_SCAN_RETARGET_RESTORED + 1, GAME_SCAN_RETARGET_RESTORED + 1 },
-		{ 7, 7 }
-	};
+	static const int memberships[] = { GAME_SCANNED, GAME_SCAN_UNSEEN, GAME_STANDALONE };
 	FILE *file = tmpfile();
-	struct GameRecord *game = calloc(1, sizeof(*game));
-	assert(file && game);
-	gameLibraryAppend(&liveGameLibrary, game);
-	for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++)
+	assert(file);
+	for (size_t i = 0; i < sizeof(memberships) / sizeof(*memberships); i++)
 	{
-		game->deleted = cases[i].in;
-		assert(writeLibraryRecordsFile(file) && game->deleted == cases[i].in);
+		struct GameRecord *game = calloc(1, sizeof(*game));
+		assert(game);
+		game->deleted = memberships[i];
+		gameLibraryAppend(&liveGameLibrary, game);
 	}
+	assert(writeLibraryRecordsFile(file));
+	assert(liveGameLibrary.first->next->deleted == GAME_SCAN_UNSEEN);
 	rewind(file);
-	for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++)
-	{
-		char expected[64], actual[64];
-		snprintf(expected, sizeof(expected), "0;\"\";\"\";\"\";0;0;0;0;%d;\"\";0;0;\"\";\n", cases[i].out);
-		assert(fgets(actual, sizeof(actual), file) && !strcmp(actual, expected));
-	}
+	char actual[64];
+	assert(fgets(actual, sizeof(actual), file) && !strcmp(actual, "0;\"\";\"\";\"\";0;0;0;0;0;\"\";0;0;\"\";\n"));
+	assert(fgets(actual, sizeof(actual), file) && !strcmp(actual, "0;\"\";\"\";\"\";0;0;0;0;-1;\"\";0;0;\"\";\n"));
 	assert(fgetc(file) == EOF && fclose(file) == 0);
 	gameLibraryClear(&liveGameLibrary);
 }

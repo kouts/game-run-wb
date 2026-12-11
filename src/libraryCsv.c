@@ -323,23 +323,13 @@ static char *csvText(char *out, const char *text)
 	return out;
 }
 
-static int savedMembership(int membership)
-{
-	/* An in-progress retarget encodes each row's pre-retarget membership. */
-	if (membership == GAME_SCAN_UNSEEN || membership == GAME_SCAN_RETARGET_RESTORED)
-		return GAME_DORMANT;
-	if (membership == GAME_SCAN_RESTORED || membership == GAME_SCAN_RETARGET_SEEN)
-		return GAME_SCANNED;
-	return membership;
-}
-
 BOOL writeLibraryRecordsWith(struct FileStream *file, UpdateLibraryRow update, void *context)
 {
 	char line[CSV_LINE_SIZE];
 	for (const struct GameRecord *entry = liveGameLibrary.first; entry; entry = entry->next)
 	{
 		const struct GameRecord *record = update ? update(entry, context) : entry;
-		if (!record)
+		if (!record || record->deleted == GAME_SCAN_UNSEEN)
 			continue;
 		char *p = line;
 		for (size_t i = 0; i < sizeof(columns) / sizeof(columns[0]); ++i)
@@ -348,12 +338,7 @@ BOOL writeLibraryRecordsWith(struct FileStream *file, UpdateLibraryRow update, v
 			if (columns[i].capacity)
 				p = csvText(p, source);
 			else
-			{
-				int value = *(const int *)source;
-				if (columns[i].offset == offsetof(struct GameRecord, deleted))
-					value = savedMembership(value);
-				p = csvNumber(p, value);
-			}
+				p = csvNumber(p, *(const int *)source);
 		}
 		const char *publisher = metadataPublisher(record->metadata);
 		const char *developer = metadataDeveloper(record->metadata);

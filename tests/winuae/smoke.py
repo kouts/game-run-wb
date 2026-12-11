@@ -941,12 +941,8 @@ def verify_saved_list(shared, args):
             raise RuntimeError(f'{APP_DISPLAY_NAME} did not exit cleanly before reopening repositories after restart')
         return
     if args.workflow == 'scan-outcomes':
-        expected = [['0', title, 'Unknown', f'LauncherTest:{drawer}/Run.slave',
-                     '0', '0', '0', '0', '0', '', '0', '0', '']
-                    for drawer, title in SCAN_OUTCOME_GAMES[:-1]]
-        for row in expected:
-            row[8] = '2'  # A completed scan with no saved locations retires scanned membership.
-        if sorted(saved_rows(saved)) != sorted(expected):
+        # A completed scan with no saved locations forgets every scanned game.
+        if saved_rows(saved):
             raise RuntimeError('The persisted library differs after Save Locations or the failed library save')
         if saved_locations(saved) != []:
             raise RuntimeError('The failed library save changed the saved empty location list')

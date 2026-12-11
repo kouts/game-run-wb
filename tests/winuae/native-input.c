@@ -2099,20 +2099,56 @@ static BOOL exerciseTitleStorageReopen(struct IOStdReq *io, struct Screen *scree
 	return exitWorkflow(io, screen);
 }
 
+static BOOL addFirstStandalone(struct IOStdReq *io, struct Screen *screen, struct WindowState *main)
+{
+	int controls[GE_COUNT][2];
+	return openGameEditProbe(io, screen, 0x20, editAddTitle, controls) &&
+	       replaceGameEditField(io, screen, controls, GE_FIRST, "", "added") &&
+	       replaceGameEditField(io, screen, controls, GE_SECOND, "", "LauncherTest:" APP_FILE_STEM) &&
+	       clickGameEditControl(io, screen, controls, GE_SAVE) &&
+	       waitForGameEditClose(screen, editAddTitle) &&
+	       waitForGameEditMain(screen, main, APP_DISPLAY_NAME " - added") &&
+	       expectStandaloneRemovalEnabled(screen);
+}
+
+static BOOL removeAddedStandalone(struct IOStdReq *io, struct Screen *screen, struct WindowState *main)
+{
+	struct WindowState requester;
+	if (!pickMenuItemAt(io, screen, "Library", 2, "Remove Standalone Game...", 0))
+		return FALSE;
+	BOOL confirmed = FALSE;
+	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS && !confirmed; attempt++)
+	{
+		/* The confirmation shares the bare window title but has no menus. */
+		confirmed = snapshotWindow(screen, &requester, APP_DISPLAY_NAME) && requester.active &&
+			!(requester.inputEvents & IDCMP_MENUPICK);
+		if (!confirmed)
+			Delay(GAME_EDIT_POLL_TICKS);
+	}
+	/* Left Amiga+V activates EasyRequest's leftmost Remove gadget. */
+	if (!confirmed || !gameEditKey(io, 0x34, IEQUALIFIER_LCOMMAND) ||
+	    !waitForGameEditMain(screen, main, APP_DISPLAY_NAME))
+	{
+		puts("FAIL: the standalone removal confirmation did not return to the list");
+		return FALSE;
+	}
+	FILE *file = fopen("LauncherTest:gameslist.csv", "rb");
+	BOOL removed = file && readRepositoryContents(file, "@locations\n@\n");
+	if (file)
+		fclose(file);
+	if (!removed)
+		puts("FAIL: the removed standalone game remained in the saved library");
+	return removed;
+}
+
 static BOOL exerciseFirstStandaloneAdd(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState main;
 	struct NativeGeometry geometry;
-	int controls[GE_COUNT][2];
-	if (!showFixtureDetails(io, screen, &main, &geometry) ||
-	    !openGameEditProbe(io, screen, 0x20, editAddTitle, controls) ||
-	    !replaceGameEditField(io, screen, controls, GE_FIRST, "", "added") ||
-	    !replaceGameEditField(io, screen, controls, GE_SECOND, "", "LauncherTest:" APP_FILE_STEM) ||
-	    !clickGameEditControl(io, screen, controls, GE_SAVE) ||
-	    !waitForGameEditClose(screen, editAddTitle) ||
-		!waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - added") ||
-		!expectStandaloneRemovalEnabled(screen))
+	if (!showFixtureDetails(io, screen, &main, &geometry) || !addFirstStandalone(io, screen, &main) ||
+	    !removeAddedStandalone(io, screen, &main) || !addFirstStandalone(io, screen, &main))
 		return FALSE;
+	puts("PASS: the removed standalone game left the saved library and its path could be added again");
 	const UWORD query[] = { 0x20, 0x22, KEY_RETURN }; /* ad */
 	if (!enterSearch(io, screen, nativeSearchX(&main), nativeSearchY(&main),
 	    query, sizeof(query) / sizeof(query[0])) || !expectDetailsCenterInactive(io, screen))

@@ -100,6 +100,10 @@ def instrument_app(path):
     elif combined:
         refreshed_scan = ('\tif (!refreshList(ui, GAME_LIST_RELOAD, NULL))\n'
                           '\t\treturn FALSE;')
+        # Finish after the reload frees forgotten rows, when the revision has that cleanup.
+        forgotten_scan = refreshed_scan + '\n\tforgetRemovedGames();'
+        if forgotten_scan in source:
+            refreshed_scan = forgotten_scan
         completion = [(refreshed_scan,
                        refreshed_scan + '\n\tscanBenchFinish(nativeListCount(&ui->list));')]
     else:

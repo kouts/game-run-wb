@@ -704,20 +704,12 @@ struct GameRecord *addNativeGame(struct Window *parent, const struct SessionChoi
 				if (!checkText(editor.window, name, category) ||
 				    !validateGamePath(editor.window, nativeStringValue(path), resolved))
 					continue;
-				struct GameRecord *game = gameLibraryFindPath(&liveGameLibrary, resolved);
-				if (game)
+				if (gameLibraryFindPath(&liveGameLibrary, resolved))
 				{
-					if (gameIsActive(game))
-					{
-						editMessage(editor.window, GLMSG_ADD_GAME_ERROR_DUPLICATE);
-						continue;
-					}
-					/* Keep the saved personal data for the already known file. */
-					game->deleted = GAME_STANDALONE;
-					added = game;
-					break;
+					editMessage(editor.window, GLMSG_ADD_GAME_ERROR_DUPLICATE);
+					continue;
 				}
-				game = newGameRecord();
+				struct GameRecord *game = newGameRecord();
 				if (!game)
 				{
 					editMessage(editor.window, GLMSG_ALERT_RESOURCE_UNAVAILABLE);

@@ -94,22 +94,23 @@ void gameLibraryAppend(struct GameLibrary *library, struct GameRecord *game)
 	library->last = game;
 }
 
-void gameLibraryRemove(struct GameLibrary *library, const struct GameRecord *game)
+void forgetRemovedGames(void)
 {
 	struct GameRecord *previous = NULL;
-	struct GameRecord **link = &library->first;
-	while (*link && *link != game)
+	struct GameRecord **link = &liveGameLibrary.first;
+	while (*link)
 	{
-		previous = *link;
-		link = &previous->next;
+		struct GameRecord *game = *link;
+		if (game->deleted == GAME_SCAN_UNSEEN)
+		{
+			*link = game->next;
+			freeGameRecord(game);
+			continue;
+		}
+		previous = game;
+		link = &game->next;
 	}
-	if (!*link)
-		return;
-	struct GameRecord *removed = *link;
-	*link = removed->next;
-	if (removed == library->last)
-		library->last = previous;
-	freeGameRecord(removed);
+	liveGameLibrary.last = previous;
 }
 
 void gameLibraryClear(struct GameLibrary *library)

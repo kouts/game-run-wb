@@ -20,11 +20,12 @@ in `C:`. [WHDLoad installation guide](https://whdload.de/docs/en/install.html)
    name, or assign in the requester's **Drawer** field. You can enter paths
    on offline volumes.
 4. Choose **Save & Scan** to search the listed locations and their subdrawers.
-   A message reports how many games were added or restored. Choose **OK**
-   to return to the list. Scanned games leave the active library when their
-   location is removed or a complete scan finds their file missing. Games
-   under offline locations stay in the library. Choose **Save Locations** to
-   save an empty list and keep only manually added games in your active library.
+   A message reports how many new games were added. Choose **OK** to return
+   to the list. Scanned games leave the library when their location is
+   removed or a complete scan finds their file missing. Their edits,
+   favourites, Hidden setting and play history go with them. Games under
+   offline locations stay in the library. Choose **Save Locations** to save
+   an empty list and keep only manually added games in your library.
 5. Double-click a title to play, choose **Game > Play**, or press Return or
    Enter while the game list is active.
 
@@ -62,7 +63,8 @@ and gain ArtGame as its Developer.
 Live search in **Find Titles:** starts at two characters. Choose
 **Library > Add Standalone Game...** to add a game or demo you can start
 without WHDLoad. **Library > Remove Standalone Game...** removes the
-selected manual entry after confirmation. The executable stays on disk.
+selected manual entry and its saved details after confirmation. The
+executable stays on disk.
 
 Choose **GameRunWB > Open Guide** or press Help while the game list is active.
 See **Find and play games** for filters and previews, **Edit Game Information**
@@ -89,8 +91,8 @@ Developer separately. Choose **Unspecified** to clear
 Genre, Players, or Chipset. Players offers 1 through 12 and Chipset offers
 OCS, ECS, and AGA. The choosers keep the game's saved value available if it
 falls outside the offered choices. Rescanning keeps your edits, favourites,
-Hidden preferences and play history when a game leaves or returns to the
-active library.
+Hidden preferences and play history for games that stay in the library. A
+game found again after it left the library returns as a new game.
 The main Genre filter lists genres assigned to games in your library.
 Clear an edited or imported title to return to the name found by the scan.
 New WHDLoad games get readable titles from their containing drawers, for

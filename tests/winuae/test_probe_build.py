@@ -12,6 +12,7 @@ import smoke
 
 BASELINE = '9db489299b4b826183deb9ec69f00da1d54a6a81'
 RETAINED = '4b0effb8e3e7f2122ec4da86b951280290366db1'
+BEFORE_FORGET = '325fda610f08042c61468e4ed6cd22392c35b4e5'
 BUILDERS = (build_scan_probe, build_ui_probe)
 # Stands in for scripts/run-toolchain.sh and records what it was asked to build.
 FAKE_VBCC = '''#!/bin/sh
@@ -90,6 +91,21 @@ class ProbeInstrumentationTests(unittest.TestCase):
         for revision in revisions:
             with self.subTest(revision=revision):
                 self.assert_probes_instrument(revision)
+
+    def test_scan_completion_follows_forgotten_row_cleanup(self):
+        finish = '\tscanBenchFinish(nativeListCount(&ui->list));'
+        for revision, cleanup in ((None, True), (BEFORE_FORGET, False)):
+            if revision and not has_revision(revision):
+                continue
+            with self.subTest(revision=revision), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                probe_build.stage_sources(work, revision)
+                build_scan_probe.instrument_app(smoke.native_main_source(work))
+                app = smoke.native_main_source(work).read_text()
+                self.assertEqual(app.count(finish), 1)
+                before = app[:app.index(finish)]
+                self.assertEqual('forgetRemovedGames' in app, cleanup)
+                self.assertTrue(before.endswith('\tforgetRemovedGames();\n' if cleanup else '\t\treturn FALSE;\n'))
 
 
 class ProbeBuildTests(unittest.TestCase):

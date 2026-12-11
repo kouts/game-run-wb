@@ -721,7 +721,6 @@ static void checkAtomicLocationsAndStandalone(void)
 	static const char before[] = "@locations\nPOld:Games\nDOld:Games\n@\n" ALPHA "\n" BETA_PUBLISHED;
 	static const char after[] =
 		"@locations\nPNew:Games\nDVolume:Games\n@\n"
-		"0;\"Alpha\";\"Arcade\";\"Games:Alpha.slave\";0;1;0;0;2;\"\";1992;2;\"AGA\";\n"
 		"0;\"Beta\";\"Other\";\"Games:Beta.slave\";0;0;0;0;-1;\"\";1988;1;\"ECS\";\"Other Studio\";\n";
 	struct SavedListSession session = {0};
 	writeFixture(current, before);
@@ -748,40 +747,42 @@ static void checkAtomicLocationsAndStandalone(void)
 	expectMoves("RBP");
 	expectFixture(current, after);
 	expectAllocations(1, 2, 3);
+	assert(liveGameLibrary.first == alpha && alpha->deleted == GAME_SCAN_UNSEEN);
+	forgetRemovedGames();
+	assert(liveGameLibrary.first == beta && liveGameLibrary.last == beta);
 	gameLibraryClear(&liveGameLibrary);
 
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	alpha = liveGameLibrary.first;
-	beta = alpha->next;
-	assert(alpha->deleted == GAME_DORMANT && gameIsStandalone(beta));
+	beta = liveGameLibrary.first;
+	assert(beta && !beta->next && gameIsStandalone(beta));
 	assert(!strcmp(session.repositories->resolved, "Volume:Games"));
 	const char executable[] = "Games:Beta.slave";
 	writeFixture(executable, "game executable");
 	failPromotion = TRUE;
 	assert(saveRemovedStandaloneGame(&session, beta) == SAVED_LIST_SAVE_FAILED);
-	assert(alpha->next == beta && !strcmp(gamePublisher(beta), "Other Studio"));
+	assert(liveGameLibrary.first == beta && !strcmp(gamePublisher(beta), "Other Studio"));
 	expectMoves("BPR");
 	expectFixture(current, after);
 	failPromotion = FALSE;
 	failDiscardPrevious = TRUE;
 	assert(saveRemovedStandaloneGame(&session, beta) == SAVED_LIST_SAVED_CLEANUP_FAILED);
 	failDiscardPrevious = FALSE;
-	assert(alpha->next == beta && gameIsStandalone(beta));
+	assert(liveGameLibrary.first == beta && gameIsStandalone(beta));
 	assert(!strcmp(gamePublisher(beta), "Other Studio"));
 	expectFixture(previous, after);
-	gameLibraryRemove(&liveGameLibrary, beta);
-	assert(!alpha->next && liveGameLibrary.last == alpha && !alpha->metadata);
+	beta->deleted = GAME_SCAN_UNSEEN;
+	forgetRemovedGames();
+	assert(!liveGameLibrary.first && !liveGameLibrary.last);
 	expectMoves("BP");
 	expectFixture(executable, "game executable");
-	expectAllocations(1, 2, 3);
-	gameLibraryClear(&liveGameLibrary);
+	expectAllocations(1, 1, 3);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	assert(liveGameLibrary.first && !liveGameLibrary.first->next && !gameIsActive(liveGameLibrary.first));
+	assert(!liveGameLibrary.first);
 	assert(!strcmp(session.repositories->path, "New:Games"));
-	expectAllocations(1, 1, 1);
+	expectAllocations(1, 0, 1);
 	freeNativeRepositories(session.repositories);
 	gameLibraryClear(&liveGameLibrary);
-	puts("PASS: atomic location and membership recovery, standalone exclusion before unlink, Publisher cleanup and restart");
+	puts("PASS: atomic location recovery, removed and standalone rows forgotten after save, Publisher cleanup and restart");
 }
 
 static const char catalogue[] = "metadata.csv";
@@ -912,7 +913,6 @@ static void checkMetadataImport(void)
 		IMPORT_GAME("Games:Lib/Alpha_v1_1/Wrong/Demo.slave", "0", "", "")
 		IMPORT_GAME("Games:Lib/Alpha_v1_1/Inner/Other.slave", "0", "", "")
 		IMPORT_GAME("Manual:Alpha_v1_1/Inner/Demo.slave", "-1", "", "")
-		IMPORT_GAME("Dormant:Alpha_v1_1/Inner/Demo.slave", "2", "", "")
 		IMPORT_GAME("Games:Gamma_v1/Inner/Demo.slave", "0", "", "")
 		IMPORT_GAME("Games:Same/Delta_v1/Inner/Demo.slave", "0", "", "")
 		IMPORT_GAME("games:same/DELTA_v1/inner/Demo.slave", "0", "", "")
@@ -926,7 +926,6 @@ static void checkMetadataImport(void)
 		IMPORT_GAME("Games:Lib/Alpha_v1_1/Wrong/Demo.slave", "0", "", "")
 		IMPORT_GAME("Games:Lib/Alpha_v1_1/Inner/Other.slave", "0", "", "")
 		IMPORT_GAME("Manual:Alpha_v1_1/Inner/Demo.slave", "-1", "", "")
-		IMPORT_GAME("Dormant:Alpha_v1_1/Inner/Demo.slave", "2", "", "")
 		IMPORT_GAME("Games:Gamma_v1/Inner/Demo.slave", "0", "", "")
 		IMPORT_GAME("Games:Same/Delta_v1/Inner/Demo.slave", "0", "", "")
 		IMPORT_GAME("games:same/DELTA_v1/inner/Demo.slave", "0", "", "")
@@ -935,7 +934,7 @@ static void checkMetadataImport(void)
 	struct SavedListSession session = {0};
 	writeFixture(current, before);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 13, 1);
+	expectAllocations(1, 12, 1);
 	struct GameRecord *game = liveGameLibrary.first;
 	struct RepositoryDirectory *locations = session.repositories;
 	assert(!strcmp(locations->path, "Assign:Games") && !strcmp(locations->resolved, "Games:Games"));

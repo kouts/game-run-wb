@@ -1,5 +1,6 @@
 /* Traverse saved drawers and reconcile game membership. */
 
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -103,24 +104,67 @@ static void rememberScanGame(struct ScanIndex *index, enum ScanKey key, struct G
 	*bucket = entry;
 }
 
-static void registerScanTitle(struct ScanIndex *index, struct GameRecord *game)
+#ifndef SCAN_TITLE_VISIT
+#define SCAN_TITLE_VISIT()
+#endif
+
+/* Count earlier same-title rows with instances from low to high, and report their highest instance. */
+static int countScanTitle(const struct ScanIndex *index, const struct GameRecord *game, uint32_t hash,
+	int low, int high, int *highest)
 {
 	const struct ScanTable *titles = &index->tables[SCAN_TITLE_KEY];
+	int count = 0;
 	if (!titles->buckets)
 	{
 		for (const struct GameRecord *other = liveGameLibrary.first; other != game; other = other->next)
-			if (other->title[0] == game->title[0] &&
+		{
+			SCAN_TITLE_VISIT();
+			if (other->instance >= low && other->instance <= high && other->title[0] == game->title[0] &&
 				!strncmp(other->title, game->title, GAME_TITLE_CAPACITY) &&
 				strncmp(other->path, game->path, GAME_PATH_CAPACITY))
-				game->instance++;
-		return;
+			{
+				count++;
+				if (other->instance > *highest)
+					*highest = other->instance;
+			}
+		}
+		return count;
 	}
-
-	uint32_t hash = scanKeyHash(game->title);
 	/* Only saved rows and earlier additions are in the table. */
 	for (const struct ScanEntry *entry = titles->buckets[hash % SCAN_BUCKETS]; entry; entry = entry->next)
-		if (entry->hash == hash && !strncmp(entry->game->title, game->title, GAME_TITLE_CAPACITY))
-			game->instance++;
+	{
+		SCAN_TITLE_VISIT();
+		if (entry->game->instance >= low && entry->game->instance <= high && entry->hash == hash &&
+			!strncmp(entry->game->title, game->title, GAME_TITLE_CAPACITY))
+		{
+			count++;
+			if (entry->game->instance > *highest)
+				*highest = entry->game->instance;
+		}
+	}
+	return count;
+}
+
+static void registerScanTitle(struct ScanIndex *index, struct GameRecord *game)
+{
+	uint32_t hash = scanKeyHash(game->title);
+	int highest = INT_MIN;
+	int instance = countScanTitle(index, game, hash, INT_MIN, INT_MAX, &highest);
+	/*
+	 * Forgotten rows can leave the count in use. The count's matching rows fill
+	 * fewer than all slots from the count to twice the count, so halve that
+	 * range, testing the count itself first. Memory keeps the count far below
+	 * INT_MAX / 2.
+	 */
+	if (highest >= instance)
+		for (int high = 2 * instance, middle = instance; instance < high; middle = instance + (high - instance) / 2)
+		{
+			if (countScanTitle(index, game, hash, instance, middle, &highest) <= middle - instance)
+				high = middle;
+			else
+				instance = middle + 1;
+		}
+	game->instance = instance;
 	rememberScanGame(index, SCAN_TITLE_KEY, game, hash);
 }
 
@@ -357,11 +401,6 @@ static LONG registerGame(struct ScanIndex *index, char *path, const char *drawer
 		*slave = (struct DrawerSlave){ existing, FALSE };
 		if (existing->deleted == GAME_SCAN_UNSEEN)
 			existing->deleted = index->retargeted ? GAME_SCAN_RETARGET_SEEN : GAME_SCANNED;
-		else if (existing->deleted == GAME_DORMANT)
-		{
-			existing->deleted = index->retargeted ? GAME_SCAN_RETARGET_RESTORED : GAME_SCAN_RESTORED;
-			++*added;
-		}
 		return 0;
 	}
 
@@ -565,12 +604,8 @@ static void discardScanTail(struct GameRecord *last)
 static void finishRetarget(struct ScanIndex *index, struct GameRecord *last, LONG error)
 {
 	for (struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
-	{
 		if (game->deleted == GAME_SCAN_RETARGET_SEEN)
 			game->deleted = error ? GAME_SCAN_UNSEEN : GAME_SCANNED;
-		else if (game->deleted == GAME_SCAN_RETARGET_RESTORED)
-			game->deleted = error ? GAME_DORMANT : GAME_SCAN_RESTORED;
-	}
 	if (error && liveGameLibrary.last != last)
 	{
 		freeScanIndex(index);
@@ -668,17 +703,14 @@ struct RepositoryScanResult scanAndSaveRepositories(struct SavedListSession *ses
 
 	result.save = saveRepositoryScan(session, draft);
 	BOOL committed = result.save == SAVED_LIST_SAVED || result.save == SAVED_LIST_SAVED_CLEANUP_FAILED;
+	/* Committed removals stay unseen until the caller has reloaded its views. */
 	if (!committed)
 	{
 		discardScanTail(last);
 		result.added = 0;
-	}
-	for (struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
-	{
-		if (game->deleted == GAME_SCAN_UNSEEN)
-			game->deleted = committed ? GAME_DORMANT : GAME_SCANNED;
-		else if (game->deleted == GAME_SCAN_RESTORED)
-			game->deleted = committed ? GAME_SCANNED : GAME_DORMANT;
+		for (struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
+			if (game->deleted == GAME_SCAN_UNSEEN)
+				game->deleted = GAME_SCANNED;
 	}
 	return result;
 }

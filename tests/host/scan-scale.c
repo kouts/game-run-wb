@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@ static struct {
 	BOOL matchingTitle;
 } comparisons;
 static unsigned int failIndexAllocation[2];
+uint64_t scanTitleVisits;
 static struct {
 	enum ScanTestAllocation kind;
 	unsigned int skip, remaining;
@@ -345,6 +347,147 @@ static void checkTitleHashCollision(void)
 	gameLibraryClear(&liveGameLibrary);
 }
 
+static void checkRediscoveredTitleInstance(void)
+{
+	for (int fallback = 0; fallback < 2; fallback++)
+	{
+		char root[32], one[64], away[64], two[64];
+		snprintf(root, sizeof(root), "Rediscover-%d", fallback);
+		snprintf(one, sizeof(one), "%s/One", root);
+		snprintf(two, sizeof(two), "%s/Two", root);
+		snprintf(away, sizeof(away), "%s-One", root);
+		assert(mkdir(root, 0700) == 0 && mkdir(one, 0700) == 0 && mkdir(two, 0700) == 0);
+		strcat(one, "/Alpha");
+		strcat(two, "/Alpha");
+		assert(mkdir(one, 0700) == 0 && mkdir(two, 0700) == 0);
+		writeEntry(one, "One.slave", "");
+		writeEntry(two, "Two.slave", "");
+		assert(scan(root, "rediscover-first", 2, 2) == 0);
+		assert(findGame(root, "One/Alpha/One.slave")->instance == 0);
+		assert(findGame(root, "Two/Alpha/Two.slave")->instance == 1);
+
+		strcpy(one, root);
+		strcat(one, "/One");
+		assert(rename(one, away) == 0);
+		assert(scan(root, "rediscover-removed", 1, 0) == 0);
+		forgetRemovedGames();
+		assert(gameCount() == 1 && findGame(root, "Two/Alpha/Two.slave")->instance == 1);
+
+		/* The forgotten row leaves instance 0 free, but the count of one match would reuse 1. */
+		assert(rename(away, one) == 0);
+		failIndexAllocation[SCAN_TEST_TITLE] = fallback;
+		assert(scan(root, "rediscover-again", 2, 1) == 0);
+		assert(!failIndexAllocation[SCAN_TEST_TITLE] && gameCount() == 2);
+		const struct GameRecord *again = findGame(root, "One/Alpha/One.slave");
+		assert(again && !strcmp(again->title, "Alpha") && again->instance == 2);
+		assert(findGame(root, "Two/Alpha/Two.slave")->instance == 1);
+		gameLibraryClear(&liveGameLibrary);
+	}
+}
+
+static int compareInstances(const void *left, const void *right)
+{
+	int a = *(const int *)left, b = *(const int *)right;
+	return (a > b) - (a < b);
+}
+
+/* Survivors hold the high half of a clustered title, so each rediscovered count is in use. */
+static void checkClusteredRediscovery(void)
+{
+	enum { GAMES = 1000, SURVIVORS = 500, RETURNED = GAMES - SURVIVORS, MAX_PASSES = 12 };
+	for (int fallback = 0; fallback < 2; fallback++)
+	{
+		char root[32], path[64];
+		snprintf(root, sizeof(root), "Cluster-%d", fallback);
+		assert(mkdir(root, 0700) == 0);
+		FILE *saved = tmpfile();
+		assert(saved);
+		for (int i = 0; i < GAMES; i++)
+		{
+			snprintf(path, sizeof(path), "%s/%03d", root, i);
+			assert(mkdir(path, 0700) == 0);
+			strcat(path, "/Alpha");
+			assert(mkdir(path, 0700) == 0);
+			writeEntry(path, "Run.slave", "");
+			if (i >= RETURNED)
+				assert(fprintf(saved, "%d;\"Alpha\";\"Unknown\";\"%s/Run.slave\";0;0;0;0;0;\"\";0;0;\"\";\n",
+					i, path) > 0);
+		}
+		rewind(saved);
+		BOOL skipped = FALSE;
+		assert(readLibraryRecordsFile(saved, &skipped) == 0 && !skipped && fclose(saved) == 0);
+
+		failIndexAllocation[SCAN_TEST_TITLE] = fallback;
+		scanTitleVisits = 0;
+		assert(scan(root, fallback ? "cluster-fallback" : "cluster-indexed", GAMES, RETURNED) == 0);
+		assert(!failIndexAllocation[SCAN_TEST_TITLE] && gameCount() == GAMES);
+		printf("cluster title visits=%" PRIu64 "\n", scanTitleVisits);
+		/* Each return counts, probes its count and halves at most ten times over at most every row. */
+		assert(scanTitleVisits <= (uint64_t)RETURNED * MAX_PASSES * GAMES);
+
+		int instances[GAMES], count = 0;
+		for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
+		{
+			int drawer = atoi(game->path + strlen(root) + 1);
+			assert(drawer < RETURNED || game->instance == drawer);
+			instances[count++] = game->instance;
+		}
+		qsort(instances, GAMES, sizeof(*instances), compareInstances);
+		for (int i = 1; i < GAMES; i++)
+			assert(instances[i - 1] != instances[i]);
+		gameLibraryClear(&liveGameLibrary);
+	}
+}
+
+/* Survivors at the signed limits keep their instances, and new rows take distinct nonnegative ones. */
+static void checkTitleInstanceLimits(void)
+{
+	static const struct {
+		int saved[6], savedCount, added[2], addedCount;
+	} cases[] = {
+		/* The occupied count is followed by a free instance at most twice the count. */
+		{ { INT_MIN, 3, INT_MAX - 1 }, 3, { 4 }, 1 },
+		{ { INT_MIN, 3, INT_MAX }, 3, { 4 }, 1 },
+		/* Duplicate and negative survivors: the first count is free, the second is not. */
+		{ { INT_MIN, 0, 0, 2, 7, INT_MAX }, 6, { 6, 8 }, 2 }
+	};
+	for (int fallback = 0; fallback < 2; fallback++)
+		for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++)
+		{
+			int total = cases[c].savedCount + cases[c].addedCount;
+			char root[32], path[64], row[160];
+			snprintf(root, sizeof(root), "Limits-%d-%u", fallback, (unsigned int)c);
+			assert(mkdir(root, 0700) == 0);
+			for (int i = 0; i < total; i++)
+			{
+				snprintf(path, sizeof(path), "%s/%d", root, i);
+				assert(mkdir(path, 0700) == 0);
+				strcat(path, "/Edge");
+				assert(mkdir(path, 0700) == 0);
+				writeEntry(path, "Run.slave", "");
+				if (i < cases[c].savedCount)
+				{
+					snprintf(row, sizeof(row), "%d;\"Edge\";\"Unknown\";\"%s/Run.slave\";0;0;0;0;0;\"\";0;0;\"\";\n",
+						cases[c].saved[i], path);
+					loadSavedRow(row);
+				}
+			}
+			failIndexAllocation[SCAN_TEST_TITLE] = fallback;
+			assert(scan(root, "title-limits", total, cases[c].addedCount) == 0);
+			assert(!failIndexAllocation[SCAN_TEST_TITLE]);
+			for (int i = 0; i < total; i++)
+			{
+				snprintf(path, sizeof(path), "%d/Edge/Run.slave", i);
+				const struct GameRecord *game = findGame(root, path);
+				int added = i - cases[c].savedCount;
+				assert(game->instance == (added < 0 ? cases[c].saved[i] : cases[c].added[added]));
+				for (const struct GameRecord *other = liveGameLibrary.first; added >= 0 && other; other = other->next)
+					assert(other == game || other->instance != game->instance);
+			}
+			gameLibraryClear(&liveGameLibrary);
+		}
+}
+
 static void checkMixedScans(unsigned int entries)
 {
 	char root[32];
@@ -493,6 +636,9 @@ void checkScanScale(BOOL extended)
 	checkRequiredAllocationRecovery();
 	checkSavedTitleInstances();
 	checkTitleHashCollision();
+	checkRediscoveredTitleInstance();
+	checkClusteredRediscovery();
+	checkTitleInstanceLimits();
 	for (size_t i = 0; i < (extended ? sizeof(sizes) / sizeof(sizes[0]) : 1); i++)
 	{
 		checkWorstCase(sizes[i]);

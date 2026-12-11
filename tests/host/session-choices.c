@@ -140,8 +140,8 @@ static void checkEmptyAndMissingChoices(void)
 	struct GameRecord games[] = {
 		{ .title = "Hidden", .hidden = 1, .genre = "Unknown" },
 		{ .title = "Standalone", .deleted = GAME_STANDALONE },
-		{ .genre = "Dormant Genre", .chipset = "Dormant Chipset", .deleted = GAME_DORMANT },
-		{ .genre = "Removed Genre", .chipset = "Removed Chipset", .deleted = 1 }
+		{ .genre = "Removed Genre", .chipset = "Removed Chipset", .deleted = GAME_SCAN_UNSEEN },
+		{ .genre = "Other Genre", .chipset = "Other Chipset", .deleted = 1 }
 	};
 	linkGames(games, sizeof(games) / sizeof(games[0]));
 	assert(refreshSessionChoices(&choices, NULL));

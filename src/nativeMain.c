@@ -313,6 +313,7 @@ static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession
 	BOOL saved = reportListSaveResult(window, result.save);
 	if (!refreshList(ui, GAME_LIST_RELOAD, NULL))
 		return FALSE;
+	forgetRemovedGames();
 	if (!saved)
 		drawStatus(ui, catalogMessage(GLMSG_SCAN_STATUS_SAVE_FAILED));
 	else if (result.error)
@@ -415,10 +416,10 @@ static BOOL removeSelectedStandalone(struct NativeWindow *ui, struct NativeSessi
 	if (saved == SAVED_LIST_SAVED || saved == SAVED_LIST_SAVED_CLEANUP_FAILED)
 	{
 		/* The attached ListBrowser nodes still borrow this game's title. */
-		game->deleted = GAME_DORMANT;
+		game->deleted = GAME_SCAN_UNSEEN;
 		if (!refreshList(ui, GAME_LIST_RELOAD, NULL))
 			return FALSE;
-		gameLibraryRemove(&liveGameLibrary, game);
+		forgetRemovedGames();
 	}
 	reportListSaveResult(ui->window, saved);
 	return TRUE;

@@ -14,9 +14,9 @@ enum {
 
 enum GameMembership
 {
-	GAME_STANDALONE = -1, GAME_SCANNED = 0, GAME_DORMANT = 2,
-	/* Temporary states are used only during an explicit scan. */
-	GAME_SCAN_UNSEEN = -32768, GAME_SCAN_RESTORED, GAME_SCAN_RETARGET_SEEN, GAME_SCAN_RETARGET_RESTORED
+	GAME_STANDALONE = -1, GAME_SCANNED = 0,
+	/* Temporary states are never saved. A committed removal stays unseen until forgetRemovedGames(). */
+	GAME_SCAN_UNSEEN = -32768, GAME_SCAN_RETARGET_SEEN
 };
 
 /* A library entry owns its text. A custom title overrides the discovered title. */
@@ -73,10 +73,12 @@ void freeGameRecord(struct GameRecord *game);
 
 /*
  * Append takes ownership of an entry from newGameRecord(). Borrowed entry and
- * text addresses stay valid until clear. Only the library changes the links.
+ * text addresses stay valid until clear, or until a removed entry is forgotten.
+ * Only the library changes the links.
  */
 void gameLibraryAppend(struct GameLibrary *library, struct GameRecord *game);
-void gameLibraryRemove(struct GameLibrary *library, const struct GameRecord *game);
+/* Free the live entries left unseen by a committed removal, after views stop borrowing them. */
+void forgetRemovedGames(void);
 void gameLibraryClear(struct GameLibrary *library);
 /* Prepare optional credits and clear flags before writing the library. */
 struct GameMetadata *copyGameMetadata(const char *publisher, const char *developer, unsigned char cleared);
