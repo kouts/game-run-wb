@@ -191,7 +191,7 @@ static BOOL removeFirstScanOutcomeLocation(struct IOStdReq *io, struct Screen *s
 	const struct RepositoryControl *list = &state->control[RP_LIST];
 	return click(io, screen, list->x + list->width / 3, list->y + 2 + state->window.fontHeight / 2) &&
 	       expectRepositoryState(screen, state, rows, 0, FALSE, "select location") &&
-	       clickRepositoryControl(io, screen, state, RP_REMOVE) &&
+	       answerLocationRemoval(io, screen, state, REMOVAL_WITHOUT_BACKUP) &&
 	       expectRepositoryState(screen, state, strchr(rows, '\n') + 1, -1, FALSE, "remove location");
 }
 

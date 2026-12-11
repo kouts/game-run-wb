@@ -2797,6 +2797,149 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen,
 	return exitWorkflow(io, screen);
 }
 
+static const char removalLibrary[] = "LauncherTest:gameslist.csv";
+static const char removalBoth[] = "LauncherTest:Gone\nLauncherTest:Keep\n";
+static const char removalKept[] = "LauncherTest:Keep\n";
+static char removalOriginal[1024];
+static size_t removalOriginalSize;
+
+/* Draft actions leave every byte of the live library alone. */
+static BOOL removalLibraryUnchanged(const char *stage)
+{
+	char bytes[sizeof(removalOriginal)];
+	FILE *file = fopen(removalLibrary, "rb");
+	size_t size = file ? fread(bytes, 1, sizeof(bytes), file) : 0;
+	BOOL same = file && !ferror(file) && size == removalOriginalSize && !memcmp(bytes, removalOriginal, size);
+	if (file)
+		fclose(file);
+	if (!same)
+		printf("FAIL: the saved library changed after %s\n", stage);
+	return same;
+}
+
+static BOOL selectFirstLocation(struct IOStdReq *io, struct Screen *screen, struct RepositoryState *state,
+	const char *stage)
+{
+	const struct RepositoryControl *list = &state->control[RP_LIST];
+	return click(io, screen, list->x + list->width / 3, list->y + 2 + state->window.fontHeight / 2) &&
+	       expectRepositoryState(screen, state, removalBoth, 0, FALSE, stage);
+}
+
+/* Answer Back up... and finish its picker with file, or Cancel it when file is NULL. */
+static BOOL backUpBeforeRemoval(struct IOStdReq *io, struct Screen *screen, struct RepositoryState *state,
+	const char *file, const char *result)
+{
+	struct WindowState window;
+	if (!answerLocationRemoval(io, screen, state, REMOVAL_BACK_UP) ||
+	    !waitForCommandWindow(screen, &window, backupTitle, TRUE) ||
+	    !finishCommandPicker(io, screen, backupTitle, file))
+		return FALSE;
+	return file ? waitForCommandWindow(screen, &window, result, FALSE) && pressRequesterDefault(io) &&
+		waitForGameEditClose(screen, result) : waitForGameEditClose(screen, backupTitle);
+}
+
+/* Copy the committed library for the host's exact comparison. */
+static BOOL copyCommittedRemoval(void)
+{
+	char bytes[sizeof(removalOriginal)];
+	FILE *input = fopen(removalLibrary, "rb");
+	size_t size = input ? fread(bytes, 1, sizeof(bytes), input) : 0;
+	BOOL read = input && !ferror(input) && size < sizeof(bytes);
+	if (input)
+		fclose(input);
+	FILE *output = read ? fopen("LauncherTest:location-removal-committed.csv", "wb") : NULL;
+	BOOL copied = output && fwrite(bytes, 1, size, output) == size;
+	if (output && fclose(output))
+		copied = FALSE;
+	if (!copied)
+		puts("FAIL: could not copy the committed library");
+	return copied;
+}
+
+/*
+ * On PAL 640x256, Remove asks before changing the draft. Cancel keeps the location.
+ * Remove without backup takes it off at once and the dialog's Cancel discards that draft.
+ * In a new draft, a cancelled picker and a failed backup keep the location. A successful
+ * backup through the Library command removes it and only Save & Scan commits that draft.
+ */
+static BOOL exerciseLocationRemoval(struct IOStdReq *io, struct Screen *screen)
+{
+	static const char failed[] = "Could not write the game data backup.";
+	static const char *const messages[] = { failed, "Backed up 2 games." };
+	static const char alert[] = APP_DISPLAY_NAME " Error";
+	struct RepositoryState state;
+	FILE *file = fopen(removalLibrary, "rb");
+	removalOriginalSize = file ? fread(removalOriginal, 1, sizeof(removalOriginal), file) : 0;
+	if (!file || ferror(file) || removalOriginalSize == sizeof(removalOriginal))
+	{
+		puts("FAIL: could not read the staged library");
+		if (file)
+			fclose(file);
+		return FALSE;
+	}
+	fclose(file);
+	remove(backupResults);
+	remove(removalFrame);
+	removalFrameRequired = TRUE;
+	if (!waitForRepositoriesMenu(screen) || !openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, &state, removalBoth, -1, FALSE, "open") ||
+	    !checkRepositoryLayout(screen, &state) || !selectFirstLocation(io, screen, &state, "select location") ||
+	    !answerLocationRemoval(io, screen, &state, REMOVAL_CANCEL) ||
+	    !expectRepositoryState(screen, &state, removalBoth, 0, FALSE, "removal Cancel") ||
+	    !removalLibraryUnchanged("removal Cancel"))
+		return FALSE;
+	puts("PASS: Cancel on the removal requester keeps the selected location");
+	if (!answerLocationRemoval(io, screen, &state, REMOVAL_WITHOUT_BACKUP) ||
+	    !expectRepositoryState(screen, &state, removalKept, -1, FALSE, "Remove without backup") ||
+	    !expectRepositoryPrimaryState(&state, FALSE, "Remove without backup") ||
+	    !removalLibraryUnchanged("Remove without backup") || !expectCommandMessages(backupResults, NULL, 0))
+		return FALSE;
+	puts("PASS: Remove without backup takes the location off the draft at once");
+	if (!clickRepositoryControl(io, screen, &state, RP_CANCEL) ||
+	    !waitForGameEditClose(screen, repositoriesTitle) || !removalLibraryUnchanged("dialog Cancel"))
+		return FALSE;
+	puts("PASS: the dialog's Cancel discards the removal");
+	if (!openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, &state, removalBoth, -1, FALSE, "reopen after Cancel") ||
+	    !selectFirstLocation(io, screen, &state, "select location again") ||
+	    !backUpBeforeRemoval(io, screen, &state, NULL, NULL) ||
+	    !expectRepositoryState(screen, &state, removalBoth, 0, FALSE, "backup picker Cancel") ||
+	    !expectCommandMessages(backupResults, NULL, 0) || !fileAbsent(backupFile) ||
+	    !removalLibraryUnchanged("backup picker Cancel"))
+		return FALSE;
+	puts("PASS: cancelling the backup picker keeps the location and writes nothing");
+	if (!backUpBeforeRemoval(io, screen, &state, "LauncherTest:Missing/Backup.csv", alert) ||
+	    !expectRepositoryState(screen, &state, removalBoth, 0, FALSE, "failed backup") ||
+	    !expectCommandMessages(backupResults, messages, 1) || !removalLibraryUnchanged("failed backup"))
+		return FALSE;
+	puts("PASS: a failed backup reports the write error and keeps the location");
+	if (!backUpBeforeRemoval(io, screen, &state, backupFile, backupTitle) ||
+	    !expectRepositoryState(screen, &state, removalKept, -1, FALSE, "successful backup") ||
+	    !expectRepositoryPrimaryState(&state, FALSE, "successful backup") ||
+	    !expectCommandMessages(backupResults, messages, 2) || !removalLibraryUnchanged("successful backup"))
+		return FALSE;
+	puts("PASS: a successful Library backup removes the location from the draft only");
+	/* The result requester shares the dialog's title, so wait for it before the close. */
+	if (!clickRepositoryControl(io, screen, &state, RP_SCAN) || !dismissScanSuccess(io, screen, TRUE, 600) ||
+	    !waitForGameEditClose(screen, repositoriesTitle) || !expectRepositoriesFile(removalKept, "Save & Scan") ||
+	    !copyCommittedRemoval())
+		return FALSE;
+	puts("PASS: Save & Scan committed the backed-up removal");
+	return exitWorkflow(io, screen);
+}
+
+static BOOL exerciseLocationRemovalReopen(struct IOStdReq *io, struct Screen *screen)
+{
+	struct RepositoryState state;
+	if (!waitForRepositoriesMenu(screen) || !openRepositoriesEditor(io, screen) ||
+	    !expectRepositoryState(screen, &state, removalKept, -1, FALSE, "restart") ||
+	    !clickRepositoryControl(io, screen, &state, RP_CANCEL) ||
+	    !waitForGameEditClose(screen, repositoriesTitle) || !expectRepositoriesFile(removalKept, "restart"))
+		return FALSE;
+	puts("PASS: after restart the dialog lists only the kept location");
+	return exitWorkflow(io, screen);
+}
+
 static const char restoreTitle[] = "Restore Game Data";
 static const char restoreResults[] = "LauncherTest:game-data-restore-results.txt";
 
@@ -3023,6 +3166,10 @@ int main(int argc, char **argv)
 			passed = exerciseGameDataBackup(io, screen, mode, smokeLibrary);
 		else if (!strcmp(mode, "game-data-restore") || !strcmp(mode, "game-data-restore-reopen"))
 			passed = exerciseGameDataRestore(io, screen, mode, smokeLibrary);
+		else if (!strcmp(mode, "location-removal"))
+			passed = exerciseLocationRemoval(io, screen);
+		else if (!strcmp(mode, "location-removal-reopen"))
+			passed = exerciseLocationRemovalReopen(io, screen);
 		else if (!strcmp(mode, "hidden-genres"))
 			passed = exerciseHiddenGenres(io, screen);
 		else if (skipped)

@@ -389,6 +389,154 @@ static BOOL waitForRepositoryWindow(struct Screen *screen, const char *title, st
 	return FALSE;
 }
 
+/* The approved requester shown when Remove is chosen, in button order. */
+enum LocationRemovalChoice { REMOVAL_BACK_UP, REMOVAL_WITHOUT_BACKUP, REMOVAL_CANCEL, REMOVAL_CHOICES };
+static const char removalTitle[] = "Remove scan location?";
+static const char *const removalLines[] = {
+	"After Save & Scan, games found only here will leave your library.",
+	"You'll lose their favourites, play counts and edits.",
+	"The game files stay on disk.",
+	"Back up your game data first?"
+};
+static const char *const removalButtons[REMOVAL_CHOICES] = { "Back up...", "Remove without backup", "Cancel" };
+static const char removalFrame[] = "LauncherTest:location-removal.ppm";
+/* Only the location-removal workflow stages snapshot-frame by default and requires the frame.
+ * Other workflows capture it when --capture stages the tool. */
+static BOOL removalFrameRequired;
+
+struct RemovalButton { WORD left, top, width, height; const char *label; };
+
+/* Read the active requester's buttons in left-to-right order and its client width. */
+static int snapshotRemovalButtons(struct Screen *screen, struct RemovalButton *buttons, WORD *inner)
+{
+	int count = 0;
+	ULONG lock = LockIBase(0);
+	const struct Window *active = IntuitionBase->ActiveWindow;
+	if (active && active->WScreen == screen && active->Title && !strcmp(active->Title, removalTitle))
+	{
+		*inner = active->Width - active->BorderLeft - active->BorderRight;
+		for (const struct Gadget *gadget = active->FirstGadget; gadget; gadget = gadget->NextGadget)
+		{
+			UWORD type = gadget->GadgetType & GTYP_GTYPEMASK;
+			if ((gadget->GadgetType & GTYP_SYSGADGET) || (gadget->GadgetType & GTYP_REQGADGET) ||
+			    (type != GTYP_BOOLGADGET && type != GTYP_CUSTOMGADGET) || count == REMOVAL_CHOICES + 1)
+				continue;
+			struct RemovalButton button = {
+				gadget->LeftEdge + (gadget->Flags & GFLG_RELRIGHT ? active->Width - 1 : 0),
+				gadget->TopEdge + (gadget->Flags & GFLG_RELBOTTOM ? active->Height - 1 : 0),
+				gadget->Width + (gadget->Flags & GFLG_RELWIDTH ? active->Width : 0),
+				gadget->Height + (gadget->Flags & GFLG_RELHEIGHT ? active->Height : 0), NULL };
+			UWORD label = gadget->Flags & GFLG_LABELMASK;
+			if (gadget->GadgetText && label == GFLG_LABELITEXT)
+				button.label = (const char *)gadget->GadgetText->IText;
+			else if (gadget->GadgetText && label == GFLG_LABELSTRING)
+				button.label = (const char *)gadget->GadgetText;
+			int at = count++;
+			while (at && buttons[at - 1].left > button.left)
+			{
+				buttons[at] = buttons[at - 1];
+				at--;
+			}
+			buttons[at] = button;
+		}
+	}
+	UnlockIBase(lock);
+	return count;
+}
+
+/*
+ * The explanation, all three buttons and their labels must lie inside the requester,
+ * and the requester inside the screen. Labels are compared when Intuition exposes them.
+ */
+static BOOL checkRemovalRequester(struct Screen *screen, const struct WindowState *window,
+	const struct RemovalButton *buttons, int count, WORD inner)
+{
+	WORD longest = 0;
+	for (size_t i = 0; i < sizeof(removalLines) / sizeof(*removalLines); i++)
+	{
+		WORD width = TextLength(&screen->RastPort, (STRPTR)removalLines[i], strlen(removalLines[i]));
+		if (width > longest)
+			longest = width;
+	}
+	if (count != REMOVAL_CHOICES || window->left < 0 || window->top < 0 ||
+	    window->left + window->width > screen->Width || window->top + window->height > screen->Height ||
+	    inner < longest)
+	{
+		printf("FAIL: the removal requester (%d buttons, %dx%d at %d,%d, client %d, text %d) "
+			"does not fit the %dx%d screen\n", count, window->width, window->height, window->left,
+			window->top, inner, longest, screen->Width, screen->Height);
+		return FALSE;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		const struct RemovalButton *button = &buttons[i];
+		BOOL outside = button->width <= 0 || button->height <= 0 || button->left < 0 || button->top < 0 ||
+			button->left + button->width > window->width || button->top + button->height > window->height ||
+			(i && buttons[i - 1].left + buttons[i - 1].width > button->left);
+		BOOL wrong = button->label && (strcmp(button->label, removalButtons[i]) ||
+			TextLength(&screen->RastPort, (STRPTR)button->label, strlen(button->label)) > button->width);
+		if (outside || wrong)
+		{
+			printf("FAIL: removal button %d ('%s', %dx%d at %d,%d) does not fit or is not '%s'\n", i,
+				button->label ? button->label : "?", button->width, button->height, button->left,
+				button->top, removalButtons[i]);
+			return FALSE;
+		}
+	}
+	printf("PASS: the removal requester %dx%d fits the %dx%d screen with text %d of %d pixels; labels %s\n",
+		window->width, window->height, screen->Width, screen->Height, longest, inner,
+		buttons[0].label ? "match" : "are not exposed, see location-removal.ppm");
+	return TRUE;
+}
+
+/* Choose Remove, check the requester and answer it. */
+static BOOL answerLocationRemoval(struct IOStdReq *io, struct Screen *screen,
+	const struct RepositoryState *state, enum LocationRemovalChoice choice)
+{
+	static BOOL captured;
+	struct WindowState window;
+	struct RemovalButton buttons[REMOVAL_CHOICES + 1];
+	WORD inner = 0;
+	int count = 0;
+	if (!clickRepositoryControl(io, screen, state, RP_REMOVE))
+		return FALSE;
+	for (int retry = 0; retry < GAME_EDIT_POLL_ATTEMPTS && count < REMOVAL_CHOICES; retry++)
+	{
+		if (snapshotWindow(screen, &window, removalTitle) && window.active)
+			count = snapshotRemovalButtons(screen, buttons, &inner);
+		if (count < REMOVAL_CHOICES)
+			Delay(GAME_EDIT_POLL_TICKS);
+	}
+	if (!count)
+	{
+		printf("FAIL: Remove did not open '%s'\n", removalTitle);
+		return FALSE;
+	}
+	if (!captured)
+	{
+		Delay(6);
+		captured = captureRepositoryFrame(removalFrame, removalTitle);
+		BPTR frame = removalFrameRequired ? Lock(removalFrame, SHARED_LOCK) : 0;
+		UnLock(frame);
+		if (removalFrameRequired && !frame)
+		{
+			printf("FAIL: %s was not captured\n", removalFrame);
+			return FALSE;
+		}
+		if (!captured || !checkRemovalRequester(screen, &window, buttons, count, inner))
+			return FALSE;
+	}
+	else if (count != REMOVAL_CHOICES)
+	{
+		printf("FAIL: '%s' showed %d buttons\n", removalTitle, count);
+		return FALSE;
+	}
+	const struct RemovalButton *button = &buttons[choice];
+	return click(io, screen, window.left + button->left + button->width / 2,
+		window.top + button->top + button->height / 2) &&
+		waitForGameEditClose(screen, removalTitle);
+}
+
 static BOOL snapshotDrawerField(struct Screen *screen, char *drawer, size_t size, WORD *x, WORD *y)
 {
 	BOOL found = FALSE;
@@ -738,8 +886,8 @@ static BOOL exerciseConsolidatedRepositories(struct IOStdReq *io, struct Screen 
 	if (!click(io, screen, list->x + list->width / 3,
 	    list->y + 2 + state->window.fontHeight / 2) ||
 	    !expectRepositoryState(screen, state, initialRepositories, 0, FALSE, "select row for Remove") ||
-	    !clickRepositoryControl(io, screen, state, RP_REMOVE) ||
-	    !expectRepositoryState(screen, state, afterRemove, -1, FALSE, "Remove") ||
+	    !answerLocationRemoval(io, screen, state, REMOVAL_WITHOUT_BACKUP) ||
+	    !expectRepositoryState(screen, state, afterRemove, -1, FALSE, "Remove without backup") ||
 	    !useRepositoryPicker(io, screen, state, PICK_FIXTURE_DRAWER) ||
 	    !expectRepositoryState(screen, state,
 		"BENCH:Empty\nBENCH:Games\nLauncherTest:Added\n", -1, TRUE, "rebuild saved draft") ||

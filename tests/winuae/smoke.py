@@ -62,6 +62,8 @@ GAME_DATA_BACKUP_RESULTS = 'game-data-backup-results.txt'
 GAME_DATA_RESTORE = 'game-data-restore'
 GAME_DATA_RESTORE_RESULTS = 'game-data-restore-results.txt'
 GAME_DATA_RESTORE_FILES = {'Restore.csv': 'backup', 'Wrong.csv': 'wrong', 'Broken.csv': 'broken', 'Extra.csv': 'extra'}
+LOCATION_REMOVAL = 'location-removal'
+LOCATION_REMOVAL_GAMES = (('Gone/GoneGame', 'Gone Game'), ('Keep/KeptGame', 'Kept Game'))
 SMOKE_STORAGE_WORKFLOWS = ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS, 'search-suite', 'real-repositories',
                            *DAMAGED_LIBRARY_WORKFLOWS)
 LIBRARY_SNAPSHOTS = 'library-snapshots'
@@ -752,6 +754,59 @@ def verify_game_data_restore(shared, args):
     print('PASS: native restore filled matching games once, rejected inexact files and reopened unchanged and writable')
 
 
+def location_removal_slave(title):
+    """Return the exact staged slave bytes for one location-removal game."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / 'Run.slave'
+        write_slave_header_title(path, title)
+        return path.read_bytes()
+
+
+def verify_location_removal_frame(shared):
+    """Require the requester frame at the size the driver measured on the PAL screen."""
+    fitted = re.findall(r'PASS: the removal requester (\d+)x(\d+) fits the 640x256 screen',
+                        (shared / 'probe.log').read_text(encoding='latin-1'))
+    frame = shared / 'location-removal.ppm'
+    if len(fitted) != 1 or not frame.is_file():
+        raise RuntimeError('The removal requester frame was not captured on the 640x256 screen')
+    data = frame.read_bytes()
+    header = re.match(rb'P6\n# window=Remove scan location\? bounds=(\d+),(\d+),(\d+),(\d+) [^\n]*\n'
+                      rb'(\d+) (\d+)\n255\n', data)
+    if not header:
+        raise RuntimeError('The removal requester frame does not show the removal requester')
+    left, top, width, height, columns, rows = (int(value) for value in header.groups())
+    if ((width, height) != tuple(int(value) for value in fitted[0]) or (columns, rows) != (width, height) or
+            left + width > 640 or top + height > 256 or len(data) != header.end() + width * height * 3):
+        raise RuntimeError(f'The removal requester frame does not match the fitted requester: {header.group(0)!r}')
+
+
+def verify_location_removal(shared, args):
+    fixtures = TESTS / 'fixtures'
+    library = (fixtures / f'{LOCATION_REMOVAL}-gameslist.csv').read_bytes()
+    rows = library.split(b'\n@\n', 1)[1]
+    backup = (shared / 'Backup.csv').read_bytes()
+    if backup != GAME_DATA_BACKUP_MARKER + rows:
+        raise RuntimeError(f'Unexpected backup before removing a location: {backup!r}')
+    results = (shared / GAME_DATA_BACKUP_RESULTS).read_text(encoding='ascii').splitlines()
+    if results != ['Could not write the game data backup.', 'Backed up 2 games.']:
+        raise RuntimeError(f'Unexpected backup requesters before removing a location: {results!r}')
+    expected = (fixtures / f'{LOCATION_REMOVAL}-expected.csv').read_bytes()
+    for stage, path in (('commit', shared / f'{LOCATION_REMOVAL}-committed.csv'), ('reopen', shared / CSV_LIST)):
+        saved = path.read_bytes()
+        if saved != expected:
+            raise RuntimeError(f'Unexpected library after removing a location ({stage}): {saved!r}')
+    if read_guest_status(shared / f'{LOCATION_REMOVAL}-first-app-result.txt') != 'PASS':
+        raise RuntimeError(f'{APP_DISPLAY_NAME} did not exit cleanly before the removal restart')
+    if (shared / 'Missing').exists():
+        raise RuntimeError('A failed backup created its missing drawer')
+    for drawer, title in LOCATION_REMOVAL_GAMES:
+        slave = shared / drawer / 'Run.slave'
+        if not slave.is_file() or slave.read_bytes() != location_removal_slave(title):
+            raise RuntimeError(f'Removing a location touched the game files in {drawer}')
+    verify_location_removal_frame(shared)
+    print('PASS: only Save & Scan removed the location and its game; the backup and game files are intact')
+
+
 def verify_game_info_chooser(shared, current, selected, *, require_picker=False,
                              picker_selected=None, require_pal_geometry=False):
     catalog_path = ROOT / 'assets/genres'
@@ -961,6 +1016,9 @@ def verify_saved_list(shared, args):
         return
     if args.workflow == GAME_DATA_RESTORE:
         verify_game_data_restore(shared, args)
+        return
+    if args.workflow == LOCATION_REMOVAL:
+        verify_location_removal(shared, args)
         return
     if args.workflow == 'game-edit-title-instance':
         expected = saved_rows(original)
@@ -2229,6 +2287,12 @@ def solid_ilbm(width, height):
     return b'FORM' + struct.pack('>I', len(form)) + form
 
 
+def stages_snapshot_frame(args):
+    """Report whether a run stages snapshot-frame. Workflows that require a frame stage it by default."""
+    return bool(args.capture) or args.workflow in (
+        'game-edit', 'game-information', 'game-edit-title-instance', LOCATION_REMOVAL, *DAMAGED_LIBRARY_WORKFLOWS)
+
+
 def app_input_commands(input_mode, capture, app_script='LauncherTest:run-native-app',
                        probe_log='>LauncherTest:probe.log'):
     return (f'C:Run >NIL: Execute {app_script}\n' + capture +
@@ -2637,7 +2701,7 @@ def stage_build(build, shared, plan):
         instrument_settings(build)
     game_native = native_main_source(build).read_text(encoding='utf-8')
     scan_dialog = 'chooseNativeScanDrawers(' in game_native
-    if args.workflow in ('repositories', 'scan-outcomes', 'title-collision-real') or (args.scan and scan_dialog):
+    if args.workflow in ('repositories', 'scan-outcomes', 'title-collision-real', LOCATION_REMOVAL) or (args.scan and scan_dialog):
         instrument_repositories(build, scan_dialog=scan_dialog)
     if args.workflow in ('repositories', 'scan-outcomes'):
         instrument_repository_status(build)
@@ -2649,7 +2713,7 @@ def stage_build(build, shared, plan):
         instrument_game_edit(build, args.workflow, translated_title_label=getattr(args, 'test_catalog', None) == 'french-editor')
     if args.workflow in METADATA_IMPORT_WORKFLOWS:
         instrument_metadata_import(build)
-    if args.workflow in GAME_DATA_BACKUP_WORKFLOWS:
+    if args.workflow in (*GAME_DATA_BACKUP_WORKFLOWS, LOCATION_REMOVAL):
         instrument_game_data_backup(build)
     if args.workflow == GAME_DATA_RESTORE:
         instrument_game_data_restore(build)
@@ -2777,6 +2841,10 @@ def stage_test(shared, plan):
             (shared / 'Wrong Scope.slave').touch()
         if args.workflow in ('game-edit', 'game-edit-title-instance', 'edit-reopen', 'skipped-rows', *METADATA_IMPORT_WORKFLOWS):
             shutil.copyfile(ROOT / 'assets/genres', shared / 'genres')
+        if args.workflow == LOCATION_REMOVAL:
+            for drawer, title in LOCATION_REMOVAL_GAMES:
+                (shared / drawer).mkdir(parents=True)
+                write_slave_header_title(shared / drawer / 'Run.slave', title)
         saved = shared / filename
         if saved.exists():
             fingerprint = hashlib.sha256(saved.read_bytes()).hexdigest()
@@ -2950,8 +3018,7 @@ def stage_test(shared, plan):
         elif args.launch:
             setup = 'C:Assign LauncherApp: LauncherTest:\n' + setup
         capture = ''
-        if args.capture or args.workflow in ('game-edit', 'game-information', 'game-edit-title-instance') or \
-                args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
+        if stages_snapshot_frame(args):
             build_probe(shared, 'snapshot-frame')
         if args.capture and args.workflow != 'rejected-snapshot':
             capture = ('LauncherTest:snapshot-frame >LauncherTest:capture.log\n'
@@ -3008,16 +3075,17 @@ def stage_test(shared, plan):
                         app_input_commands('native-input settings-restart', '', probe_log='>>LauncherTest:probe.log'))
         if args.workflow == 'title-storage':
             command += title_storage_restart_commands()
-        if args.workflow == GAME_DATA_RESTORE:
+        if args.workflow in (GAME_DATA_RESTORE, LOCATION_REMOVAL):
             stop_on_error = 'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
+            first = 'restore' if args.workflow == GAME_DATA_RESTORE else LOCATION_REMOVAL
             command += (stop_on_error +
                         'C:Wait 1\n'
-                        'C:Rename LauncherTest:app-result.txt LauncherTest:restore-first-app-result.txt\n' +
+                        f'C:Rename LauncherTest:app-result.txt LauncherTest:{first}-first-app-result.txt\n' +
                         stop_on_error +
                         'IF EXISTS LauncherTest:native-geometry.txt\n'
                         '  C:Delete LauncherTest:native-geometry.txt\n' + stop_on_error +
                         'ENDIF\n' +
-                        app_input_commands(f'native-input {GAME_DATA_RESTORE}-reopen', '',
+                        app_input_commands(f'native-input {args.workflow}-reopen', '',
                                            probe_log='>>LauncherTest:probe.log'))
     else:
         driver, = plan.driver
@@ -3323,7 +3391,7 @@ def parse_options(argv):
     scenario.add_argument('--workflow', choices=('core-suite', 'search-suite', 'settings',
                                                  'repositories', 'scan-outcomes', 'keyboard',
                                                  'game-edit', *METADATA_IMPORT_WORKFLOWS, *GAME_DATA_BACKUP_WORKFLOWS,
-                                                 GAME_DATA_RESTORE,
+                                                 GAME_DATA_RESTORE, LOCATION_REMOVAL,
                                                  *DAMAGED_LIBRARY_WORKFLOWS, 'hidden-genres', 'preview',
                                                  'joystick', 'joystick-autosense', 'locale', 'locale-de',
                                                  'scan-repositories', 'title-storage', 'title-collision-real', 'desktop',
@@ -4012,8 +4080,8 @@ def prepare_guest(plan, work, shared):
     elif args.workflow in CHOICE_LOCALES:
         stage_choice_screen_preferences(disk, work)
         stage_choice_locale_preferences(disk, work, CHOICE_LOCALES[args.workflow][0])
-    if args.workflow == 'game-edit-title-instance' or args.workflow in METADATA_IMPORT_WORKFLOWS:
-        # PAL high-res non-interlaced, 640 x 256 x 2, for the seven-field editor.
+    if args.workflow in ('game-edit-title-instance', LOCATION_REMOVAL) or args.workflow in METADATA_IMPORT_WORKFLOWS:
+        # PAL high-res non-interlaced, 640 x 256 x 2, for the seven-field editor and the removal requester.
         stage_choice_screen_preferences(disk, work, 0x00029000, 640, 256, 2)
     if args.launch:
         install_launch_fixture(disk, shared)

@@ -402,7 +402,7 @@ static BOOL importSelectedMetadata(struct NativeWindow *ui, struct SavedListSess
 }
 
 /* Write every active game to a chosen file. Only a closed backup reports success. */
-static BOOL backUpGameData(struct Window *window)
+BOOL backUpGameData(struct Window *window)
 {
 	const char *title = catalogMessage(GLMSG_BACKUP_TITLE);
 	char path[GAME_PATH_CAPACITY], text[GAME_TITLE_CAPACITY];

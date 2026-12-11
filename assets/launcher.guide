@@ -119,7 +119,7 @@ To remove a manually added entry, select it and choose @{b}Library > Remove Stan
 @{lindent 3}
 Choose @{b}Library > Scan for Games...@{ub} to open the scan dialog. It starts with the saved locations.
 
-Choose @{b}Add Location...@{ub} to open the Workbench requester. Browse to a location or type a drawer path, volume name, or assign in the @{b}Drawer@{ub} field and confirm. You can add a location on a volume that is currently offline. Select a location and choose @{b}Remove@{ub} to take it off the draft list.
+Choose @{b}Add Location...@{ub} to open the Workbench requester. Browse to a location or type a drawer path, volume name, or assign in the @{b}Drawer@{ub} field and confirm. You can add a location on a volume that is currently offline. Select a location and choose @{b}Remove@{ub}. A requester offers to back up your game data first. @{b}Back up...@{ub} opens the @{b}Back Up Game Data...@{ub} file requester and takes the location off the draft list only after the backup succeeds. @{b}Remove without backup@{ub} takes it off at once and @{b}Cancel@{ub} keeps it.
 
 @{b}Save & Scan@{ub} closes the dialog, scans the listed locations and saves the locations and game list together. Scanned games leave the active library if they belong only to a removed location or a complete scan finds their file missing. Their edited information, favourites, Hidden preference and play history are removed with them. An offline location or incomplete scan keeps the games it could not verify. If you remove the last location, @{b}Save Locations@{ub} keeps the empty list and the manually added games. Return or keypad Enter activates the enabled action. Choose @{b}Cancel@{ub}, press Escape, or close the window to discard your edits.
 

@@ -1,0 +1,8 @@
+@locations
+PLauncherTest:Gone
+DLauncherTest:Gone
+PLauncherTest:Keep
+DLauncherTest:Keep
+@
+0;"Gone Game";"Unknown";"LauncherTest:Gone/GoneGame/Run.slave";1;5;0;0;0;"";0;0;"";
+0;"Kept Game";"Unknown";"LauncherTest:Keep/KeptGame/Run.slave";1;3;0;0;0;"";0;0;"";

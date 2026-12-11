@@ -682,6 +682,50 @@
       "context": "Remove the selected location from the current list. Its contents stay on disk.",
       "requester_button": true
     },
+    "scan_drawers.remove_prompt.title": {
+      "id": 10173,
+      "text": "Remove scan location?",
+      "printf": [],
+      "context": "Title of the requester shown when Remove is chosen in the Scan for Games dialog."
+    },
+    "scan_drawers.remove_prompt.leave": {
+      "id": 10174,
+      "text": "After Save & Scan, games found only here will leave your library.",
+      "printf": [],
+      "context": "First line of the removal requester. Save & Scan is the dialog button that applies the change."
+    },
+    "scan_drawers.remove_prompt.lose": {
+      "id": 10175,
+      "text": "You'll lose their favourites, play counts and edits.",
+      "printf": [],
+      "context": "Second line of the removal requester, about the per-game data of those games."
+    },
+    "scan_drawers.remove_prompt.files": {
+      "id": 10176,
+      "text": "The game files stay on disk.",
+      "printf": [],
+      "context": "Third line of the removal requester. Removing a location never deletes files."
+    },
+    "scan_drawers.remove_prompt.question": {
+      "id": 10177,
+      "text": "Back up your game data first?",
+      "printf": [],
+      "context": "Question after a blank line in the removal requester, answered by its buttons."
+    },
+    "scan_drawers.remove_prompt.back_up": {
+      "id": 10178,
+      "text": "Back up...",
+      "printf": [],
+      "context": "Removal requester button: open the Back Up Game Data file picker, then remove the location from the list only after a successful backup.",
+      "requester_button": true
+    },
+    "scan_drawers.remove_prompt.without_backup": {
+      "id": 10179,
+      "text": "Remove without backup",
+      "printf": [],
+      "context": "Removal requester button: take the location off the list now. Save & Scan applies the change.",
+      "requester_button": true
+    },
     "scan_drawers.save": {
       "id": 10141,
       "text": "Save Locations",

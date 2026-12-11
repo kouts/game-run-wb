@@ -78,14 +78,37 @@ static BOOL refreshRepositoryRows(struct Window *window, Object *browser, Object
 	return TRUE;
 }
 
-static BOOL removeSelectedRepository(Object *browser, struct RepositoryDraft *draft)
+/*
+ * Offer a backup without counting the affected games. Back Up removes the location only after
+ * a successful backup. Cancelling either requester or a failed backup keeps it.
+ */
+static BOOL confirmRepositoryRemoval(struct Window *window)
+{
+	static const UWORD parts[] = {
+		GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_LEAVE, GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_LOSE,
+		GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_FILES, GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_QUESTION,
+		GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_BACK_UP, GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_WITHOUT_BACKUP,
+		GLMSG_SETTINGS_AND_DRAWERS_CANCEL
+	};
+	ULONG text[sizeof(parts) / sizeof(*parts)];
+	for (size_t i = 0; i < sizeof(parts) / sizeof(*parts); i++)
+		text[i] = (ULONG)catalogMessage(parts[i]);
+	struct EasyStruct requester = { sizeof(requester), 0,
+		(STRPTR)catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_TITLE), "%s\n%s\n%s\n\n%s", "%s|%s|%s" };
+	LONG choice = EasyRequestArgs(window, &requester, NULL, text);
+	return choice == 2 || (choice == 1 && backUpGameData(window));
+}
+
+/* The selected location stays the target while the requesters are open. */
+static BOOL removeSelectedRepository(struct Window *window, Object *browser, struct RepositoryDraft *draft)
 {
 	struct Node *row = selectedRepositoryRow(browser);
 	if (!row)
 		return FALSE;
 	ULONG selected = 0;
 	GetListBrowserNodeAttrs(row, LBNA_UserData, &selected, TAG_DONE);
-	return removeRepositoryDraftEntry(draft, (const struct RepositoryDirectory *)selected);
+	return confirmRepositoryRemoval(window) &&
+		removeRepositoryDraftEntry(draft, (const struct RepositoryDirectory *)selected);
 }
 
 static const struct RepositoryDirectory *chooseRepository(struct Window *window, struct RepositoryDraft *draft,
@@ -151,7 +174,7 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 				updateRepositoryRemove(window, browser, remove);
 				break;
 			case REPO_REMOVE:
-				removed = removeSelectedRepository(browser, draft);
+				removed = removeSelectedRepository(window, browser, draft);
 				break;
 		}
 		if (added && repositoryDrawerAvailable(added->path))

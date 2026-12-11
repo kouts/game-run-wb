@@ -170,6 +170,61 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'restore-reopen'):
             smoke.verify_game_data_restore(self.shared, args)
 
+    def test_location_removal_workflow_plans_its_library(self):
+        plan, = self.plans('--native', '--workflow', 'location-removal')
+        self.assertEqual(plan.options.fixture.name, 'location-removal-gameslist.csv')
+        self.assertEqual(plan.driver, ('native-input', 'location-removal'))
+
+    def test_only_location_removal_requires_snapshot_frame_by_default(self):
+        for workflow, staged in (('location-removal', True), ('repositories', False), ('scan-outcomes', False)):
+            with self.subTest(workflow=workflow):
+                plan, = self.plans('--native', '--workflow', workflow)
+                self.assertEqual(smoke.stages_snapshot_frame(plan.options), staged)
+                plan, = self.plans('--native', '--workflow', workflow, '--capture')
+                self.assertTrue(smoke.stages_snapshot_frame(plan.options))
+
+    def stage_location_removal_results(self):
+        fixtures = smoke.TESTS / 'fixtures'
+        library = (fixtures / 'location-removal-gameslist.csv').read_bytes()
+        rows = library.split(b'\n@\n', 1)[1]
+        (self.shared / 'Backup.csv').write_bytes(smoke.GAME_DATA_BACKUP_MARKER + rows)
+        (self.shared / smoke.GAME_DATA_BACKUP_RESULTS).write_text(
+            'Could not write the game data backup.\nBacked up 2 games.\n', encoding='ascii')
+        expected = (fixtures / 'location-removal-expected.csv').read_bytes()
+        (self.shared / smoke.CSV_LIST).write_bytes(expected)
+        (self.shared / 'location-removal-committed.csv').write_bytes(expected)
+        (self.shared / 'location-removal-first-app-result.txt').write_text('PASS\n', encoding='ascii')
+        (self.shared / 'probe.log').write_text(
+            'PASS: the removal requester 586x90 fits the 640x256 screen with text 520 of 578 pixels; '
+            'labels match\n', encoding='ascii')
+        (self.shared / 'location-removal.ppm').write_bytes(
+            b'P6\n# window=Remove scan location? bounds=27,83,586,90 fontHeight=8\n586 90\n255\n' +
+            bytes(586 * 90 * 3))
+        for drawer, title in smoke.LOCATION_REMOVAL_GAMES:
+            (self.shared / drawer).mkdir(parents=True)
+            smoke.write_slave_header_title(self.shared / drawer / 'Run.slave', title)
+        return library
+
+    def test_location_removal_verification_requires_backup_commit_and_game_files(self):
+        args = smoke.parse_options(['--native', '--workflow', 'location-removal'])
+        library = self.stage_location_removal_results()
+        smoke.verify_location_removal(self.shared, args)
+        (self.shared / 'location-removal-committed.csv').write_bytes(library)
+        with self.assertRaisesRegex(RuntimeError, r'\(commit\)'):
+            smoke.verify_location_removal(self.shared, args)
+
+    def test_location_removal_verification_requires_the_fitted_requester_frame(self):
+        args = smoke.parse_options(['--native', '--workflow', 'location-removal'])
+        self.stage_location_removal_results()
+        frame = self.shared / 'location-removal.ppm'
+        captured = frame.read_bytes()
+        frame.unlink()
+        with self.assertRaisesRegex(RuntimeError, 'frame was not captured'):
+            smoke.verify_location_removal(self.shared, args)
+        frame.write_bytes(captured.replace(b'586 90\n', b'586 89\n'))
+        with self.assertRaisesRegex(RuntimeError, 'does not match the fitted requester'):
+            smoke.verify_location_removal(self.shared, args)
+
     def test_title_storage_uses_native_scan_then_restart_workflow(self):
         plans = self.plans('--native', '--workflow', 'title-storage')
         self.assertEqual(len(plans), 1)

@@ -9,4 +9,7 @@ struct Window;
 BOOL chooseNativeScanDrawers(struct Window *parent, struct RepositoryDraft *draft,
 	const struct RepositoryDirectory *repositories);
 
+/* The Library backup command. True after the chosen file holds every active game. */
+BOOL backUpGameData(struct Window *window);
+
 #endif
