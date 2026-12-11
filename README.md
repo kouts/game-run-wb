@@ -72,6 +72,54 @@ for game details, favourites and hidden games, and **Game Launch Options** for
 paths and tooltypes. The guide also covers settings, shortcuts, and
 troubleshooting. [AmigaGuide source](assets/launcher.guide)
 
+## Back up and restore game data
+
+Game data is the information, Favourite and Hidden settings and play count
+that GameRunWB keeps for each game in your library.
+
+1. Choose **Library > Back Up Game Data...** and enter a new file name.
+   GameRunWB saves every game, including hidden games, and reports how many it
+   backed up. When you select a location in **Library > Scan for Games...**
+   and choose **Remove**, a requester offers the same backup. **Back up...**
+   takes the location off the dialog's list after the backup succeeds.
+   **Remove without backup** takes it off the list at once, and **Cancel**
+   keeps it. Neither choice changes your library until you choose
+   **Save & Scan** or **Save Locations**.
+2. Choose **Save & Scan** to apply the removal, or **Save Locations** after
+   removing the last location. Scanned games found only in a removed location
+   leave your library with their edits, favourites, Hidden setting and play
+   count. Their files stay on disk. To remove a standalone entry, back up
+   first with **Library > Back Up Game Data...**, then select the entry,
+   choose **Library > Remove Standalone Game...** and confirm. The entry and
+   its data leave your library at once, and the executable stays on disk.
+3. Put a game back in the library first. Add its location again, or the new
+   location of a moved game, and choose **Save & Scan**. For a standalone
+   entry, choose **Library > Add Standalone Game...**, enter its
+   **Game Title:** and the same executable path in **Game File:**, and choose
+   **Add**.
+4. Choose **Library > Restore Game Data...** and select the backup. The result
+   reports how many games it updated.
+
+Restore matches a game of the same kind at the same path, ignoring case. A
+scanned game that moved can match by its release drawer, game drawer and slave
+filename. After the exact path matches, this needs exactly one remaining game
+in your library and exactly one remaining backup entry with those names.
+Restore skips a game when it finds no match or more than one. A standalone
+entry matches only at its saved path. Restore never adds games. It fills empty
+fields, including a missing custom title, and keeps your current information
+and fields you cleared on purpose. A field cleared in the backup is cleared
+again only if it is still empty. Favourite and Hidden are on after Restore
+when either the library or the backup has them, so an older backup can turn on
+a setting you turned off. The higher play count is kept, and Recently Played
+keeps its order. If the file is not a GameRunWB game data backup or cannot be
+read in full, nothing changes.
+
+A backup holds game data only, including each game's genre. It does not
+include the genres file of genre suggestions, scan locations or settings.
+**Library > Import Game Metadata...** is a separate command. It reads MrV2K's
+WHDLoad Database CSV and fills missing information for scanned WHDLoad games.
+It does not read GameRunWB backups.
+
 ## Library files
 
 | File                 | Contents                                        | Location                      |

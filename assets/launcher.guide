@@ -18,6 +18,7 @@ Find and play your installed WHDLoad games and demos from Workbench. {app_name} 
 @{" Edit Game Information           " LINK "INFO" 0}
 @{" Game Launch Options             " LINK "PROPS" 0}
 @{" Add a standalone game           " LINK "ADDGAME" 0}
+@{" Back up and restore game data   " LINK "BACKUP" 0}
 
 @{b}Setup@{ub}
 @{" Manage scan locations           " LINK "REPOS" 0}
@@ -65,9 +66,10 @@ If you already extracted your games, start at step 2. If {app_name} already list
 4. Choose @{b}Library > Scan for Games... > Add Location...@{ub} and select your games drawer. Choose @{b}Save & Scan@{ub}, then dismiss the result with @{b}OK@{ub}. One scan location covers the game drawers beneath it.
 5. Save WHDLoad_Database.csv somewhere your Amiga can read. In {app_name}, choose @{b}Library > Import Game Metadata...@{ub} and select the file. The CSV is at https://raw.githubusercontent.com/MrV2K/WHDLoad-Database/main/WHDLoad_Database.csv
 
-The import fills missing information for exact release matches, including hidden scanned games. When it finishes, choose @{b}OK@{ub} to dismiss the updated game count. Existing information and fields you deliberately cleared stay as you left them. For example, Abandoned Places can keep your Publisher and gain ArtGame as its Developer.
+The import fills missing information for exact release matches, including hidden scanned games. When it finishes, choose @{b}OK@{ub} to dismiss the updated game count. Existing information and fields you deliberately cleared stay as you left them. For example, Abandoned Places can keep your Publisher and gain ArtGame as its Developer. To save and bring back your own information, favourites and play counts, use @{b}Back Up Game Data...@{ub} and @{b}Restore Game Data...@{ub} instead.
 
 @{" Edit Game Information " LINK "INFO" 0}
+@{" Back up and restore game data " LINK "BACKUP" 0}
 @ENDNODE
 
 @NODE "MAINWIN" "Find and play games"
@@ -115,6 +117,23 @@ To remove a manually added entry, select it and choose @{b}Library > Remove Stan
 
 @ENDNODE
 
+@NODE "BACKUP" "Back up and restore game data"
+@{lindent 3}
+Game data is the information, Favourite and Hidden settings and play count that {app_name} keeps for each game in your library.
+
+1. Choose @{b}Library > Back Up Game Data...@{ub} and enter a new file name. {app_name} saves every game, including hidden games, and reports how many it backed up. When you select a location in @{b}Library > Scan for Games...@{ub} and choose @{b}Remove@{ub}, a requester offers the same backup. @{b}Back up...@{ub} takes the location off the dialog's list after the backup succeeds. @{b}Remove without backup@{ub} takes it off the list at once, and @{b}Cancel@{ub} keeps it. Neither choice changes your library until you choose @{b}Save & Scan@{ub} or @{b}Save Locations@{ub}.
+2. Choose @{b}Save & Scan@{ub} to apply the removal, or @{b}Save Locations@{ub} after removing the last location. Scanned games found only in a removed location leave your library with their edits, favourites, Hidden setting and play count. Their files stay on disk. To remove a standalone entry, back up first with @{b}Library > Back Up Game Data...@{ub}, then select the entry, choose @{b}Library > Remove Standalone Game...@{ub} and confirm. The entry and its data leave your library at once, and the executable stays on disk.
+3. Put a game back in the library first. Add its location again, or the new location of a moved game, and choose @{b}Save & Scan@{ub}. For a standalone entry, choose @{b}Library > Add Standalone Game...@{ub}, enter its @{b}Game Title:@{ub} and the same executable path in @{b}Game File:@{ub}, and choose @{b}Add@{ub}.
+4. Choose @{b}Library > Restore Game Data...@{ub} and select the backup. The result reports how many games it updated.
+
+Restore matches a game of the same kind at the same path, ignoring case. A scanned game that moved can match by its release drawer, game drawer and slave filename. After the exact path matches, this needs exactly one remaining game in your library and exactly one remaining backup entry with those names. Restore skips a game when it finds no match or more than one. A standalone entry matches only at its saved path. Restore never adds games. It fills empty fields, including a missing custom title, and keeps your current information and fields you cleared on purpose. A field cleared in the backup is cleared again only if it is still empty. Favourite and Hidden are on after Restore when either the library or the backup has them, so an older backup can turn on a setting you turned off. The higher play count is kept, and Recently Played keeps its order. If the file is not a {app_name} game data backup or cannot be read in full, nothing changes.
+
+A backup holds game data only, including each game's genre. It does not include the genres file of genre suggestions, scan locations or settings. @{b}Library > Import Game Metadata...@{ub} is a separate command. It reads MrV2K's WHDLoad Database CSV and fills missing information for scanned WHDLoad games. It does not read {app_name} backups.
+
+@{" Manage scan locations " LINK "REPOS" 0}
+@{" Library files and backups " LINK "FILES" 0}
+@ENDNODE
+
 @NODE "REPOS" "Manage scan locations"
 @{lindent 3}
 Choose @{b}Library > Scan for Games...@{ub} to open the scan dialog. It starts with the saved locations.
@@ -125,7 +144,9 @@ Choose @{b}Add Location...@{ub} to open the Workbench requester. Browse to a loc
 
 New WHDLoad games get titles from their drawers, with spaces added for readability. For example, FastLane becomes Fast Lane. When slaves in one drawer would share a title, new entries use distinct names embedded in the slaves where available, then readable names from the slave filenames. A fresh scan can discover Superfrog and Superfrog Intro separately, even though they share a drawer. The list adds a number if titles still match.
 
-Rescans keep the saved title, edited information, favourites, Hidden preference and play history of games that stay in the library. A game found again after it left the library returns as a new game with its discovered title. Use @{b}Game > Edit Information...@{ub} to change a title.
+Rescans keep the saved title, edited information, favourites, Hidden preference and play history of games that stay in the library. A game found again after it left the library returns as a new game with its discovered title. Use @{b}Game > Edit Information...@{ub} to change a title. To bring back its information, use @{b}Library > Restore Game Data...@{ub} with a backup.
+
+@{" Back up and restore game data " LINK "BACKUP" 0}
 @ENDNODE
 
 @NODE "SETTINGS" "Settings"
@@ -203,9 +224,11 @@ To use a shortcut shown below, hold Right Amiga and press the indicated key.
 
 A game's own drawer can hold preview.iff with its screenshot.
 
-To back up your setup, quit {app_name} and copy gameslist.csv, genres, and whd-launcher.prefs. {app_name} reads ENVARC:whd-launcher.prefs before the copy in its own drawer.
+To back up your setup, quit {app_name} and copy gameslist.csv, genres, and whd-launcher.prefs. {app_name} reads ENVARC:whd-launcher.prefs before the copy in its own drawer. To keep only your game data in a file you choose, use @{b}Library > Back Up Game Data...@{ub}.
 
 When a saved genre or chipset matches an All or Unspecified caption, {app_name} puts a number in brackets before the action caption and keeps the saved value. The filters use Unspecified for a blank chipset, a blank genre, or the reserved genre Unknown in gameslist.csv.
+
+@{" Back up and restore game data " LINK "BACKUP" 0}
 @ENDNODE
 
 @NODE "REQS" "System requirements"
