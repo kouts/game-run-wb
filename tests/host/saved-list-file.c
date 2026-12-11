@@ -1165,7 +1165,7 @@ static struct MetadataImportResult runImport(struct SavedListSession *session)
 {
 	importing = TRUE;
 	SetIoErr(0);
-	struct MetadataImportResult result = importGameMetadata(session, catalogue);
+	struct MetadataImportResult result = importGameData(session, catalogue, FALSE);
 	importing = FALSE;
 	return result;
 }
@@ -1452,6 +1452,339 @@ static void checkMetadataImport(void)
 
 #undef IMPORT_GAME
 
+static const char restoreFile[] = "restore.csv";
+
+static struct MetadataImportResult runRestore(struct SavedListSession *session)
+{
+	importing = TRUE;
+	SetIoErr(0);
+	struct MetadataImportResult result = importGameData(session, restoreFile, TRUE);
+	importing = FALSE;
+	return result;
+}
+
+/* The backup writer encodes every decoded active row in library order. */
+static void expectLibrary(const char *rows)
+{
+	static const char check[] = "check.csv";
+	char expected[4096];
+	assert(snprintf(expected, sizeof(expected), "%s%s", BACKUP_MARKER, rows) < (int)sizeof(expected));
+	assert(writeGameDataBackup(check) >= 0);
+	expectFixture(check, expected);
+	assert(remove(check) == 0);
+}
+
+/* Count the allocations an import needs, failing each earlier one without changing anything. */
+static int importAllocations(struct SavedListSession *session, int expectedUpdates)
+{
+	for (int allocations = 0;; allocations++)
+	{
+		importAllocationsBeforeFailure = allocations;
+		struct MetadataImportResult result = runImport(session);
+		if (!result.error)
+		{
+			importAllocationsBeforeFailure = -1;
+			assert((int)result.updated == expectedUpdates);
+			return allocations;
+		}
+		assert(result.error == ERROR_NO_FREE_STORE && !result.updated);
+		expectMoves("");
+	}
+}
+
+/*
+ * A catalogue never changes a play count or offers the discovered title as an override.
+ * Only a matching game that fills a credit copies the catalogue credits.
+ */
+static void checkCatalogueGaps(void)
+{
+#define GAPS_ROW(genre, playCount) "0;\"Same\";\"" genre "\";\"Games:Same_v1/S/S.slave\";0;" playCount ";0;0;0;\"\";0;0;\"\";\"P\";\"D\";\n"
+	static const char before[] = EMPTY_HEADER GAPS_ROW("Unknown", "-2");
+	struct SavedListSession session = {0};
+	writeFixture(current, before);
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+
+	FILE *file = fopen(catalogue, "wb");
+	assert(file);
+	catalogueRow(file, "Same_v1.lha", "S", "S.slave", "Same", "", "Other P", "Other D", "", "", "", "\n");
+	assert(fclose(file) == 0);
+	int matched = importAllocations(&session, 0);
+	file = fopen(catalogue, "wb");
+	assert(file);
+	catalogueRow(file, "None_v1.lha", "N", "N.slave", "None", "", "Publisher", "Developer", "", "", "", "\n");
+	catalogueRow(file, "Same_v1.lha", "S", "S.slave", "Same", "", "Other P", "Other D", "", "", "", "\n");
+	assert(fclose(file) == 0);
+	assert(importAllocations(&session, 0) == matched);
+	expectFixture(current, before);
+
+	file = fopen(catalogue, "wb");
+	assert(file);
+	catalogueRow(file, "Same_v1.lha", "S", "S.slave", "Same", "Action", "", "", "", "", "", "\n");
+	assert(fclose(file) == 0);
+	struct MetadataImportResult result = runImport(&session);
+	assert(!result.error && result.updated == 1 && result.save == SAVED_LIST_SAVED);
+	expectMoves("BP");
+	expectFixture(current, EMPTY_HEADER GAPS_ROW("Action", "-2"));
+#undef GAPS_ROW
+
+	freeNativeRepositories(session.repositories);
+	gameLibraryClear(&liveGameLibrary);
+	assert(remove(catalogue) == 0 && remove(current) == 0);
+	lineRequests = rowRequests = bufferRequests = 0;
+	puts("PASS: catalogue import keeps play counts and discovered titles and copies credits only to fill them");
+}
+
+/* An empty library takes nothing from a backup or a catalogue and is not written. */
+static void checkEmptyLibraryImports(void)
+{
+	struct SavedListSession session = {0};
+	writeFixture(current, EMPTY_HEADER);
+	assert(loadSavedList(&session) == SAVED_LIST_READY && !liveGameLibrary.first);
+	static const char *const backups[] = {
+		BACKUP_MARKER, BACKUP_MARKER "0;\"X\";\"Unknown\";\"Games:X.slave\";0;1;0;0;0;\"\";0;0;\"\";\n"
+	};
+	for (size_t i = 0; i < sizeof(backups) / sizeof(*backups); i++)
+	{
+		writeFixture(restoreFile, backups[i]);
+		struct MetadataImportResult result = runRestore(&session);
+		assert(!result.error && !result.updated && result.save == SAVED_LIST_SAVED);
+	}
+	FILE *file = fopen(catalogue, "wb");
+	assert(file);
+	catalogueRow(file, "X_v1.lha", "X", "X.slave", "X", "Action", "", "", "", "", "", "\n");
+	assert(fclose(file) == 0);
+	struct MetadataImportResult result = runImport(&session);
+	assert(!result.error && !result.updated && result.save == SAVED_LIST_SAVED);
+	expectMoves("");
+	expectFixture(current, EMPTY_HEADER);
+	assert(!liveGameLibrary.first);
+
+	freeNativeRepositories(session.repositories);
+	assert(remove(restoreFile) == 0 && remove(catalogue) == 0 && remove(current) == 0);
+	lineRequests = rowRequests = bufferRequests = 0;
+	puts("PASS: an empty library restores and imports nothing without writing");
+}
+
+#define RESTORE_UNKNOWN(title, path, membership) "0;\"" title "\";\"Unknown\";\"" path "\";0;0;0;0;" membership ";\"\";0;0;\"\";\n"
+#define RESTORE_RACING(title, path) "0;\"" title "\";\"Racing\";\"" path "\";1;0;0;0;0;\"\";0;0;\"\";\n"
+#define RESTORE_ALPHA "\"Games:Lib/Alpha_v1/Alpha/Alpha.slave\";"
+#define RESTORE_MOVED "\"New:Alpha_v1/Alpha/Alpha.slave\";"
+#define RESTORE_SKIPPED \
+	RESTORE_UNKNOWN("Beta", "A:Beta_v1/Beta/Beta.slave", "0") RESTORE_UNKNOWN("Beta", "B:Beta_v1/Beta/Beta.slave", "0") \
+	RESTORE_UNKNOWN("Gamma", "New:Gamma_v1/G/G.slave", "0") \
+	RESTORE_UNKNOWN("Eps", "X:Eps_v1/E/E.slave", "0") RESTORE_UNKNOWN("Eps", "Y:Eps_v1/E/E.slave", "0") \
+	RESTORE_UNKNOWN("Dup", "Games:Dup_v1/D/D.slave", "0") RESTORE_UNKNOWN("Dup", "GAMES:Dup_v1/D/D.slave", "0") \
+	RESTORE_UNKNOWN("Twice", "Games:Twice.slave", "0")
+#define RESTORE_TOOL RESTORE_UNKNOWN("Tool", "New:Tool_v1/T/Tool.slave", "-1")
+#define RESTORE_ROWS(alpha, moved, rel, solo, shortRow, shorter, zeta, counted) alpha moved RESTORE_SKIPPED rel \
+	RESTORE_TOOL solo shortRow shorter zeta counted
+#define RESTORE_BEFORE RESTORE_ROWS( \
+	"0;\"Alpha\";\"Unknown\";" RESTORE_ALPHA "0;3;2;1;0;\"\";0;0;\"\";\n", \
+	"2;\"Alpha\";\"Unknown\";" RESTORE_MOVED "0;0;0;0;0;\"\";0;0;\"\";\n", \
+	RESTORE_UNKNOWN("Rel", "Rel_v1/Rel/Rel.slave", "0"), \
+	"0;\"Solo\";\"Unknown\";\"Work:Solo\";0;1;0;0;-1;\"\";0;0;\"\";\n", \
+	"0;\"Short\";\"Puzzle\";\"Games:Short.slave\";0;7;0;0;0;\"Mine\";0;4;\"\";\"Kept\";\"\";16;\n", \
+	"3;\"Shorter\";\"Unknown\";\"Shorter.slave\";0;0;0;0;0;\"\";0;0;\"\";\n", \
+	RESTORE_UNKNOWN("Zeta", "Games:Zeta_v1/Z/Z.slave", "0"), \
+	"0;\"Counted\";\"Unknown\";\"Games:Counted.slave\";0;-1;0;0;0;\"\";0;0;\"\";\n")
+#define RESTORE_AFTER RESTORE_ROWS( \
+	"0;\"Alpha\";\"Action\";" RESTORE_ALPHA "1;9;2;1;0;\"Say \"Hi\" now; ok!\";-1;2;\"AGA\";\"Pub\";\"Dev\";\n", \
+	"2;\"Alpha\";\"Shooter\";" RESTORE_MOVED "0;4;0;1;0;\"Moved title\";1993;1;\"ECS\";\n", \
+	RESTORE_RACING("Rel", "Rel_v1/Rel/Rel.slave"), \
+	"0;\"Solo\";\"Unknown\";\"Work:Solo\";0;3;0;1;-1;\"\";0;0;\"\";\"\";\"Solo Dev\";\n", \
+	"0;\"Short\";\"Puzzle\";\"Games:Short.slave\";1;7;0;0;0;\"Mine\";0;4;\"\";\"Kept\";\"Dev\";80;\n", \
+	"3;\"Shorter\";\"Arcade\";\"Shorter.slave\";0;0;0;1;0;\"Shorter\";0;0;\"\";\n", \
+	RESTORE_RACING("Zeta", "Games:Zeta_v1/Z/Z.slave"), \
+	"0;\"Counted\";\"Unknown\";\"Games:Counted.slave\";0;0;0;0;0;\"\";0;0;\"\";\n")
+#define RESTORE_EXACT "0;\"Alpha\";\"Action\";\"games:lib/alpha_v1/alpha/ALPHA.SLAVE\";1;9;5;0;0;\"Say \"Hi\" now; ok!\";-1;2;\"AGA\";\"Pub\";\"Dev\";\n"
+
+/*
+ * Exact paths take precedence, also over an installation offer read earlier. A moved scanned
+ * game restores only when its installation is unique among the remaining games and rows.
+ * A saved title override equal to the discovered title hides the instance and is restored.
+ * A saved play count of zero beats a negative one.
+ */
+static void checkGameDataRestore(void)
+{
+	static const char before[] = "@locations\nPGames:\nDGames:\n@\n" RESTORE_BEFORE;
+	static const char after[] = "@locations\nPGames:\nDGames:\n@\n" RESTORE_AFTER;
+	static const char backup[] = BACKUP_MARKER
+		"0;\"Alpha\";\"Shooter\";\"Old:Alpha_v1/Alpha/Alpha.slave\";0;4;0;1;0;\"Moved title\";1993;1;\"ECS\";\n"
+		RESTORE_EXACT
+		RESTORE_RACING("Beta", "Old:Beta_v1/Beta/Beta.slave")
+		RESTORE_RACING("Gamma", "Old1:Gamma_v1/G/G.slave") RESTORE_RACING("Gamma", "Old2:Gamma_v1/G/G.slave")
+		RESTORE_RACING("Delta", "Gone:Delta_v1/D/D.slave")
+		RESTORE_RACING("Eps", "P:Eps_v1/E/E.slave") RESTORE_RACING("Eps", "Q:Eps_v1/E/E.slave")
+		RESTORE_RACING("Dup", "games:dup_v1/d/d.slave")
+		RESTORE_RACING("Twice", "Games:Twice.slave") RESTORE_RACING("Twice", "games:twice.slave")
+		RESTORE_RACING("Rel", "Old:Rel_v1/Rel/Rel.slave")
+		"0;\"Tool\";\"Utility\";\"Old:Tool_v1/T/Tool.slave\";1;0;0;0;-1;\"\";0;0;\"\";\n"
+		"0;\"Solo\";\"Unknown\";\"WORK:SOLO\";0;3;0;1;-1;\"\";0;0;\"\";\"\";\"Solo Dev\";\n"
+		"0;\"Short\";\"Action\";\"Games:Short.slave\";1;-2147483648;0;0;0;\"Theirs\";1990;2;\"\";\"Other\";\"Dev\";96;\n"
+		"0;\"Shorter\";\"Arcade\";\"shorter.slave\";0;0;0;1;0;\"Shorter\";0;0;\"\";\n"
+		RESTORE_RACING("Zeta", "Games:Zeta_v1/Z/Z.slave")
+		"0;\"Zeta\";\"Unknown\";\"Old:Zeta_v1/Z/Z.slave\";0;0;0;1;0;\"\";0;0;\"\";\n"
+		"0;\"Counted\";\"Unknown\";\"games:counted.slave\";0;0;0;0;0;\"\";0;0;\"\";\n";
+	struct SavedListSession session = {0};
+	writeFixture(current, before);
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+
+	struct MetadataImportResult result = runRestore(&session);
+	assert(result.error == ERROR_OBJECT_NOT_FOUND && !result.updated);
+	writeFixture(restoreFile, backup);
+	failRead = TRUE;
+	result = runRestore(&session);
+	failRead = FALSE;
+	assert(result.error == ERROR_OBJECT_WRONG_TYPE && !result.updated);
+	failFlush = TRUE;
+	result = runRestore(&session);
+	failFlush = failedFlush = FALSE;
+	assert(!result.error && result.save == SAVED_LIST_SAVE_FAILED && !result.updated);
+	expectMoves("");
+	failPromotion = TRUE;
+	result = runRestore(&session);
+	failPromotion = FALSE;
+	assert(!result.error && result.save == SAVED_LIST_SAVE_FAILED && !result.updated);
+	expectMoves("BPR");
+	/* Every allocation failure before the save leaves the library unchanged. */
+	int allocations = 0;
+	for (;; allocations++)
+	{
+		importAllocationsBeforeFailure = allocations;
+		result = runRestore(&session);
+		if (!result.error)
+			break;
+		assert(result.error == ERROR_NO_FREE_STORE && !result.updated);
+		expectMoves("");
+	}
+	importAllocationsBeforeFailure = -1;
+	assert(allocations > 20);
+	assert(result.save == SAVED_LIST_SAVED && result.updated == 8);
+	expectMoves("BP");
+	expectFixture(current, after);
+	expectLibrary(RESTORE_AFTER);
+	expectMoves("");
+
+	/* A repeat restore, also after restart, finds nothing to change and does not write. */
+	result = runRestore(&session);
+	assert(!result.error && !result.updated && result.save == SAVED_LIST_SAVED);
+	expectMoves("");
+	gameLibraryClear(&liveGameLibrary);
+	assert(loadSavedList(&session) == SAVED_LIST_READY && session.writeState == 0);
+	expectLibrary(RESTORE_AFTER);
+	result = runRestore(&session);
+	assert(!result.error && !result.updated && result.save == SAVED_LIST_SAVED);
+	expectMoves("");
+	expectFixture(current, after);
+	expectMissing(drawer);
+
+	/* Only the exact native encoding of a scanned or standalone row is accepted, and nothing changes. */
+	gameLibraryClear(&liveGameLibrary);
+	writeFixture(current, before);
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	static const char *const rejected[] = {
+		"", "@locations\n@\n", GAME_DATA_BACKUP_MARKER, GAME_DATA_BACKUP_MARKER "\r\n" RESTORE_EXACT,
+		GAME_DATA_BACKUP_MARKER "x\n" RESTORE_EXACT, "\n" BACKUP_MARKER RESTORE_EXACT
+	};
+	static const char *const invalidRows[] = {
+		"broken\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;0;0;0;0\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;2147483648;0;0;0;\"\";0;0;\"\";\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;-0;0;0;0;\"\";0;0;\"\";\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";+1;0;0;0;0;\"\";0;0;\"\";\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";01;0;0;0;0;\"\";0;0;\"\";\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;0;0;0;2;\"\";0;0;\"\";\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;0;0;0;-2;\"\";0;0;\"\";\n",
+		"0;X;\"Unknown\";\"Games:X.slave\";0;0;0;0;0;\"\";0;0;\"\";\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;0;0;0;0;\"\";0;0;\"\";\"\";\"\";\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;0;0;0;0;\"\";0;0;\"\";\"\";\"\";128;\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;0;0;0;0;\"\";0;0;\"\";\r\n",
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;0;0;0;0;\"\";0;0;\"\";",
+		"0;\"01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567\";\"Unknown\";\"Games:X.slave\";0;0;0;0;0;\"\";0;0;\"\";\n",
+		"\n",
+		"\r\n" RESTORE_TOOL,
+		"\n" RESTORE_TOOL,
+		/* The last row is completed with a NUL inside a field. */
+		"0;\"X\";\"Unknown\";\"Games:X.slave\";0;0;0;0;0;\"\";0;0;\""
+	};
+	const size_t rejections = sizeof(rejected) / sizeof(*rejected);
+	const size_t tests = rejections + sizeof(invalidRows) / sizeof(*invalidRows);
+	for (size_t i = 0; i < tests; i++)
+	{
+		if (i < rejections)
+			writeFixture(restoreFile, rejected[i]);
+		else
+		{
+			/* A malformed row after a valid update row rejects the whole backup. */
+			const char *row = invalidRows[i - rejections];
+			FILE *file = fopen(restoreFile, "wb");
+			assert(file && fputs(BACKUP_MARKER RESTORE_EXACT, file) >= 0);
+			assert(fputs(row, file) >= 0);
+			if (i == tests - 1)
+				assert(fwrite("\0\";\n", 1, 4, file) == 4);
+			assert(fclose(file) == 0);
+		}
+		result = runRestore(&session);
+		assert(result.error == ERROR_OBJECT_WRONG_TYPE && !result.updated);
+	}
+	expectMoves("");
+	expectFixture(current, before);
+	expectLibrary(RESTORE_BEFORE);
+
+	/* A protected library keeps its rows in memory. */
+	writeFixture(restoreFile, backup);
+	gameLibraryClear(&liveGameLibrary);
+	FILE *file = fopen(current, "ab");
+	assert(file && fputs("broken\n", file) >= 0 && fclose(file) == 0);
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	result = runRestore(&session);
+	assert(!result.error && !result.updated && result.save == SAVED_LIST_WARN_PROTECTED);
+	expectLibrary(RESTORE_BEFORE);
+	expectMoves("");
+
+	freeNativeRepositories(session.repositories);
+	gameLibraryClear(&liveGameLibrary);
+	assert(remove(restoreFile) == 0 && remove(current) == 0);
+	lineRequests = rowRequests = bufferRequests = 0;
+	puts("PASS: restore prefers exact paths, pairs unique moved installations, rejects inexact backups and saves once");
+}
+
+/*
+ * A backup restores into the rows a later scan and re-add discover, except Recently Played.
+ * Saved clears for fields that now have values are dropped.
+ */
+static void checkGameDataRoundTrip(void)
+{
+	static const char discovered[] = EMPTY_HEADER
+		"3;\"Semi; \"Quoted\", Alpha's\";\"Unknown\";\"Games:Semi; \"A\"/Alpha's.slave\";0;0;0;0;0;\"\";0;0;\"\";\n"
+		"0;\"Hidden\";\"Unknown\";\"Games:Hidden/Hidden.slave\";0;0;0;0;0;\"\";0;0;\"\";\n"
+		"0;\"Short\";\"Unknown\";\"Short.slave\";0;0;0;0;0;\"\";0;0;\"\";\n"
+		"0;\"Tool\";\"Unknown\";\"Work:Tool\";0;0;0;0;-1;\"\";0;0;\"\";\n";
+	static const char restored[] = EMPTY_HEADER
+		"3;\"Semi; \"Quoted\", Alpha's\";\"Arcade\";\"Games:Semi; \"A\"/Alpha's.slave\";"
+		"3;7;0;5;0;\"Custom; \"Title\"\";1992;2;\"AGA\";\"Pub; \"Co\"\";\"Dev, Ltd\";\n"
+		"0;\"Hidden\";\"Other\";\"Games:Hidden/Hidden.slave\";0;0;0;1;0;\"\";0;0;\"\";\n"
+		BACKUP_SHORT
+		"0;\"Tool\";\"Unknown\";\"Work:Tool\";1;2;0;0;-1;\"\";0;0;\"\";\"Solo\";\n";
+	struct SavedListSession session = {0};
+	writeFixture(current, EMPTY_HEADER BACKUP_PUNCTUATED BACKUP_HIDDEN BACKUP_SHORT
+		"0;\"Tool\";\"Unknown\";\"Work:Tool\";1;2;0;0;-1;\"\";0;0;\"\";\"Solo\";\n");
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	assert(backUp(restoreFile) == 4);
+	gameLibraryClear(&liveGameLibrary);
+	writeFixture(current, discovered);
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	struct MetadataImportResult result = runRestore(&session);
+	assert(!result.error && result.save == SAVED_LIST_SAVED && result.updated == 4);
+	expectMoves("BP");
+	expectFixture(current, restored);
+	gameLibraryClear(&liveGameLibrary);
+	assert(remove(restoreFile) == 0 && remove(current) == 0);
+	freeNativeRepositories(session.repositories);
+	lineRequests = rowRequests = bufferRequests = 0;
+	puts("PASS: backup and restore round-trip punctuation, credits, clears, hidden, short and standalone rows");
+}
+
 int main(void)
 {
 	checkStartup();
@@ -1467,5 +1800,9 @@ int main(void)
 	checkMetadataImport();
 	checkEditorImportIntent();
 	checkGameDataBackup();
+	checkGameDataRestore();
+	checkCatalogueGaps();
+	checkEmptyLibraryImports();
+	checkGameDataRoundTrip();
 	return 0;
 }

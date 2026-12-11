@@ -10,6 +10,12 @@ struct MetadataImportResult
 	ULONG updated, skipped;
 };
 
-struct MetadataImportResult importGameMetadata(struct SavedListSession *session, const char *path);
+/*
+ * Fill gaps in matching games from a MrV2K catalogue, or with restore from a GameRunWB
+ * game data backup, and publish them through one library save. A read, parse or save
+ * failure leaves the library unchanged. Updated counts each changed game once, and
+ * nothing is written when no game changes.
+ */
+struct MetadataImportResult importGameData(struct SavedListSession *session, const char *path, BOOL restore);
 
 #endif

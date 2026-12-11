@@ -54,6 +54,9 @@ BOOL parseGameNumber(const char *text, int *number)
 	return TRUE;
 }
 
+static char *csvNumber(char *out, int value);
+static char *csvText(char *out, const char *text);
+
 /* The writer encloses text fields in quotes and separates fields with semicolons. */
 static char *csvField(char **next, BOOL requireQuotes)
 {
@@ -154,18 +157,52 @@ void freeNativeRepositories(struct RepositoryDirectory *list)
 	}
 }
 
-int readLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct RepositoryDirectory **locations)
+/* Encode one native game line, including its line feed. Return its length. */
+static size_t encodeRecord(char *line, const struct GameRecord *record)
 {
-	char *line = malloc(CSV_LINE_SIZE);
+	char *p = line;
+	for (size_t i = 0; i < sizeof(columns) / sizeof(columns[0]); ++i)
+	{
+		const char *source = (const char *)record + columns[i].offset;
+		if (columns[i].capacity)
+			p = csvText(p, source);
+		else
+			p = csvNumber(p, *(const int *)source);
+	}
+	const char *publisher = metadataPublisher(record->metadata);
+	const char *developer = metadataDeveloper(record->metadata);
+	unsigned char cleared = record->metadata ? record->metadata->cleared : 0;
+	if (*publisher || *developer || cleared)
+		p = csvText(p, publisher);
+	if (*developer || cleared)
+		p = csvText(p, developer);
+	if (cleared)
+		p = csvNumber(p, cleared);
+	*p++ = '\n';
+	return p - line;
+}
+
+const char gameDataBackupMarker[] = GAME_DATA_BACKUP_MARKER "\n";
+
+/*
+ * Without take, rows join the live library and a snapshot may start with its locations.
+ * A backup starts with its marker line and each row must encode back to its exact line.
+ */
+static int readRows(struct FileStream *file, BOOL *skippedRows, struct RepositoryDirectory **locations,
+	TakeLibraryRow take, void *context)
+{
+	char *line = malloc(take ? 2 * CSV_LINE_SIZE : CSV_LINE_SIZE);
 	if (!line)
 		return ENOMEM;
 
+	char *original = line + CSV_LINE_SIZE;
 	struct RepositoryDirectory *loaded = NULL;
 	int error = 0;
 	int length = readStreamLineLength(file, line, CSV_LINE_SIZE);
-	if (length && line[0] == '@')
+	if (take || (length && line[0] == '@'))
 	{
-		error = strcmp(line, locationHeader) ? EIO : readLocations(file, &loaded);
+		error = !length || strcmp(line, take ? gameDataBackupMarker : locationHeader) ? EIO :
+			take ? 0 : readLocations(file, &loaded);
 		length = error ? 0 : readStreamLineLength(file, line, CSV_LINE_SIZE);
 	}
 	for (; length; length = readStreamLineLength(file, line, CSV_LINE_SIZE))
@@ -176,20 +213,22 @@ int readLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct Repos
 			do {
 				ch = readStreamByte(file);
 			} while (ch != '\n' && ch != FILE_STREAM_END);
-			if (skippedRows)
-				*skippedRows = TRUE;
-			continue;
+			goto skip;
 		}
 		if (memchr(line, '\0', length))
-		{
-			if (skippedRows)
-				*skippedRows = TRUE;
-			continue;
-		}
+			goto skip;
+		size_t size = length;
+		if (take)
+			memcpy(original, line, size);
 		while (length && (line[length - 1] == '\n' || line[length - 1] == '\r'))
 			line[--length] = '\0';
+		/* Startup skips blank lines. A backup has none. */
 		if (!length)
+		{
+			if (take)
+				goto skip;
 			continue;
+		}
 
 		char *next = line;
 		char *fields[13];
@@ -199,22 +238,14 @@ int readLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct Repos
 		int cleared = 0;
 		if (!fields[8] || !readCredit(&next, &publisher, GAME_PUBLISHER_CAPACITY) ||
 		    !readCredit(&next, &developer, GAME_DEVELOPER_CAPACITY))
-		{
-			if (skippedRows)
-				*skippedRows = TRUE;
-			continue;
-		}
+			goto skip;
 
 		if (next && *next)
 		{
 			BOOL quoted = *next == '"';
 			char *mask = csvField(&next, FALSE);
 			if (quoted || !*mask || !parseGameNumber(mask, &cleared) || cleared > GAME_CLEAR_ALL || (next && *next))
-			{
-				if (skippedRows)
-					*skippedRows = TRUE;
-				continue;
-			}
+				goto skip;
 		}
 
 		struct GameRecord *node = newGameRecord();
@@ -231,8 +262,6 @@ int readLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct Repos
 			else
 				*(int *)destination = fieldInteger(fields[i]);
 		}
-		if (!node->genre[0])
-			strcpy(node->genre, "Unknown");
 		if (*publisher || *developer || cleared)
 		{
 			struct GameMetadata *details = copyGameMetadata(publisher, developer, cleared);
@@ -244,7 +273,26 @@ int readLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct Repos
 			}
 			node->metadata = details;
 		}
-		gameLibraryAppend(&liveGameLibrary, node);
+		if (take && (encodeRecord(line, node) != size || memcmp(line, original, size) ||
+			(unsigned int)node->deleted + 1u > 1u))
+		{
+			freeGameRecord(node);
+			goto skip;
+		}
+		if (!node->genre[0])
+			strcpy(node->genre, "Unknown");
+		if (!take)
+			gameLibraryAppend(&liveGameLibrary, node);
+		else if ((error = take(node, context)) != 0)
+			break;
+		continue;
+	skip:
+		if (take)
+		{
+			error = EIO;
+			break;
+		}
+		*skippedRows = TRUE;
 	}
 
 	free(line);
@@ -255,6 +303,16 @@ int readLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct Repos
 	else
 		freeNativeRepositories(loaded);
 	return error;
+}
+
+int readLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct RepositoryDirectory **locations)
+{
+	return readRows(file, skippedRows, locations, NULL, NULL);
+}
+
+int readLibraryBackup(struct FileStream *file, TakeLibraryRow take, void *context)
+{
+	return readRows(file, NULL, NULL, take, context);
 }
 
 int readLibraryRecords(struct FileStream *file, BOOL *skippedRows)
@@ -331,26 +389,7 @@ BOOL writeLibraryRecordsWith(struct FileStream *file, UpdateLibraryRow update, v
 		const struct GameRecord *record = update ? update(entry, context) : entry;
 		if (!record || record->deleted == GAME_SCAN_UNSEEN)
 			continue;
-		char *p = line;
-		for (size_t i = 0; i < sizeof(columns) / sizeof(columns[0]); ++i)
-		{
-			const char *source = (const char *)record + columns[i].offset;
-			if (columns[i].capacity)
-				p = csvText(p, source);
-			else
-				p = csvNumber(p, *(const int *)source);
-		}
-		const char *publisher = metadataPublisher(record->metadata);
-		const char *developer = metadataDeveloper(record->metadata);
-		unsigned char cleared = record->metadata ? record->metadata->cleared : 0;
-		if (*publisher || *developer || cleared)
-			p = csvText(p, publisher);
-		if (*developer || cleared)
-			p = csvText(p, developer);
-		if (cleared)
-			p = csvNumber(p, cleared);
-		*p++ = '\n';
-		size_t length = p - line;
+		size_t length = encodeRecord(line, record);
 		if (!writeStream(file, line, length))
 			return FALSE;
 	}

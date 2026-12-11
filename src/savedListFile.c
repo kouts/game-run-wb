@@ -228,7 +228,6 @@ static BOOL lockSavedList(BPTR *library)
 
 long writeGameDataBackup(const char *path)
 {
-	static const char marker[] = GAME_DATA_BACKUP_MARKER "\n";
 	if (strlen(path) >= GAME_PATH_CAPACITY)
 		return -1;
 	/* DOS refuses an exclusive lock or a replacement while the saved list is locked. */
@@ -284,7 +283,7 @@ long writeGameDataBackup(const char *path)
 	if (!file)
 		return -1;
 	long games = 0;
-	BOOL written = writeStream(file, marker, sizeof(marker) - 1) &&
+	BOOL written = writeStream(file, gameDataBackupMarker, sizeof(gameDataBackupMarker) - 1) &&
 		writeLibraryRecordsWith(file, countBackupRow, &games);
 	return closeFileStream(file) && written ? games : -1;
 }

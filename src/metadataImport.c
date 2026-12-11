@@ -1,5 +1,10 @@
-/* Import user-requested metadata from MrV2K's headerless WHDLoad Database export. */
+/*
+ * Fill gaps in matching games from MrV2K's headerless WHDLoad Database export,
+ * or from a GameRunWB game data backup.
+ */
 
+#include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,10 +22,12 @@ enum CatalogueColumn {
 	CAT_PLAYERS = 10, CAT_CHIPSET, CAT_DRAWER = 14, CAT_SLAVE = 16, CAT_ARCHIVE = 20
 };
 enum MatchState { NO_MATCH, UNIQUE_MATCH, AMBIGUOUS };
+enum { NAMED = 1, SHARED_PATH };
 
+/* Staged values for a game. Zero, empty text or a lower play count changes nothing. */
 struct ImportValues
 {
-	int year, players;
+	int year, players, favourite, hidden, playCount;
 	unsigned char genreOffset, chipsetOffset;
 	char text[];
 };
@@ -28,11 +35,13 @@ struct ImportValues
 struct ImportEntry
 {
 	struct GameRecord *game;
+	/* The installation of a scanned game, or NULL. */
 	const char *key;
 	struct ImportEntry *next;
 	struct GameMetadata *credits;
 	struct ImportValues *values;
-	unsigned char state;
+	/* A restore row named the game's path, or several games share it. */
+	unsigned char state, exact;
 };
 
 static const char *installationKey(const char *path)
@@ -149,36 +158,59 @@ static void discardImportEntry(struct ImportEntry *entry)
 	entry->credits = NULL;
 }
 
-static BOOL prepareImportEntry(struct ImportEntry *entry, char **row)
+/* Return the clear flags of the descriptive fields that have a value. */
+static unsigned char presentFields(const struct GameRecord *game)
+{
+	const struct GameMetadata *metadata = game->metadata;
+	unsigned char present = 0;
+	if (game->customTitle[0])
+		present |= GAME_CLEAR_TITLE;
+	if (game->genre[0] && strcmp(game->genre, "Unknown"))
+		present |= GAME_CLEAR_GENRE;
+	if (*metadataPublisher(metadata))
+		present |= GAME_CLEAR_PUBLISHER;
+	if (*metadataDeveloper(metadata))
+		present |= GAME_CLEAR_DEVELOPER;
+	if (game->year)
+		present |= GAME_CLEAR_YEAR;
+	if (game->players)
+		present |= GAME_CLEAR_PLAYERS;
+	if (game->chipset[0])
+		present |= GAME_CLEAR_CHIPSET;
+	return present;
+}
+
+/*
+ * Stage the row's values for the fields the game lacks and has not deliberately cleared.
+ * The row's title override fills the game's. A restored override equal to the discovered
+ * title still hides a nonzero instance, but a catalogue title equal to it is no override.
+ * A row's clear applies where the field stays empty. Favourite and Hidden turn on when set
+ * in either, and the higher play count wins.
+ */
+static BOOL prepareImportEntry(struct ImportEntry *entry, const struct GameRecord *row, BOOL restoring)
 {
 	const struct GameRecord *game = entry->game;
-	const struct GameMetadata *metadata = game->metadata;
+	const struct GameMetadata *metadata = game->metadata, *offered = row->metadata;
 	unsigned char cleared = metadata ? metadata->cleared : 0;
-	const char *title = !game->customTitle[0] && !(cleared & GAME_CLEAR_TITLE) &&
-		strcmp(game->title, row[CAT_TITLE]) ? row[CAT_TITLE] : "";
-	const char *genre = (!game->genre[0] || !strcmp(game->genre, "Unknown")) &&
-		!(cleared & GAME_CLEAR_GENRE) && strcmp(row[CAT_GENRE], "Unknown") ? row[CAT_GENRE] : "";
-	const char *chipset = row[CAT_CHIPSET];
-	if (game->chipset[0] || (cleared & GAME_CLEAR_CHIPSET) ||
-		(strcmp(chipset, "OCS") && strcmp(chipset, "ECS") && strcmp(chipset, "AGA")))
-		chipset = "";
-	int year = 0, players = 0;
-	if (!game->year && !(cleared & GAME_CLEAR_YEAR))
-		parseGameNumber(row[CAT_YEAR], &year);
-	if (!game->players && !(cleared & GAME_CLEAR_PLAYERS))
-		parseGameNumber(row[CAT_PLAYERS], &players);
-
-	const char *publisher = metadataPublisher(metadata), *developer = metadataDeveloper(metadata);
-	BOOL fillPublisher = !*publisher && !(cleared & GAME_CLEAR_PUBLISHER) && *row[CAT_PUBLISHER];
-	BOOL fillDeveloper = !*developer && !(cleared & GAME_CLEAR_DEVELOPER) && *row[CAT_DEVELOPER];
-	if (fillPublisher || fillDeveloper)
+	unsigned char gaps = ~presentFields(game) & GAME_CLEAR_ALL;
+	unsigned char fill = gaps & presentFields(row) & ~cleared;
+	if (!restoring && !strcmp(game->title, row->customTitle))
+		fill &= ~GAME_CLEAR_TITLE;
+	unsigned char clears = cleared | ((offered ? offered->cleared : 0) & gaps & ~fill);
+	if ((fill & (GAME_CLEAR_PUBLISHER | GAME_CLEAR_DEVELOPER)) || clears != cleared)
 	{
-		entry->credits = copyGameMetadata(fillPublisher ? row[CAT_PUBLISHER] : publisher,
-			fillDeveloper ? row[CAT_DEVELOPER] : developer, cleared);
+		entry->credits = copyGameMetadata(metadataPublisher(fill & GAME_CLEAR_PUBLISHER ? offered : metadata),
+			metadataDeveloper(fill & GAME_CLEAR_DEVELOPER ? offered : metadata), clears);
 		if (!entry->credits)
 			return FALSE;
 	}
-	if (*title || *genre || *chipset || year || players)
+	const char *title = fill & GAME_CLEAR_TITLE ? row->customTitle : "";
+	const char *genre = fill & GAME_CLEAR_GENRE ? row->genre : "";
+	const char *chipset = fill & GAME_CLEAR_CHIPSET ? row->chipset : "";
+	int year = fill & GAME_CLEAR_YEAR ? row->year : 0;
+	int players = fill & GAME_CLEAR_PLAYERS ? row->players : 0;
+	int favourite = game->favourite ? 0 : row->favourite, hidden = game->hidden ? 0 : row->hidden;
+	if (*title || *genre || *chipset || year || players || favourite || hidden || row->playCount > game->playCount)
 	{
 		size_t titleSize = strlen(title) + 1, genreSize = strlen(genre) + 1;
 		struct ImportValues *values = malloc(sizeof(*values) + titleSize + genreSize + strlen(chipset) + 1);
@@ -186,6 +218,9 @@ static BOOL prepareImportEntry(struct ImportEntry *entry, char **row)
 			return FALSE;
 		values->year = year;
 		values->players = players;
+		values->favourite = favourite;
+		values->hidden = hidden;
+		values->playCount = row->playCount;
 		values->genreOffset = titleSize;
 		values->chipsetOffset = titleSize + genreSize;
 		strcpy(values->text, title);
@@ -194,6 +229,19 @@ static BOOL prepareImportEntry(struct ImportEntry *entry, char **row)
 		entry->values = values;
 	}
 	return TRUE;
+}
+
+/* A game offered a second row is ambiguous and keeps neither. */
+static BOOL offerRow(struct ImportEntry *entry, const struct GameRecord *row, BOOL restoring)
+{
+	if (entry->state != NO_MATCH)
+	{
+		discardImportEntry(entry);
+		entry->state = AMBIGUOUS;
+		return TRUE;
+	}
+	entry->state = UNIQUE_MATCH;
+	return !row || prepareImportEntry(entry, row, restoring);
 }
 
 static void applyImportValues(struct GameRecord *game, const struct ImportValues *values)
@@ -210,12 +258,25 @@ static void applyImportValues(struct GameRecord *game, const struct ImportValues
 		game->year = values->year;
 	if (values->players)
 		game->players = values->players;
+	if (values->favourite)
+		game->favourite = values->favourite;
+	if (values->hidden)
+		game->hidden = values->hidden;
+	if (values->playCount > game->playCount)
+		game->playCount = values->playCount;
 }
 
 static LONG readCatalogue(struct FileStream *file, struct ImportEntry **buckets, ULONG *skipped)
 {
 	/* A single record fits in memory. Drain an oversized record before continuing. */
 	char line[CATALOGUE_LINE_LIMIT + 3], key[GAME_PATH_CAPACITY];
+	struct GameRecord offered, *row = &offered;
+	/* A matching game copies the credits only when it fills one. */
+	union
+	{
+		struct GameMetadata metadata;
+		char bytes[sizeof(struct GameMetadata) + GAME_PUBLISHER_CAPACITY + GAME_DEVELOPER_CAPACITY];
+	} credits;
 	char *fields[CATALOGUE_COLUMNS];
 	BOOL supported = FALSE;
 	int length;
@@ -244,22 +305,28 @@ static LONG readCatalogue(struct FileStream *file, struct ImportEntry **buckets,
 		BOOL fits = catalogueValuesFit(fields);
 		supported |= fits;
 		*skipped += !fits;
-		for (struct ImportEntry *entry = buckets[keyBucket(key)]; entry; entry = entry->next)
+		/*
+		 * The catalogue title offers itself as a title override. A catalogue has no play count.
+		 * Values that do not fit offer nothing.
+		 */
+		const char *chipset = fields[CAT_CHIPSET];
+		if (fits)
 		{
-			if (entry->state == AMBIGUOUS || !equalTextIgnoringCase(key, entry->key))
-				continue;
-			if (entry->state == UNIQUE_MATCH)
-			{
-				discardImportEntry(entry);
-				entry->state = AMBIGUOUS;
-			}
-			else
-			{
-				entry->state = UNIQUE_MATCH;
-				if (fits && !prepareImportEntry(entry, fields))
-					return ERROR_NO_FREE_STORE;
-			}
+			*row = (struct GameRecord) { .metadata = &credits.metadata, .playCount = INT_MIN };
+			strcpy(row->customTitle, fields[CAT_TITLE]);
+			strcpy(row->genre, fields[CAT_GENRE]);
+			if (!strcmp(chipset, "OCS") || !strcmp(chipset, "ECS") || !strcmp(chipset, "AGA"))
+				strcpy(row->chipset, chipset);
+			parseGameNumber(fields[CAT_YEAR], &row->year);
+			parseGameNumber(fields[CAT_PLAYERS], &row->players);
+			credits.metadata.cleared = 0;
+			credits.metadata.developerOffset = strlen(fields[CAT_PUBLISHER]) + 1;
+			strcpy(credits.metadata.credits, fields[CAT_PUBLISHER]);
+			strcpy(credits.metadata.credits + credits.metadata.developerOffset, fields[CAT_DEVELOPER]);
 		}
+		for (struct ImportEntry *entry = buckets[keyBucket(key)]; entry; entry = entry->next)
+			if (equalTextIgnoringCase(key, entry->key) && !offerRow(entry, fits ? row : NULL, FALSE))
+				return ERROR_NO_FREE_STORE;
 	}
 	return supported && !streamFailed(file) ? 0 : ERROR_OBJECT_WRONG_TYPE;
 }
@@ -297,7 +364,43 @@ static void publishImport(struct ImportEntry *entry, const struct ImportEntry *e
 	}
 }
 
-struct MetadataImportResult importGameMetadata(struct SavedListSession *session, const char *path)
+static BOOL sameGame(const struct ImportEntry *entry, const struct GameRecord *row)
+{
+	return entry->game->deleted == row->deleted && equalTextIgnoringCase(entry->game->path, row->path);
+}
+
+/*
+ * Offer a backup row to the games of its type at its path, ignoring case. A scanned row
+ * that names no game offers itself to each scanned game of its installation that no row
+ * names. An exact path replaces such an offer.
+ */
+static int restoreBackupRow(struct GameRecord *row, void *context)
+{
+	struct ImportEntry **buckets = context, *entry;
+	const char *key = row->deleted == GAME_SCANNED ? installationKey(row->path) : NULL;
+	struct ImportEntry *first = buckets[keyBucket(key ? key : row->path)];
+	int error = 0, exact = 0;
+	for (entry = first; entry; entry = entry->next)
+		if (sameGame(entry, row))
+		{
+			if (!entry->exact)
+			{
+				discardImportEntry(entry);
+				entry->state = NO_MATCH;
+			}
+			entry->exact = NAMED;
+			if (!offerRow(entry, row, TRUE))
+				error = ENOMEM;
+			exact = TRUE;
+		}
+	for (entry = first; !exact && key && entry; entry = entry->next)
+		if (entry->exact != NAMED && entry->key && equalTextIgnoringCase(entry->key, key) && !offerRow(entry, row, TRUE))
+			error = ENOMEM;
+	freeGameRecord(row);
+	return error;
+}
+
+struct MetadataImportResult importGameData(struct SavedListSession *session, const char *path, BOOL restore)
 {
 	struct MetadataImportResult result = {0};
 	struct FileStream *file = openFileStream(path, FILE_STREAM_READ, 8192);
@@ -311,31 +414,46 @@ struct MetadataImportResult importGameMetadata(struct SavedListSession *session,
 
 	size_t count = 0;
 	for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
-		count += game->deleted == GAME_SCANNED;
+		count += gameIsActive(game) != 0;
 	struct ImportEntry *entries = count ? calloc(count, sizeof(*entries)) : NULL;
 	if (count && !entries)
 		result.error = ERROR_NO_FREE_STORE;
 	else
 	{
-		struct ImportEntry *buckets[IMPORT_BUCKETS] = {0};
+		struct ImportEntry *buckets[IMPORT_BUCKETS] = {0}, *entry;
 		size_t used = 0;
 		for (struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
 		{
+			/* A catalogue names installations. A backup can name any game in the library. */
 			const char *key = game->deleted == GAME_SCANNED ? installationKey(game->path) : NULL;
-			if (!key)
+			if (restore ? !gameIsActive(game) : !key)
 				continue;
-			struct ImportEntry *entry = &entries[used++];
-			struct ImportEntry **bucket = &buckets[keyBucket(key)];
+			struct ImportEntry **bucket = &buckets[keyBucket(key ? key : game->path)];
+			entry = &entries[used++];
 			entry->game = game;
 			entry->key = key;
 			for (struct ImportEntry *other = *bucket; other; other = other->next)
-				if (equalTextIgnoringCase(game->path, other->game->path))
+				if (sameGame(other, game))
+				{
 					entry->state = other->state = AMBIGUOUS;
+					entry->exact = other->exact = SHARED_PATH;
+				}
 			entry->next = *bucket;
 			*bucket = entry;
 		}
-		result.error = readCatalogue(file, buckets, &result.skipped);
 		count = used;
+		if (!restore)
+			result.error = readCatalogue(file, buckets, &result.skipped);
+		else if ((result.error = readLibraryBackup(file, restoreBackupRow, buckets)) != 0)
+			result.error = result.error == ENOMEM ? ERROR_NO_FREE_STORE : ERROR_OBJECT_WRONG_TYPE;
+		else
+			/* An installation match must be the only game of its installation that no row names. */
+			for (struct ImportEntry **bucket = buckets; bucket != buckets + IMPORT_BUCKETS; bucket++)
+				for (entry = *bucket; entry; entry = entry->next)
+					for (struct ImportEntry *other = *bucket; other; other = other->next)
+						if (other != entry && entry->exact != NAMED && other->exact != NAMED && entry->key &&
+							other->key && equalTextIgnoringCase(other->key, entry->key))
+							discardImportEntry(entry);
 	}
 	if (!closeFileStream(file) && !result.error)
 		result.error = ERROR_OBJECT_WRONG_TYPE;

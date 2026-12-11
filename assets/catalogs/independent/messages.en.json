@@ -930,6 +930,24 @@
       "text": "Could not write the game data backup.",
       "printf": [],
       "context": "Error when the chosen backup file cannot be created, written or closed, including when it is the saved game list."
+    },
+    "menu.manage_library.restore": {
+      "id": 10170,
+      "text": "Restore Game Data...",
+      "printf": [],
+      "context": "Library command to choose a GameRunWB game data backup and fill gaps in matching games."
+    },
+    "restore.title": {
+      "id": 10171,
+      "text": "Restore Game Data",
+      "printf": [],
+      "context": "Title of the restore file picker and completion requester. The completion reuses the import result messages."
+    },
+    "restore.error_read": {
+      "id": 10172,
+      "text": "Could not read the game data backup.",
+      "printf": [],
+      "context": "Error when the chosen restore file is unreadable, is not a GameRunWB game data backup, or has a malformed row."
     }
   }
 }

@@ -182,6 +182,7 @@ To use a shortcut shown below, hold Right Amiga and press the indicated key.
 * @{b}Remove Standalone Game...@{ub} removes the selected manually added entry after confirmation.
 * @{b}Import Game Metadata...@{ub} fills in missing information from your local WHDLoad Database CSV.
 * @{b}Back Up Game Data...@{ub} saves the information, favourites and play history of every game to a file you choose. Choose a new file name to keep an earlier backup.
+* @{b}Restore Game Data...@{ub} fills in missing information, favourites, hidden games and higher play counts from a backup. It keeps the information you already have, and it skips a game when more than one game could match.
 @{lindent 3}
 
 @{b}View@{ub}

@@ -88,7 +88,8 @@ enum WindowAction {
 	CMD_OPEN_SETTINGS,
 	CMD_TOGGLE_DETAILS,
 	CMD_REMOVE_STANDALONE_GAME,
-	CMD_BACK_UP_GAME_DATA
+	CMD_BACK_UP_GAME_DATA,
+	CMD_RESTORE_GAME_DATA
 };
 enum { KEY_UP = 0x4c, KEY_DOWN = 0x4d, KEY_RIGHT = 0x4e, KEY_LEFT = 0x4f,
 	KEY_RETURN = 0x44, KEY_ENTER = 0x43 };
@@ -338,17 +339,19 @@ static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession
 	return TRUE;
 }
 
-static BOOL importSelectedMetadata(struct NativeWindow *ui, struct SavedListSession *session)
+/* Import catalogue metadata, or restore a game data backup. Both fill gaps through one library save. */
+static BOOL importSelectedMetadata(struct NativeWindow *ui, struct SavedListSession *session, BOOL restore)
 {
 	struct Window *window = ui->window;
-	const char *title = catalogMessage(GLMSG_METADATA_IMPORT_TITLE);
+	const char *title = catalogMessage(restore ? GLMSG_RESTORE_TITLE : GLMSG_METADATA_IMPORT_TITLE);
+	enum CatalogMessageId readError = restore ? GLMSG_RESTORE_ERROR_READ : GLMSG_METADATA_IMPORT_ERROR_READ;
 	char path[GAME_PATH_CAPACITY];
 	enum NativeFilePickResult picked = pickNativeFile(window, title, "", path);
 	if (picked != NATIVE_FILE_CHOSEN)
 	{
 		if (picked != NATIVE_FILE_CANCELLED)
 			showError(window, catalogMessage(picked == NATIVE_FILE_NO_MEMORY ?
-				GLMSG_ALERT_RESOURCE_UNAVAILABLE : GLMSG_METADATA_IMPORT_ERROR_READ));
+				GLMSG_ALERT_RESOURCE_UNAVAILABLE : readError));
 		return TRUE;
 	}
 	struct WindowBusy busy;
@@ -361,13 +364,13 @@ static BOOL importSelectedMetadata(struct NativeWindow *ui, struct SavedListSess
 	struct Process *process = (struct Process *)FindTask(NULL);
 	APTR previousRequesterWindow = process->pr_WindowPtr;
 	process->pr_WindowPtr = (APTR)~0UL;
-	struct MetadataImportResult result = importGameMetadata(session, path);
+	struct MetadataImportResult result = importGameData(session, path, restore);
 	process->pr_WindowPtr = previousRequesterWindow;
 	endWindowBusy(window, &busy);
 	if (result.error)
 	{
 		showError(window, catalogMessage(result.error == ERROR_NO_FREE_STORE ?
-			GLMSG_ALERT_RESOURCE_UNAVAILABLE : GLMSG_METADATA_IMPORT_ERROR_READ));
+			GLMSG_ALERT_RESOURCE_UNAVAILABLE : readError));
 		return TRUE;
 	}
 	if (result.save != SAVED_LIST_SAVED && result.save != SAVED_LIST_SAVED_CLEANUP_FAILED)
@@ -1194,7 +1197,8 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				}
 
 				case CMD_IMPORT_METADATA:
-					if (!importSelectedMetadata(ui, &session->savedList))
+				case CMD_RESTORE_GAME_DATA:
+					if (!importSelectedMetadata(ui, &session->savedList, action == CMD_RESTORE_GAME_DATA))
 						return FALSE;
 					break;
 
@@ -1252,6 +1256,7 @@ static const struct MenuEntry
 	{ GLMSG_MENU_MANAGE_LIBRARY_REMOVE_GAME, CMD_REMOVE_STANDALONE_GAME, "", NM_ITEMDISABLED },
 	{ GLMSG_MENU_MANAGE_LIBRARY_IMPORT_METADATA, CMD_IMPORT_METADATA, "" },
 	{ GLMSG_MENU_MANAGE_LIBRARY_BACK_UP, CMD_BACK_UP_GAME_DATA, "" },
+	{ GLMSG_MENU_MANAGE_LIBRARY_RESTORE, CMD_RESTORE_GAME_DATA, "" },
 	{ GLMSG_MENU_VIEW_TITLE, 0, "" },
 	{ GLMSG_DETAILS_SHOW, CMD_TOGGLE_DETAILS, "", CHECKIT | MENUTOGGLE },
 	{ GLMSG_MENU_MANAGE_LIBRARY_HIDDEN_ONLY, CMD_TOGGLE_HIDDEN_ONLY, GL_SHORTCUT_HIDDEN_ONLY, CHECKIT | MENUTOGGLE },

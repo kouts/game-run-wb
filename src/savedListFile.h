@@ -41,7 +41,6 @@ enum SavedListSaveResult saveRepositoryScan(struct SavedListSession *session, st
 enum SavedListSaveResult saveRemovedStandaloneGame(struct SavedListSession *session,
 	const struct GameRecord *game);
 
-#define GAME_DATA_BACKUP_MARKER "GameRunWB game data"
 /*
  * Write the marker line and every active game row to path, without the
  * locations header. The saved list is refused under any equivalent path,

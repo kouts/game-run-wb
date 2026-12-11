@@ -1,0 +1,12 @@
+@locations
+PLauncherTest:Games
+DLauncherTest:Games
+@
+2;"Ace";"Unknown";"LauncherTest:Games/Ace_v1/Ace/Ace.slave";0;0;0;0;0;"Ace";0;0;"";
+0;"Alpha";"Action";"LauncherTest:Games/Alpha_v1/Alpha/Alpha.slave";1;9;0;1;0;"Alpha, Special";1991;2;"AGA";"Pub; "Co"";"Dev";
+2;"Beta";"Shooter";"LauncherTest:New/Beta_v1/Beta/Beta.slave";0;3;0;1;0;"";-1;1;"ECS";
+0;"Gamma";"Unknown";"LauncherTest:A/Gamma_v1/G/G.slave";0;0;0;0;0;"";0;0;"";
+0;"Gamma";"Unknown";"LauncherTest:B/Gamma_v1/G/G.slave";0;0;0;0;0;"";0;0;"";
+0;"Short";"Puzzle";"Short.slave";1;5;0;0;0;"Mine";0;0;"";"Other";"";112;
+0;"Tool, Solo";"Unknown";"LauncherTest:Tools/Tool";0;4;0;1;-1;"";0;0;"";"";"Solo Dev";
+0;"Moved Solo";"Unknown";"LauncherTest:New/Solo";0;0;0;0;-1;"";0;0;"";

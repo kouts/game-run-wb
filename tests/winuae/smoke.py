@@ -59,12 +59,17 @@ METADATA_IMPORT_WORKFLOWS = ('metadata-import', 'metadata-import-one')
 GAME_DATA_BACKUP_WORKFLOWS = ('game-data-backup', 'game-data-backup-empty')
 GAME_DATA_BACKUP_MARKER = b'GameRunWB game data\n'
 GAME_DATA_BACKUP_RESULTS = 'game-data-backup-results.txt'
+GAME_DATA_RESTORE = 'game-data-restore'
+GAME_DATA_RESTORE_RESULTS = 'game-data-restore-results.txt'
+GAME_DATA_RESTORE_FILES = {'Restore.csv': 'backup', 'Wrong.csv': 'wrong', 'Broken.csv': 'broken', 'Extra.csv': 'extra'}
 SMOKE_STORAGE_WORKFLOWS = ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS, 'search-suite', 'real-repositories',
                            *DAMAGED_LIBRARY_WORKFLOWS)
 LIBRARY_SNAPSHOTS = 'library-snapshots'
+GEOMETRY_OBSERVER_LOG = 'geometry-observer.log'
 SMOKE_LIBRARY_RESERVED = {
     LIBRARY_SNAPSHOTS, ARCHIVE_FILENAME.lower(), 'run', 'run-native-app', 'fail-after-app',
     'a.csv', 'metadata-import-results.txt', 'backup.csv', 'missing', GAME_DATA_BACKUP_RESULTS,
+    *(name.lower() for name in GAME_DATA_RESTORE_FILES), GAME_DATA_RESTORE_RESULTS,
     'native-input', 'native-input.c', 'product-identity.h',
     'choice-request.txt', 'choice-response.txt', 'choice-states.tsv',
     'before-scan.csv', 'scan-reordered.csv', 'scan-updated.csv',
@@ -74,7 +79,8 @@ SMOKE_LIBRARY_RESERVED = {
     'game-edit-values.txt', 'genre-picker.txt',
     'launch-options-tooltypes.ppm', 'launch-options-tooltypes.log',
     'game-edit-fixture', 'game-edit-fixture.c', 'edits', 'screenshots', 'expected-slaves.txt', 'rows.prefs',
-    'game-edit-controls.txt', 'game-edit-setup.log', 'native-geometry.txt', 'rows.tsv', 'probe.log',
+    'game-edit-controls.txt', 'game-edit-setup.log', 'native-geometry.txt', GEOMETRY_OBSERVER_LOG, 'rows.tsv',
+    'probe.log',
     'app.log', 'app-result.txt', 'app-result.tmp', 'result.txt', 'version.txt', 'source.sha256', 'guest-tools.txt',
     'capture.log', 'launcher-window.ppm', *SEARCH_CHECKS,
     *(path.name.casefold() for path in TESTS.glob('*-input.h')),
@@ -714,6 +720,38 @@ def verify_game_data_backup(shared, args):
     print(f'PASS: the native backup holds the marker and all {games} saved rows without the locations header')
 
 
+def verify_game_data_restore(shared, args):
+    fixtures = TESTS / 'fixtures'
+    before = smoke_snapshot(shared, args, 'before')
+    for stage in ('restore-cancel', 'restore-wrong', 'restore-broken'):
+        verify_unchanged_saved_list(before, smoke_snapshot(shared, args, stage))
+    restored = (fixtures / f'{GAME_DATA_RESTORE}-expected.csv').read_bytes()
+    for stage in ('restore-first', 'restore-repeat', 'restore-reopen'):
+        if smoke_snapshot(shared, args, stage).read_bytes() != restored:
+            raise RuntimeError(f'Unexpected saved library after {stage}: '
+                               f'{smoke_snapshot(shared, args, stage).read_bytes()!r}')
+    # The later restore changes one game, so the reopened rows were written back in order.
+    unchanged = b'0;"Gamma";"Unknown";"LauncherTest:A/Gamma_v1/G/G.slave";0;0;0;0;0;"";0;0;"";\n'
+    extra = restored.replace(unchanged, b'0;"Gamma";"Racing";"LauncherTest:A/Gamma_v1/G/G.slave";1;0;0;0;0;"";0;0;"";\n')
+    final = shared / smoke_library_name(args)
+    for path in (smoke_snapshot(shared, args, 'restore-extra'), final):
+        if restored.count(unchanged) != 1 or path.read_bytes() != extra:
+            raise RuntimeError(f'Unexpected saved library after the restart restore: {path.read_bytes()!r}')
+    if (shared / LIBRARY_SNAPSHOTS / 'saves.log').read_bytes() != b'SS':
+        raise RuntimeError('Each changing restore should save the library exactly once')
+    failed = 'Could not read the game data backup.'
+    none = 'No games updated.'
+    expected = [failed, failed, 'Updated 5 games.', none, none, 'Updated 1 game.']
+    results = (shared / GAME_DATA_RESTORE_RESULTS).read_text(encoding='ascii').splitlines()
+    if results != expected:
+        raise RuntimeError(f'Unexpected game data restore requesters: {results!r}')
+    if read_guest_status(shared / 'restore-first-app-result.txt') != 'PASS':
+        raise RuntimeError(f'{APP_DISPLAY_NAME} did not exit cleanly before the restore restart')
+    if (shared / SAVED_LIST_UPDATE_DRAWER).exists():
+        raise RuntimeError('Restore left the saved-list staging drawer behind')
+    print('PASS: native restore filled matching games once, rejected inexact files and reopened unchanged and writable')
+
+
 def verify_game_info_chooser(shared, current, selected, *, require_picker=False,
                              picker_selected=None, require_pal_geometry=False):
     catalog_path = ROOT / 'assets/genres'
@@ -920,6 +958,9 @@ def verify_saved_list(shared, args):
         return
     if args.workflow in GAME_DATA_BACKUP_WORKFLOWS:
         verify_game_data_backup(shared, args)
+        return
+    if args.workflow == GAME_DATA_RESTORE:
+        verify_game_data_restore(shared, args)
         return
     if args.workflow == 'game-edit-title-instance':
         expected = saved_rows(original)
@@ -1874,6 +1915,25 @@ def instrument_game_data_backup(build):
     source.write_text(text, encoding='utf-8')
 
 
+def instrument_game_data_restore(build):
+    source = native_main_source(build)
+    text = source.read_text(encoding='utf-8')
+    anchors = ('\t\tshowError(window, catalogMessage(result.error == ERROR_NO_FREE_STORE ?\n',
+               '\tshowNativeMessage(window, title, catalogMessage(GLMSG_ACKNOWLEDGE_OK), message);')
+    messages = ('catalogMessage(result.error == ERROR_NO_FREE_STORE ? GLMSG_ALERT_RESOURCE_UNAVAILABLE : readError)',
+                'message')
+    for anchor, message in zip(anchors, messages):
+        if text.count(anchor) != 1:
+            raise RuntimeError('Cannot attach the game data restore requester observer')
+        indent = anchor[:len(anchor) - len(anchor.lstrip('\t'))]
+        observer = (f'{indent}FILE *observation = fopen("LauncherTest:{GAME_DATA_RESTORE_RESULTS}", "a");\n'
+                    f'{indent}if (observation)\n{indent}{{\n'
+                    f'{indent}\tfprintf(observation, "%s\\n", {message});\n'
+                    f'{indent}\tfclose(observation);\n{indent}}}\n')
+        text = text.replace(anchor, observer + anchor)
+    source.write_text(text, encoding='utf-8')
+
+
 def instrument_preview(build):
     source = build / 'src/nativePreview.c'
     text = source.read_text(encoding='utf-8')
@@ -2252,7 +2312,7 @@ def stage_smoke_library(shared, args):
     elif args.storage_fixture:
         expect_smoke_records(records, smoke_csv_records(shared, args.fixture), 'Starting smoke library')
     if args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', 'real-repositories', *METADATA_IMPORT_WORKFLOWS,
-                                              *GAME_DATA_BACKUP_WORKFLOWS) or (
+                                              *GAME_DATA_BACKUP_WORKFLOWS, GAME_DATA_RESTORE) or (
             args.workflow in CHOICE_LOCALES and not choice_reopen):
         (snapshots / 'saves.log').touch()
     if args.workflow != 'search-suite':
@@ -2403,6 +2463,22 @@ def instrument_native_geometry(build):
 	const struct Gadget *launch = (const struct Gadget *)ui->launch;
 	const struct Gadget *details = (const struct Gadget *)ui->detailsToggle;
 	FILE *file = fopen("LauncherTest:native-geometry.txt", "w");
+	/* The driver's read briefly holds the file and refuses a new one. Log each retried write. */
+	int retries = 0;
+	for (; !file && retries < 50; retries++)
+	{
+		Delay(1);
+		file = fopen("LauncherTest:native-geometry.txt", "w");
+	}
+	if (retries)
+	{
+		FILE *log = fopen("LauncherTest:geometry-observer.log", "a");
+		if (log)
+		{
+			fprintf(log, "details %d retried %d %s\\n", ui->detailsShown, retries, file ? "written" : "failed");
+			fclose(log);
+		}
+	}
 	if (file)
 	{
 		fprintf(file, "%d %d %d %d %d %d %d %d %d\\n", ui->window->Width,
@@ -2575,10 +2651,13 @@ def stage_build(build, shared, plan):
         instrument_metadata_import(build)
     if args.workflow in GAME_DATA_BACKUP_WORKFLOWS:
         instrument_game_data_backup(build)
+    if args.workflow == GAME_DATA_RESTORE:
+        instrument_game_data_restore(build)
     if choice_producer or args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS,
-                                                                 *GAME_DATA_BACKUP_WORKFLOWS, 'edit-reopen', 'real-repositories'):
+                                                                 *GAME_DATA_BACKUP_WORKFLOWS, GAME_DATA_RESTORE,
+                                                                 'edit-reopen', 'real-repositories'):
         instrument_smoke_saves(build, capture_scan=args.workflow == 'real-repositories' or args.recover_save,
-                               capture_import=args.workflow in METADATA_IMPORT_WORKFLOWS)
+                               capture_import=args.workflow in (*METADATA_IMPORT_WORKFLOWS, GAME_DATA_RESTORE))
     if args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
         instrument_damaged_library(build)
     if args.workflow == 'title-storage':
@@ -2660,7 +2739,8 @@ def stage_test(shared, plan):
         packaged = args.packaged
         filename = smoke_library_name(args)
         if args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS,
-                                                  *GAME_DATA_BACKUP_WORKFLOWS, 'edit-reopen', 'real-repositories', *CHOICE_LOCALES):
+                                                  *GAME_DATA_BACKUP_WORKFLOWS, GAME_DATA_RESTORE, 'edit-reopen',
+                                                  'real-repositories', *CHOICE_LOCALES):
             stage_smoke_library(shared, args)
         elif args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
             stage_damaged_library(shared, args)
@@ -2683,6 +2763,9 @@ def stage_test(shared, plan):
         elif args.workflow in METADATA_IMPORT_WORKFLOWS:
             data = 'metadata-import-one.csv' if args.workflow == 'metadata-import-one' else 'metadata-import.csv'
             shutil.copyfile(TESTS / 'fixtures' / data, shared / 'A.csv')
+        elif args.workflow == GAME_DATA_RESTORE:
+            for name, fixture in GAME_DATA_RESTORE_FILES.items():
+                shutil.copyfile(TESTS / f'fixtures/{GAME_DATA_RESTORE}-{fixture}.csv', shared / name)
         elif args.workflow in ('title-storage', 'scan-outcomes', 'title-collision-real'):
             (shared / 'gameslist.csv').touch()
         elif (not packaged and not args.recover_save and plan.verification != 'search-suite'
@@ -2925,6 +3008,17 @@ def stage_test(shared, plan):
                         app_input_commands('native-input settings-restart', '', probe_log='>>LauncherTest:probe.log'))
         if args.workflow == 'title-storage':
             command += title_storage_restart_commands()
+        if args.workflow == GAME_DATA_RESTORE:
+            stop_on_error = 'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
+            command += (stop_on_error +
+                        'C:Wait 1\n'
+                        'C:Rename LauncherTest:app-result.txt LauncherTest:restore-first-app-result.txt\n' +
+                        stop_on_error +
+                        'IF EXISTS LauncherTest:native-geometry.txt\n'
+                        '  C:Delete LauncherTest:native-geometry.txt\n' + stop_on_error +
+                        'ENDIF\n' +
+                        app_input_commands(f'native-input {GAME_DATA_RESTORE}-reopen', '',
+                                           probe_log='>>LauncherTest:probe.log'))
     else:
         driver, = plan.driver
         build_probe(shared, driver)
@@ -3229,6 +3323,7 @@ def parse_options(argv):
     scenario.add_argument('--workflow', choices=('core-suite', 'search-suite', 'settings',
                                                  'repositories', 'scan-outcomes', 'keyboard',
                                                  'game-edit', *METADATA_IMPORT_WORKFLOWS, *GAME_DATA_BACKUP_WORKFLOWS,
+                                                 GAME_DATA_RESTORE,
                                                  *DAMAGED_LIBRARY_WORKFLOWS, 'hidden-genres', 'preview',
                                                  'joystick', 'joystick-autosense', 'locale', 'locale-de',
                                                  'scan-repositories', 'title-storage', 'title-collision-real', 'desktop',

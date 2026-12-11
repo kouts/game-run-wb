@@ -13,6 +13,18 @@ struct RepositoryDirectory;
 int readLibraryRecords(struct FileStream *file, BOOL *skippedRows);
 /* Repositories are returned in file order on success. */
 int readLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct RepositoryDirectory **locations);
+
+#define GAME_DATA_BACKUP_MARKER "GameRunWB game data"
+/* The first line of a game data backup, including its line feed. */
+extern const char gameDataBackupMarker[sizeof(GAME_DATA_BACKUP_MARKER) + 1];
+/* Take ownership of a decoded backup row. Return 0, or an error that ends the read. */
+typedef int (*TakeLibraryRow)(struct GameRecord *row, void *context);
+/*
+ * Pass each row after the marker line to take, without changing the live library.
+ * Return 0, ENOMEM, EIO when a line is not exactly what the library writer produces
+ * for a scanned or standalone game, or the error from take.
+ */
+int readLibraryBackup(struct FileStream *file, TakeLibraryRow take, void *context);
 BOOL writeLibraryLocations(struct FileStream *file, const struct RepositoryDirectory *locations);
 BOOL writeLibraryRecords(struct FileStream *file);
 /* Return the record to serialize, or NULL to omit it from the staged snapshot. */

@@ -126,6 +126,50 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'absent saved game list'):
             smoke.verify_game_data_backup(self.shared, args)
 
+    def test_game_data_restore_workflow_plans_its_library(self):
+        plan, = self.plans('--native', '--workflow', 'game-data-restore')
+        self.assertEqual(plan.options.fixture.name, 'game-data-restore-gameslist.csv')
+        self.assertEqual(plan.driver, ('native-input', 'game-data-restore'))
+
+    def test_game_data_restore_instrumentation_matches_current_native_source(self):
+        build = self.work / 'restore-build'
+        source = build / 'src'
+        source.mkdir(parents=True)
+        shutil.copyfile(smoke.ROOT / 'src/nativeMain.c', source / 'nativeMain.c')
+        smoke.instrument_game_data_restore(build)
+        text = (source / 'nativeMain.c').read_text(encoding='utf-8')
+        self.assertEqual(text.count('game-data-restore-results.txt'), 2)
+
+    def test_game_data_restore_verification_requires_exact_saves_bytes_and_messages(self):
+        args = smoke.parse_options(['--native', '--workflow', 'game-data-restore'])
+        snapshots = self.shared / smoke.LIBRARY_SNAPSHOTS
+        snapshots.mkdir()
+        fixtures = smoke.TESTS / 'fixtures'
+        library = (fixtures / 'game-data-restore-gameslist.csv').read_bytes()
+        restored = (fixtures / 'game-data-restore-expected.csv').read_bytes()
+        extra = restored.replace(b'"Unknown";"LauncherTest:A/Gamma_v1/G/G.slave";0;',
+                                 b'"Racing";"LauncherTest:A/Gamma_v1/G/G.slave";1;')
+        for stage in ('before', 'restore-cancel', 'restore-wrong', 'restore-broken'):
+            smoke.smoke_snapshot(self.shared, args, stage).write_bytes(library)
+        for stage in ('restore-first', 'restore-repeat', 'restore-reopen'):
+            smoke.smoke_snapshot(self.shared, args, stage).write_bytes(restored)
+        smoke.smoke_snapshot(self.shared, args, 'restore-extra').write_bytes(extra)
+        (self.shared / smoke.CSV_LIST).write_bytes(extra)
+        (snapshots / 'saves.log').write_bytes(b'SS')
+        (self.shared / 'restore-first-app-result.txt').write_text('PASS\n', encoding='ascii')
+        failed = 'Could not read the game data backup.'
+        (self.shared / smoke.GAME_DATA_RESTORE_RESULTS).write_text(
+            f'{failed}\n{failed}\nUpdated 5 games.\nNo games updated.\nNo games updated.\nUpdated 1 game.\n',
+            encoding='ascii')
+        smoke.verify_game_data_restore(self.shared, args)
+        (snapshots / 'saves.log').write_bytes(b'SSS')
+        with self.assertRaisesRegex(RuntimeError, 'exactly once'):
+            smoke.verify_game_data_restore(self.shared, args)
+        (snapshots / 'saves.log').write_bytes(b'SS')
+        smoke.smoke_snapshot(self.shared, args, 'restore-reopen').write_bytes(library)
+        with self.assertRaisesRegex(RuntimeError, 'restore-reopen'):
+            smoke.verify_game_data_restore(self.shared, args)
+
     def test_title_storage_uses_native_scan_then_restart_workflow(self):
         plans = self.plans('--native', '--workflow', 'title-storage')
         self.assertEqual(len(plans), 1)

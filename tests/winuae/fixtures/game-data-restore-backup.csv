@@ -1,0 +1,8 @@
+GameRunWB game data
+2;"Ace";"Unknown";"launchertest:games/ace_v1/ace/ACE.SLAVE";0;0;0;0;0;"Ace";0;0;"";
+0;"Alpha";"Action";"launchertest:games/alpha_v1/alpha/ALPHA.SLAVE";1;9;4;0;0;"Alpha, Special";1991;2;"AGA";"Pub; "Co"";"Dev";
+0;"Beta";"Shooter";"LauncherTest:Old/Beta_v1/Beta/Beta.slave";0;3;0;1;0;"";-1;1;"ECS";
+0;"Gamma";"Racing";"LauncherTest:Old/Gamma_v1/G/G.slave";1;0;0;0;0;"";0;0;"";
+0;"Short";"Action";"short.slave";1;-2147483648;0;0;0;"Theirs";1990;0;"";"Other";"";112;
+0;"Tool, Solo";"Unknown";"LAUNCHERTEST:TOOLS/TOOL";0;4;0;1;-1;"";0;0;"";"";"Solo Dev";
+0;"Moved Solo";"Arcade";"LauncherTest:Old/Solo";1;0;0;0;-1;"";0;0;"";

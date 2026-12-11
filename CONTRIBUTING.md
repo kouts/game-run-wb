@@ -314,6 +314,14 @@ A game data backup from Library → Back Up Game Data… starts with the line
 including hidden games, written by the same row writer as `gameslist.csv`.
 The backup has no locations header.
 
+Restore Game Data… reads a backup only when it starts with that exact line, has
+no blank lines and every row re-encodes to the same bytes, so a backup that
+fails to parse or read changes nothing. A row matches a game of the same type at the same path,
+ignoring case. A remaining scanned row matches by installation only when exactly
+one unmatched game shares it. Restore fills only empty fields and the title
+override, turns on Favourite and Hidden, keeps the higher play count and
+publishes all changes through one library save.
+
 For a paired scan with an older build, pass `--snapshot-locations candidate`
 and `--same-records baseline candidate` to the benchmark. The harness stages
 the same location in the format each build reads. It compares all decoded

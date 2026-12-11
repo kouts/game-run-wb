@@ -1311,7 +1311,7 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 	static const struct {
 		const char *label;
 		const char *key;
-	} entries[][6] = {
+	} entries[][7] = {
 		{ { APP_DISPLAY_NAME }, { "About " APP_DISPLAY_NAME "...", GL_SHORTCUT_ABOUT }, { "Open Guide" },
 		  { "Settings...", GL_SHORTCUT_SETTINGS }, { "Quit", GL_SHORTCUT_QUIT } },
 		{ { "Game" }, { "Play" }, { "Edit Game Information...", GL_SHORTCUT_EDIT_INFO },
@@ -1378,6 +1378,11 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 				else if (i == 5 && item)
 				{
 					label = "Back Up Game Data...";
+					key = NULL;
+				}
+				else if (i == 6 && item)
+				{
+					label = "Restore Game Data...";
 					key = NULL;
 				}
 				else
@@ -1477,6 +1482,19 @@ static BOOL expectGameCommands(struct Screen *screen, BOOL enabled)
 	return matches;
 }
 
+/* Intuition toggles a picked MENUTOGGLE item's checkmark before the app reads the pick. */
+static int detailsMenuChecked(struct Screen *screen)
+{
+	ULONG lock = LockIBase(0);
+	const struct Window *window = IntuitionBase->ActiveWindow;
+	const struct Menu *menu = window && window->WScreen == screen ? window->MenuStrip : NULL;
+	while (menu && strcmp(menu->MenuName, "View"))
+		menu = menu->NextMenu;
+	int checked = menu && menu->FirstItem ? (menu->FirstItem->Flags & CHECKED) != 0 : -1;
+	UnlockIBase(lock);
+	return checked;
+}
+
 static BOOL exerciseFooterDetails(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *window, const struct NativeGeometry *opened)
 {
@@ -1486,9 +1504,15 @@ static BOOL exerciseFooterDetails(struct IOStdReq *io, struct Screen *screen,
 		for (int i = 0; i < 2; i++)
 		{
 			WORD listHeight = current.listHeight;
-			if (!pickFirstMenuItem(io, screen, "View", "Show Details", 0) ||
-			    !waitForDetailsState(screen, window, !current.detailsShown, &current) ||
-			    !expectMainMenus(screen, &current, FALSE))
+			/* Like a real menu drag, the pointer moves to the item with the right button held. */
+			if (!pickMenuItemAt(io, screen, "View", 0, "Show Details", 0))
+				return FALSE;
+			if (!waitForDetailsState(screen, window, !current.detailsShown, &current))
+			{
+				printf("Details diagnostic: toggle %d, menu checkmark %d\n", i, detailsMenuChecked(screen));
+				return FALSE;
+			}
+			if (!expectMainMenus(screen, &current, FALSE))
 				return FALSE;
 			if (current.detailsShown ? current.listHeight >= listHeight : current.listHeight <= listHeight)
 			{
@@ -2625,15 +2649,26 @@ static const char backupTitle[] = "Back Up Game Data";
 static const char backupResults[] = "LauncherTest:game-data-backup-results.txt";
 static const char backupFile[] = "LauncherTest:Backup.csv";
 
-/* Choose the Library command, then Cancel (NULL file) or enter file and dismiss its result requester. */
-static BOOL backUpThroughMenu(struct IOStdReq *io, struct Screen *screen, const char *file, const char *result)
+/*
+ * Choose the Library file command titled title at item index, then Cancel (NULL file)
+ * or enter file and dismiss its result requester.
+ */
+static BOOL fileCommandThroughMenu(struct IOStdReq *io, struct Screen *screen, ULONG index, const char *title,
+	const char *file, const char *result)
 {
 	struct WindowState window;
-	if (!pickMenuItemAt(io, screen, "Library", 4, "Back Up Game Data...", 0) ||
-	    !waitForCommandWindow(screen, &window, backupTitle, TRUE) ||
-	    !finishCommandPicker(io, screen, backupTitle, file))
+	char label[32];
+	snprintf(label, sizeof(label), "%s...", title);
+	if (!pickMenuItemAt(io, screen, "Library", index, label, 0) ||
+	    !waitForCommandWindow(screen, &window, title, TRUE) ||
+	    !finishCommandPicker(io, screen, title, file))
 		return FALSE;
 	return !file || (waitForCommandWindow(screen, &window, result, FALSE) && pressRequesterDefault(io));
+}
+
+static BOOL backUpThroughMenu(struct IOStdReq *io, struct Screen *screen, const char *file, const char *result)
+{
+	return fileCommandThroughMenu(io, screen, 4, backupTitle, file, result);
 }
 
 /* Report whether a file holds exactly the expected bytes. */
@@ -2762,6 +2797,75 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen,
 	return exitWorkflow(io, screen);
 }
 
+static const char restoreTitle[] = "Restore Game Data";
+static const char restoreResults[] = "LauncherTest:game-data-restore-results.txt";
+
+static BOOL restoreThroughMenu(struct IOStdReq *io, struct Screen *screen, const char *file, const char *result,
+	const char *const *messages, size_t count, const char *stage, const char *library, int saves)
+{
+	struct WindowState main;
+	return fileCommandThroughMenu(io, screen, 5, restoreTitle, file, result) && waitForImportList(screen, &main) &&
+		expectCommandMessages(restoreResults, messages, count) && captureSmokeList(library, stage, saves);
+}
+
+/*
+ * Cancel, a file without the marker and a backup with a malformed row after a valid
+ * update change nothing. The backup then restores four games with one save, and a
+ * repeat writes nothing. After restart the repeat still writes nothing, and a new
+ * change saves, so the restored rows reopened writable.
+ */
+/* Ace, instance 2, sorts first. Its restored title override hides the instance. */
+static BOOL expectFirstGame(struct IOStdReq *io, struct Screen *screen, const struct WindowState *main,
+	const char *title)
+{
+	char expected[64];
+	snprintf(expected, sizeof(expected), APP_DISPLAY_NAME " - %s", title);
+	if (!click(io, screen, nativeGameX(main), nativeFirstRowY(main)) || !expectTitle(screen, expected))
+		return FALSE;
+	printf("PASS: the first game shows as %s\n", title);
+	return TRUE;
+}
+
+static BOOL exerciseGameDataRestore(struct IOStdReq *io, struct Screen *screen,
+	const char *mode, const char *library)
+{
+	static const char failed[] = "Could not read the game data backup.";
+	static const char alert[] = APP_DISPLAY_NAME " Error";
+	static const char none[] = "No games updated.";
+	static const char *const messages[] = { failed, failed, "Updated 5 games.", none, none, "Updated 1 game." };
+	struct WindowState main;
+	if (!waitForImportList(screen, &main))
+		return FALSE;
+	if (!strcmp(mode, "game-data-restore-reopen"))
+	{
+		if (!expectFirstGame(io, screen, &main, "Ace") ||
+		    !restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 5, "restore-reopen", library, 1))
+			return FALSE;
+		puts("PASS: after restart the same restore reports no updates and writes nothing");
+		if (!restoreThroughMenu(io, screen, "Extra.csv", restoreTitle, messages, 6, "restore-extra", library, 2))
+			return FALSE;
+		puts("PASS: the reopened library saves a later restore");
+		return exitWorkflow(io, screen);
+	}
+	remove(restoreResults);
+	if (!expectFirstGame(io, screen, &main, "Ace [2]") ||
+	    !restoreThroughMenu(io, screen, NULL, NULL, NULL, 0, "restore-cancel", library, 0))
+		return FALSE;
+	puts("PASS: restore picker Cancel changes nothing and shows no requester");
+	if (!restoreThroughMenu(io, screen, "Wrong.csv", alert, messages, 1, "restore-wrong", library, 0) ||
+	    !restoreThroughMenu(io, screen, "Broken.csv", alert, messages, 2, "restore-broken", library, 0))
+		return FALSE;
+	puts("PASS: a file without the backup marker and a backup with a malformed row change nothing");
+	if (!restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 3, "restore-first", library, 1) ||
+	    !expectFirstGame(io, screen, &main, "Ace"))
+		return FALSE;
+	puts("PASS: Library > Restore Game Data... saves once and reports each changed game");
+	if (!restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 4, "restore-repeat", library, 1))
+		return FALSE;
+	puts("PASS: repeating the restore reports no updates and writes nothing");
+	return exitWorkflow(io, screen);
+}
+
 struct LocaleFixture
 {
 	const char *alert;
@@ -2861,6 +2965,7 @@ int main(int argc, char **argv)
 	if (!strcmp(mode, "game-edit") || !strcmp(mode, "game-edit-title-instance") ||
 	    !strcmp(mode, "metadata-import") || !strcmp(mode, "metadata-import-one") ||
 	    !strcmp(mode, "game-data-backup") || !strcmp(mode, "game-data-backup-empty") ||
+	    !strcmp(mode, "game-data-restore") || !strcmp(mode, "game-data-restore-reopen") ||
 	    !strcmp(mode, "edit-reopen") || !strcmp(mode, "real-repositories") ||
 	    !strcmp(mode, "live-search") || !strcmp(mode, "enter-search"))
 		if (argc > 3 || !smokeListPath(smokeLibrary, argc == 3 ? argv[2] : CSV_LIST_NAME) ||
@@ -2916,6 +3021,8 @@ int main(int argc, char **argv)
 			passed = exerciseMetadataImport(io, screen, mode, smokeLibrary);
 		else if (!strcmp(mode, "game-data-backup") || !strcmp(mode, "game-data-backup-empty"))
 			passed = exerciseGameDataBackup(io, screen, mode, smokeLibrary);
+		else if (!strcmp(mode, "game-data-restore") || !strcmp(mode, "game-data-restore-reopen"))
+			passed = exerciseGameDataRestore(io, screen, mode, smokeLibrary);
 		else if (!strcmp(mode, "hidden-genres"))
 			passed = exerciseHiddenGenres(io, screen);
 		else if (skipped)
