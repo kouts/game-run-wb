@@ -4,6 +4,7 @@
 
 #include "fileReplacement.h"
 
+__attribute__((noinline))
 static enum ReplacementStatus statusFromIoError(void)
 {
 	LONG error = IoErr();

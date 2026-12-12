@@ -3,7 +3,6 @@
 /* ReAction frontend for AmigaOS 3.2. */
 
 #include <limits.h>
-#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -158,10 +157,9 @@ struct WindowBusy
 
 static BOOL beginWindowBusy(struct Window *window, struct WindowBusy *busy)
 {
-	InitRequester(&busy->requester);
-	if (!Request(&busy->requester, window))
+	if (!beginNativeRequest(&busy->requester, window))
 		return FALSE;
-	SetWindowPointer(window, WA_BusyPointer, TRUE, TAG_DONE);
+	setNativeBusy(window, TRUE);
 	/* The requester blocks gadgets, while input shortcuts can still reach IDCMP. */
 	busy->idcmp = window->IDCMPFlags;
 	ModifyIDCMP(window, busy->idcmp & ~(IDCMP_RAWKEY | IDCMP_MENUPICK));
@@ -171,7 +169,7 @@ static BOOL beginWindowBusy(struct Window *window, struct WindowBusy *busy)
 static void endWindowBusy(struct Window *window, struct WindowBusy *busy)
 {
 	ModifyIDCMP(window, busy->idcmp);
-	SetWindowPointer(window, WA_BusyPointer, FALSE, TAG_DONE);
+	setNativeBusy(window, FALSE);
 	EndRequest(&busy->requester, window);
 }
 
@@ -281,6 +279,9 @@ static void scanDrawerProgress(void *context, const char *name)
 }
 
 static BOOL refreshList(struct NativeWindow *ui, enum GameListEvent event, const struct GameRecord *edited);
+
+/* Keep the scan dialog and its stack frame out of the main event loop. */
+static __attribute__((noinline)) BOOL scanSelectedRepository(struct NativeWindow *, struct NativeSession *);
 
 static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession *session)
 {
@@ -463,7 +464,7 @@ static void saveLaunchStats(void *context)
 static void showLaunchBusy(void *context, BOOL busy)
 {
 	const struct LaunchFeedback *feedback = context;
-	SetWindowPointer(feedback->window, WA_BusyPointer, busy, TAG_DONE);
+	setNativeBusy(feedback->window, busy);
 }
 
 static BOOL launchGame(struct Window *window, struct GameRecord *game, struct NativeSession *session)
@@ -485,7 +486,6 @@ static void disposeObjects(Object **objects, size_t count)
 }
 
 enum { DETAILS_PROMPT, DETAILS_GAME, DETAILS_NONE };
-enum { DETAILS_TOP_SPACING = 6 };
 
 static BOOL libraryEmpty(void)
 {
@@ -495,6 +495,7 @@ static BOOL libraryEmpty(void)
 	return TRUE;
 }
 
+__attribute__((noinline))
 static ULONG detailsPageForSelection(const struct NativeWindow *ui, const struct GameRecord *game)
 {
 	if (game)
@@ -644,26 +645,15 @@ static BOOL refreshList(struct NativeWindow *ui, enum GameListEvent event, const
 	return TRUE;
 }
 
-#define LayoutChild(child) LAYOUT_AddChild, (ULONG)(child), CHILD_NoDispose, TRUE
-static Object *newOwnedLayout(ULONG reserved, ...);
-
 static Object *newDetailsPage(struct NativeWindow *ui, struct Screen *screen, ULONG page)
 {
 	Object *metadata = newNativeDetailText(&ui->preview, screen, ui->detailText);
-	Object *game = newOwnedLayout(0,
-		LAYOUT_TopSpacing, DETAILS_TOP_SPACING,
-		LAYOUT_InnerSpacing, 6,
-		LayoutChild(metadata), CHILD_MinWidth, ui->textWidthMin,
-		TAG_DONE
-	);
+	Object *game = OwnedLayout(FixedTag(TopGap), FixedTag(InnerGap),
+		LayoutOwnedChild(metadata), LayoutMinWidth(ui->textWidthMin));
 	Object *promptText = newTextLine(catalogMessage(GLMSG_DETAILS_EMPTY), NATIVE_TEXT_CENTER);
 	/* A long translated prompt can be clipped within the window. */
-	Object *prompt = newOwnedLayout(0,
-		LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-		LAYOUT_TopSpacing, DETAILS_TOP_SPACING,
-		LayoutChild(promptText), CHILD_MinWidth, ui->textWidthMin,
-		TAG_DONE
-	);
+	Object *prompt = OwnedLayout(FixedTag(Vertical), FixedTag(TopGap),
+		LayoutOwnedChild(promptText), LayoutMinWidth(ui->textWidthMin));
 	Object *blank = newNativeClassObject(LayoutBase, End;
 	Object *pages = game && prompt && blank ? PageObject,
 		PAGE_NoDispose, TRUE,
@@ -777,88 +767,39 @@ static void measureControls(struct NativeWindow *ui, struct Screen *screen)
 	ui->textWidthMin = textWidth(screen, "nnnnnnnnnnnn");
 }
 
-/*
- * Keep the children caller-owned until the layout is built. Both unattached
- * children and children reached before a failed construction can then be freed
- * here. A successful layout takes ownership of all of them.
- */
-static Object *newOwnedLayout(ULONG reserved, ...)
-{
-	va_list arguments;
-	va_start(arguments, reserved);
-	struct TagItem *tags = (struct TagItem *)arguments;
-	BOOL complete = TRUE;
-	for (const struct TagItem *tag = tags; tag->ti_Tag != TAG_DONE; tag++)
-		if (tag->ti_Tag == LAYOUT_AddChild && !tag->ti_Data)
-			complete = FALSE;
-	Object *layout = complete ? NewObjectA(LAYOUT_GetClass(), NULL, tags) : NULL;
-	for (const struct TagItem *tag = tags; tag->ti_Tag != TAG_DONE; tag++)
-	{
-		if (tag->ti_Tag != LAYOUT_AddChild || !tag->ti_Data)
-			continue;
-		Object *child = (Object *)tag->ti_Data;
-		if (layout)
-			SetGadgetAttrs((struct Gadget *)layout, NULL, NULL,
-				LAYOUT_ModifyChild, child, CHILD_NoDispose, FALSE, TAG_DONE);
-		else
-			DisposeObject(child);
-	}
-	va_end(arguments);
-	return layout;
-}
-
 static Object *newSearchRow(struct NativeWindow *ui)
 {
 	Object *caption = newTextLine(catalogMessage(GLMSG_LIBRARY_SEARCH_LABEL), NATIVE_TEXT_LEFT);
-	ui->list.search = newNativeClassObject(StringBase,
-		GA_ID, GID_SEARCH,
-		GA_RelVerify, TRUE,
-		GA_TabCycle, TRUE,
-		STRINGA_MaxChars, GAME_TITLE_CAPACITY - 1,
-	End;
-	return newOwnedLayout(0,
-		LayoutChild(caption), CHILD_WeightedWidth, 0,
-		LayoutChild(ui->list.search), CHILD_MinWidth, ui->searchWidth,
-		TAG_DONE
-	);
+	ui->list.search = NativeWidget(StringBase, ValueTag(GA_ID, GID_SEARCH), FixedTag(GA_RelVerify), FixedTag(GA_TabCycle),
+		ValueTag(STRINGA_MaxChars, GAME_TITLE_CAPACITY - 1));
+	return OwnedLayout(
+		LayoutOwnedChild(caption), FixedTag(NaturalWidth),
+		LayoutOwnedChild(ui->list.search), LayoutMinWidth(ui->searchWidth));
 }
 
 static Object *newFilterChooser(ULONG id, struct List *labels, ULONG selected)
 {
-	return newNativeClassObject(ChooserBase,
-		GA_ID, id,
-		GA_RelVerify, TRUE,
-		GA_TabCycle, TRUE,
-		CHOOSER_PopUp, TRUE,
-		CHOOSER_MaxLabels, SHRT_MAX,
-		CHOOSER_Labels, labels,
-		CHOOSER_Selected, selected,
-	End;
+	return NativeWidget(ChooserBase, ValueTag(GA_ID, id), FixedTag(GA_RelVerify), FixedTag(GA_TabCycle),
+		FixedTag(CHOOSER_PopUp), ValueTag(CHOOSER_MaxLabels, SHRT_MAX), ValueTag(CHOOSER_Labels, labels),
+		ValueTag(CHOOSER_Selected, selected));
 }
 
 static Object *newChoiceRow(struct NativeWindow *ui)
 {
 	struct NativeListView *list = &ui->list;
-	list->group = newNativeClassObject(ChooserBase,
-		GA_ID, GID_LIBRARY,
-		GA_RelVerify, TRUE,
-		GA_TabCycle, TRUE,
-		CHOOSER_PopUp, TRUE,
-		CHOOSER_LabelArray, list->libraryLabels,
-		CHOOSER_Selected, list->groupIndex,
-	End;
+	list->group = NativeWidget(ChooserBase, ValueTag(GA_ID, GID_LIBRARY), FixedTag(GA_RelVerify),
+		FixedTag(GA_TabCycle), FixedTag(CHOOSER_PopUp), ValueTag(CHOOSER_LabelArray, list->libraryLabels),
+		ValueTag(CHOOSER_Selected, list->groupIndex));
 	list->genreChooser = newFilterChooser(GID_GENRE, &list->genreLabels, list->choices.genres.selected);
 	list->chipsets = newFilterChooser(GID_CHIPSET, &list->chipsetLabels, list->choices.chipsets.selected);
 	/*
 	 * Reserve room for the localized defaults. Longer choices are clipped
 	 * in the box and shown in full in the pop-up.
 	 */
-	return newOwnedLayout(0,
-		LayoutChild(list->group), CHILD_MinWidth, ui->groupChoiceWidth,
-		LayoutChild(list->genreChooser), CHILD_MinWidth, ui->genreChoiceWidth,
-		LayoutChild(list->chipsets), CHILD_MinWidth, ui->chipsetWidth,
-		TAG_DONE
-	);
+	return OwnedLayout(
+		LayoutOwnedChild(list->group), LayoutMinWidth(ui->groupChoiceWidth),
+		LayoutOwnedChild(list->genreChooser), LayoutMinWidth(ui->genreChoiceWidth),
+		LayoutOwnedChild(list->chipsets), LayoutMinWidth(ui->chipsetWidth));
 }
 
 static Object *newRootLayout(struct NativeWindow *ui)
@@ -867,37 +808,24 @@ static Object *newRootLayout(struct NativeWindow *ui)
 		return NULL;
 	Object *searchRow = newSearchRow(ui);
 	Object *choiceRow = newChoiceRow(ui);
-	ui->list.games = newNativeClassObject(ListBrowserBase,
-		GA_ID, GID_GAMES,
-		GA_RelVerify, TRUE,
-		LISTBROWSER_ColumnInfo, ui->list.columns,
-		LISTBROWSER_ColumnTitles, TRUE,
-		LISTBROWSER_TitleClickable, TRUE,
-		LISTBROWSER_ShowSelected, TRUE,
-		LISTBROWSER_MinVisible, 5,
-		LISTBROWSER_Labels, &ui->list.rows,
-	End;
+	ui->list.games = NativeWidget(ListBrowserBase, ValueTag(GA_ID, GID_GAMES), FixedTag(GA_RelVerify),
+		ValueTag(LISTBROWSER_ColumnInfo, ui->list.columns), FixedTag(LISTBROWSER_ColumnTitles),
+		FixedTag(LISTBROWSER_TitleClickable), FixedTag(LISTBROWSER_ShowSelected),
+		FixedTag(LISTBROWSER_MinVisible), ValueTag(LISTBROWSER_Labels, &ui->list.rows));
 	ui->details = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, End;
-	Object *root = newOwnedLayout(0,
-		LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-		LAYOUT_SpaceOuter, TRUE,
-		LAYOUT_SpaceInner, TRUE,
-		LayoutChild(searchRow), CHILD_WeightedHeight, 0,
-		LayoutChild(choiceRow), CHILD_WeightedHeight, 0,
-		LayoutChild(ui->list.games),
-		LayoutChild(ui->details), CHILD_WeightedHeight, 0,
-		LayoutChild(ui->status = newTextLine(catalogMessage(GLMSG_LIBRARY_STATUS_LOADING), NATIVE_TEXT_LEFT)),
-		CHILD_WeightedHeight, 0, CHILD_MinWidth, ui->textWidthMin,
-		TAG_DONE
-	);
+	Object *root = OwnedLayout(OuterLayoutFields,
+		LayoutOwnedChild(searchRow), FixedTag(NaturalHeight),
+		LayoutOwnedChild(choiceRow), FixedTag(NaturalHeight),
+		LayoutOwnedChild(ui->list.games),
+		LayoutOwnedChild(ui->details), FixedTag(NaturalHeight),
+		LayoutOwnedChild(ui->status = newTextLine(catalogMessage(GLMSG_LIBRARY_STATUS_LOADING), NATIVE_TEXT_LEFT)),
+		FixedTag(NaturalHeight), LayoutMinWidth(ui->textWidthMin));
 	/* The details strip changes the root's minimum when it is toggled. */
 	if (root)
 		SetGadgetAttrs((struct Gadget *)root, NULL, NULL,
 			LAYOUT_ModifyChild, ui->details, CHILD_CacheDomain, FALSE, TAG_DONE);
 	return root;
 }
-
-#undef LayoutChild
 
 /* With WA_SizeBBottom, the bottom border is as tall as the screen's size gadget image. */
 static LONG sizeGadgetHeight(struct Screen *screen)
@@ -1235,7 +1163,11 @@ done:
 /* A zero action starts a menu. The first menu uses the application title. */
 static const struct MenuEntry
 {
+#if defined(CATALOG_FIRST_MESSAGE_ID) && CATALOG_FIRST_MESSAGE_ID + CATALOG_MESSAGE_COUNT - 1 <= USHRT_MAX
+	UWORD message;
+#else
 	enum CatalogMessageId message;
+#endif
 	UBYTE action;
 	char key[2];
 	UBYTE flags;
@@ -1360,26 +1292,16 @@ static int runLauncher(void)
 	buildMenus(menus, ui.detailsShown);
 
 	if (sized)
-		ui.object = newNativeClassObject(WindowBase,
-			WA_Title, appTitle,
-			WA_PubScreen, screen,
-			WA_InnerWidth, innerWidth,
-			WA_InnerHeight, innerHeight,
-			WA_Activate, TRUE,
-			WA_AutoAdjust, TRUE,
-			WA_DragBar, TRUE,
-			WA_DepthGadget, TRUE,
-			WA_CloseGadget, TRUE,
-			WA_SizeGadget, TRUE,
-			WA_SizeBBottom, TRUE,
-			WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_NEWSIZE | IDCMP_MENUPICK |
-				IDCMP_RAWKEY | IDCMP_INTUITICKS | IDCMP_MOUSEBUTTONS,
-			WINDOW_NewMenu, menus,
-		End;
+		ui.object = NativeWidget(WindowBase, ValueTag(WA_Title, appTitle), ValueTag(WA_PubScreen, screen),
+			ValueTag(WA_InnerWidth, innerWidth), ValueTag(WA_InnerHeight, innerHeight), FixedTag(WA_Activate),
+			FixedTag(WA_AutoAdjust), FixedTag(WA_DragBar), ValueTag(WA_DepthGadget, TRUE),
+			FixedTag(WA_CloseGadget), FixedTag(WA_SizeGadget), FixedTag(WA_SizeBBottom),
+			ValueTag(WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_NEWSIZE | IDCMP_MENUPICK |
+				IDCMP_RAWKEY | IDCMP_INTUITICKS | IDCMP_MOUSEBUTTONS), ValueTag(WINDOW_NewMenu, menus));
 	if (ui.object)
 	{
 		SetAttrs(ui.object, WINDOW_Layout, ui.layout, TAG_DONE);
-		ui.window = RA_OpenWindow(ui.object);
+		ui.window = openNativeWindow(ui.object);
 	}
 	if (!ui.window)
 	{

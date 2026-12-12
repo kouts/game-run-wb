@@ -40,6 +40,7 @@ test:
 	$(PYTHON) scripts/host-tests.py repository-draft
 	sh tests/host/native-settings.sh
 	$(PYTHON) scripts/host-tests.py native-text-line
+	$(PYTHON) scripts/host-tests.py native-tags
 	$(PYTHON) scripts/host-tests.py game-list
 	$(PYTHON) scripts/host-tests.py session-choices
 	$(PYTHON) scripts/host-tests.py file-replacement

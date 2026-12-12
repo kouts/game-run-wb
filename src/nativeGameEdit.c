@@ -26,7 +26,6 @@
 #undef __NOLIBBASE__
 #include <reaction/reaction_macros.h>
 
-#include "libraryVectors.h"
 #include "nativeControls.h"
 #include "nativeLocale.h"
 
@@ -76,14 +75,13 @@ static BOOL openEditor(struct GameEditor *editor, struct Window *parent, Object 
 {
 	editor->object = object;
 	editor->parent = parent;
-	if (!object || !(editor->window = RA_OpenWindow(object)))
+	if (!(editor->window = openNativeWindow(object)))
 	{
 		editMessage(parent, GLMSG_ALERT_RESOURCE_UNAVAILABLE);
 		return FALSE;
 	}
 	editor->signals = nativeAttribute(object, WINDOW_SigMask, 0);
-	InitRequester(&editor->parentLock);
-	editor->parentLocked = Request(&editor->parentLock, parent);
+	editor->parentLocked = beginNativeRequest(&editor->parentLock, parent);
 	return TRUE;
 }
 
@@ -103,10 +101,9 @@ static ULONG nextEditorAction(struct GameEditor *editor)
 
 static Object *editorActions(enum CatalogMessageId save, enum CatalogMessageId cancel)
 {
-	return newNativeClassObject(LayoutBase, LAYOUT_EvenSize, TRUE,
-		LAYOUT_AddChild, newCatalogButton(save, EDIT_SAVE),
-		LAYOUT_AddChild, newCatalogButton(cancel, EDIT_CANCEL),
-	End;
+	return NativeLayout(FixedTag(EvenWidth),
+		LayoutChild(newCatalogButton(save, EDIT_SAVE)),
+		LayoutChild(newCatalogButton(cancel, EDIT_CANCEL)));
 }
 
 /* Keep the label column aligned across the form, including unlabelled rows. */
@@ -126,38 +123,28 @@ static Object *editorForm(const UWORD *labels, Object *const *fields, size_t cou
 			*tag++ = (struct TagItem){ CHILD_MinWidth, 24 };
 	}
 	*tag = (struct TagItem){ TAG_DONE, 0 };
-	return newNativeOuterLayout(0, TAG_MORE, tags, TAG_DONE);
+	return NativeLayout(OuterLayoutFields, ValueTag(TAG_MORE, tags));
 }
-
-/* The widest caption sets the column width. Long values clip within the row. */
-#define EditorValue(value, label) \
-	LAYOUT_AddChild, newTextLine(value, NATIVE_TEXT_LEFT), CHILD_Label, newCatalogLabel(label), \
-	CHILD_MinWidth, 24, CHILD_WeightedHeight, 0
 
 static Object *editorField(const char *value, ULONG capacity, ULONG id)
 {
-	return newNativeClassObject(StringBase,
-		GA_ID, id, GA_TabCycle, TRUE, STRINGA_MaxChars, capacity, STRINGA_TextVal, value, End;
+	return NativeWidget(StringBase, ValueTag(GA_ID, id), FixedTag(GA_TabCycle),
+		ValueTag(STRINGA_MaxChars, capacity), ValueTag(STRINGA_TextVal, value));
 }
 
 static Object *editorChooser(ULONG id, const char **labels, ULONG selected)
 {
-	return newNativeClassObject(ChooserBase,
-		GA_ID, id, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-		CHOOSER_PopUp, TRUE, CHOOSER_AutoFit, TRUE,
-		CHOOSER_LabelArray, labels, CHOOSER_MaxLabels, SHRT_MAX,
-		CHOOSER_Selected, selected, End;
+	return NativeWidget(ChooserBase, ValueTag(GA_ID, id), FixedTag(GA_RelVerify), FixedTag(GA_TabCycle),
+		FixedTag(CHOOSER_PopUp), FixedTag(CHOOSER_AutoFit), ValueTag(CHOOSER_LabelArray, labels),
+		ValueTag(CHOOSER_MaxLabels, SHRT_MAX), ValueTag(CHOOSER_Selected, selected));
 }
 
 static Object *genreRow(Object **field, Object **chooser)
 {
-	return newNativeClassObject(LayoutBase,
-		LAYOUT_AddChild, *field = editorField("", GAME_GENRE_CAPACITY, EDIT_GENRE_TEXT),
-		LAYOUT_AddChild, *chooser = newNativeClassObject(ButtonBase,
-			GA_ID, EDIT_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-			BUTTON_AutoButton, BAG_POPUP, End,
-		CHILD_WeightedWidth, 0,
-	End;
+	return NativeLayout(
+		LayoutChild(*field = editorField("", GAME_GENRE_CAPACITY, EDIT_GENRE_TEXT)),
+		LayoutChild(*chooser = NativeWidget(ButtonBase, ValueTag(GA_ID, EDIT_GENRE),
+			FixedTag(GA_RelVerify), FixedTag(GA_TabCycle), FixedTag(BUTTON_AutoButton))), FixedTag(NaturalWidth));
 }
 
 static BOOL checkText(struct Window *window, const char *first, const char *second)
@@ -195,10 +182,9 @@ static BOOL chooseEditorGenre(struct Window *parent, struct GenreChoices *choice
 
 	Object *browser = newNativeDialogList(EDIT_GENRE_LIST, &rows, choices->selected, TRUE);
 	Object *actions = editorActions(GLMSG_ACKNOWLEDGE_OK, GLMSG_GAME_EDIT_CANCEL);
-	Object *layout = browser && actions ? newNativeOuterLayout(0,
-		LAYOUT_AddChild, browser, CHILD_NoDispose, TRUE,
-		LAYOUT_AddChild, actions, CHILD_NoDispose, TRUE, CHILD_WeightedHeight, 0,
-	End : NULL;
+	Object *layout = browser && actions ? NativeLayout(OuterLayoutFields,
+		LayoutOwnedChild(browser),
+		LayoutOwnedChild(actions), FixedTag(NaturalHeight)) : NULL;
 	Object *window = newNativeDialog(parent, catalogMessage(GLMSG_LIBRARY_GENRE_HEADING), 360, 154, layout, FALSE);
 	struct GameEditor picker = { 0 };
 	BOOL accepted = FALSE;
@@ -259,9 +245,13 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game,
 	if (game->year)
 		formatText(year, sizeof(year), "%ld", (long)game->year);
 
-	const char *playerLabels[] = {
-		unset, "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", NULL, NULL
-	};
+	static const char numbers[][3] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" };
+	_Static_assert(sizeof(numbers) / sizeof(*numbers) == MAX_MANUAL_PLAYERS, "Player labels");
+	const char *playerLabels[MAX_MANUAL_PLAYERS + 3];
+	playerLabels[0] = unset;
+	for (size_t i = 0; i < MAX_MANUAL_PLAYERS; i++)
+		playerLabels[i + 1] = numbers[i];
+	playerLabels[MAX_MANUAL_PLAYERS + 1] = playerLabels[MAX_MANUAL_PLAYERS + 2] = NULL;
 	ULONG playerIndex = 0;
 	if (game->players >= 1 && game->players <= MAX_MANUAL_PLAYERS)
 		playerIndex = (ULONG)game->players;
@@ -293,9 +283,9 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game,
 	char display[GAME_TITLE_CAPACITY];
 	const char *original = gameListTitle(game, display, sizeof(display));
 	Object *title = editorField(original, GAME_TITLE_CAPACITY, EDIT_TITLE);
-	Object *genreChoice = newNativeClassObject(ButtonBase,
-		GA_ID, EDIT_INFO_GENRE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-		GA_Text, choices.labels[choices.selected], GA_Underscore, 0, BUTTON_Justification, BCJ_LEFT, End;
+	Object *genreChoice = NativeWidget(ButtonBase, ValueTag(GA_ID, EDIT_INFO_GENRE), FixedTag(GA_RelVerify),
+		FixedTag(GA_TabCycle), ValueTag(GA_Text, choices.labels[choices.selected]),
+		FixedTag(GA_Underscore), FixedTag(BUTTON_Justification));
 	const struct GameMetadata *metadata = game->metadata;
 	const char *oldPublisher = metadataPublisher(metadata), *oldDeveloper = metadataDeveloper(metadata);
 	Object *publisher = editorField(oldPublisher, GAME_PUBLISHER_CAPACITY, EDIT_PUBLISHER);
@@ -304,12 +294,11 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game,
 	Object *playersField = editorChooser(EDIT_PLAYERS, playerLabels, playerIndex);
 	Object *chipset = editorChooser(EDIT_CHIPSET, chipsetLabels, chipsetIndex);
 	Object *favourite, *hidden;
-	Object *options = newNativeClassObject(LayoutBase,
-		LAYOUT_AddChild, favourite = newNativeCheckBox(checkbox, GLMSG_GAME_INFO_FAVOURITE, game->favourite != 0),
-		CHILD_WeightedWidth, 0,
-		LAYOUT_AddChild, hidden = newNativeCheckBox(checkbox, GLMSG_GAME_INFO_HIDDEN, game->hidden != 0),
-		CHILD_WeightedWidth, 0,
-	End;
+	Object *options = NativeLayout(
+		LayoutChild(favourite = newNativeCheckBox(checkbox, GLMSG_GAME_INFO_FAVOURITE, game->favourite != 0)),
+		FixedTag(NaturalWidth),
+		LayoutChild(hidden = newNativeCheckBox(checkbox, GLMSG_GAME_INFO_HIDDEN, game->hidden != 0)),
+		FixedTag(NaturalWidth));
 	static const UWORD labels[] = {
 		GLMSG_GAME_INFO_TITLE_LABEL, GLMSG_GAME_INFO_GENRE, GLMSG_GAME_INFO_PUBLISHER,
 		GLMSG_GAME_INFO_DEVELOPER, GLMSG_GAME_INFO_YEAR, GLMSG_GAME_INFO_PLAYERS,
@@ -403,14 +392,13 @@ static BOOL pickGameFile(struct Window *window, Object *field)
 
 static Object *browseRow(Object **path, const char *initial, struct PathBuffers *buffers)
 {
-	return newNativeClassObject(LayoutBase,
-		LAYOUT_AddChild, *path = newNativeClassObject(StringBase,
-			GA_ID, EDIT_PATH, GA_TabCycle, TRUE, GA_RelVerify, TRUE,
-			STRINGA_Buffer, buffers->contents, STRINGA_WorkBuffer, buffers->work, STRINGA_UndoBuffer, buffers->undo,
-			STRINGA_MaxChars, GAME_PATH_CAPACITY, STRINGA_TextVal, initial,
-		End,
-		LAYOUT_AddChild, newCatalogButton(GLMSG_GAME_FILE_BROWSE, EDIT_BROWSE), CHILD_WeightedWidth, 0,
-	End;
+	return NativeLayout(
+		LayoutChild(*path = NativeWidget(StringBase, ValueTag(GA_ID, EDIT_PATH),
+			FixedTag(GA_TabCycle), FixedTag(GA_RelVerify),
+			ValueTag(STRINGA_Buffer, buffers->contents), ValueTag(STRINGA_WorkBuffer, buffers->work),
+			ValueTag(STRINGA_UndoBuffer, buffers->undo), ValueTag(STRINGA_MaxChars, GAME_PATH_CAPACITY),
+			ValueTag(STRINGA_TextVal, initial))),
+		LayoutChild(newCatalogButton(GLMSG_GAME_FILE_BROWSE, EDIT_BROWSE)), FixedTag(NaturalWidth));
 }
 
 static BOOL validateGamePath(struct Window *window, const char *value, char *resolved)
@@ -601,16 +589,18 @@ BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
 	struct PathBuffers buffers = { 0 };
 	struct TooltypeEditor tooltypes = { 0 };
 	Object *path;
-	Object *layout = newNativeOuterLayout(0,
-		EditorValue(game->customTitle[0] ? game->customTitle : game->title, GLMSG_GAME_EDIT_GAME_TITLE),
-		LAYOUT_AddChild, browseRow(&path, game->path, &buffers),
-		CHILD_Label, newCatalogLabel(GLMSG_ADD_GAME_FILE), CHILD_WeightedHeight, 0,
-		library ? LAYOUT_AddChild : TAG_IGNORE, library ? (tooltypes.gadget = NewObject(libraryClass(library), NULL,
-			GA_TabCycle, TRUE, GA_TEXTEDITOR_WrapBorder, 0, GA_TEXTEDITOR_ReadOnly, TRUE,
-		End) : NULL,
-		library ? CHILD_Label : TAG_IGNORE, library ? newCatalogLabel(GLMSG_LAUNCH_OPTIONS_TOOLTYPES) : NULL,
-		LAYOUT_AddChild, editorActions(GLMSG_GAME_EDIT_SAVE, GLMSG_GAME_EDIT_CANCEL), CHILD_WeightedHeight, 0,
-	End;
+	/* The widest caption sets the column width. Long values clip within the row. */
+	Object *layout = NativeLayout(OuterLayoutFields,
+		LayoutChild(newTextLine(game->customTitle[0] ? game->customTitle : game->title, NATIVE_TEXT_LEFT)),
+		LayoutLabel(newCatalogLabel(GLMSG_GAME_EDIT_GAME_TITLE)), LayoutMinWidth(24), FixedTag(NaturalHeight),
+		LayoutChild(browseRow(&path, game->path, &buffers)),
+		LayoutLabel(newCatalogLabel(GLMSG_ADD_GAME_FILE)), FixedTag(NaturalHeight),
+		RuntimeTag(library ? LAYOUT_AddChild : TAG_IGNORE, library ?
+			(tooltypes.gadget = newNativeClassObject(library, GA_TabCycle, TRUE,
+				GA_TEXTEDITOR_WrapBorder, 0, GA_TEXTEDITOR_ReadOnly, TRUE, TAG_DONE)) : NULL),
+		RuntimeTag(library ? CHILD_Label : TAG_IGNORE,
+			library ? newCatalogLabel(GLMSG_LAUNCH_OPTIONS_TOOLTYPES) : NULL),
+		LayoutChild(editorActions(GLMSG_GAME_EDIT_SAVE, GLMSG_GAME_EDIT_CANCEL)), FixedTag(NaturalHeight));
 	Object *window = newNativeDialog(parent, catalogMessage(GLMSG_LAUNCH_OPTIONS_TITLE),
 		432, library ? 156 : 60, layout, FALSE);
 	struct GameEditor editor = { 0 };

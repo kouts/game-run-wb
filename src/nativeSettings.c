@@ -36,25 +36,30 @@ static const struct Preference
 		offsetof(struct NativeScreenshotPreferences, height), SMALL_HEIGHT },
 };
 
-static const struct PreferenceFiles
+/* Keep the generated names alive throughout recovery and promotion.
+ * Only these two fixed base paths are used. Size for the longer one. */
+#define ENV_PREFS "ENVARC:" PREFERENCES_BASENAME
+#define LOCAL_PREFS "PROGDIR:" PREFERENCES_BASENAME
+_Static_assert(sizeof(ENV_PREFS) <= sizeof(LOCAL_PREFS), "Preferences path capacity");
+struct PreferenceFiles
 {
 	struct ReplacementPaths paths;
-	const char *lock;
-} envarc = {
-	{
-		"ENVARC:" PREFERENCES_BASENAME,
-		"ENVARC:" PREFERENCES_BASENAME ".previous",
-		"ENVARC:" PREFERENCES_BASENAME ".pending",
-	},
-	"ENVARC:" PREFERENCES_BASENAME ".lock",
-}, program = {
-	{
-		"PROGDIR:" PREFERENCES_BASENAME,
-		"PROGDIR:" PREFERENCES_BASENAME ".previous",
-		"PROGDIR:" PREFERENCES_BASENAME ".pending",
-	},
-	"PROGDIR:" PREFERENCES_BASENAME ".lock",
+	char previous[sizeof(LOCAL_PREFS ".previous")];
+	char staged[sizeof(LOCAL_PREFS ".pending")];
+	char lock[sizeof(LOCAL_PREFS ".lock")];
 };
+
+static void preferencePaths(struct PreferenceFiles *files, const char *path)
+{
+	files->paths = (struct ReplacementPaths){ path, files->previous, files->staged };
+	strcpy(files->previous, path);
+	strcpy(files->staged, path);
+	strcpy(files->lock, path);
+	size_t length = strlen(path);
+	strcpy(files->previous + length, ".previous");
+	strcpy(files->staged + length, ".pending");
+	strcpy(files->lock + length, ".lock");
+}
 
 static BOOL readInteger(const char *text, int *value)
 {
@@ -101,10 +106,12 @@ static void readPreferences(struct FileStream *file, struct NativeSettings *sett
 
 enum { PREFERENCES_BUFFER_SIZE = 512 };
 
-static struct FileStream *openPreferences(const struct PreferenceFiles *files)
+static struct FileStream *openPreferences(const char *path)
 {
-	struct FileStream *file = openFileStream(files->paths.current, FILE_STREAM_READ, PREFERENCES_BUFFER_SIZE);
-	return file ? file : openFileStream(files->paths.previous, FILE_STREAM_READ, PREFERENCES_BUFFER_SIZE);
+	struct PreferenceFiles files;
+	preferencePaths(&files, path);
+	struct FileStream *file = openFileStream(files.paths.current, FILE_STREAM_READ, PREFERENCES_BUFFER_SIZE);
+	return file ? file : openFileStream(files.paths.previous, FILE_STREAM_READ, PREFERENCES_BUFFER_SIZE);
 }
 
 void loadNativeSettings(struct NativeSettings *settings)
@@ -115,9 +122,9 @@ void loadNativeSettings(struct NativeSettings *settings)
 		int *field = (int *)((char *)settings + preferences[i].offset);
 		*field = preferences[i].defaultValue;
 	}
-	struct FileStream *file = openPreferences(&envarc);
+	struct FileStream *file = openPreferences(ENV_PREFS);
 	if (!file)
-		file = openPreferences(&program);
+		file = openPreferences(LOCAL_PREFS);
 	if (file)
 	{
 		readPreferences(file, settings);
@@ -171,22 +178,23 @@ static const struct ReplacementFiles preferenceFiles = {
 
 BOOL saveNativeSettings(const struct NativeSettings *settings)
 {
-	const struct PreferenceFiles *files = &envarc;
-	if (inspectPreference(files->paths.current) != REPLACEMENT_OK &&
-	    inspectPreference(files->paths.previous) != REPLACEMENT_OK)
-		files = &program;
+	struct PreferenceFiles files;
+	preferencePaths(&files, ENV_PREFS);
+	if (inspectPreference(files.paths.current) != REPLACEMENT_OK &&
+	    inspectPreference(files.paths.previous) != REPLACEMENT_OK)
+		preferencePaths(&files, LOCAL_PREFS);
 	/* The AmigaDOS MODE_NEWFILE handle holds an exclusive lock through promotion. */
-	BPTR lock = Open(files->lock, MODE_NEWFILE);
+	BPTR lock = Open(files.lock, MODE_NEWFILE);
 	if (!lock)
 		return FALSE;
 	struct ReplacementResult result = {0};
 	BOOL hasCurrent;
-	if (recoverFileReplacement(&files->paths, &preferenceFiles, FALSE, &hasCurrent))
-		result = replaceFileContents(&files->paths, &preferenceFiles,
+	if (recoverFileReplacement(&files.paths, &preferenceFiles, FALSE, &hasCurrent))
+		result = replaceFileContents(&files.paths, &preferenceFiles,
 			hasCurrent ? REPLACEMENT_BACKUP_REQUIRED : REPLACEMENT_NO_BACKUP,
 			PREFERENCES_BUFFER_SIZE, writePreferences, settings);
 	Close(lock);
-	DeleteFile(files->lock);
+	DeleteFile(files.lock);
 	return result.replaced;
 }
 

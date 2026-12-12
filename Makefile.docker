@@ -28,6 +28,7 @@ NDK_INCLUDE := /opt/m68k-amigaos/m68k-amigaos/ndk-include
 # An explicit NATIVE_CFLAGS replaces the default flags for both CPUs.
 ifeq ($(origin NATIVE_CFLAGS),undefined)
 NATIVE_CFLAGS = -Os -flto -noixemul -fbaserel -fomit-frame-pointer $(if $(GCC_CALLS_PLUGIN),-fplugin=$(GCC_CALLS_PLUGIN)) -mregparm=4 -flto-partition=one -fno-function-cse -DNO_INLINE_STDARG -Ibuild
+NATIVE_CFLAGS += -fno-caller-saves -fno-tree-forwprop -fno-forward-propagate
 size_flags_68020 := -fipa-pta -fno-reorder-blocks -fno-move-loop-invariants -fno-tree-dominator-opts
 size_flags_68000 := -fipa-pta -fno-reorder-blocks -fno-move-loop-invariants -fno-guess-branch-probability -fno-tree-dominator-opts
 endif
@@ -85,8 +86,8 @@ translation_dir := $(catalog_dir)/translations
 catalogs := $(patsubst $(translation_dir)/%.json,build/catalogs/%/$(APP_FILE_STEM).catalog,$(wildcard $(translation_dir)/*.json))
 message_data := build/catalogMessageData.h
 
-$(call native_objects,nativeMain.o nativeControls.o nativeGameEdit.o nativeRepositories.o nativeSettingsDialog.o nativePreview.o nativeListView.o): src/nativeControls.h src/nativeTextLine.h
-$(call native_objects,nativeControls.o nativeGameEdit.o): src/libraryVectors.h
+$(call native_objects,nativeMain.o nativeControls.o nativeGameEdit.o nativeRepositories.o nativeSettingsDialog.o nativePreview.o nativeListView.o): src/nativeControls.h src/nativeTextLine.h src/nativeTags.h
+$(call native_objects,nativeControls.o): src/libraryVectors.h
 $(call native_objects,nativeMain.o nativeLocale.o nativeGameEdit.o nativeStartup.o): build/productIdentity.h
 # The entry can report a wrong CPU before executing any 68020 instructions.
 $(call native_objects,nativeStartup.o): private VERSION_FLAGS = -m68000 -fno-lto -DAPP_REQUIRES_68020=$(if $(filter 68020,$(notdir $(@D))),1,0)

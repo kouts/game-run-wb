@@ -95,13 +95,10 @@ static char *decodeEnglish(char *out, unsigned char code)
 	return decodeEnglish(out, englishPairs[index + 1]);
 }
 
-static const char *lookupMessage(size_t index, unsigned id)
+static const char *lookupMessage(const char *english, enum MessageUsage usage, unsigned id)
 {
-	unsigned int entry = messageTable[index];
-	enum MessageUsage usage = entry & 3u;
 	if (usage == MESSAGE_MISSING)
 		return "";
-	const char *english = englishMessages + (entry >> 2);
 	if (!messageCatalog)
 		return english;
 	const char *text = (const char *)GetCatalogStr(messageCatalog, id, (CONST_STRPTR)english);
@@ -124,8 +121,13 @@ void prepareNativeMessages(void)
 			out = decodeEnglish(out, englishPacked[i]);
 	}
 #ifdef CATALOG_FIRST_MESSAGE_ID
+	const char *entry = englishMessages;
 	for (size_t i = 0; i < CATALOG_MESSAGE_COUNT; i++)
-		nativeMessages[i] = lookupMessage(i, CATALOG_FIRST_MESSAGE_ID + i);
+	{
+		enum MessageUsage usage = *entry++ - 1;
+		nativeMessages[i] = lookupMessage(entry, usage, CATALOG_FIRST_MESSAGE_ID + i);
+		entry += strlen(entry) + 1;
+	}
 #endif
 }
 
@@ -141,7 +143,9 @@ const char *catalogMessage(enum CatalogMessageId id)
 		else
 			end = middle;
 	}
-	return index < sizeof(messageTable) / sizeof(*messageTable) && messageIds[index] == (unsigned)id
-		? lookupMessage(index, id) : "";
+	if (index >= sizeof(messageTable) / sizeof(*messageTable) || messageIds[index] != (unsigned)id)
+		return "";
+	unsigned entry = messageTable[index];
+	return lookupMessage(englishMessages + (entry >> 2), entry & 3u, id);
 }
 #endif

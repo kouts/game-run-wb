@@ -116,12 +116,35 @@ class CatalogBuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'expected printf conversions'):
             BUILDER.message_bytes('OK', 'OK %s', button, 'ascii')
 
-    def test_english_pool_deduplicates_text_and_widens_ids_and_offsets(self):
+    @staticmethod
+    def unpack_english(header):
+        def array_bytes(name):
+            data = header.split(f'{name}[] =\n{{', 1)[1].split('};', 1)[0]
+            return bytes(map(int, data.replace(',', ' ').split()))
+
+        pairs = array_bytes('englishPairs')
+        decoded = [bytes([code]) for code in range(128)]
+        for index in range(0, len(pairs), 2):
+            decoded.append(decoded[pairs[index]] + decoded[pairs[index + 1]])
+        return b''.join(decoded[code] for code in array_bytes('englishPacked'))
+    def test_dense_english_pool_preserves_ids_and_usage(self):
         normal = BUILDER.generate_header(self.version, self.messages).decode('ascii')
         self.assertIn('#define CATALOG_FIRST_MESSAGE_ID 10000u', normal)
-        self.assertIn('static const unsigned short messageTable[]', normal)
-        self.assertIn('MESSAGE_MISSING,', normal)
+        self.assertNotIn('messageTable[]', normal)
         self.assertNotIn('messageIds[]', normal)
+        by_id = {message['id']: message for message in self.messages.values()}
+        entries = self.unpack_english(normal).split(b'\0')
+        self.assertEqual(entries.pop(), b'')
+        self.assertEqual(len(entries), max(by_id) - min(by_id) + 1)
+        for number, entry in enumerate(entries, min(by_id)):
+            message = by_id.get(number)
+            if message:
+                usage = 2 if message['printf'] else 3 if message.get('requester_button') else 1
+                self.assertEqual(entry, bytes([usage]) + message['text'].encode('ascii'))
+            else:
+                self.assertEqual(entry, b'\x04')
+
+    def test_sparse_english_pool_deduplicates_text_and_widens_ids_and_offsets(self):
         messages = {
             'sample.first': {'id': 1, 'text': 'x' * 16383, 'printf': []},
             'sample.second': {'id': 65536, 'text': 'Done', 'printf': []},
@@ -131,15 +154,7 @@ class CatalogBuilderTests(unittest.TestCase):
         self.assertNotIn('CATALOG_FIRST_MESSAGE_ID', wide)
         self.assertIn('static const unsigned int messageIds[]', wide)
         self.assertIn('static const unsigned int messageTable[]', wide)
-        def array_bytes(name):
-            data = wide.split(f'{name}[] =\n{{', 1)[1].split('};', 1)[0]
-            return bytes(map(int, data.replace(',', ' ').split()))
-
-        pairs = array_bytes('englishPairs')
-        decoded = [bytes([code]) for code in range(128)]
-        for index in range(0, len(pairs), 2):
-            decoded.append(decoded[pairs[index]] + decoded[pairs[index + 1]])
-        pool = b''.join(decoded[code] for code in array_bytes('englishPacked'))
+        pool = self.unpack_english(wide)
         self.assertEqual(pool, b'x' * 16383 + b'\0Done\0')
         self.assertIn('( 16384u << 2 ) | MESSAGE_PLAIN', wide)
         self.assertIn('( 16384u << 2 ) | MESSAGE_REQUESTER_BUTTON', wide)

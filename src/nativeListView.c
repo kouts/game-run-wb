@@ -60,9 +60,8 @@ static BOOL addGameRow(void *context, struct GameRecord *game, const char *title
 
 static APTR selectedRowData(Object *browser)
 {
-	ULONG row = 0;
+	ULONG row = nativeAttribute(browser, LISTBROWSER_SelectedNode, 0);
 	ULONG data = 0;
-	GetAttr(LISTBROWSER_SelectedNode, browser, &row);
 	if (row)
 		GetListBrowserNodeAttrs((struct Node *)row, LBNA_UserData, &data, TAG_DONE);
 	return (APTR)data;
@@ -171,14 +170,13 @@ void initNativeList(struct NativeListView *view, ULONG groupIndex)
 
 BOOL allocateNativeListColumns(struct NativeListView *view, WORD yearWidth, WORD playersWidth)
 {
-	view->columns = AllocLBColumnInfo(COLUMN_COUNT,
-		LBCIA_Column, COL_TITLE, LBCIA_Title, catalogMessage(GLMSG_LIBRARY_COLUMN_TITLE),
-		LBCIA_Weight, 100, LBCIA_Sortable, TRUE, LBCIA_SortArrow, TRUE,
-		LBCIA_Column, COL_YEAR, LBCIA_Title, catalogMessage(GLMSG_LIBRARY_COLUMN_YEAR),
-		LBCIA_Width, yearWidth, LBCIA_Sortable, TRUE, LBCIA_SortArrow, TRUE,
-		LBCIA_Column, COL_PLAYERS, LBCIA_Title, catalogMessage(GLMSG_LIBRARY_COLUMN_PLAYERS),
-		LBCIA_Width, playersWidth, LBCIA_Sortable, TRUE, LBCIA_SortArrow, TRUE,
-		TAG_DONE);
+	view->columns = nativeColumns(COLUMN_COUNT, NativeFields(
+		ValueTag(LBCIA_Column, COL_TITLE), ValueTag(LBCIA_Title, catalogMessage(GLMSG_LIBRARY_COLUMN_TITLE)),
+		FixedTag(LBCIA_Weight), FixedTag(LBCIA_Sortable), FixedTag(LBCIA_SortArrow),
+		ValueTag(LBCIA_Column, COL_YEAR), ValueTag(LBCIA_Title, catalogMessage(GLMSG_LIBRARY_COLUMN_YEAR)),
+		ValueTag(LBCIA_Width, yearWidth), FixedTag(LBCIA_Sortable), FixedTag(LBCIA_SortArrow),
+		ValueTag(LBCIA_Column, COL_PLAYERS), ValueTag(LBCIA_Title, catalogMessage(GLMSG_LIBRARY_COLUMN_PLAYERS)),
+		ValueTag(LBCIA_Width, playersWidth), FixedTag(LBCIA_Sortable), FixedTag(LBCIA_SortArrow)));
 	if (!view->columns)
 		return FALSE;
 	static const enum CatalogMessageId libraryMessages[LIBRARY_VIEW_COUNT] = {
@@ -195,22 +193,18 @@ BOOL allocateNativeListColumns(struct NativeListView *view, WORD yearWidth, WORD
 
 BOOL chooseNativeListFilter(struct NativeListView *view, enum NativeListChoice choice)
 {
-	ULONG selected = ~0UL;
+	Object *chooser = choice == NATIVE_CHOICE_GROUP ? view->group :
+		choice == NATIVE_CHOICE_CHIPSET ? view->chipsets : view->genreChooser;
+	ULONG selected = nativeAttribute(chooser, CHOOSER_Selected, ~0UL);
 	if (choice == NATIVE_CHOICE_GROUP)
 	{
-		GetAttr(CHOOSER_Selected, view->group, &selected);
 		if (selected >= LIBRARY_VIEW_COUNT || selected == view->groupIndex)
 			return FALSE;
 		view->groupIndex = selected;
 		return TRUE;
 	}
-	if (choice == NATIVE_CHOICE_CHIPSET)
-	{
-		GetAttr(CHOOSER_Selected, view->chipsets, &selected);
-		return chooseSessionValue(&view->choices.chipsets, selected);
-	}
-	GetAttr(CHOOSER_Selected, view->genreChooser, &selected);
-	return chooseSessionValue(&view->choices.genres, selected);
+	return chooseSessionValue(choice == NATIVE_CHOICE_CHIPSET ?
+		&view->choices.chipsets : &view->choices.genres, selected);
 }
 
 void freeNativeList(struct NativeListView *view)
@@ -297,6 +291,7 @@ enum NativeListClick clickNativeList(struct NativeListView *view, struct Window 
 	return relEvent & LBRE_DOUBLECLICK ? NATIVE_LIST_DOUBLE_CLICKED : NATIVE_LIST_SELECTED;
 }
 
+__attribute__((noinline))
 static void selectRow(struct NativeListView *view, struct Window *window, LONG index)
 {
 	SetGadgetAttrs((struct Gadget *)view->games, window, NULL,
@@ -313,8 +308,7 @@ static int rowInitial(struct Node *row)
 
 BOOL moveNativeList(struct NativeListView *view, struct Window *window, enum NativeListMove move)
 {
-	ULONG selected = (ULONG)-1;
-	GetAttr(LISTBROWSER_Selected, view->games, &selected);
+	ULONG selected = nativeAttribute(view->games, LISTBROWSER_Selected, ~0UL);
 	struct Node *row = view->rows.lh_Head;
 	if (!row->ln_Succ)
 		return FALSE;

@@ -6,6 +6,8 @@
 #include <gadgets/checkbox.h>
 #include <gadgets/layout.h>
 #include <gadgets/string.h>
+#include <gadgets/chooser.h>
+#include <gadgets/space.h>
 #include <images/bevel.h>
 #include <intuition/gadgetclass.h>
 #include <libraries/asl.h>
@@ -25,11 +27,12 @@
 #include "libraryVectors.h"
 #include "nativeControls.h"
 #include "strfuncs.h"
+#undef SetGadgetAttrs
 
 Object *newCatalogButton(enum CatalogMessageId message, ULONG id)
 {
-	return newNativeClassObject(ButtonBase, GA_Text, catalogMessage(message),
-		GA_ID, id, GA_RelVerify, TRUE, TAG_DONE);
+	return NativeWidget(ButtonBase, ValueTag(GA_Text, catalogMessage(message)), ValueTag(GA_ID, id),
+		FixedTag(GA_RelVerify));
 }
 
 Object *newCatalogLabel(enum CatalogMessageId message)
@@ -44,9 +47,8 @@ Object *newTextLine(const char *text, enum NativeTextStyle style)
 
 Object *newNativeCheckBox(struct Library *library, enum CatalogMessageId caption, BOOL value)
 {
-	return newNativeClassObject(library,
-		GA_Text, catalogMessage(caption), GA_TabCycle, TRUE, GA_RelVerify, TRUE,
-		CHECKBOX_Checked, value, TAG_DONE);
+	return NativeWidget(library, ValueTag(GA_Text, catalogMessage(caption)), FixedTag(GA_TabCycle),
+		FixedTag(GA_RelVerify), ValueTag(CHECKBOX_Checked, value));
 }
 
 BOOL nativeChecked(Object *object)
@@ -59,11 +61,10 @@ BOOL nativeChecked(Object *object)
 
 Object *newNativeDialogList(ULONG id, struct List *rows, LONG selected, BOOL scroller)
 {
-	return newNativeClassObject(ListBrowserBase,
-		GA_ID, id, GA_RelVerify, TRUE, LISTBROWSER_ShowSelected, TRUE,
-		LISTBROWSER_VerticalProp, scroller, LISTBROWSER_Labels, rows,
-		LISTBROWSER_Selected, selected, selected < 0 ? TAG_IGNORE : LISTBROWSER_MakeVisible,
-		selected, TAG_DONE);
+	return NativeWidget(ListBrowserBase, ValueTag(GA_ID, id), FixedTag(GA_RelVerify),
+		FixedTag(LISTBROWSER_ShowSelected), ValueTag(LISTBROWSER_VerticalProp, scroller),
+		ValueTag(LISTBROWSER_Labels, rows), ValueTag(LISTBROWSER_Selected, selected),
+		RuntimeTag(selected < 0 ? TAG_IGNORE : LISTBROWSER_MakeVisible, selected));
 }
 
 /* The 68k stack varargs are the tag list expected by NewObjectA. */
@@ -77,13 +78,106 @@ Object *newNativeClassObject(struct Library *classLibrary, ...)
 	return object;
 }
 
-Object *newNativeOuterLayout(ULONG reserved, ...)
+static void widgetTags(struct TagItem *tags, const UBYTE *fields, va_list values)
 {
-	va_list children;
-	va_start(children, reserved);
-	Object *layout = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-		LAYOUT_SpaceOuter, TRUE, LAYOUT_SpaceInner, TRUE, TAG_MORE, children, TAG_DONE);
-	va_end(children);
+/* Each NDK tag family shares its upper 24 bits. Keep one prefix
+	 * per family and encode each tag as the prefix index and low byte. */
+#define PREFIX(tag) ((tag) & ~255UL)
+#define GROUP(tag) (\
+	PREFIX(tag) == PREFIX(TAG_DONE) ? 0 : \
+	PREFIX(tag) == PREFIX(WA_Title) ? 1 : \
+	PREFIX(tag) == PREFIX(GA_ID) ? 2 : \
+	PREFIX(tag) == PREFIX(STRINGA_MaxChars) ? 3 : \
+	PREFIX(tag) == PREFIX(BUTTON_AutoButton) ? 4 : \
+	PREFIX(tag) == PREFIX(CHOOSER_PopUp) ? 5 : \
+	PREFIX(tag) == PREFIX(LISTBROWSER_Selected) ? 6 : \
+	PREFIX(tag) == PREFIX(LBCIA_Column) ? 7 : \
+	PREFIX(tag) == PREFIX(LAYOUT_AddChild) ? 8 : \
+	PREFIX(tag) == PREFIX(CHILD_Label) ? 9 : \
+	PREFIX(tag) == PREFIX(SPACE_MinHeight) ? 10 : \
+	PREFIX(tag) == PREFIX(WINDOW_NewMenu) ? 11 : \
+	-1)
+#define CHECK_KEY(name, tag, ...) _Static_assert(GROUP(tag) >= 0, "Unknown tag family");
+	NATIVE_VARIABLE_TAGS(CHECK_KEY)
+	NATIVE_FIXED_TAGS(CHECK_KEY)
+#undef CHECK_KEY
+#define NATIVE_KEY(name, tag, ...) { GROUP(tag), (tag) & 255 },
+#define NATIVE_DATA(name, tag, value) value,
+	static const ULONG prefix[] = {
+		PREFIX(TAG_DONE), PREFIX(WA_Title), PREFIX(GA_ID), PREFIX(STRINGA_MaxChars),
+		PREFIX(BUTTON_AutoButton), PREFIX(CHOOSER_PopUp), PREFIX(LISTBROWSER_Selected), PREFIX(LBCIA_Column),
+		PREFIX(LAYOUT_AddChild), PREFIX(CHILD_Label), PREFIX(SPACE_MinHeight), PREFIX(WINDOW_NewMenu)
+	};
+	static const struct { UBYTE family, low; } keys[] = {
+		{0, 0}, NATIVE_VARIABLE_TAGS(NATIVE_KEY) NATIVE_FIXED_TAGS(NATIVE_KEY)
+	};
+#undef PREFIX
+#undef GROUP
+	static const UBYTE fixed[] = { NATIVE_FIXED_TAGS(NATIVE_DATA) };
+#undef NATIVE_KEY
+#undef NATIVE_DATA
+	enum { firstFixed = NativeTagCount - sizeof(fixed) };
+	_Static_assert(NativeTagCount <= 256, "Byte-sized field codes");
+	_Static_assert(sizeof(keys) / sizeof(*keys) == NativeTagCount, "ReAction tag indices");
+	while (*fields)
+	{
+		unsigned field = *fields++;
+		ULONG key = field == Value_Runtime ? va_arg(values, ULONG) :
+			prefix[keys[field].family] | keys[field].low;
+		ULONG value = field < firstFixed ? va_arg(values, ULONG) : fixed[field - firstFixed];
+		*tags++ = (struct TagItem){ key, value };
+	}
+	tags->ti_Tag = TAG_DONE;
+}
+
+struct ColumnInfo *nativeColumns(ULONG count, const UBYTE *fields, ...)
+{
+	struct TagItem tags[NativeTagCapacity];
+	va_list values;
+	va_start(values, fields);
+	widgetTags(tags, fields, values);
+	va_end(values);
+	return AllocLBColumnInfoA(count, tags);
+}
+
+Object *nativeWidget(struct Library *base, const UBYTE *fields, ...)
+{
+	struct TagItem tags[NativeTagCapacity];
+	va_list values;
+	va_start(values, fields);
+	widgetTags(tags, fields, values);
+	va_end(values);
+	return NewObjectA(libraryClass(base), NULL, tags);
+}
+
+/*
+ * Keep the children caller-owned until the layout is built. Both unattached
+ * children and children reached before a failed construction can then be freed
+ * here. A successful layout takes ownership of all of them.
+ */
+Object *ownedLayout(const UBYTE *fields, ...)
+{
+	va_list arguments;
+	va_start(arguments, fields);
+	struct TagItem tags[NativeTagCapacity];
+	widgetTags(tags, fields, arguments);
+	va_end(arguments);
+	BOOL complete = TRUE;
+	for (const struct TagItem *tag = tags; tag->ti_Tag != TAG_DONE; tag++)
+		if (tag->ti_Tag == LAYOUT_AddChild && !tag->ti_Data)
+			complete = FALSE;
+	Object *layout = complete ? NewObjectA(LAYOUT_GetClass(), NULL, tags) : NULL;
+	for (const struct TagItem *tag = tags; tag->ti_Tag != TAG_DONE; tag++)
+	{
+		if (tag->ti_Tag != LAYOUT_AddChild || !tag->ti_Data)
+			continue;
+		Object *child = (Object *)tag->ti_Data;
+		if (layout)
+			SetGadgetAttrs((struct Gadget *)layout, NULL, NULL,
+				LAYOUT_ModifyChild, child, CHILD_NoDispose, FALSE, TAG_DONE);
+		else
+			DisposeObject(child);
+	}
 	return layout;
 }
 
@@ -93,16 +187,14 @@ Object *newNativeDialog(struct Window *parent, const char *title, ULONG width, U
 {
 	if (!layout)
 		return NULL;
-	Object *window = newNativeClassObject(WindowBase,
-		WA_Title, title,
-		width ? WA_InnerWidth : TAG_IGNORE, width,
-		height ? WA_InnerHeight : TAG_IGNORE, height,
-		WA_Activate, TRUE, WA_DragBar, TRUE, WA_CloseGadget, TRUE,
-		WA_DepthGadget, depthGadget, WA_AutoAdjust, TRUE,
-		parent ? WA_CustomScreen : TAG_IGNORE, parent ? parent->WScreen : NULL,
-		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY,
-		WINDOW_RefWindow, parent, WINDOW_Position, WPOS_CENTERWINDOW,
-	End;
+	Object *window = NativeWidget(WindowBase, ValueTag(WA_Title, title),
+		RuntimeTag(width ? WA_InnerWidth : TAG_IGNORE, width),
+		RuntimeTag(height ? WA_InnerHeight : TAG_IGNORE, height),
+		FixedTag(WA_Activate), FixedTag(WA_DragBar), FixedTag(WA_CloseGadget),
+		ValueTag(WA_DepthGadget, depthGadget), FixedTag(WA_AutoAdjust),
+		RuntimeTag(parent ? WA_CustomScreen : TAG_IGNORE, parent ? parent->WScreen : NULL),
+		ValueTag(WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY),
+		ValueTag(WINDOW_RefWindow, parent), FixedTag(WINDOW_Position));
 	if (window)
 		SetAttrs(window, WINDOW_Layout, layout, TAG_DONE);
 	else
@@ -147,6 +239,22 @@ ULONG nextNativeDialogAction(Object *dialog, ULONG signals, ULONG cancel, ULONG 
 			return cancel;
 		}
 	}
+}
+
+BOOL beginNativeRequest(struct Requester *request, struct Window *window)
+{
+	InitRequester(request);
+	return window && Request(request, window);
+}
+
+void setNativeBusy(struct Window *window, BOOL busy)
+{
+	SetWindowPointer(window, WA_BusyPointer, busy, TAG_DONE);
+}
+
+struct Window *openNativeWindow(Object *object)
+{
+	return object ? RA_OpenWindow(object) : NULL;
 }
 
 void disposeNativeObject(Object *object)

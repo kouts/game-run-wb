@@ -41,6 +41,7 @@ SUITES = {
                         'src/fileReplacement.c', 'tests/host/file-stream.c', 'tests/host/dos-files.c',
                         'tests/host/native-settings.c'),
     'native-text-line': ('tests/host/native-text-line.c',),
+    'native-tags': ('tests/host/native-tags.c',),
     'string-helpers': ('src/strfuncs.c', 'src/textSearch.c', 'src/nativeRuntime.c', 'tests/host/string-helpers.c'),
 }
 FLAGS = ('-D__saveds=', '-std=c99', '-Wall', '-Wextra', '-Werror', '-Itests/host/include', '-Isrc')

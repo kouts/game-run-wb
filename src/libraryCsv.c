@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__m68k__) && !defined(__mc68020__)
+#include <proto/utility.h>
+#endif
 #include "asciiText.h"
 #include "fileStream.h"
 #include "libraryCodec.h"
@@ -354,7 +357,11 @@ static char *csvNumber(char *out, int value)
 
 	char *first = out;
 	do {
+#if defined(__m68k__) && !defined(__mc68020__)
+		unsigned int quotient = UDivMod32(magnitude, 10u);
+#else
 		unsigned int quotient = magnitude / 10u;
+#endif
 		*out++ = '0' + (magnitude - quotient * 10u);
 		magnitude = quotient;
 	} while (magnitude >= 10u);

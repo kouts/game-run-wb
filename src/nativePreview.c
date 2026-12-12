@@ -12,6 +12,9 @@
 #include <workbench/icon.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#if defined(__m68k__) && !defined(__mc68020__)
+#include <proto/utility.h>
+#endif
 #include <proto/icon.h>
 #include <proto/intuition.h>
 #include <proto/layout.h>
@@ -63,18 +66,35 @@ static void clearPreview(struct NativePreview *preview)
 	}
 }
 
+/* Use one scaling calculation for pictures, icons and the preview layout. */
+__attribute__((noinline))
 static BOOL fitArtwork(ULONG *width, ULONG *height, ULONG maxWidth, ULONG maxHeight)
 {
 	if (*width <= maxWidth && *height <= maxHeight)
 		return FALSE;
-	if (*width * maxHeight > *height * maxWidth)
+#if defined(__m68k__) && !defined(__mc68020__)
+	ULONG horizontal = UMult32(*width, maxHeight);
+	ULONG vertical = UMult32(*height, maxWidth);
+#else
+	ULONG horizontal = *width * maxHeight;
+	ULONG vertical = *height * maxWidth;
+#endif
+	if (horizontal > vertical)
 	{
-		*height = *height * maxWidth / *width;
+#if defined(__m68k__) && !defined(__mc68020__)
+		*height = UDivMod32(vertical, *width);
+#else
+		*height = vertical / *width;
+#endif
 		*width = maxWidth;
 	}
 	else
 	{
-		*width = *width * maxHeight / *height;
+	#if defined(__m68k__) && !defined(__mc68020__)
+		*width = UDivMod32(horizontal, *height);
+#else
+		*width = horizontal / *height;
+#endif
 		*height = maxHeight;
 	}
 	if (!*width)
@@ -408,9 +428,9 @@ Object *newNativeDetailText(struct NativePreview *preview, const struct Screen *
 	preview->renderHook.h_Data = preview;
 	preview->detailText = text;
 	preview->detailLineHeight = screen->RastPort.TxHeight + DETAIL_LINE_PADDING;
-	return newNativeClassObject(SpaceBase, GA_ReadOnly, TRUE,
-		SPACE_MinHeight, NATIVE_DETAIL_LINES * preview->detailLineHeight,
-		SPACE_RenderHook, &preview->renderHook, TAG_DONE);
+	return NativeWidget(SpaceBase, FixedTag(GA_ReadOnly),
+		ValueTag(SPACE_MinHeight, NATIVE_DETAIL_LINES * preview->detailLineHeight),
+		ValueTag(SPACE_RenderHook, &preview->renderHook));
 }
 
 void configureNativePreview(struct NativePreview *preview, Object *placement,
@@ -419,12 +439,9 @@ void configureNativePreview(struct NativePreview *preview, Object *placement,
 	preview->placement = placement;
 	preview->settings = settings;
 	preview->width = preview->height = 1;
-	preview->area = newNativeClassObject(SpaceBase,
-		SPACE_BevelStyle, BVS_DISPLAY,
-		SPACE_Transparent, FALSE, /* Clear before drawing another preview. */
-		GA_ReadOnly, TRUE,
-		SPACE_RenderHook, &preview->renderHook,
-		TAG_DONE);
+	/* SPACE_Transparent is false so the previous preview is cleared. */
+	preview->area = NativeWidget(SpaceBase, FixedTag(SPACE_BevelStyle), FixedTag(SPACE_Transparent),
+		FixedTag(GA_ReadOnly), ValueTag(SPACE_RenderHook, &preview->renderHook));
 	if (preview->area)
 	{
 		SetGadgetAttrs((struct Gadget *)placement, NULL, NULL,

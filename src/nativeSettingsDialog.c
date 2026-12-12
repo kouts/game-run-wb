@@ -31,9 +31,8 @@ struct SettingsGadgets
 
 static Object *sizeField(int value, BOOL preset)
 {
-	return newNativeClassObject(StringBase,
-		GA_TabCycle, TRUE, GA_Disabled, preset, STRINGA_LongVal, value, STRINGA_MaxChars, 11,
-	End;
+	return NativeWidget(StringBase, FixedTag(GA_TabCycle), ValueTag(GA_Disabled, preset),
+		ValueTag(STRINGA_LongVal, value), ValueTag(STRINGA_MaxChars, 11));
 }
 
 static struct NativeSettingsDraft readDraft(const struct SettingsGadgets *gadgets)
@@ -82,39 +81,32 @@ static Object *createSettingsWindow(struct Window *parent, const struct NativeSe
 	};
 	BOOL preset = (unsigned)draft->screenshotSize < SCREENSHOT_CUSTOM;
 
-	Object *layout = newNativeOuterLayout(0,
-		LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-			LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, catalogMessage(GLMSG_SETTINGS_GROUP_PREVIEWS),
-			LAYOUT_AddChild, gadgets->showDetails = newNativeCheckBox(CheckBoxBase, GLMSG_SETTINGS_STARTUP_SHOW_DETAILS,
-				draft->showDetailsAtStartup),
-			LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-				LAYOUT_AddChild, gadgets->shotSize = newNativeClassObject(ChooserBase,
-					GA_ID, SETTINGS_SIZE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-					CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, sizes, CHOOSER_Selected, draft->screenshotSize,
-				End,
-				CHILD_Label, newCatalogLabel(GLMSG_SETTINGS_PREVIEW_SIZE),
-			End,
-			LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-				LAYOUT_AddChild, gadgets->width = sizeField(draft->width, preset),
-				CHILD_Label, newCatalogLabel(GLMSG_SETTINGS_PREVIEW_WIDTH),
-				LAYOUT_AddChild, gadgets->height = sizeField(draft->height, preset),
-				CHILD_Label, newCatalogLabel(GLMSG_SETTINGS_PREVIEW_HEIGHT),
-			End,
-		End,
-		LAYOUT_AddChild, newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-			LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, catalogMessage(GLMSG_SETTINGS_GROUP_BEHAVIOUR),
-			LAYOUT_AddChild, gadgets->favourites = newNativeCheckBox(CheckBoxBase, GLMSG_SETTINGS_STARTUP_FAVOURITES,
-				draft->startWithFavourites),
-			LAYOUT_AddChild, gadgets->filter = newNativeCheckBox(CheckBoxBase, GLMSG_SETTINGS_SEARCH_PRESS_RETURN,
-				draft->filterUseEnter),
-			LAYOUT_AddChild, gadgets->saveStats = newNativeCheckBox(CheckBoxBase, GLMSG_SETTINGS_HISTORY_SAVE_ON_QUIT,
-				draft->saveStatsOnExit),
-		End,
-		LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-			LAYOUT_AddChild, newCatalogButton(GLMSG_SETTINGS_AND_DRAWERS_SAVE, SETTINGS_SAVE),
-			LAYOUT_AddChild, newCatalogButton(GLMSG_SETTINGS_AND_DRAWERS_CANCEL, SETTINGS_CANCEL),
-		End,
-	End;
+	Object *layout = NativeLayout(OuterLayoutFields,
+		LayoutChild(NativeLayout(FixedTag(Vertical), FixedTag(Group),
+			LayoutCaption(catalogMessage(GLMSG_SETTINGS_GROUP_PREVIEWS)),
+			LayoutChild(gadgets->showDetails = newNativeCheckBox(CheckBoxBase, GLMSG_SETTINGS_STARTUP_SHOW_DETAILS,
+				draft->showDetailsAtStartup)),
+			LayoutChild(NativeLayout(
+				LayoutChild(gadgets->shotSize = NativeWidget(ChooserBase, ValueTag(GA_ID, SETTINGS_SIZE), FixedTag(GA_RelVerify),
+					FixedTag(GA_TabCycle), FixedTag(CHOOSER_PopUp), ValueTag(CHOOSER_LabelArray, sizes),
+					ValueTag(CHOOSER_Selected, draft->screenshotSize))),
+				LayoutLabel(newCatalogLabel(GLMSG_SETTINGS_PREVIEW_SIZE)))),
+			LayoutChild(NativeLayout(
+				LayoutChild(gadgets->width = sizeField(draft->width, preset)),
+				LayoutLabel(newCatalogLabel(GLMSG_SETTINGS_PREVIEW_WIDTH)),
+				LayoutChild(gadgets->height = sizeField(draft->height, preset)),
+				LayoutLabel(newCatalogLabel(GLMSG_SETTINGS_PREVIEW_HEIGHT)))))),
+		LayoutChild(NativeLayout(FixedTag(Vertical), FixedTag(Group),
+			LayoutCaption(catalogMessage(GLMSG_SETTINGS_GROUP_BEHAVIOUR)),
+			LayoutChild(gadgets->favourites = newNativeCheckBox(CheckBoxBase, GLMSG_SETTINGS_STARTUP_FAVOURITES,
+				draft->startWithFavourites)),
+			LayoutChild(gadgets->filter = newNativeCheckBox(CheckBoxBase, GLMSG_SETTINGS_SEARCH_PRESS_RETURN,
+				draft->filterUseEnter)),
+			LayoutChild(gadgets->saveStats = newNativeCheckBox(CheckBoxBase, GLMSG_SETTINGS_HISTORY_SAVE_ON_QUIT,
+				draft->saveStatsOnExit)))),
+		LayoutChild(NativeLayout(
+			LayoutChild(newCatalogButton(GLMSG_SETTINGS_AND_DRAWERS_SAVE, SETTINGS_SAVE)),
+			LayoutChild(newCatalogButton(GLMSG_SETTINGS_AND_DRAWERS_CANCEL, SETTINGS_CANCEL)))));
 	return newNativeDialog(parent, catalogMessage(GLMSG_SETTINGS_TITLE), 0, 0, layout, FALSE);
 }
 
@@ -132,20 +124,19 @@ BOOL editNativeSettings(struct Window *parent, struct NativeSettings *settings)
 		return FALSE;
 	}
 	struct Requester blocker;
-	InitRequester(&blocker);
-	if (!Request(&blocker, parent))
+	if (!beginNativeRequest(&blocker, parent))
 	{
 		settingsMessage(parent, GLMSG_ALERT_RESOURCE_UNAVAILABLE);
 		CloseLibrary(CheckBoxBase);
 		CheckBoxBase = NULL;
 		return FALSE;
 	}
-	SetWindowPointer(parent, WA_BusyPointer, TRUE, TAG_DONE);
+	setNativeBusy(parent, TRUE);
 
 	struct SettingsGadgets gadgets = {0};
 	struct NativeSettingsDraft draft = nativeSettingsDraft(settings);
 	Object *object = createSettingsWindow(parent, &draft, &gadgets);
-	struct Window *window = object ? RA_OpenWindow(object) : NULL;
+	struct Window *window = openNativeWindow(object);
 	BOOL applied = FALSE;
 	if (!window)
 	{
@@ -182,7 +173,7 @@ BOOL editNativeSettings(struct Window *parent, struct NativeSettings *settings)
 done:
 	disposeNativeObject(object);
 	EndRequest(&blocker, parent);
-	SetWindowPointer(parent, WA_BusyPointer, FALSE, TAG_DONE);
+	setNativeBusy(parent, FALSE);
 	ActivateWindow(parent);
 	CloseLibrary(CheckBoxBase);
 	CheckBoxBase = NULL;

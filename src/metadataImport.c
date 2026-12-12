@@ -400,6 +400,7 @@ static int restoreBackupRow(struct GameRecord *row, void *context)
 	return error;
 }
 
+__attribute__((noinline))
 struct MetadataImportResult importGameData(struct SavedListSession *session, const char *path, BOOL restore)
 {
 	struct MetadataImportResult result = {0};

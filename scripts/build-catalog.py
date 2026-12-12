@@ -216,43 +216,58 @@ def generate_header(version, messages):
         lines.extend((f'#define CATALOG_FIRST_MESSAGE_ID {first}u',
                       f'#define CATALOG_MESSAGE_COUNT {last - first + 1}u'))
     lines.append('#ifdef CATALOG_MESSAGE_TABLE')
-    # A shorter fallback can point into an existing string with the same ending.
-    # Catalog text is immutable and every shared suffix is already NUL terminated.
-    offsets = {}
+    # Match enum MessageUsage in nativeLocale.c. The leading byte must be
+    # nonzero because startup tests the first byte to detect initialization.
+    usages = ('MESSAGE_PLAIN', 'MESSAGE_PRINTF', 'MESSAGE_REQUESTER_BUTTON', 'MESSAGE_MISSING')
+
+    def message_usage(message):
+        if message['printf']:
+            return 'MESSAGE_PRINTF'
+        if message.get('requester_button'):
+            return 'MESSAGE_REQUESTER_BUTTON'
+        return 'MESSAGE_PLAIN'
+
     english = bytearray()
-    for text in sorted({message['text'] for message in messages.values()},
-                       key=lambda text: (-len(text), text)):
-        encoded = text.encode('ascii') + b'\0'
-        offset = english.find(encoded)
-        if offset < 0:
-            offset = len(english)
-            english.extend(encoded)
-        offsets[text] = offset
+    if dense:
+        # The startup loop consumes the dense catalog exactly once in ID order.
+        # Prefix each fallback with its usage and encode holes as empty strings.
+        by_id = {message['id']: message for message in messages.values()}
+        for number in range(first, last + 1):
+            message = by_id.get(number)
+            if message:
+                english.append(usages.index(message_usage(message)) + 1)
+                english.extend(message['text'].encode('ascii'))
+            else:
+                english.append(usages.index('MESSAGE_MISSING') + 1)
+            english.append(0)
+    else:
+        # A shorter fallback can point into an existing string with the same ending.
+        # Catalog text is immutable and every shared suffix is already NUL terminated.
+        offsets = {}
+        for text in sorted({message['text'] for message in messages.values()},
+                           key=lambda text: (-len(text), text)):
+            encoded = text.encode('ascii') + b'\0'
+            offset = english.find(encoded)
+            if offset < 0:
+                offset = len(english)
+                english.extend(encoded)
+            offsets[text] = offset
     pairs, packed = pack_english(bytes(english))
     lines.append(f'#define CATALOG_ENGLISH_SIZE {len(english)}u')
     lines.extend(byte_array('englishPairs', pairs or b'\0'))
     lines.extend(byte_array('englishPacked', packed))
-    packed_type = 'unsigned short' if max(offsets.values()) <= 0x3fff else 'unsigned int'
     if not dense:
+        packed_type = 'unsigned short' if max(offsets.values()) <= 0x3fff else 'unsigned int'
         id_type = 'unsigned short' if last <= 65535 else 'unsigned int'
         lines.extend((f'static const {id_type} messageIds[] =', '{'))
         lines.extend(f'\t{message_symbol(key)},' for key in messages)
         lines.append('};')
-    lines.extend((f'static const {packed_type} messageTable[] =', '{'))
-    by_id = {message['id']: (key, message) for key, message in messages.items()}
-    for number in range(first, last + 1) if dense else ids:
-        if number not in by_id:
-            lines.append('\tMESSAGE_MISSING,')
-            continue
-        key, message = by_id[number]
-        usage = 'MESSAGE_PLAIN'
-        if message['printf']:
-            usage = 'MESSAGE_PRINTF'
-        elif message.get('requester_button'):
-            usage = 'MESSAGE_REQUESTER_BUTTON'
-        offset = offsets[message['text']]
-        lines.append(f'\t( {offset}u << 2 ) | {usage}, /* {key} */')
-    lines.extend(('};', '#endif', '', '#endif', ''))
+        lines.extend((f'static const {packed_type} messageTable[] =', '{'))
+        for key, message in messages.items():
+            offset = offsets[message['text']]
+            lines.append(f'\t( {offset}u << 2 ) | {message_usage(message)}, /* {key} */')
+        lines.append('};')
+    lines.extend(('#endif', '', '#endif', ''))
     return '\n'.join(lines).encode('ascii')
 
 

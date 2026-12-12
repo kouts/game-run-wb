@@ -347,6 +347,7 @@ static void useSlaveStem(struct GameRecord *game, const char *drawerTitle)
 		strcpy(game->title, drawerTitle);
 }
 
+__attribute__((noinline))
 static void resolveDrawerTitles(struct DrawerSlaves *slaves)
 {
 	size_t count = slaves->count;

@@ -188,6 +188,7 @@ static BOOL collectChoices(struct SessionChoiceList *genres, struct SessionChoic
 	return !missingChipset || addChoice(chipsets, "", FALSE);
 }
 
+__attribute__((noinline))
 static void replaceChoices(struct SessionChoiceList *current, struct SessionChoiceList *updated)
 {
 	updated->selected = choiceIndex(updated, sessionChoiceValue(current, current->selected));

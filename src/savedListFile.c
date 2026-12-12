@@ -167,6 +167,7 @@ enum SavedListSaveResult saveSavedList(struct SavedListSession *session)
 	return saveList(session, &snapshot);
 }
 
+__attribute__((noinline))
 enum SavedListSaveResult saveUpdatedGameList(struct SavedListSession *session, UpdateLibraryRow update, void *context)
 {
 	const struct LibrarySnapshot snapshot = { session->repositories, update, context };

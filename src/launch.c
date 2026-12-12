@@ -158,6 +158,7 @@ static const char *workbenchCommand(void)
 	return NULL;
 }
 
+__attribute__((noinline))
 static enum LaunchPreparation prepareLaunch(const char *path, struct LaunchRequest *launch)
 {
 	launch->drawer = 0;

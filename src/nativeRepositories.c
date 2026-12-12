@@ -209,36 +209,29 @@ BOOL chooseNativeScanDrawers(struct Window *parent, struct RepositoryDraft *draf
 	else
 	{
 		Object *browser = NULL, *remove = NULL, *primary = NULL, *hint = NULL;
-		Object *layout = newNativeOuterLayout(0,
-			LAYOUT_AddChild, newTextLine(catalogMessage(GLMSG_SCAN_DRAWERS_LOCATIONS), NATIVE_TEXT_LEFT),
-			CHILD_WeightedHeight, 0,
-			LAYOUT_AddChild, browser = newNativeDialogList(REPO_LIST, &rows, -1, FALSE),
-			LAYOUT_AddChild, hint = newTextLine(repositoryHintText(draft), NATIVE_TEXT_LEFT),
-			CHILD_WeightedHeight, 0,
-			LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-				LAYOUT_AddChild, newCatalogButton(GLMSG_SCAN_DRAWERS_ADD_BROWSE, REPO_DRAWER),
-				CHILD_WeightedWidth, 200,
-				LAYOUT_AddChild, remove = ButtonObject,
-					GA_Text, catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE), GA_ID, REPO_REMOVE,
-					GA_RelVerify, TRUE, GA_Disabled, TRUE,
-				End,
-			End,
-			CHILD_WeightedHeight, 0,
-			LAYOUT_AddChild, newNativeClassObject(LayoutBase,
-				LAYOUT_AddChild, primary = ButtonObject,
-					GA_Text, repositoryPrimaryText(draft), GA_ID, REPO_SAVE,
-					GA_RelVerify, TRUE, GA_Disabled, !repositoryDraftCanAccept(draft), BUTTON_SoftStyle, FSF_BOLD,
-				End,
-				CHILD_WeightedWidth, 200,
-				LAYOUT_AddChild, newCatalogButton(GLMSG_SETTINGS_AND_DRAWERS_CANCEL, REPO_CANCEL),
-			End,
-			CHILD_WeightedHeight, 0,
-		End;
+		Object *layout = NativeLayout(OuterLayoutFields,
+			LayoutChild(newTextLine(catalogMessage(GLMSG_SCAN_DRAWERS_LOCATIONS), NATIVE_TEXT_LEFT)),
+			FixedTag(NaturalHeight),
+			LayoutChild(browser = newNativeDialogList(REPO_LIST, &rows, -1, FALSE)),
+			LayoutChild(hint = newTextLine(repositoryHintText(draft), NATIVE_TEXT_LEFT)),
+			FixedTag(NaturalHeight),
+			LayoutChild(NativeLayout(
+				LayoutChild(newCatalogButton(GLMSG_SCAN_DRAWERS_ADD_BROWSE, REPO_DRAWER)), FixedTag(Wide),
+				LayoutChild(remove = NativeWidget(ButtonBase,
+					ValueTag(GA_Text, catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE)),
+					ValueTag(GA_ID, REPO_REMOVE), FixedTag(GA_RelVerify), ValueTag(GA_Disabled, TRUE))))),
+			FixedTag(NaturalHeight),
+			LayoutChild(NativeLayout(
+				LayoutChild(primary = NativeWidget(ButtonBase,
+					ValueTag(GA_Text, repositoryPrimaryText(draft)), ValueTag(GA_ID, REPO_SAVE),
+					FixedTag(GA_RelVerify), ValueTag(GA_Disabled, !repositoryDraftCanAccept(draft)),
+					FixedTag(BUTTON_SoftStyle))), FixedTag(Wide),
+				LayoutChild(newCatalogButton(GLMSG_SETTINGS_AND_DRAWERS_CANCEL, REPO_CANCEL)))),
+			FixedTag(NaturalHeight));
 		Object *dialog = newNativeDialog(parent, catalogMessage(GLMSG_SCAN_DRAWERS_TITLE), 388, 180, layout, TRUE);
 		struct Requester blocker;
-		InitRequester(&blocker);
-		BOOL blocked = parent && Request(&blocker, parent);
-		struct Window *window = dialog ? RA_OpenWindow(dialog) : NULL;
+		BOOL blocked = beginNativeRequest(&blocker, parent);
+		struct Window *window = openNativeWindow(dialog);
 		if (window)
 			accepted = runRepositoryEditor(dialog, window, browser, remove, primary, hint, &rows, draft);
 		else
