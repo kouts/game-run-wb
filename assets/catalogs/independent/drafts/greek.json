@@ -66,7 +66,7 @@
     "library.error.save_cleanup": "Η λίστα αποθηκεύτηκε. Τα προσωρινά αρχεία διατηρήθηκαν.",
     "library.genre.any": "Είδη (όλα)",
     "library.genre.heading": "Είδος",
-    "library.search.label": "Αναζήτηση τίτλων:",
+    "library.search.label": "Αναζήτηση:",
     "library.search.live_hint": "Πληκτρολογήστε τουλάχιστον 2 χαρακτήρες για αναζήτηση.",
     "library.status.empty": "Κενή λίστα. Επιλέξτε Συλλογή > Σάρωση για παιχνίδια.",
     "library.status.loading": "Άνοιγμα της αποθηκευμένης λίστας παιχνιδιών...",

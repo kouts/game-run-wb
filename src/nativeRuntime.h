@@ -43,7 +43,17 @@ SHARED_CALL struct Library *nativeOpenLibrary(CONST_STRPTR name, ULONG version) 
 SHARED_CALL void nativeCloseLibrary(struct Library *library) { CloseLibrary(library); }
 SHARED_CALL struct Task *nativeFindTask(CONST_STRPTR name) { return FindTask(name); }
 SHARED_CALL void nativeFreeVec(APTR memory) { FreeVec(memory); }
+SHARED_CALL APTR nativeAllocDosObject(ULONG type, const struct TagItem *tags) { return AllocDosObject(type, tags); }
+SHARED_CALL void nativeFreeDosObject(ULONG type, APTR object) { FreeDosObject(type, object); }
+SHARED_CALL LONG nativeNameFromLock(BPTR lock, char *path, LONG size) { return NameFromLock(lock, (STRPTR)path, size); }
 #undef SHARED_CALL
+
+#undef AllocDosObject
+#define AllocDosObject nativeAllocDosObject
+#undef FreeDosObject
+#define FreeDosObject nativeFreeDosObject
+#undef NameFromLock
+#define NameFromLock nativeNameFromLock
 
 #undef IoErr
 #define IoErr nativeIoErr

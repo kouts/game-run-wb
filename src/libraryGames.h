@@ -84,9 +84,12 @@ void gameLibraryClear(struct GameLibrary *library);
 struct GameMetadata *copyGameMetadata(const char *publisher, const char *developer, unsigned char cleared);
 void replaceGameMetadata(struct GameRecord *game, struct GameMetadata *metadata);
 
+/* Descriptive fields with values, using the GameClearField bits. */
+unsigned char gamePresentFields(const struct GameRecord *game);
+
 /* Stage the preferred title and return clear flags for the edited fields. */
 unsigned char stageGameInfoEdit(struct GameRecord *draft, const struct GameRecord *game,
-	const struct GameMetadata *metadata, const char *shownTitle, const char *editedTitle,
+	const char *shownTitle, const char *editedTitle,
 	const char *publisher, const char *developer);
 
 static inline const char *metadataPublisher(const struct GameMetadata *metadata)

@@ -99,12 +99,13 @@ class ScenarioTests(unittest.TestCase):
         (snapshots / 'saves.log').touch()
         (self.shared / smoke.CSV_LIST).write_bytes(library)
         rows = library.split(b'\n@\n', 1)[1]
-        (self.shared / 'Backup.csv').write_bytes(smoke.GAME_DATA_BACKUP_MARKER + rows)
+        backup = self.shared / smoke.GAME_DATA_BACKUP_FILENAME
+        backup.write_bytes(smoke.GAME_DATA_BACKUP_MARKER + rows)
         failed = 'Could not write the game data backup.'
         (self.shared / smoke.GAME_DATA_BACKUP_RESULTS).write_text(
             f'Backed up 4 games.\n{failed}\n{failed}\n{failed}\n', encoding='ascii')
         smoke.verify_game_data_backup(self.shared, args)
-        (self.shared / 'Backup.csv').write_bytes(library)
+        backup.write_bytes(library)
         with self.assertRaisesRegex(RuntimeError, 'backup bytes'):
             smoke.verify_game_data_backup(self.shared, args)
 
@@ -116,7 +117,7 @@ class ScenarioTests(unittest.TestCase):
         for stage in ('before', 'backup-cancel'):
             smoke.smoke_snapshot(self.shared, args, stage).write_bytes(library)
         (snapshots / 'saves.log').touch()
-        (self.shared / 'Backup.csv').write_bytes(smoke.GAME_DATA_BACKUP_MARKER)
+        (self.shared / smoke.GAME_DATA_BACKUP_FILENAME).write_bytes(smoke.GAME_DATA_BACKUP_MARKER)
         failed = 'Could not write the game data backup.'
         (self.shared / smoke.GAME_DATA_BACKUP_RESULTS).write_text(
             f'Backed up 0 games.\n{failed}\n{failed}\nBacked up 0 games.\nBacked up 0 games.\n{failed}\n',
@@ -939,7 +940,7 @@ class ScenarioTests(unittest.TestCase):
         archive = self.work / 'release.lha'
         archive.write_bytes(b'prebuilt archive')
         stem = smoke.PACKAGE_DRAWER
-        names = (stem, f'{stem}.000', f'{stem}.info', f'{stem}.guide', 'genres', 'LICENSE')
+        names = (stem, f'{stem}.000', f'{stem}.info', f'{stem}.000.info', f'{stem}.guide', 'genres', 'LICENSE')
         archive.with_suffix('.lha.manifest.json').write_text(json.dumps({
             'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
             'files': dict.fromkeys(names, hashlib.sha256(b'').hexdigest()),

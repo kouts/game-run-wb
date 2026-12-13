@@ -56,32 +56,53 @@ void replaceGameMetadata(struct GameRecord *game, struct GameMetadata *metadata)
 	game->metadata = metadata;
 }
 
-static unsigned char clearEditedField(unsigned char mask, unsigned char field, int hadValue, int hasValue)
+/* Return the clear flags of the descriptive fields that have a value. */
+static unsigned char presentFields(const struct GameRecord *game, const char *publisher, const char *developer)
 {
-	if (hasValue)
-		return mask & ~field;
-	return hadValue ? mask | field : mask;
+	unsigned char present = 0;
+	if (game->customTitle[0])
+		present |= GAME_CLEAR_TITLE;
+	if (game->genre[0] && strcmp(game->genre, "Unknown"))
+		present |= GAME_CLEAR_GENRE;
+	if (*publisher)
+		present |= GAME_CLEAR_PUBLISHER;
+	if (*developer)
+		present |= GAME_CLEAR_DEVELOPER;
+	if (game->year)
+		present |= GAME_CLEAR_YEAR;
+	if (game->players)
+		present |= GAME_CLEAR_PLAYERS;
+	if (game->chipset[0])
+		present |= GAME_CLEAR_CHIPSET;
+	return present;
+}
+
+unsigned char gamePresentFields(const struct GameRecord *game)
+{
+	return presentFields(game, gamePublisher(game), metadataDeveloper(game->metadata));
 }
 
 unsigned char stageGameInfoEdit(struct GameRecord *draft, const struct GameRecord *game,
-	const struct GameMetadata *metadata, const char *shownTitle, const char *editedTitle,
+	const char *shownTitle, const char *editedTitle,
 	const char *publisher, const char *developer)
 {
-	unsigned char cleared = metadata ? metadata->cleared : 0;
-	if (strcmp(editedTitle, shownTitle))
+	unsigned char cleared = game->metadata ? game->metadata->cleared : 0;
+	unsigned char previous = gamePresentFields(game);
+	int titleChanged = strcmp(editedTitle, shownTitle);
+	if (titleChanged)
 	{
 		const char *preferred = strcmp(editedTitle, game->title) ? editedTitle : "";
 		copyText(draft->customTitle, preferred, sizeof(draft->customTitle));
 		/* Editing back to the discovered title is another way to clear the override. */
-		cleared = clearEditedField(cleared, GAME_CLEAR_TITLE, 1, *preferred);
+		previous |= GAME_CLEAR_TITLE;
 	}
-	cleared = clearEditedField(cleared, GAME_CLEAR_GENRE,
-		*game->genre && strcmp(game->genre, "Unknown"), *draft->genre && strcmp(draft->genre, "Unknown"));
-	cleared = clearEditedField(cleared, GAME_CLEAR_PUBLISHER, *metadataPublisher(metadata), *publisher);
-	cleared = clearEditedField(cleared, GAME_CLEAR_DEVELOPER, *metadataDeveloper(metadata), *developer);
-	cleared = clearEditedField(cleared, GAME_CLEAR_YEAR, game->year, draft->year);
-	cleared = clearEditedField(cleared, GAME_CLEAR_PLAYERS, game->players, draft->players);
-	return clearEditedField(cleared, GAME_CLEAR_CHIPSET, *game->chipset, *draft->chipset);
+	/* New values cancel clears. Empty fields keep old clears and acquire
+	 * one if they lost a value. An untouched title keeps its exact bit. */
+	unsigned char current = presentFields(draft, publisher, developer);
+	unsigned char changed = (cleared | previous) & ~current;
+	if (!titleChanged)
+		changed = (changed & ~GAME_CLEAR_TITLE) | (cleared & GAME_CLEAR_TITLE);
+	return changed;
 }
 
 void gameLibraryAppend(struct GameLibrary *library, struct GameRecord *game)

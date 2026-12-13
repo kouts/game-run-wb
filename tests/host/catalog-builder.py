@@ -116,24 +116,98 @@ class CatalogBuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'expected printf conversions'):
             BUILDER.message_bytes('OK', 'OK %s', button, 'ascii')
 
-    @staticmethod
-    def unpack_english(header):
-        def array_bytes(name):
-            data = header.split(f'{name}[] =\n{{', 1)[1].split('};', 1)[0]
-            return bytes(map(int, data.replace(',', ' ').split()))
+    def unpack_english(self, packed, size, references=None):
+        data = iter(packed[16:])
+        bits = iter(())
 
-        pairs = array_bytes('englishPairs')
-        decoded = [bytes([code]) for code in range(128)]
-        for index in range(0, len(pairs), 2):
-            decoded.append(decoded[pairs[index]] + decoded[pairs[index + 1]])
-        return b''.join(decoded[code] for code in array_bytes('englishPacked'))
+        def bit():
+            nonlocal bits
+            value = next(bits, None)
+            if value is None:
+                bits = iter(f'{next(data):08b}')
+                value = next(bits)
+            return int(value)
+
+        def number():
+            value = 1
+            while not bit():
+                value = 2 * value + bit()
+            return value
+
+        decoded = bytearray()
+        while len(decoded) < size:
+            if not bit():
+                index = sum(bit() << shift for shift in range(3, -1, -1))
+                decoded.append(packed[index])
+                continue
+            code = next(data)
+            if code < 128:
+                decoded.append(code)
+                continue
+            distance = (number() - 1) * 128 + (code & 127) + 1
+            length = number() + 2
+            self.assertLessEqual(distance, min(4096, len(decoded)))
+            self.assertLessEqual(length, 34)
+            if references is not None:
+                references.append((len(decoded), distance, length))
+            for _ in range(length):
+                decoded.append(decoded[-distance])
+        self.assertEqual(len(decoded), size)
+        self.assertIsNone(next(data, None))
+        self.assertNotIn('1', bits)
+        return bytes(decoded)
+
+    def unpack_english_header(self, header):
+        data = header.split('englishPacked[] =\n{', 1)[1].split('};', 1)[0]
+        size = int(header.split('#define CATALOG_ENGLISH_SIZE ', 1)[1].split('u', 1)[0])
+        return self.unpack_english(bytes(map(int, data.replace(',', ' ').split())), size)
+
+    def test_english_encoding_handles_literals_and_reference_lengths(self):
+        cases = (
+            (b'', b''),
+            (bytes(range(128)), None),
+            (b'abcabc', b'\x00\x45\x82\xc0'),
+            (b'\x01\x02\x03' * 2, b'\xfc\x01\x02\x03\x82'),
+            (b'A' * 35, b'\x06\x80\x00\x40'),
+            (b'A' * 36, None),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                packed = BUILDER.pack_english(raw)
+                self.assertEqual(self.unpack_english(packed, len(raw)), raw)
+                if expected is not None:
+                    self.assertEqual(packed[16:], expected)
+        with self.assertRaisesRegex(ValueError, 'seven-bit'):
+            BUILDER.pack_english(b'\x80')
+
+    def test_english_encoding_distance_boundaries(self):
+        prefix = b'ABCDEFGHIJKLMNO'
+        for distance in (127, 128, 129, 4096, 4097):
+            with self.subTest(distance=distance):
+                raw = prefix.ljust(distance, b'x') + prefix
+                references = []
+                packed = BUILDER.pack_english(raw)
+                self.assertEqual(self.unpack_english(packed, len(raw), references), raw)
+                self.assertEqual((distance, distance, len(prefix)) in references, distance <= 4096)
+
+    def test_english_encoding_minimizes_total_cost(self):
+        # A greedy reference to the first 'aaa' leaves two extra literals.
+        raw = b'aaabaaaaa'
+        references = []
+        packed = BUILDER.pack_english(raw)
+        self.assertEqual(self.unpack_english(packed, len(raw), references), raw)
+        self.assertEqual(references, [(5, 1, 4)])
+
     def test_dense_english_pool_preserves_ids_and_usage(self):
         normal = BUILDER.generate_header(self.version, self.messages).decode('ascii')
         self.assertIn('#define CATALOG_FIRST_MESSAGE_ID 10000u', normal)
         self.assertNotIn('messageTable[]', normal)
         self.assertNotIn('messageIds[]', normal)
         by_id = {message['id']: message for message in self.messages.values()}
-        entries = self.unpack_english(normal).split(b'\0')
+        for key, message in self.messages.items():
+            slot = message['id'] - min(by_id) + 1
+            self.assertIn(f'\t{BUILDER.message_symbol(key)} = {slot},', normal)
+        entries = self.unpack_english_header(normal).split(b'\0')
         self.assertEqual(entries.pop(), b'')
         self.assertEqual(len(entries), max(by_id) - min(by_id) + 1)
         for number, entry in enumerate(entries, min(by_id)):
@@ -154,7 +228,7 @@ class CatalogBuilderTests(unittest.TestCase):
         self.assertNotIn('CATALOG_FIRST_MESSAGE_ID', wide)
         self.assertIn('static const unsigned int messageIds[]', wide)
         self.assertIn('static const unsigned int messageTable[]', wide)
-        pool = self.unpack_english(wide)
+        pool = self.unpack_english_header(wide)
         self.assertEqual(pool, b'x' * 16383 + b'\0Done\0')
         self.assertIn('( 16384u << 2 ) | MESSAGE_PLAIN', wide)
         self.assertIn('( 16384u << 2 ) | MESSAGE_REQUESTER_BUTTON', wide)

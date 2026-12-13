@@ -158,28 +158,6 @@ static void discardImportEntry(struct ImportEntry *entry)
 	entry->credits = NULL;
 }
 
-/* Return the clear flags of the descriptive fields that have a value. */
-static unsigned char presentFields(const struct GameRecord *game)
-{
-	const struct GameMetadata *metadata = game->metadata;
-	unsigned char present = 0;
-	if (game->customTitle[0])
-		present |= GAME_CLEAR_TITLE;
-	if (game->genre[0] && strcmp(game->genre, "Unknown"))
-		present |= GAME_CLEAR_GENRE;
-	if (*metadataPublisher(metadata))
-		present |= GAME_CLEAR_PUBLISHER;
-	if (*metadataDeveloper(metadata))
-		present |= GAME_CLEAR_DEVELOPER;
-	if (game->year)
-		present |= GAME_CLEAR_YEAR;
-	if (game->players)
-		present |= GAME_CLEAR_PLAYERS;
-	if (game->chipset[0])
-		present |= GAME_CLEAR_CHIPSET;
-	return present;
-}
-
 /*
  * Stage the row's values for the fields the game lacks and has not deliberately cleared.
  * The row's title override fills the game's. A restored override equal to the discovered
@@ -192,8 +170,8 @@ static BOOL prepareImportEntry(struct ImportEntry *entry, const struct GameRecor
 	const struct GameRecord *game = entry->game;
 	const struct GameMetadata *metadata = game->metadata, *offered = row->metadata;
 	unsigned char cleared = metadata ? metadata->cleared : 0;
-	unsigned char gaps = ~presentFields(game) & GAME_CLEAR_ALL;
-	unsigned char fill = gaps & presentFields(row) & ~cleared;
+	unsigned char gaps = ~gamePresentFields(game) & GAME_CLEAR_ALL;
+	unsigned char fill = gaps & gamePresentFields(row) & ~cleared;
 	if (!restoring && !strcmp(game->title, row->customTitle))
 		fill &= ~GAME_CLEAR_TITLE;
 	unsigned char clears = cleared | ((offered ? offered->cleared : 0) & gaps & ~fill);

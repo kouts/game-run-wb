@@ -83,16 +83,62 @@ static int matchingConversions(const char *english, const char *translation)
 
 static char englishMessages[CATALOG_ENGLISH_SIZE];
 
-static char *decodeEnglish(char *out, unsigned char code)
+static void decodeEnglish(void)
 {
-	if (code < 128)
-	{
-		*out++ = code;
-		return out;
-	}
-	size_t index = (code - 128) * 2;
-	out = decodeEnglish(out, englishPairs[index]);
-	return decodeEnglish(out, englishPairs[index + 1]);
+	const unsigned char *in = englishPacked + 16;
+	char *out = englishMessages;
+	/* Decode the trusted stream from pack_english. D0 holds control bits,
+	 * D1 accumulates a number, D2 holds the copy offset or loop count.
+	 * Byte loads work at odd addresses on the 68000. */
+	__asm volatile(
+		"moveq #-128,d0\n"
+		".Ltoken%=: bsr.s .Lbit%=\n\t"
+		"bcs.s .Lbyte%=\n\t"
+		/* Four-bit index into the 16 most frequent printable characters. */
+		"moveq #3,d2\n\t"
+		"moveq #0,d1\n"
+		".Lindex%=: bsr.s .Lbit%=\n\t"
+		"addx.w d1,d1\n\t"
+		"dbra d2,.Lindex%=\n\t"
+		"move.b (%[table],d1.w),(%[out])+\n\t"
+		"bra.s .Lnext%=\n"
+		".Lbyte%=: moveq #0,d2\n\t"
+		"move.b (%[in])+,d2\n\t"
+		"bmi.s .Lreference%=\n\t"
+		"move.b d2,(%[out])+\n\t"
+		"bra.s .Lnext%=\n"
+		/* Negative distance = (255 - code) - 128 * high. Copy forward
+		 * for length + 2 bytes, including any overlap with the output. */
+		".Lreference%=: bsr.s .Lnumber%=\n\t"
+		"lsl.w #7,d1\n\t"
+		"not.b d2\n\t"
+		"sub.w d1,d2\n\t"
+		"lea (%[out],d2.w),a1\n\t"
+		"bsr.s .Lnumber%=\n\t"
+		"addq.w #1,d1\n"
+		".Lcopy%=: move.b (a1)+,(%[out])+\n\t"
+		"dbra d1,.Lcopy%=\n"
+		".Lnext%=: cmpa.l %[end],%[out]\n\t"
+		"bne.s .Ltoken%=\n\t"
+		"bra.s .Ldone%=\n"
+		/* Return the next bit in C and X. When the sentinel shifts out,
+		 * ADDX shifts it back into the low bit of a new control byte. */
+		".Lbit%=: add.b d0,d0\n\t"
+		"bne.s .Lreturn%=\n\t"
+		"move.b (%[in])+,d0\n\t"
+		"addx.b d0,d0\n"
+		".Lreturn%=: rts\n"
+		/* Interleaved Elias gamma. Each zero introduces another data bit. */
+		".Lnumber%=: moveq #1,d1\n"
+		".Lmore%=: bsr.s .Lbit%=\n\t"
+		"bcs.s .Lreturn%=\n\t"
+		"bsr.s .Lbit%=\n\t"
+		"addx.w d1,d1\n\t"
+		"bra.s .Lmore%=\n"
+		".Ldone%=:"
+		: [out] "+&a"(out), [in] "+&a"(in)
+		: [table] "a"(englishPacked), [end] "a"(englishMessages + sizeof(englishMessages))
+		: "d0", "d1", "d2", "a1", "memory", "cc");
 }
 
 static const char *lookupMessage(const char *english, enum MessageUsage usage, unsigned id)
@@ -115,11 +161,7 @@ const char *nativeMessages[CATALOG_MESSAGE_COUNT];
 void prepareNativeMessages(void)
 {
 	if (!englishMessages[0])
-	{
-		char *out = englishMessages;
-		for (size_t i = 0; i < sizeof(englishPacked); i++)
-			out = decodeEnglish(out, englishPacked[i]);
-	}
+		decodeEnglish();
 #ifdef CATALOG_FIRST_MESSAGE_ID
 	const char *entry = englishMessages;
 	for (size_t i = 0; i < CATALOG_MESSAGE_COUNT; i++)

@@ -57,6 +57,7 @@ DAMAGED_LIBRARY_WORKFLOWS = ('skipped-rows', 'rejected-snapshot')
 SAVED_LIST_TRACE_FAILURE = 'FAIL: could not record a saved-list attempt'
 METADATA_IMPORT_WORKFLOWS = ('metadata-import', 'metadata-import-one')
 GAME_DATA_BACKUP_WORKFLOWS = ('game-data-backup', 'game-data-backup-empty')
+GAME_DATA_BACKUP_FILENAME = f'{PACKAGE_DRAWER}_Backup.csv'
 GAME_DATA_BACKUP_MARKER = b'GameRunWB game data\n'
 GAME_DATA_BACKUP_RESULTS = 'game-data-backup-results.txt'
 GAME_DATA_RESTORE = 'game-data-restore'
@@ -70,7 +71,8 @@ LIBRARY_SNAPSHOTS = 'library-snapshots'
 GEOMETRY_OBSERVER_LOG = 'geometry-observer.log'
 SMOKE_LIBRARY_RESERVED = {
     LIBRARY_SNAPSHOTS, ARCHIVE_FILENAME.lower(), 'run', 'run-native-app', 'fail-after-app',
-    'a.csv', 'metadata-import-results.txt', 'backup.csv', 'missing', GAME_DATA_BACKUP_RESULTS,
+    'a.csv', 'metadata-import-results.txt', 'backup.csv', GAME_DATA_BACKUP_FILENAME.lower(),
+    'missing', GAME_DATA_BACKUP_RESULTS,
     *(name.lower() for name in GAME_DATA_RESTORE_FILES), GAME_DATA_RESTORE_RESULTS,
     'native-input', 'native-input.c', 'product-identity.h',
     'choice-request.txt', 'choice-response.txt', 'choice-states.tsv',
@@ -487,7 +489,8 @@ def set_library_membership(path, membership, *, keep_paths=()):
 def verify_package(shared, args):
     drawer = shared / PACKAGE_DRAWER
     archive = shared / f'{PACKAGE_DRAWER}.lha'
-    expected = {PACKAGE_DRAWER, *(f'{PACKAGE_DRAWER}{ext}' for ext in ('.000', '.info', '.guide')), 'genres', 'LICENSE'}
+    expected = {PACKAGE_DRAWER, *(f'{PACKAGE_DRAWER}{ext}' for ext in ('.000', '.info', '.000.info', '.guide')),
+                'genres', 'LICENSE'}
     manifest = json.loads(archive.with_suffix('.lha.manifest.json').read_text(encoding='ascii'))
     if manifest['archive_sha256'] != hashlib.sha256(archive.read_bytes()).hexdigest():
         raise RuntimeError('The release manifest describes a different archive')
@@ -697,7 +700,7 @@ def verify_game_data_backup(shared, args):
     if (shared / LIBRARY_SNAPSHOTS / 'saves.log').read_bytes() != b'':
         raise RuntimeError('Backing up game data should not save the library')
     rows = before.read_bytes().split(b'\n@\n', 1)[1]
-    backup = (shared / 'Backup.csv').read_bytes()
+    backup = (shared / GAME_DATA_BACKUP_FILENAME).read_bytes()
     if backup != GAME_DATA_BACKUP_MARKER + rows:
         raise RuntimeError(f'Unexpected game data backup bytes: {backup!r}')
     games = len(rows.splitlines())
@@ -1930,8 +1933,8 @@ def instrument_game_edit(build, workflow, translated_title_label=False):
             label = '\t\tULONG label = row->label == EDITOR_EMPTY_LABEL'
             replacement = ('\t\tif (row->label == GLMSG_GAME_INFO_TITLE_LABEL)\n'
                            '\t\t\trecordGameEditTitleLabel(catalogMessage(row->label));\n' + label)
-        elif 'UWORD label = labels[i];' in text:
-            label = 'UWORD label = labels[i];'
+        elif 'label = labels[i];' in text:
+            label = 'label = labels[i];'
             replacement = (label + '\n\t\tif (label == GLMSG_GAME_INFO_TITLE_LABEL)\n'
                            '\t\t\trecordGameEditTitleLabel(catalogMessage(label));')
         if text.count(label) != 1:
@@ -3512,8 +3515,6 @@ def parse_options(argv):
         if len(models) != 1 or models[0] not in (b'68000', b'68020'):
             parser.error('the native baseline must identify exactly one 68000 or 68020 CPU')
         args.native_cpu = models[0].decode('ascii')
-        if args.packaged and args.workbench_start and args.native_cpu == '68000':
-            parser.error('the Workbench tool icon starts the 68020 package member')
         args.native_profile_sha256 = hashlib.sha256(profile).hexdigest()
     args.baseline = args.native_baseline or args.base_32 or BASE
     return args

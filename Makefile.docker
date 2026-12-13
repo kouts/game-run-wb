@@ -29,8 +29,13 @@ NDK_INCLUDE := /opt/m68k-amigaos/m68k-amigaos/ndk-include
 ifeq ($(origin NATIVE_CFLAGS),undefined)
 NATIVE_CFLAGS = -Os -flto -noixemul -fbaserel -fomit-frame-pointer $(if $(GCC_CALLS_PLUGIN),-fplugin=$(GCC_CALLS_PLUGIN)) -mregparm=4 -flto-partition=one -fno-function-cse -DNO_INLINE_STDARG -Ibuild
 NATIVE_CFLAGS += -fno-caller-saves -fno-tree-forwprop -fno-forward-propagate
-size_flags_68020 := -fipa-pta -fno-reorder-blocks -fno-move-loop-invariants -fno-tree-dominator-opts
-size_flags_68000 := -fipa-pta -fno-reorder-blocks -fno-move-loop-invariants -fno-guess-branch-probability -fno-tree-dominator-opts
+NATIVE_CFLAGS += -fno-ipa-sra -fno-ira-hoist-pressure -fno-tree-phiprop -fno-tree-tail-merge
+# On these builds GCC's default cost model expands several small functions
+# and fixed-size loops. Keep shared bodies and loops when they cost less.
+NATIVE_CFLAGS += --param=uninlined-function-insns=1 --param=max-completely-peel-times=1
+NATIVE_CFLAGS += -fno-reorder-blocks -fno-move-loop-invariants -fno-tree-dominator-opts
+size_flags_68020 := -fno-tree-bit-ccp
+size_flags_68000 := -fno-guess-branch-probability
 endif
 # GameRunWB supplies its own entry. The compiler runtime still supplies its C library routines.
 NATIVE_LDFLAGS ?= -s -lamiga

@@ -12,19 +12,17 @@
 struct Library *LocaleBase;
 struct Library *IconBase;
 
-static BOOL checkToolIcon(void)
+static BOOL checkToolIcon(const char *path)
 {
-	IconBase = OpenLibrary("icon.library", 37);
-	if (!IconBase)
-		return FALSE;
-	struct DiskObject *icon = GetDiskObject("LauncherApp:" APP_FILE_STEM);
+	struct DiskObject *icon = GetDiskObject(path);
 	BOOL valid = icon && icon->do_Type == WBTOOL && !icon->do_DefaultTool &&
 		(!icon->do_ToolTypes || !icon->do_ToolTypes[0]) &&
 		(icon->do_Gadget.Flags & GFLG_GADGHIGHBITS) == GFLG_GADGHIMAGE &&
 		icon->do_Gadget.GadgetRender && icon->do_Gadget.SelectRender;
 	if (icon)
 		FreeDiskObject(icon);
-	CloseLibrary(IconBase);
+	if (!valid)
+		printf("FAIL: %s has no Workbench tool icon with two images\n", path);
 	return valid;
 }
 
@@ -44,12 +42,15 @@ static BOOL languagePreferred(const char *name)
 
 int main(int argc, char **argv)
 {
-	if (!checkToolIcon())
-	{
-		puts("FAIL: installed launcher tool icon is missing its normal or selected image");
+	IconBase = OpenLibrary("icon.library", 37);
+	if (!IconBase)
 		return RETURN_ERROR;
-	}
-	puts("PASS: launcher has a Workbench tool icon with two images and no tooltypes");
+	BOOL valid = checkToolIcon("LauncherApp:" APP_FILE_STEM) &&
+		checkToolIcon("LauncherApp:" APP_FILE_STEM ".000");
+	CloseLibrary(IconBase);
+	if (!valid)
+		return RETURN_ERROR;
+	puts("PASS: both builds have a Workbench tool icon with two images and no tooltypes");
 	struct Library *mui = OpenLibrary("muimaster.library", 0);
 	if (mui)
 	{

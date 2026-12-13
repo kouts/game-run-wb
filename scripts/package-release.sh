@@ -18,6 +18,7 @@ install -m 755 "build/$drawer" "$package/$drawer"
 install -m 755 "build/$drawer.000" "$package/$drawer.000"
 cp assets/genres LICENSE "$package/"
 cp assets/launcher.info "$package/$drawer.info"
+cp assets/launcher.info "$package/$drawer.000.info"
 python3 - "$display_name" "$drawer" assets/launcher.guide "$package/$drawer.guide" <<'PY'
 from pathlib import Path
 import sys

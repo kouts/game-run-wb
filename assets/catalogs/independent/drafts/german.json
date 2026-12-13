@@ -66,7 +66,7 @@
     "library.error.save_cleanup": "Liste gespeichert. Temporäre Dateien blieben erhalten.",
     "library.genre.any": "Alle Genres",
     "library.genre.heading": "Genre",
-    "library.search.label": "Titelsuche:",
+    "library.search.label": "Suchen:",
     "library.search.live_hint": "Geben Sie für die Suche mindestens 2 Zeichen ein.",
     "library.status.empty": "Keine Spiele. Wählen Sie Bibliothek > Spiele suchen.",
     "library.status.loading": "Gespeicherte Spieleliste wird geöffnet...",

@@ -1,6 +1,6 @@
 /* Compact ReAction tag lists. The public macros keep each value next to
  * its tag. Callers pass only variable data on the stack. The codes form a
- * read-only byte array, shared by every invocation at a construction site. */
+ * read-only byte array, shared by every invocation at a call site. */
 #ifndef NATIVE_TAGS_H
 #define NATIVE_TAGS_H
 
@@ -41,9 +41,37 @@
 	X(SPACE_MinHeight, SPACE_MinHeight) \
 	X(TAG_MORE, TAG_MORE) \
 	X(CHOOSER_MaxLabels, CHOOSER_MaxLabels) \
+	X(LAYOUT_ModifyChild, LAYOUT_ModifyChild) \
+	X(LISTBROWSER_MakeVisible, LISTBROWSER_MakeVisible) \
+	X(CHILD_MinHeight, CHILD_MinHeight) \
+	X(CHILD_MaxHeight, CHILD_MaxHeight) \
+	X(LAYOUT_RemoveChild, LAYOUT_RemoveChild) \
+	X(SPACE_AreaBox, SPACE_AreaBox) \
+	X(LISTBROWSER_TotalNodes, LISTBROWSER_TotalNodes) \
+	X(LISTBROWSER_RelColumn, LISTBROWSER_RelColumn) \
+	X(LISTBROWSER_RelEvent, LISTBROWSER_RelEvent) \
+	X(LISTBROWSER_SelectedNode, LISTBROWSER_SelectedNode) \
+	X(WINDOW_SigMask, WINDOW_SigMask) \
+	X(GA_TEXTEDITOR_Contents, GA_TEXTEDITOR_Contents) \
+	X(GA_TEXTEDITOR_ReadOnly, GA_TEXTEDITOR_ReadOnly) \
+	X(LABEL_Text, LABEL_Text) \
+	X(BUTTON_Justification, BUTTON_Justification) \
+	X(PAGE_NoDispose, PAGE_NoDispose) \
+	X(LISTBROWSER_MinVisible, LISTBROWSER_MinVisible) \
+	X(WINDOW_Layout, WINDOW_Layout) \
 	X(Runtime, TAG_IGNORE)
 
 #define NATIVE_FIXED_TAGS(X) \
+	X(NoDisposeOff, CHILD_NoDispose, FALSE) \
+	X(NoCache, CHILD_CacheDomain, FALSE) \
+	X(Top, LISTBROWSER_Top, 0) \
+	X(Inverted, LAYOUT_Inverted, TRUE) \
+	X(Normal, LAYOUT_Inverted, FALSE) \
+	X(GA_TEXTEDITOR_WrapBorder, GA_TEXTEDITOR_WrapBorder, 0) \
+	X(GA_TEXTEDITOR_ReadOnly, GA_TEXTEDITOR_ReadOnly, TRUE) \
+	X(GA_TEXTEDITOR_HasChanged, GA_TEXTEDITOR_HasChanged, FALSE) \
+	X(BUTTON_BevelStyle, BUTTON_BevelStyle, BVS_NONE) \
+	X(BUTTON_Transparent, BUTTON_Transparent, TRUE) \
 	X(Vertical, LAYOUT_Orientation, LAYOUT_ORIENT_VERT) \
 	X(LBCIA_Weight, LBCIA_Weight, 100) \
 	X(LBCIA_Sortable, LBCIA_Sortable, TRUE) \
@@ -145,6 +173,11 @@ enum { NativeTagCapacity = 20 };
 #define NativeLayout(...) nativeWidget(LayoutBase, NativeFields(__VA_ARGS__))
 #define OwnedLayout(...) ownedLayout(NativeFields(__VA_ARGS__))
 
+#define SetNativeAttrs(object, window, ...) setNativeAttrs((Object *)(object), window, NativeFields(__VA_ARGS__))
+
+struct Library;
+struct Window;
+void setNativeAttrs(Object *object, struct Window *window, const UBYTE *fields, ...);
 struct ColumnInfo *nativeColumns(ULONG count, const UBYTE *fields, ...);
 Object *nativeWidget(struct Library *base, const UBYTE *fields, ...);
 Object *ownedLayout(const UBYTE *fields, ...);

@@ -27,7 +27,6 @@
 #include "nativePreview.h"
 #include "nativeLocale.h"
 #include "strfuncs.h"
-#undef SetGadgetAttrs
 
 /* The icon.library vector takes tags in A4. The linker-library stub preserves the small-data base. */
 #undef GetIconRectangleA
@@ -403,9 +402,9 @@ BOOL fitNativePreview(struct NativePreview *preview, struct Window *window, Obje
 	preview->width = width;
 	preview->height = height;
 	ULONG slotHeight = height + preview->frameHeight;
-	SetGadgetAttrs(placement, window, NULL,
-		LAYOUT_ModifyChild, preview->area, CHILD_MinWidth, width + preview->frameWidth,
-		CHILD_MinHeight, slotHeight, CHILD_MaxHeight, slotHeight, TAG_DONE);
+	SetNativeAttrs(placement, window,
+		ValueTag(LAYOUT_ModifyChild, preview->area), ValueTag(MinWidth, width + preview->frameWidth),
+		ValueTag(CHILD_MinHeight, slotHeight), ValueTag(CHILD_MaxHeight, slotHeight));
 	FlushLayoutDomainCache((struct Gadget *)root);
 	RethinkLayout((struct Gadget *)root, window, NULL, TRUE);
 	if (retry || !preview->sourceWidth)
@@ -444,11 +443,10 @@ void configureNativePreview(struct NativePreview *preview, Object *placement,
 		FixedTag(GA_ReadOnly), ValueTag(SPACE_RenderHook, &preview->renderHook));
 	if (preview->area)
 	{
-		SetGadgetAttrs((struct Gadget *)placement, NULL, NULL,
-			LAYOUT_Inverted, TRUE,
-			LAYOUT_AddChild, preview->area, CHILD_WeightedWidth, 0,
-			CHILD_MinWidth, MIN_PREVIEW_SLOT, CHILD_MinHeight, MIN_PREVIEW_SLOT,
-			LAYOUT_Inverted, FALSE, TAG_DONE);
+		SetNativeAttrs(placement, NULL,
+			FixedTag(Inverted), ValueTag(Child, preview->area),
+			FixedTag(NaturalWidth), ValueTag(MinWidth, MIN_PREVIEW_SLOT),
+			ValueTag(CHILD_MinHeight, MIN_PREVIEW_SLOT), FixedTag(Normal));
 	}
 }
 

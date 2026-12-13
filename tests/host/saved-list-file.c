@@ -1196,8 +1196,7 @@ static struct GameRecord *saveAndReloadGameInfo(struct SavedListSession *session
 	unsigned char expectedClears)
 {
 	struct GameRecord *game = liveGameLibrary.first;
-	const struct GameMetadata *original = game->metadata;
-	unsigned char cleared = stageGameInfoEdit(draft, game, original, shownTitle, editedTitle, publisher, developer);
+	unsigned char cleared = stageGameInfoEdit(draft, game, shownTitle, editedTitle, publisher, developer);
 	assert(cleared == expectedClears);
 	struct GameMetadata *edit = copyGameMetadata(publisher, developer, cleared);
 	assert(edit || (!*publisher && !*developer && !cleared));
@@ -1211,6 +1210,24 @@ static struct GameRecord *saveAndReloadGameInfo(struct SavedListSession *session
 	const struct GameMetadata *saved = expectCredits(game, publisher, developer);
 	assert((saved ? saved->cleared : 0) == expectedClears);
 	return game;
+}
+
+static void checkMixedEditorClears(void)
+{
+	/* A stored override can carry an explicit clear. An unrelated edit
+	 * must preserve that bit, even while restoring other fields. */
+	struct GameRecord game = { .customTitle = "Mine", .genre = "Action", .year = 1992 };
+	game.metadata = copyGameMetadata("Publisher", "", GAME_CLEAR_TITLE | GAME_CLEAR_PLAYERS);
+	assert(game.metadata);
+	assert(gamePresentFields(&game) ==
+		(GAME_CLEAR_TITLE | GAME_CLEAR_GENRE | GAME_CLEAR_YEAR | GAME_CLEAR_PUBLISHER));
+	struct GameRecord draft = game;
+	strcpy(draft.genre, "Unknown");
+	draft.players = 2;
+	unsigned char clears = stageGameInfoEdit(&draft, &game, "Mine", "Mine", "", "Developer");
+	assert(clears == (GAME_CLEAR_TITLE | GAME_CLEAR_GENRE | GAME_CLEAR_PUBLISHER));
+	assert(!strcmp(draft.customTitle, "Mine"));
+	free(game.metadata);
 }
 
 static void checkEditorImportIntent(void)
@@ -1798,6 +1815,7 @@ int main(void)
 	checkLocationHeader();
 	checkAtomicLocationsAndStandalone();
 	checkMetadataImport();
+	checkMixedEditorClears();
 	checkEditorImportIntent();
 	checkGameDataBackup();
 	checkGameDataRestore();

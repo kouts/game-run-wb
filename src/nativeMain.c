@@ -47,7 +47,6 @@
 #include "libraryGames.h"
 #include "strfuncs.h"
 #include "version.h"
-#undef SetGadgetAttrs
 
 const char versionTag[] = "\0" VERSION;
 
@@ -88,7 +87,8 @@ enum WindowAction {
 	CMD_TOGGLE_DETAILS,
 	CMD_REMOVE_STANDALONE_GAME,
 	CMD_BACK_UP_GAME_DATA,
-	CMD_RESTORE_GAME_DATA
+	CMD_RESTORE_GAME_DATA,
+	MENU_SEPARATOR
 };
 enum { KEY_UP = 0x4c, KEY_DOWN = 0x4d, KEY_RIGHT = 0x4e, KEY_LEFT = 0x4f,
 	KEY_RETURN = 0x44, KEY_ENTER = 0x43 };
@@ -345,9 +345,10 @@ static BOOL importSelectedMetadata(struct NativeWindow *ui, struct SavedListSess
 {
 	struct Window *window = ui->window;
 	const char *title = catalogMessage(restore ? GLMSG_RESTORE_TITLE : GLMSG_METADATA_IMPORT_TITLE);
+	const char *pickerTitle = catalogMessage(restore ? GLMSG_RESTORE_PICKER_TITLE : GLMSG_METADATA_IMPORT_PICKER_TITLE);
 	enum CatalogMessageId readError = restore ? GLMSG_RESTORE_ERROR_READ : GLMSG_METADATA_IMPORT_ERROR_READ;
 	char path[GAME_PATH_CAPACITY];
-	enum NativeFilePickResult picked = pickNativeFile(window, title, "", path);
+	enum NativeFilePickResult picked = pickNativeFile(window, pickerTitle, "", path);
 	if (picked != NATIVE_FILE_CHOSEN)
 	{
 		if (picked != NATIVE_FILE_CANCELLED)
@@ -407,7 +408,8 @@ BOOL backUpGameData(struct Window *window)
 {
 	const char *title = catalogMessage(GLMSG_BACKUP_TITLE);
 	char path[GAME_PATH_CAPACITY], text[GAME_TITLE_CAPACITY];
-	enum NativeFilePickResult picked = pickNativeFile(window, title, "", path);
+	enum NativeFilePickResult picked = pickNativeFile(window, catalogMessage(GLMSG_BACKUP_PICKER_TITLE),
+		APP_FILE_STEM "_Backup.csv", path);
 	if (picked == NATIVE_FILE_CANCELLED)
 		return FALSE;
 	long games = picked == NATIVE_FILE_CHOSEN ? writeGameDataBackup(path) : -1;
@@ -571,10 +573,10 @@ static void showGame(struct NativeWindow *ui, const struct GameRecord *game)
 		char buffer[GAME_TITLE_CAPACITY];
 		formatText(ui->title, sizeof(ui->title), "%s - %s", appTitle,
 			gameListTitle(game, buffer, sizeof(buffer)));
-		SetAttrs(ui->object, WA_Title, ui->title, TAG_DONE);
+		setObjectAttribute(ui->object, WA_Title, ui->title);
 	}
 	else
-		SetAttrs(ui->object, WA_Title, appTitle, TAG_DONE);
+		setObjectAttribute(ui->object, WA_Title, appTitle);
 	struct GameListCommands commands = gameListCommands(game);
 	if (commands.gameCommands != ui->hasGameSelection)
 	{
@@ -654,7 +656,7 @@ static Object *newDetailsPage(struct NativeWindow *ui, struct Screen *screen, UL
 	/* A long translated prompt can be clipped within the window. */
 	Object *prompt = OwnedLayout(FixedTag(Vertical), FixedTag(TopGap),
 		LayoutOwnedChild(promptText), LayoutMinWidth(ui->textWidthMin));
-	Object *blank = newNativeClassObject(LayoutBase, End;
+	Object *blank = nativeWidget(LayoutBase, (const UBYTE[]){ NativeTagEnd });
 	Object *pages = game && prompt && blank ? PageObject,
 		PAGE_NoDispose, TRUE,
 		PAGE_Add, prompt,
@@ -668,7 +670,7 @@ static Object *newDetailsPage(struct NativeWindow *ui, struct Screen *screen, UL
 		disposeObjects(children, sizeof(children) / sizeof(children[0]));
 		return NULL;
 	}
-	SetAttrs(pages, PAGE_NoDispose, FALSE, TAG_DONE);
+	setObjectAttribute(pages, PAGE_NoDispose, FALSE);
 	ui->detailsPageShown = page;
 	ui->detailTextArea = metadata;
 	configureNativePreview(&ui->preview, game, ui->screenshotPreferences);
@@ -694,8 +696,9 @@ static BOOL showDetails(struct NativeWindow *ui, struct Screen *screen, BOOL sho
 		ui->detailsPage = newDetailsPage(ui, screen, detailsPageForSelection(ui, game));
 		if (!ui->detailsPage)
 			return FALSE;
-		SetGadgetAttrs((struct Gadget *)ui->details, ui->window, NULL,
-			LAYOUT_AddChild, ui->detailsPage, CHILD_WeightedHeight, 0, CHILD_CacheDomain, FALSE, TAG_DONE);
+		SetNativeAttrs(ui->details, ui->window,
+			ValueTag(Child, ui->detailsPage), FixedTag(NaturalHeight),
+			FixedTag(NoCache));
 		ui->detailsShown = TRUE;
 	}
 	return TRUE;
@@ -812,7 +815,7 @@ static Object *newRootLayout(struct NativeWindow *ui)
 		ValueTag(LISTBROWSER_ColumnInfo, ui->list.columns), FixedTag(LISTBROWSER_ColumnTitles),
 		FixedTag(LISTBROWSER_TitleClickable), FixedTag(LISTBROWSER_ShowSelected),
 		FixedTag(LISTBROWSER_MinVisible), ValueTag(LISTBROWSER_Labels, &ui->list.rows));
-	ui->details = newNativeClassObject(LayoutBase, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, End;
+	ui->details = NativeLayout(FixedTag(Vertical));
 	Object *root = OwnedLayout(OuterLayoutFields,
 		LayoutOwnedChild(searchRow), FixedTag(NaturalHeight),
 		LayoutOwnedChild(choiceRow), FixedTag(NaturalHeight),
@@ -822,8 +825,8 @@ static Object *newRootLayout(struct NativeWindow *ui)
 		FixedTag(NaturalHeight), LayoutMinWidth(ui->textWidthMin));
 	/* The details strip changes the root's minimum when it is toggled. */
 	if (root)
-		SetGadgetAttrs((struct Gadget *)root, NULL, NULL,
-			LAYOUT_ModifyChild, ui->details, CHILD_CacheDomain, FALSE, TAG_DONE);
+		SetNativeAttrs(root, NULL,
+			ValueTag(LAYOUT_ModifyChild, ui->details), FixedTag(NoCache));
 	return root;
 }
 
@@ -864,7 +867,7 @@ static BOOL chooseOpeningLayout(struct NativeWindow *ui, struct Screen *screen, 
 	LONG availableHeight = screen->Height - screen->WBorTop - fontHeight - 1 - sizeGadgetHeight(screen);
 	if (limits.MinHeight > availableHeight)
 	{
-		SetAttrs(ui->list.games, LISTBROWSER_MinVisible, 1, TAG_DONE);
+		setObjectAttribute(ui->list.games, LISTBROWSER_MinVisible, 1);
 		LayoutLimits((struct Gadget *)ui->layout, &limits, font, screen);
 	}
 	/* On a short screen, start with the details strip collapsed for this session. */
@@ -1163,11 +1166,7 @@ done:
 /* A zero action starts a menu. The first menu uses the application title. */
 static const struct MenuEntry
 {
-#if defined(CATALOG_FIRST_MESSAGE_ID) && CATALOG_FIRST_MESSAGE_ID + CATALOG_MESSAGE_COUNT - 1 <= USHRT_MAX
-	UWORD message;
-#else
-	enum CatalogMessageId message;
-#endif
+	CatalogSlot message;
 	UBYTE action;
 	char key[2];
 	UBYTE flags;
@@ -1186,7 +1185,9 @@ static const struct MenuEntry
 	{ GLMSG_MENU_MANAGE_LIBRARY_SCAN, CMD_SCAN_LIBRARY, GL_SHORTCUT_SCAN },
 	{ GLMSG_MENU_MANAGE_LIBRARY_ADD_GAME, CMD_ADD_STANDALONE_GAME, GL_SHORTCUT_ADD_GAME },
 	{ GLMSG_MENU_MANAGE_LIBRARY_REMOVE_GAME, CMD_REMOVE_STANDALONE_GAME, "", NM_ITEMDISABLED },
+	{ 0, MENU_SEPARATOR, "" },
 	{ GLMSG_MENU_MANAGE_LIBRARY_IMPORT_METADATA, CMD_IMPORT_METADATA, "" },
+	{ 0, MENU_SEPARATOR, "" },
 	{ GLMSG_MENU_MANAGE_LIBRARY_BACK_UP, CMD_BACK_UP_GAME_DATA, "" },
 	{ GLMSG_MENU_MANAGE_LIBRARY_RESTORE, CMD_RESTORE_GAME_DATA, "" },
 	{ GLMSG_MENU_VIEW_TITLE, 0, "" },
@@ -1201,7 +1202,8 @@ static void buildMenus(struct NewMenu *menus, BOOL detailsShown)
 		const struct MenuEntry *entry = &menuEntries[i];
 		struct NewMenu *menu = &menus[i];
 		menu->nm_Type = entry->action ? NM_ITEM : NM_TITLE;
-		menu->nm_Label = (STRPTR)(entry->message ? catalogMessage(entry->message) : appTitle);
+		menu->nm_Label = entry->action == MENU_SEPARATOR ? NM_BARLABEL :
+			(STRPTR)(entry->message ? catalogMessage(entry->message) : appTitle);
 		menu->nm_CommKey = entry->key[0] ? (STRPTR)entry->key : NULL;
 		menu->nm_UserData = (APTR)(ULONG)entry->action;
 		menu->nm_Flags = entry->flags;
@@ -1229,21 +1231,26 @@ static void reportStartupError(const char *format, const char *text)
 static int runLauncher(void)
 {
 	static struct Library *intuition;
-	static const struct {
-		const char *name;
-		struct Library **base;
-	} libraries[] = {
-		{ "intuition.library", &intuition },
-		{ "window.class", &WindowBase },
-		{ "gadgets/layout.gadget", &LayoutBase },
-		{ "gadgets/listbrowser.gadget", &ListBrowserBase },
-		{ "gadgets/string.gadget", &StringBase },
-		{ "gadgets/button.gadget", &ButtonBase },
-		{ "gadgets/chooser.gadget", &ChooserBase },
-		{ "images/label.image", &LabelBase },
-		{ "asl.library", &AslBase },
-		{ "icon.library", &IconBase },
-	};
+	/* Keep startup names together, with one relocation per library. */
+#define REQUIRED_LIBRARIES(X) \
+	X("intuition.library", intuition) \
+	X("window.class", WindowBase) \
+	X("gadgets/layout.gadget", LayoutBase) \
+	X("gadgets/listbrowser.gadget", ListBrowserBase) \
+	X("gadgets/string.gadget", StringBase) \
+	X("gadgets/button.gadget", ButtonBase) \
+	X("gadgets/chooser.gadget", ChooserBase) \
+	X("images/label.image", LabelBase) \
+	X("asl.library", AslBase) \
+	X("icon.library", IconBase)
+#define LIBRARY_NAME(name, base) name "\0"
+#define LIBRARY_BASE(name, base) &base,
+	static const char names[] = REQUIRED_LIBRARIES(LIBRARY_NAME);
+	static struct Library **const libraries[] = { REQUIRED_LIBRARIES(LIBRARY_BASE) };
+#undef LIBRARY_NAME
+#undef LIBRARY_BASE
+#undef REQUIRED_LIBRARIES
+	const char *name = names;
 	struct NativeWindow ui = { 0 };
 	struct NativeSession session = { 0 };
 	initNativeList(&ui.list, LIBRARY_VIEW_ALL);
@@ -1253,14 +1260,15 @@ static int runLauncher(void)
 	struct Screen *screen = NULL;
 	for (; opened < sizeof(libraries) / sizeof(libraries[0]); opened++)
 	{
-		struct Library *base = OpenLibrary(libraries[opened].name, 47);
+		struct Library *base = OpenLibrary(name, 47);
 		if (!base)
 		{
 			prepareNativeMessages();
-			reportStartupError(catalogMessage(GLMSG_STARTUP_ERROR_LIBRARY_REQUIRED), libraries[opened].name);
+			reportStartupError(catalogMessage(GLMSG_STARTUP_ERROR_LIBRARY_REQUIRED), name);
 			goto cleanup;
 		}
-		*libraries[opened].base = base;
+		*libraries[opened] = base;
+		name += strlen(name) + 1;
 	}
 	IntuitionBase = (struct IntuitionBase *)intuition;
 	LowLevelBase = OpenLibrary("lowlevel.library", 40);
@@ -1300,7 +1308,7 @@ static int runLauncher(void)
 				IDCMP_RAWKEY | IDCMP_INTUITICKS | IDCMP_MOUSEBUTTONS), ValueTag(WINDOW_NewMenu, menus));
 	if (ui.object)
 	{
-		SetAttrs(ui.object, WINDOW_Layout, ui.layout, TAG_DONE);
+		setObjectAttribute(ui.object, WINDOW_Layout, ui.layout);
 		ui.window = openNativeWindow(ui.object);
 	}
 	if (!ui.window)
@@ -1350,7 +1358,7 @@ cleanup:
 	while (opened > 0)
 	{
 		opened--;
-		CloseLibrary(*libraries[opened].base);
+		CloseLibrary(*libraries[opened]);
 	}
 	return result;
 }

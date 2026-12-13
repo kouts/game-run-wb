@@ -5,10 +5,12 @@
 #include <gadgets/button.h>
 #include <gadgets/checkbox.h>
 #include <gadgets/layout.h>
-#include <gadgets/string.h>
 #include <gadgets/chooser.h>
 #include <gadgets/space.h>
+#include <gadgets/string.h>
+#include <gadgets/texteditor.h>
 #include <images/bevel.h>
+#include <images/label.h>
 #include <intuition/gadgetclass.h>
 #include <libraries/asl.h>
 #include <libraries/keymap.h>
@@ -27,7 +29,6 @@
 #include "libraryVectors.h"
 #include "nativeControls.h"
 #include "strfuncs.h"
-#undef SetGadgetAttrs
 
 Object *newCatalogButton(enum CatalogMessageId message, ULONG id)
 {
@@ -37,12 +38,12 @@ Object *newCatalogButton(enum CatalogMessageId message, ULONG id)
 
 Object *newCatalogLabel(enum CatalogMessageId message)
 {
-	return newNativeClassObject(LabelBase, LABEL_Text, catalogMessage(message), TAG_DONE);
+	return NativeWidget(LabelBase, ValueTag(LABEL_Text, catalogMessage(message)));
 }
 
 Object *newTextLine(const char *text, enum NativeTextStyle style)
 {
-	return newNativeClassObject(ButtonBase, NATIVE_TEXT_LINE_TAGS(text, style));
+	return NativeWidget(ButtonBase, NATIVE_TEXT_LINE_TAGS(text, style));
 }
 
 Object *newNativeCheckBox(struct Library *library, enum CatalogMessageId caption, BOOL value)
@@ -67,20 +68,9 @@ Object *newNativeDialogList(ULONG id, struct List *rows, LONG selected, BOOL scr
 		RuntimeTag(selected < 0 ? TAG_IGNORE : LISTBROWSER_MakeVisible, selected));
 }
 
-/* The 68k stack varargs are the tag list expected by NewObjectA. */
-
-Object *newNativeClassObject(struct Library *classLibrary, ...)
+static ULONG nativeKey(unsigned field)
 {
-	va_list tags;
-	va_start(tags, classLibrary);
-	Object *object = NewObjectA(libraryClass(classLibrary), NULL, (struct TagItem *)tags);
-	va_end(tags);
-	return object;
-}
-
-static void widgetTags(struct TagItem *tags, const UBYTE *fields, va_list values)
-{
-/* Each NDK tag family shares its upper 24 bits. Keep one prefix
+	/* Each NDK tag family shares its upper 24 bits. Keep one prefix
 	 * per family and encode each tag as the prefix index and low byte. */
 #define PREFIX(tag) ((tag) & ~255UL)
 #define GROUP(tag) (\
@@ -96,38 +86,59 @@ static void widgetTags(struct TagItem *tags, const UBYTE *fields, va_list values
 	PREFIX(tag) == PREFIX(CHILD_Label) ? 9 : \
 	PREFIX(tag) == PREFIX(SPACE_MinHeight) ? 10 : \
 	PREFIX(tag) == PREFIX(WINDOW_NewMenu) ? 11 : \
+	PREFIX(tag) == PREFIX(GA_TEXTEDITOR_Contents) ? 12 : \
+	PREFIX(tag) == PREFIX(LABEL_Text) ? 13 : \
+	PREFIX(tag) == PREFIX(PAGE_NoDispose) ? 14 : \
 	-1)
 #define CHECK_KEY(name, tag, ...) _Static_assert(GROUP(tag) >= 0, "Unknown tag family");
 	NATIVE_VARIABLE_TAGS(CHECK_KEY)
 	NATIVE_FIXED_TAGS(CHECK_KEY)
 #undef CHECK_KEY
 #define NATIVE_KEY(name, tag, ...) { GROUP(tag), (tag) & 255 },
-#define NATIVE_DATA(name, tag, value) value,
 	static const ULONG prefix[] = {
 		PREFIX(TAG_DONE), PREFIX(WA_Title), PREFIX(GA_ID), PREFIX(STRINGA_MaxChars),
 		PREFIX(BUTTON_AutoButton), PREFIX(CHOOSER_PopUp), PREFIX(LISTBROWSER_Selected), PREFIX(LBCIA_Column),
-		PREFIX(LAYOUT_AddChild), PREFIX(CHILD_Label), PREFIX(SPACE_MinHeight), PREFIX(WINDOW_NewMenu)
+		PREFIX(LAYOUT_AddChild), PREFIX(CHILD_Label), PREFIX(SPACE_MinHeight), PREFIX(WINDOW_NewMenu),
+		PREFIX(GA_TEXTEDITOR_Contents), PREFIX(LABEL_Text), PREFIX(PAGE_NoDispose)
 	};
 	static const struct { UBYTE family, low; } keys[] = {
 		{0, 0}, NATIVE_VARIABLE_TAGS(NATIVE_KEY) NATIVE_FIXED_TAGS(NATIVE_KEY)
 	};
 #undef PREFIX
 #undef GROUP
-	static const UBYTE fixed[] = { NATIVE_FIXED_TAGS(NATIVE_DATA) };
 #undef NATIVE_KEY
+	_Static_assert(sizeof(keys) / sizeof(*keys) == NativeTagCount, "ReAction tag indices");
+	return prefix[keys[field].family] | keys[field].low;
+}
+
+static void widgetTags(struct TagItem *tags, const UBYTE *fields, va_list values)
+{
+#define CHECK_VALUE(name, tag, value) _Static_assert((ULONG)(value) <= 255, "Fixed value exceeds one byte");
+	NATIVE_FIXED_TAGS(CHECK_VALUE)
+#undef CHECK_VALUE
+#define NATIVE_DATA(name, tag, value) value,
+	static const UBYTE fixed[] = { NATIVE_FIXED_TAGS(NATIVE_DATA) };
 #undef NATIVE_DATA
 	enum { firstFixed = NativeTagCount - sizeof(fixed) };
 	_Static_assert(NativeTagCount <= 256, "Byte-sized field codes");
-	_Static_assert(sizeof(keys) / sizeof(*keys) == NativeTagCount, "ReAction tag indices");
 	while (*fields)
 	{
 		unsigned field = *fields++;
-		ULONG key = field == Value_Runtime ? va_arg(values, ULONG) :
-			prefix[keys[field].family] | keys[field].low;
+		ULONG key = field == Value_Runtime ? va_arg(values, ULONG) : nativeKey(field);
 		ULONG value = field < firstFixed ? va_arg(values, ULONG) : fixed[field - firstFixed];
 		*tags++ = (struct TagItem){ key, value };
 	}
 	tags->ti_Tag = TAG_DONE;
+}
+
+void setNativeAttrs(Object *object, struct Window *window, const UBYTE *fields, ...)
+{
+	struct TagItem tags[NativeTagCapacity];
+	va_list values;
+	va_start(values, fields);
+	widgetTags(tags, fields, values);
+	va_end(values);
+	SetGadgetAttrsA((struct Gadget *)object, window, NULL, tags);
 }
 
 struct ColumnInfo *nativeColumns(ULONG count, const UBYTE *fields, ...)
@@ -173,8 +184,8 @@ Object *ownedLayout(const UBYTE *fields, ...)
 			continue;
 		Object *child = (Object *)tag->ti_Data;
 		if (layout)
-			SetGadgetAttrs((struct Gadget *)layout, NULL, NULL,
-				LAYOUT_ModifyChild, child, CHILD_NoDispose, FALSE, TAG_DONE);
+			SetNativeAttrs(layout, NULL,
+				ValueTag(LAYOUT_ModifyChild, child), FixedTag(NoDisposeOff));
 		else
 			DisposeObject(child);
 	}
@@ -196,7 +207,7 @@ Object *newNativeDialog(struct Window *parent, const char *title, ULONG width, U
 		ValueTag(WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY),
 		ValueTag(WINDOW_RefWindow, parent), FixedTag(WINDOW_Position));
 	if (window)
-		SetAttrs(window, WINDOW_Layout, layout, TAG_DONE);
+		setObjectAttribute(window, WINDOW_Layout, layout);
 	else
 		DisposeObject(layout);
 	return window;
@@ -269,17 +280,30 @@ void closeNativeLibrary(struct Library *library)
 		CloseLibrary(library);
 }
 
-void setNativeAttribute(Object *object, struct Window *window, ULONG tag, ULONG value)
+void setObjectField(Object *object, enum NativeTag field, ULONG value)
 {
-	struct TagItem attrs[] = { { tag, value }, { TAG_DONE, 0 } };
+	struct TagItem attrs[] = { { nativeKey(field), value }, { TAG_DONE, 0 } };
+	SetAttrsA(object, attrs);
+}
+
+void setNativeField(Object *object, struct Window *window, enum NativeTag field, ULONG value)
+{
+	struct TagItem attrs[] = { { nativeKey(field), value }, { TAG_DONE, 0 } };
 	SetGadgetAttrsA((struct Gadget *)object, window, NULL, attrs);
 }
 
 __attribute__((noinline))
-ULONG nativeAttribute(Object *object, ULONG tag, ULONG fallback)
+ULONG nativeField(Object *object, enum NativeTag field, ULONG fallback)
 {
-	GetAttr(tag, object, &fallback);
+	GetAttr(nativeKey(field), object, &fallback);
 	return fallback;
+}
+
+APTR nativeRowData(struct Node *row)
+{
+	ULONG data = 0;
+	GetListBrowserNodeAttrs(row, LBNA_UserData, &data, TAG_DONE);
+	return (APTR)data;
 }
 
 const char *nativeStringValue(Object *object)

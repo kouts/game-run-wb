@@ -1,163 +1,198 @@
 # GameRunWB
 
-Scan the drawers where your WHDLoad games and demos are installed, find a
-title in GameRunWB, and double-click it to play from Workbench. GameRunWB
-was inspired by iGame.
+GameRunWB is a WHDLoad launcher for the Amiga. Browse and play your games
+and demos right from Workbench.
+
+I used [iGame](https://github.com/MrZammler/iGame) for years, and it’s what
+inspired me to write GameRunWB. I didn’t need support for AmigaOS 4 or
+the other platforms iGame runs on. I wanted something lean for my classic
+Amiga that made the most of what came with AmigaOS 3.2.2.
+
+That meant keeping the interface simple, cutting down on scan times and
+getting the game list on screen as soon as I opened the launcher.
+
+- **Small executables.** Both the 68000 and 68020 builds are kept
+  under 50 KB unpacked.
+- **No MUI or third-party libraries required.** GameRunWB uses the
+  libraries supplied with **AmigaOS 3.2.2 or later**.
+- **A saved game library.** Scan your drawers once and your list is
+  ready the next time you open GameRunWB.
+- **Search and filters.** Find games by title, filter by genre or chipset
+  and browse [screenshots and covers](#screenshots-and-covers).
+- **Joystick support.** Browse the list with a joystick or joypad in
+  port 2 and press fire to play.
 
 ## Get started
 
-You need **AmigaOS 3.2.2 or later** with its ReAction classes and Amiga LhA
-to unpack the archive. Install WHDLoad separately with the `WHDLoad` command
-in `C:`. [WHDLoad installation guide](https://whdload.de/docs/en/install.html)
+GameRunWB requires **AmigaOS 3.2.2 or later**. Use LhA to unpack
+the archive. To play WHDLoad games and demos,
+[install WHDLoad](https://whdload.de/docs/en/install.html) separately
+with the `WHDLoad` command in `C:`.
 
-1. Unpack `GameRunWB.lha` into a drawer you can write to.
-2. Open the `GameRunWB` drawer created by extraction. On a 68020 or newer,
-   double-click the **GameRunWB** icon. On a 68000, run `GameRunWB.000` from
-   Shell. To use the icon on a 68000, see **Install and open GameRunWB** in the
-   bundled guide.
-3. Choose **Library > Scan for Games...** (Right Amiga+R). Use **Add
-   Location...** to browse to a drawer or volume, or type a path, volume
-   name, or assign in the requester's **Drawer** field. You can enter paths
-   on offline volumes.
-4. Choose **Save & Scan** to search the listed locations and their subdrawers.
-   A message reports how many new games were added. Choose **OK** to return
-   to the list. Scanned games leave the library when their location is
-   removed or a complete scan finds their file missing. Their edits,
-   favourites, Hidden setting and play history go with them. Games under
-   offline locations stay in the library. Choose **Save Locations** to save
-   an empty list and keep only manually added games in your library.
-5. Double-click a title to play, choose **Game > Play**, or press Return or
-   Enter while the game list is active.
+1. Unpack `GameRunWB.lha` somewhere you can write to and open the
+   `GameRunWB` drawer.
+2. On a **68020 or newer**, double-click the **GameRunWB** icon. On a
+   **68000**, double-click **GameRunWB.000**.
+3. Choose **Library > Scan for Games...** (Right Amiga+R), then **Add
+   Location...**. Choose your games drawer or volume. You can also type a
+   path, volume name or assign in the **Drawer** field.
+4. Choose **Save & Scan**. GameRunWB searches the locations and their
+   subdrawers for WHDLoad games and demos. Choose **OK** to see your list.
+5. Double-click a title to play, or select it and choose **Game > Play**.
+   With the list active, you can use the cursor keys and press Return.
 
-## Set up WHDLoad games, artwork and metadata
+Next time you open GameRunWB, it reads your saved list. Scan again when
+you’ve added games. If you’re moving or removing games,
+[back up your game data first](#back-up-and-restore-game-data).
 
-If you already extracted your games, start at step 2. If GameRunWB already
-lists them, go to step 5.
-
-1. On your computer, use MrV2K’s WHDLoad Download Tool to download the
-   Retroplay game archives you want. [WHDLoad Download Tool and releases](https://github.com/MrV2K/WHDLoad-Download-Tool)
-2. Extract each archive into an outer drawer named after it, including its
-   version and release number. Keep the inner drawers intact. For example,
-   extract `AbandonedPlaces_v1.3_1000.lha` into
-   `Games:AbandonedPlaces_v1.3_1000/`. Inside it you should find
-   `AbandonedPlaces/AbandonedPlaces.slave`. The path identifies the exact release.
-3. For optional artwork, pick an iGame covers or screenshots pack for your
-   display. Copy the game's `igame.iff` next to its `.slave` file as
-   `preview.iff`. Turn on **View > Show Details** to see it. GameRunWB tries
-   the game's icon when the preview picture is unavailable. [Artwork packs](https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/) · [Pack contents and filenames](https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/ReadMe.txt)
-4. Choose **Library > Scan for Games... > Add Location...** and select your
-   games drawer. Choose **Save & Scan**, then dismiss the result with **OK**.
-   One scan location covers the game drawers beneath it.
-5. Save `WHDLoad_Database.csv` somewhere your Amiga can read. Choose
-   **Library > Import Game Metadata...** and select the file. GameRunWB
-   fills missing information for exact release matches, keeps your edits and
-   reports how many games it updated. [Download the CSV](https://raw.githubusercontent.com/MrV2K/WHDLoad-Database/main/WHDLoad_Database.csv)
-
-The import includes hidden scanned games. It keeps existing information and
-fields you deliberately cleared. Use **Game > Edit Information...** for
-individual changes. For example, Abandoned Places can keep your Publisher
-and gain ArtGame as its Developer.
+To open the bundled AmigaGuide, press **Help** while the list is active
+or choose **GameRunWB > Open Guide**.
 
 ## Use your library
 
-Live search in **Find Titles:** starts at two characters. Choose
-**Library > Add Standalone Game...** to add a game or demo you can start
-without WHDLoad. **Library > Remove Standalone Game...** removes the
-selected manual entry and its saved details after confirmation. The
-executable stays on disk.
+Switch between **All Games**, **Favourites**, **Recently Played**,
+**Most Played** and **Unplayed**. Search and filters work together in
+every view. Select **Title**, **Year** or **Players** to sort the list.
 
-Choose **GameRunWB > Open Guide** or press Help while the game list is active.
-See **Find and play games** for filters and previews, **Edit Game Information**
-for game details, favourites and hidden games, and **Game Launch Options** for
-paths and tooltypes. The guide also covers settings, shortcuts, and
-troubleshooting. [AmigaGuide source](assets/launcher.guide)
+Type part of a title in **Search:** and press Return. For live search,
+open **GameRunWB > Settings...** and clear **Press Return to search**.
+You can also turn on **Start in Favourites** here. Choose **Save** to
+keep your settings. Live search starts at two characters.
+
+GameRunWB turns drawer names like `FastLane` into **Fast Lane**. It can
+even list **Superfrog** and **Superfrog Intro** separately when they share
+a drawer. To change a title, mark a favourite or hide a game, choose
+**Game > Edit Information...**. You can also edit the genre, publisher,
+developer, year, player count and chipset. Clear a custom title to go
+back to the name found by the scan.
+
+To find a hidden game, clear **Search:** and press Return. Choose
+**All Games**, **All Genres** and **All Chipsets**, then turn on
+**View > Show Only Games Marked Hidden**.
+
+- **Game > Launch Options...** lets you change the game’s path and edit
+  its icon tooltypes when available.
+- **Game > Open Drawer** opens the selected game’s drawer on Workbench.
+- **Library > Add Standalone Game...** puts a game or demo that runs
+  without WHDLoad in the same list. Enter its title, choose the executable
+  in **Game File:** and choose **Add**.
+
+### Screenshots and covers
+
+Put a picture called `preview.iff` next to the game’s `.slave` file.
+If you have an [iGame artwork pack](https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/),
+copy the game’s `igame.iff` there and name the copy `preview.iff`.
+[Pack contents and filenames](https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/ReadMe.txt)
+
+Choose **View > Show Details** to see the picture for the selected game.
+GameRunWB tries the game’s icon if the picture is missing. To keep the
+pane open next time or change the **Preview Area**, open **GameRunWB >
+Settings...**, choose your settings and select **Save**.
+
+### Which command should I use?
+
+| What you want to do | Choose from **Library** | File |
+| --- | --- | --- |
+| Fill in missing details for scanned WHDLoad games | **Import WHDLoad Database...** | MrV2K’s `WHDLoad_Database.csv` |
+| Save game details, edits, favourites, Hidden settings and play counts | **Back Up My Game Data...** | A GameRunWB backup, usually `GameRunWB_Backup.csv` |
+| Merge saved data into matching games already in your library | **Restore My Game Data...** | A backup you made with GameRunWB |
+
+## Import the WHDLoad Database
+
+For example, you might have entered the publisher for **Abandoned Places**
+and left the developer blank. Import can fill in **ArtGame** as the
+developer and keep the publisher you entered. It also respects fields
+you deliberately cleared and includes hidden games.
+
+1. Save [MrV2K’s WHDLoad_Database.csv](https://raw.githubusercontent.com/MrV2K/WHDLoad-Database/main/WHDLoad_Database.csv)
+   somewhere your Amiga can read it.
+2. Choose **Library > Import WHDLoad Database...** and open the CSV. A
+   renamed copy works too. GameRunWB reports how many games it updated.
+
+### How GameRunWB recognises a release
+
+If you use [MrV2K’s WHDLoad Download Tool](https://github.com/MrV2K/WHDLoad-Download-Tool)
+to get Retroplay archives, give each archive its own drawer. Keep the
+version and release number, drop the `.lha` or `.lzx` extension and leave
+the drawers inside the archive intact.
+
+For example, extract `AbandonedPlaces_v1.3_1000.lha` so the game looks
+like this on your Amiga.
+
+```text
+Games:
+  AbandonedPlaces_v1.3_1000/
+    AbandonedPlaces/
+      AbandonedPlaces.slave
+```
+
+You can scan all of `Games:` in one go. Import uses the last three parts
+of the path to identify each release, ignoring case. It skips a game if
+it finds no matching database row or more than one.
 
 ## Back up and restore game data
 
-Game data is the information, Favourite and Hidden settings and play count
-that GameRunWB keeps for each game in your library.
+Rescanning keeps your edits and play history for games that stay in the
+library. An offline volume or incomplete scan leaves unverified games
+alone. **Removing a scan location or completing a scan that finds a game
+missing can remove its entry and all your edits.** The game files stay
+on disk.
 
-1. Choose **Library > Back Up Game Data...** and enter a new file name.
-   GameRunWB saves every game, including hidden games, and reports how many it
-   backed up. When you select a location in **Library > Scan for Games...**
-   and choose **Remove**, a requester offers the same backup. **Back up...**
-   takes the location off the dialog's list after the backup succeeds.
-   **Remove without backup** takes it off the list at once, and **Cancel**
-   keeps it. Neither choice changes your library until you choose
-   **Save & Scan** or **Save Locations**.
-2. Choose **Save & Scan** to apply the removal, or **Save Locations** after
-   removing the last location. Scanned games found only in a removed location
-   leave your library with their edits, favourites, Hidden setting and play
-   count. Their files stay on disk. To remove a standalone entry, back up
-   first with **Library > Back Up Game Data...**, then select the entry,
-   choose **Library > Remove Standalone Game...** and confirm. The entry and
-   its data leave your library at once, and the executable stays on disk.
-3. Put a game back in the library first. Add its location again, or the new
-   location of a moved game, and choose **Save & Scan**. For a standalone
-   entry, choose **Library > Add Standalone Game...**, enter its
-   **Game Title:** and the same executable path in **Game File:**, and choose
-   **Add**.
-4. Choose **Library > Restore Game Data...** and select the backup. The result
-   reports how many games it updated.
+### Moving your games to another drive
 
-Restore matches a game of the same kind at the same path, ignoring case. A
-scanned game that moved can match by its release drawer, game drawer and slave
-filename. After the exact path matches, this needs exactly one remaining game
-in your library and exactly one remaining backup entry with those names.
-Restore skips a game when it finds no match or more than one. A standalone
-entry matches only at its saved path. Restore never adds games. It fills empty
-fields, including a missing custom title, and keeps your current information
-and fields you cleared on purpose. A field cleared in the backup is cleared
-again only if it is still empty. Favourite and Hidden are on after Restore
-when either the library or the backup has them, so an older backup can turn on
-a setting you turned off. The higher play count is kept, and Recently Played
-keeps its order. If the file is not a GameRunWB game data backup or cannot be
-read in full, nothing changes.
+1. Before you move anything, choose **Library > Back Up My Game Data...**
+   and save `GameRunWB_Backup.csv`. Pick a new name to keep an earlier
+   backup. This saves game data for the whole library, including hidden
+   games. Copy the game files separately.
+2. After moving the games, open **Library > Scan for Games...**. Add the
+   new location, remove the old one and choose **Save & Scan**. Removing
+   a location offers another chance to back up. The removal takes effect
+   when you save and affects games found only in that location. If you
+   remove the last location, choose **Save Locations** to keep just your
+   standalone entries.
+3. Once the games are back in the list, choose **Library > Restore My Game
+   Data...** and open your GameRunWB backup. The result tells you how many
+   games were updated.
 
-A backup holds game data only, including each game's genre. It does not
-include the genres file of genre suggestions, scan locations or settings.
-**Library > Import Game Metadata...** is a separate command. It reads MrV2K's
-WHDLoad Database CSV and fills missing information for scanned WHDLoad games.
-It does not read GameRunWB backups.
+Restore matches games of the same kind by path first, ignoring case.
+For a moved WHDLoad game, it then tries the release drawer, game drawer
+and slave filename. Those names must identify exactly one remaining entry
+on each side. Restore skips ambiguous matches and never adds games.
+
+### Removing a standalone game
+
+Choose **Library > Back Up My Game Data...** first. Then select the game
+and choose **Library > Remove Standalone Game...**. Confirming removes
+the entry and its data immediately. The executable stays on disk. To get
+your data back, add the game again at its original path and choose
+**Library > Restore My Game Data...**.
+
+### What gets merged?
+
+Restore fills gaps and keeps your current details, including fields you
+cleared on purpose. It keeps the higher play count and each game’s current
+**Recently Played** status. If either copy marks a game as **Favourite** or
+**Hidden**, that setting will be on after restoring. An older backup can
+therefore turn either setting back on. If GameRunWB can’t read the entire
+backup or doesn’t recognise the file, it leaves your library alone.
 
 ## Library files
 
-| File                 | Contents                                        | Location                      |
-| -------------------- | ----------------------------------------------- | ----------------------------- |
-| `gameslist.csv`      | Library, scan locations, game information and play history | GameRunWB drawer |
-| `genres`             | Genre suggestions                               | GameRunWB drawer              |
-| `whd-launcher.prefs` | Settings                                        | `ENVARC:` or GameRunWB drawer |
-| `preview.iff`        | Optional screenshot                             | Game drawer                   |
+To copy your library and settings, quit GameRunWB and copy the first three files
+below. A game data backup leaves out scan locations, genre suggestions,
+application settings and game files.
 
-To back up your setup, quit GameRunWB and copy `gameslist.csv`, `genres`, and
-`whd-launcher.prefs`.
-GameRunWB uses the preferences file in `ENVARC:` first when it exists.
-
-Use **Game > Edit Information...** to change a game's title, genre,
-publisher, developer, year, player count, or chipset. Clear Publisher and
-Developer separately. Choose **Unspecified** to clear
-Genre, Players, or Chipset. Players offers 1 through 12 and Chipset offers
-OCS, ECS, and AGA. The choosers keep the game's saved value available if it
-falls outside the offered choices. Rescanning keeps your edits, favourites,
-Hidden preferences and play history for games that stay in the library. A
-game found again after it left the library returns as a new game.
-The main Genre filter lists genres assigned to games in your library.
-Clear an edited or imported title to return to the name found by the scan.
-New WHDLoad games get readable titles from their containing drawers, for
-example `FastLane` becomes **Fast Lane**. When slaves in one drawer would
-share a title, new entries use distinct names embedded in the slaves where
-available, then readable names from the slave filenames. The list adds a
-number if titles still match. Rescans keep saved titles.
-
-Use **GameRunWB > Settings...** to choose **Show Details** and the **Preview Area**.
-Artwork is centered at its original size when it fits and reduced proportionally
-when the available area is smaller.
-**Save** applies the changes and remembers them for the next launch.
-**View > Show Details** switches the pane for the current session.
+| File | Contents | Location |
+| --- | --- | --- |
+| `gameslist.csv` | Library, scan locations, game information and play history | GameRunWB drawer |
+| `genres` | Genre suggestions | GameRunWB drawer |
+| `whd-launcher.prefs` | Settings | `ENVARC:` first, otherwise the GameRunWB drawer |
+| `preview.iff` | Optional screenshot or cover | Game drawer |
 
 ## Technical details
 
-The LhA contains both CPU builds and a native AmigaGuide.
+Both executables ship with Workbench icons in the same drawer and use
+the same AmigaGuide and game library.
 
 ### Build from source
 
@@ -168,19 +203,11 @@ and its input manifest. [Build and test instructions](CONTRIBUTING.md)
 
 ## Credits and license
 
-GameRunWB is by Giannis Koutsaftakis. The packaged guide lists draft translation
-credits. See the
-[catalog documentation](assets/catalogs/independent/README.md) for draft
-credits and the review required before a catalog can ship.
-
-Copyright 2005-2025 Emmanuel Vasilakis and contributors.
 Copyright 2026 Giannis Koutsaftakis and contributors.
+Licensed under the [GNU GPL v3 or later](LICENSE).
 
-The Workbench icon was made for GameRunWB. Its source is described in the
-[artwork notes](assets/artwork/README.md).
+Thanks to the [iGame](https://github.com/MrZammler/iGame) team for the
+inspiration and to MrV2K for the [WHDLoad Database](https://github.com/MrV2K/WHDLoad-Database/blob/0b3ae90f3bb9dcd2e35773c8d2525ad4957e928f/WHDLoad_Database.csv)
+that supplied the genre list.
 
-The bundled `genres` file contains 143 genre labels from MrV2K's standalone
-WHDLoad Database CSV. [Pinned CSV revision](https://github.com/MrV2K/WHDLoad-Database/blob/0b3ae90f3bb9dcd2e35773c8d2525ad4957e928f/WHDLoad_Database.csv)
-
-GameRunWB is licensed under the
-[GNU General Public License, version 3 or later](LICENSE).
+[Translations](assets/catalogs/independent/README.md) · [Artwork](assets/artwork/README.md)

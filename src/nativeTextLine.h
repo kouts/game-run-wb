@@ -5,9 +5,9 @@ enum NativeTextStyle { NATIVE_TEXT_LEFT, NATIVE_TEXT_CENTER };
 
 /* Inherit the normal font for ReAction labels. */
 #define NATIVE_TEXT_LINE_TAGS(text, style) \
-	GA_ReadOnly, TRUE, GA_Underscore, 0, GA_Text, (text), \
-	BUTTON_BevelStyle, BVS_NONE, BUTTON_Transparent, TRUE, \
-	BUTTON_Justification, (style) == NATIVE_TEXT_CENTER ? BCJ_CENTER : BCJ_LEFT, TAG_DONE
+	FixedTag(GA_ReadOnly), FixedTag(GA_Underscore), ValueTag(GA_Text, text), \
+	FixedTag(BUTTON_BevelStyle), FixedTag(BUTTON_Transparent), \
+	ValueTag(BUTTON_Justification, (style) == NATIVE_TEXT_CENTER ? BCJ_CENTER : BCJ_LEFT)
 
 enum { NATIVE_TITLE_OVERSTRIKE = 1 };
 

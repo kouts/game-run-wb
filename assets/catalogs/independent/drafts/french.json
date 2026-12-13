@@ -66,7 +66,7 @@
     "library.error.save_cleanup": "Liste enregistrée. Fichiers temporaires conservés.",
     "library.genre.any": "Tous les genres",
     "library.genre.heading": "Genre",
-    "library.search.label": "Chercher un titre :",
+    "library.search.label": "Rechercher :",
     "library.search.live_hint": "Saisissez au moins 2 caractères pour lancer la recherche.",
     "library.status.empty": "Liste vide. Choisissez Bibliothèque > Rechercher des jeux.",
     "library.status.loading": "Ouverture de la liste de jeux enregistrée...",

@@ -18,7 +18,6 @@
 #include "sessionChoices.h"
 #include "libraryGames.h"
 #include "strfuncs.h"
-#undef SetGadgetAttrs
 
 enum { COL_TITLE, COL_YEAR, COL_PLAYERS, COLUMN_COUNT, COL_NONE = COLUMN_COUNT };
 
@@ -61,10 +60,7 @@ static BOOL addGameRow(void *context, struct GameRecord *game, const char *title
 static APTR selectedRowData(Object *browser)
 {
 	ULONG row = nativeAttribute(browser, LISTBROWSER_SelectedNode, 0);
-	ULONG data = 0;
-	if (row)
-		GetListBrowserNodeAttrs((struct Node *)row, LBNA_UserData, &data, TAG_DONE);
-	return (APTR)data;
+	return row ? nativeRowData((struct Node *)row) : NULL;
 }
 
 static LONG rowIndexForData(const struct List *rows, const void *data)
@@ -72,9 +68,7 @@ static LONG rowIndexForData(const struct List *rows, const void *data)
 	LONG index = 0;
 	for (struct Node *row = rows->lh_Head; row->ln_Succ; row = row->ln_Succ, index++)
 	{
-		ULONG value = 0;
-		GetListBrowserNodeAttrs(row, LBNA_UserData, &value, TAG_DONE);
-		if ((const void *)value == data)
+		if (nativeRowData(row) == data)
 			return index;
 	}
 	return -1;
@@ -140,12 +134,10 @@ static BOOL refreshChoices(struct NativeListView *view, struct Window *window)
 	if (!refreshSessionChoices(choices, liveGameLibrary.first) || !prepareNativeListChoices(view))
 		return FALSE;
 
-	SetGadgetAttrs((struct Gadget *)view->genreChooser, window, NULL,
-		CHOOSER_Labels, &view->genreLabels, CHOOSER_Selected, choices->genres.selected,
-		TAG_DONE);
-	SetGadgetAttrs((struct Gadget *)view->chipsets, window, NULL,
-		CHOOSER_Labels, &view->chipsetLabels, CHOOSER_Selected, choices->chipsets.selected,
-		TAG_DONE);
+	SetNativeAttrs(view->genreChooser, window,
+		ValueTag(CHOOSER_Labels, &view->genreLabels), ValueTag(CHOOSER_Selected, choices->genres.selected));
+	SetNativeAttrs(view->chipsets, window,
+		ValueTag(CHOOSER_Labels, &view->chipsetLabels), ValueTag(CHOOSER_Selected, choices->chipsets.selected));
 	return TRUE;
 }
 
@@ -179,7 +171,7 @@ BOOL allocateNativeListColumns(struct NativeListView *view, WORD yearWidth, WORD
 		ValueTag(LBCIA_Width, playersWidth), FixedTag(LBCIA_Sortable), FixedTag(LBCIA_SortArrow)));
 	if (!view->columns)
 		return FALSE;
-	static const enum CatalogMessageId libraryMessages[LIBRARY_VIEW_COUNT] = {
+	static const CatalogSlot libraryMessages[LIBRARY_VIEW_COUNT] = {
 		[LIBRARY_VIEW_ALL] = GLMSG_LIBRARY_VIEW_ALL,
 		[LIBRARY_VIEW_FAVOURITES] = GLMSG_LIBRARY_VIEW_FAVOURITES,
 		[LIBRARY_VIEW_RECENTLY_PLAYED] = GLMSG_LIBRARY_VIEW_LAST_PLAYED,
@@ -232,8 +224,6 @@ ULONG nativeListCount(const struct NativeListView *view)
 	return count;
 }
 
-static void selectRow(struct NativeListView *view, struct Window *window, LONG index);
-
 enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Window *window,
 	enum GameListEvent event, const struct GameRecord *edited)
 {
@@ -255,15 +245,15 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 		change.reselect, addGameRow, &view->rows);
 	if (!built.complete)
 		return NATIVE_LIST_ERROR;
-	SetGadgetAttrs((struct Gadget *)view->games, NULL, NULL,
-		LISTBROWSER_Labels, &view->rows, LISTBROWSER_Selected, -1, LISTBROWSER_Top, 0,
-		TAG_DONE);
+	SetNativeAttrs(view->games, NULL,
+		ValueTag(LISTBROWSER_Labels, &view->rows), ValueTag(LISTBROWSER_Selected, -1),
+		FixedTag(Top));
 	sortNativeList(view, window);
 	if (built.selected)
 	{
 		LONG index = rowIndexForData(&view->rows, built.selected);
 		if (index >= 0)
-			selectRow(view, window, index);
+			selectNativeRow(view->games, window, index);
 	}
 	return NATIVE_LIST_REFRESHED;
 }
@@ -292,10 +282,10 @@ enum NativeListClick clickNativeList(struct NativeListView *view, struct Window 
 }
 
 __attribute__((noinline))
-static void selectRow(struct NativeListView *view, struct Window *window, LONG index)
+void selectNativeRow(Object *browser, struct Window *window, LONG index)
 {
-	SetGadgetAttrs((struct Gadget *)view->games, window, NULL,
-		LISTBROWSER_Selected, index, LISTBROWSER_MakeVisible, index, TAG_DONE);
+	SetNativeAttrs(browser, window,
+		ValueTag(LISTBROWSER_Selected, index), ValueTag(LISTBROWSER_MakeVisible, index));
 }
 
 static int rowInitial(struct Node *row)
@@ -360,6 +350,6 @@ BOOL moveNativeList(struct NativeListView *view, struct Window *window, enum Nat
 			}
 		}
 	}
-	selectRow(view, window, index);
+	selectNativeRow(view->games, window, index);
 	return TRUE;
 }

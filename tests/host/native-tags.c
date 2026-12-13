@@ -45,6 +45,21 @@ Object *ownedLayout(const UBYTE *fields, ...)
 	return &child;
 }
 
+void setNativeAttrs(Object *object, struct Window *window, const UBYTE *fields, ...)
+{
+	const UBYTE expected[] = {
+		Value_LISTBROWSER_Labels, Value_LISTBROWSER_Selected, Fixed_Top, NativeTagEnd
+	};
+	assert(object == &child && !window);
+	assert(!memcmp(fields, expected, sizeof(expected)));
+	va_list values;
+	va_start(values, fields);
+	assert(va_arg(values, ULONG) == (ULONG)&child);
+	assert(va_arg(values, ULONG) == ~0UL);
+	va_end(values);
+	calls++;
+}
+
 int main(void)
 {
 	unsigned id = 41;
@@ -53,6 +68,10 @@ int main(void)
 			RuntimeTag(7, -1), ValueTag(GA_Text, 123))),
 		FixedTag(NaturalHeight), LayoutMinWidth(240));
 	assert(result == &child && calls == 1 && id == 42);
+	SetNativeAttrs(result, NULL, ValueTag(LISTBROWSER_Labels, &child),
+		ValueTag(LISTBROWSER_Selected, -1), FixedTag(Top));
+	assert(calls == 2);
+	puts("PASS: list updates keep fixed and variable attributes in order");
 	puts("PASS: nested ReAction constructors preserve tag order and evaluate arguments once");
 	return 0;
 }

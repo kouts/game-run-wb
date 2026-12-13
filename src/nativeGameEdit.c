@@ -38,7 +38,6 @@
 #include "libraryGames.h"
 #include "productIdentity.h"
 #include "strfuncs.h"
-#undef SetGadgetAttrs
 
 enum {
 	EDIT_SAVE = 1, EDIT_CANCEL, EDIT_BROWSE, EDIT_PATH, EDIT_GENRE,
@@ -107,14 +106,14 @@ static Object *editorActions(enum CatalogMessageId save, enum CatalogMessageId c
 }
 
 /* Keep the label column aligned across the form, including unlabelled rows. */
-enum { EDITOR_EMPTY_LABEL = USHRT_MAX };
+#define EDITOR_EMPTY_LABEL ((CatalogSlot)-1)
 /* Field objects are created for each dialog. The corresponding captions are constant. */
-static Object *editorForm(const UWORD *labels, Object *const *fields, size_t count)
+static Object *editorForm(const CatalogSlot *labels, Object *const *fields, size_t count)
 {
 	struct TagItem tags[4 * count + 1], *tag = tags;
 	for (size_t i = 0; i < count; i++)
 	{
-		UWORD label = labels[i];
+		CatalogSlot label = labels[i];
 		*tag++ = (struct TagItem){ LAYOUT_AddChild, (ULONG)fields[i] };
 		*tag++ = (struct TagItem){ CHILD_WeightedHeight, 0 };
 		*tag++ = (struct TagItem){ CHILD_Label, label == EDITOR_EMPTY_LABEL ? (ULONG)LCLABEL_NOLABEL :
@@ -213,8 +212,7 @@ static BOOL chooseEditorGenre(struct Window *parent, struct GenreChoices *choice
 			else if (action == (WMHI_RAWKEY | RAWKEY_CRSRDOWN) && selected + 1 < choices->count)
 				next++;
 			if (next != selected)
-				SetGadgetAttrs((struct Gadget *)browser, picker.window, NULL,
-					LISTBROWSER_Selected, next, LISTBROWSER_MakeVisible, next, TAG_DONE);
+				selectNativeRow(browser, picker.window, next);
 		}
 	}
 	closeEditor(&picker);
@@ -299,7 +297,7 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game,
 		FixedTag(NaturalWidth),
 		LayoutChild(hidden = newNativeCheckBox(checkbox, GLMSG_GAME_INFO_HIDDEN, game->hidden != 0)),
 		FixedTag(NaturalWidth));
-	static const UWORD labels[] = {
+	static const CatalogSlot labels[] = {
 		GLMSG_GAME_INFO_TITLE_LABEL, GLMSG_GAME_INFO_GENRE, GLMSG_GAME_INFO_PUBLISHER,
 		GLMSG_GAME_INFO_DEVELOPER, GLMSG_GAME_INFO_YEAR, GLMSG_GAME_INFO_PLAYERS,
 		GLMSG_GAME_CHIPSET, EDITOR_EMPTY_LABEL, GLMSG_GAME_INFO_PLAY_COUNT, 0
@@ -347,7 +345,7 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game,
 					draft.players = (int)countIndex;
 				draft.favourite = nativeChecked(favourite);
 				draft.hidden = nativeChecked(hidden);
-				unsigned char cleared = stageGameInfoEdit(&draft, game, metadata, original, name, company, studio);
+				unsigned char cleared = stageGameInfoEdit(&draft, game, original, name, company, studio);
 				draft.metadata = copyGameMetadata(company, studio, cleared);
 				if ((*company || *studio || cleared) && !draft.metadata)
 				{
@@ -491,9 +489,8 @@ static BOOL loadTooltypes(struct Window *window, struct TooltypeEditor *tooltype
 		editMessage(window, GLMSG_ALERT_RESOURCE_UNAVAILABLE);
 		return FALSE;
 	}
-	SetGadgetAttrs((struct Gadget *)tooltypes->gadget, window, NULL,
-		GA_TEXTEDITOR_Contents, text ? text : "", GA_TEXTEDITOR_HasChanged, FALSE,
-		GA_TEXTEDITOR_ReadOnly, icon == NULL, TAG_DONE);
+	SetNativeAttrs(tooltypes->gadget, window, ValueTag(GA_TEXTEDITOR_Contents, text ? text : ""),
+		FixedTag(GA_TEXTEDITOR_HasChanged), ValueTag(GA_TEXTEDITOR_ReadOnly, icon == NULL));
 	free(text);
 	if (tooltypes->icon)
 		FreeDiskObject(tooltypes->icon);
@@ -596,8 +593,8 @@ BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
 		LayoutChild(browseRow(&path, game->path, &buffers)),
 		LayoutLabel(newCatalogLabel(GLMSG_ADD_GAME_FILE)), FixedTag(NaturalHeight),
 		RuntimeTag(library ? LAYOUT_AddChild : TAG_IGNORE, library ?
-			(tooltypes.gadget = newNativeClassObject(library, GA_TabCycle, TRUE,
-				GA_TEXTEDITOR_WrapBorder, 0, GA_TEXTEDITOR_ReadOnly, TRUE, TAG_DONE)) : NULL),
+			(tooltypes.gadget = NativeWidget(library, FixedTag(GA_TabCycle),
+				FixedTag(GA_TEXTEDITOR_WrapBorder), FixedTag(GA_TEXTEDITOR_ReadOnly))) : NULL),
 		RuntimeTag(library ? CHILD_Label : TAG_IGNORE,
 			library ? newCatalogLabel(GLMSG_LAUNCH_OPTIONS_TOOLTYPES) : NULL),
 		LayoutChild(editorActions(GLMSG_GAME_EDIT_SAVE, GLMSG_GAME_EDIT_CANCEL)), FixedTag(NaturalHeight));
@@ -660,7 +657,7 @@ struct GameRecord *addNativeGame(struct Window *parent, const struct SessionChoi
 	}
 	struct PathBuffers buffers = { 0 };
 	Object *title, *genre, *path, *genreChoice;
-	static const UWORD labels[] = { GLMSG_ADD_GAME_GAME_TITLE, GLMSG_ADD_GAME_FILE, GLMSG_ADD_GAME_GENRE, 0 };
+	static const CatalogSlot labels[] = { GLMSG_ADD_GAME_GAME_TITLE, GLMSG_ADD_GAME_FILE, GLMSG_ADD_GAME_GENRE, 0 };
 	title = editorField("", GAME_TITLE_CAPACITY, EDIT_TITLE);
 	Object *fields[] = { title, browseRow(&path, "", &buffers), genreRow(&genre, &genreChoice),
 		editorActions(GLMSG_ADD_GAME_ADD, GLMSG_ADD_GAME_CANCEL) };

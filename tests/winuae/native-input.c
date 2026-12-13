@@ -369,7 +369,8 @@ static WORD nativeHeaderX(const struct WindowState *state, WORD percent)
 
 static BOOL scanRepositories(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state);
 static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen);
-static BOOL scanTemporaryRepository(struct IOStdReq *io, struct Screen *screen, BOOL cancel);
+enum ScanStep { SCAN_CANCEL, SCAN_ADD, SCAN_REPEAT };
+static BOOL scanFixtureRepository(struct IOStdReq *io, struct Screen *screen, enum ScanStep step);
 static const char scanDialogMenuLabel[] = "Scan for Games...";
 static const char scanDialogTitle[] = "Scan for Games";
 static const char legacyScanMenuLabel[] = "Scan for WHDLoad Games";
@@ -448,10 +449,11 @@ static BOOL dismissScanSuccess(struct IOStdReq *io, struct Screen *screen, BOOL 
 }
 
 static BOOL selectRepository(struct IOStdReq *io, struct Screen *screen, const struct WindowState *main,
-	BOOL cancel)
+	enum ScanStep step)
 {
 	if (hasScanDialog(screen))
-		return scanTemporaryRepository(io, screen, cancel);
+		return scanFixtureRepository(io, screen, step);
+	BOOL cancel = step == SCAN_CANCEL;
 	static const char requesterTitle[] = "Choose a Drawer to Scan";
 	if (!scanRepositories(io, screen, main))
 		return FALSE;
@@ -1311,7 +1313,7 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 	static const struct {
 		const char *label;
 		const char *key;
-	} entries[][7] = {
+	} entries[][9] = {
 		{ { APP_DISPLAY_NAME }, { "About " APP_DISPLAY_NAME "...", GL_SHORTCUT_ABOUT }, { "Open Guide" },
 		  { "Settings...", GL_SHORTCUT_SETTINGS }, { "Quit", GL_SHORTCUT_QUIT } },
 		{ { "Game" }, { "Play" }, { "Edit Game Information...", GL_SHORTCUT_EDIT_INFO },
@@ -1370,19 +1372,30 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 					label = "Remove Standalone Game...";
 					key = NULL;
 				}
-				else if (i == 4 && item)
+				else if (i == 4 || i == 6)
 				{
-					label = "Import Game Metadata...";
+					matches = item && item->ItemFill && !(item->Flags & (ITEMTEXT | COMMSEQ | ITEMENABLED));
+					if (!matches)
+					{
+						printf("FAIL: expected a separator at Library item %lu\n", (unsigned long)i);
+						break;
+					}
+					item = item->NextItem;
+					continue;
+				}
+				else if (i == 5)
+				{
+					label = "Import WHDLoad Database...";
 					key = NULL;
 				}
-				else if (i == 5 && item)
+				else if (i == 7)
 				{
-					label = "Back Up Game Data...";
+					label = "Back Up My Game Data...";
 					key = NULL;
 				}
-				else if (i == 6 && item)
+				else if (i == 8)
 				{
-					label = "Restore Game Data...";
+					label = "Restore My Game Data...";
 					key = NULL;
 				}
 				else
@@ -1421,7 +1434,8 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 			if (!matches)
 				printf("FAIL: menu %s item %lu expected '%s' key '%s', got '%s' key '%c' flags %04lx expected %04lx\n",
 					menu->MenuName, (unsigned long)i, label, key ? key : "",
-					item && item->ItemFill ? ((const struct IntuiText *)item->ItemFill)->IText : "<none>",
+					item && (item->Flags & ITEMTEXT) && item->ItemFill ?
+						((const struct IntuiText *)item->ItemFill)->IText : "<no text>",
 					item ? item->Command : 0, (unsigned long)(item ? item->Flags : 0), (unsigned long)flags);
 			if (matches)
 				item = item->NextItem;
@@ -1710,7 +1724,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 	{
 		if (!recoveryPath)
 		{
-			if (!selectRepository(io, screen, &state, TRUE) ||
+			if (!selectRepository(io, screen, &state, SCAN_CANCEL) ||
 			    !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune [1]") ||
 			    !click(io, screen, x, firstRow + 3 * rowHeight) ||
 			    !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune [1]"))
@@ -1720,7 +1734,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		for (int scans = 0; scans < (recoveryPath ? 1 : 2); scans++)
 		{
 			BOOL started = recoveryPath ? scanRepositoriesExpectSuccess(io, screen, &state) :
-				selectRepository(io, screen, &state, FALSE);
+				selectRepository(io, screen, &state, scans ? SCAN_REPEAT : SCAN_ADD);
 			if (!started || !expectTitle(screen, APP_DISPLAY_NAME) ||
 			    !click(io, screen, x, firstRow + 4 * rowHeight) ||
 			    !expectStableTitle(screen, APP_DISPLAY_NAME) ||
@@ -1836,19 +1850,22 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 #include "scan-outcomes-input.h"
 #endif
 
-static BOOL scanTemporaryRepository(struct IOStdReq *io, struct Screen *screen, BOOL cancel)
+static BOOL scanFixtureRepository(struct IOStdReq *io, struct Screen *screen, enum ScanStep step)
 {
+	static const char rows[] = "LauncherTest:Repository With Spaces\n";
 	struct RepositoryState state;
 	if (!openRepositoriesEditor(io, screen) ||
-	    !expectRepositoryState(screen, &state, "", -1, FALSE, "one-time scan starts with no saved locations"))
+	    !expectRepositoryState(screen, &state, step == SCAN_REPEAT ? rows : "", -1, FALSE,
+	                           step == SCAN_REPEAT ? "reopen saved location" : "open empty scan dialog"))
 		return FALSE;
-	if (cancel)
+	if (step == SCAN_CANCEL)
 		return clickRepositoryControl(io, screen, &state, RP_CANCEL) &&
 		       waitForGameEditClose(screen, repositoriesTitle);
-	return typeRepositoryPath(io, screen, &state, "LauncherTest:Repository With Spaces") &&
-	       expectRepositoryState(screen, &state, "LauncherTest:Repository With Spaces\n",
-	                             -1, TRUE, "one-time scan draft") &&
-	       waitForScanDialog(screen) && pressScanDefault(io) &&
+	if (step == SCAN_ADD &&
+	    (!typeRepositoryPath(io, screen, &state, "LauncherTest:Repository With Spaces") ||
+	     !expectRepositoryState(screen, &state, rows, -1, TRUE, "add first scan location")))
+		return FALSE;
+	return waitForScanDialog(screen) && pressScanDefault(io) &&
 	       dismissScanSuccess(io, screen, TRUE, 600) &&
 	       waitForGameEditClose(screen, repositoriesTitle);
 }
@@ -2510,12 +2527,13 @@ static BOOL waitForImportList(struct Screen *screen, struct WindowState *main)
 	return FALSE;
 }
 
-static const char metadataTitle[] = "Import Game Metadata";
+static const char metadataTitle[] = "Import WHDLoad Database";
+static const char metadataPickerTitle[] = "Select WHDLoad_Database.csv";
 
 static BOOL openMetadataRequester(struct IOStdReq *io, struct Screen *screen, struct WindowState *requester)
 {
-	return pickMenuItemAt(io, screen, "Library", 3, "Import Game Metadata...", 0) &&
-		waitForCommandWindow(screen, requester, metadataTitle, TRUE);
+	return pickMenuItemAt(io, screen, "Library", 4, "Import WHDLoad Database...", 0) &&
+		waitForCommandWindow(screen, requester, metadataPickerTitle, TRUE);
 }
 
 static BOOL commandFileField(struct Screen *screen, const char *title, int position[2], char *current, size_t capacity)
@@ -2553,7 +2571,8 @@ static BOOL commandFileField(struct Screen *screen, const char *title, int posit
 }
 
 /* Enter file and choose OK, or choose Cancel when file is NULL. */
-static BOOL finishCommandPicker(struct IOStdReq *io, struct Screen *screen, const char *title, const char *file)
+static BOOL finishCommandPicker(struct IOStdReq *io, struct Screen *screen, const char *title,
+	const char *file, const char *initial)
 {
 	struct WindowState requester;
 	if (!waitForCommandWindow(screen, &requester, title, TRUE))
@@ -2564,12 +2583,21 @@ static BOOL finishCommandPicker(struct IOStdReq *io, struct Screen *screen, cons
 	     !waitForCommandWindow(screen, &requester, title, TRUE)))
 		return FALSE;
 	Delay(8);
-	if (file)
+	if (file || initial)
 	{
 		int field[1][2];
 		char current[256];
-		if (!commandFileField(screen, title, field[0], current, sizeof(current)) ||
-		    !replaceGameEditField(io, screen, field, 0, current, file))
+		if (!commandFileField(screen, title, field[0], current, sizeof(current)))
+		{
+			printf("FAIL: could not locate the '%s' picker's File field\n", title);
+			return FALSE;
+		}
+		if (initial && strcmp(current, initial))
+		{
+			printf("FAIL: '%s' prefilled '%s', expected '%s'\n", title, current, initial);
+			return FALSE;
+		}
+		if (file && strcmp(current, file) && !replaceGameEditField(io, screen, field, 0, current, file))
 		{
 			printf("FAIL: could not enter %s in the '%s' picker's File field\n", file, title);
 			return FALSE;
@@ -2621,7 +2649,7 @@ static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen,
 	remove(metadataResults);
 	if (!waitForImportList(screen, &main) ||
 	    !openMetadataRequester(io, screen, &requester) ||
-	    !finishCommandPicker(io, screen, metadataTitle, NULL) ||
+	    !finishCommandPicker(io, screen, metadataPickerTitle, NULL, NULL) ||
 	    !waitForImportList(screen, &main) ||
 	    !expectCommandMessages(metadataResults, NULL, 0) ||
 	    !captureSmokeList(library, "metadata-cancel", 0))
@@ -2629,14 +2657,16 @@ static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen,
 	if (!one && (!click(io, screen, nativeSearchX(&main), nativeSearchY(&main)) ||
 	    !typeGameEditText(io, "zznomatch") || !gameEditKey(io, 0x44, 0)))
 		return FALSE;
-	if (!openMetadataRequester(io, screen, &requester) || !finishCommandPicker(io, screen, metadataTitle, "A.csv") ||
+	if (!openMetadataRequester(io, screen, &requester) ||
+	    !finishCommandPicker(io, screen, metadataPickerTitle, "A.csv", "") ||
 	    !waitForCommandWindow(screen, &requester, metadataTitle, FALSE) ||
 	    !expectCommandMessages(metadataResults, messages, 1) ||
 	    !pressRequesterDefault(io) || !waitForImportList(screen, &main) ||
 	    !captureSmokeList(library, "metadata-first", 1))
 		return FALSE;
-	puts("PASS: metadata file picker Cancel is silent and accepted CSV reports the updated count");
-	if (!openMetadataRequester(io, screen, &requester) || !finishCommandPicker(io, screen, metadataTitle, "A.csv") ||
+	puts("PASS: import picker Cancel is silent and the renamed CSV reports the updated count");
+	if (!openMetadataRequester(io, screen, &requester) ||
+	    !finishCommandPicker(io, screen, metadataPickerTitle, "A.csv", "") ||
 	    !waitForCommandWindow(screen, &requester, metadataTitle, FALSE) ||
 	    !expectCommandMessages(metadataResults, messages, 2) ||
 	    !pressRequesterDefault(io) || !waitForImportList(screen, &main))
@@ -2645,30 +2675,18 @@ static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen,
 	return exitWorkflow(io, screen);
 }
 
-static const char backupTitle[] = "Back Up Game Data";
+static const char backupTitle[] = "Back Up My Game Data";
+static const char backupPickerTitle[] = "Save " APP_DISPLAY_NAME " Backup";
+static const char backupFilename[] = APP_FILE_STEM "_Backup.csv";
 static const char backupResults[] = "LauncherTest:game-data-backup-results.txt";
-static const char backupFile[] = "LauncherTest:Backup.csv";
-
-/*
- * Choose the Library file command titled title at item index, then Cancel (NULL file)
- * or enter file and dismiss its result requester.
- */
-static BOOL fileCommandThroughMenu(struct IOStdReq *io, struct Screen *screen, ULONG index, const char *title,
-	const char *file, const char *result)
-{
-	struct WindowState window;
-	char label[32];
-	snprintf(label, sizeof(label), "%s...", title);
-	if (!pickMenuItemAt(io, screen, "Library", index, label, 0) ||
-	    !waitForCommandWindow(screen, &window, title, TRUE) ||
-	    !finishCommandPicker(io, screen, title, file))
-		return FALSE;
-	return !file || (waitForCommandWindow(screen, &window, result, FALSE) && pressRequesterDefault(io));
-}
+static const char backupDefaultPath[] = "LauncherTest:" APP_FILE_STEM "_Backup.csv";
 
 static BOOL backUpThroughMenu(struct IOStdReq *io, struct Screen *screen, const char *file, const char *result)
 {
-	return fileCommandThroughMenu(io, screen, 4, backupTitle, file, result);
+	struct WindowState window;
+	return pickMenuItemAt(io, screen, "Library", 6, "Back Up My Game Data...", 0) &&
+		finishCommandPicker(io, screen, backupPickerTitle, file, backupFilename) &&
+		(!file || (waitForCommandWindow(screen, &window, result, FALSE) && pressRequesterDefault(io)));
 }
 
 /* Report whether a file holds exactly the expected bytes. */
@@ -2732,16 +2750,16 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen,
 	    !waitForImportList(screen, &main) || !expectCommandMessages(backupResults, NULL, 0) ||
 	    !captureSmokeList(library, "backup-cancel", 0))
 		return FALSE;
-	if (!fileAbsent(backupFile))
+	if (!fileAbsent(backupDefaultPath))
 	{
 		puts("FAIL: cancelling the backup picker created a backup file");
 		return FALSE;
 	}
 	puts("PASS: backup picker Cancel writes nothing and shows no requester");
-	if (!backUpThroughMenu(io, screen, "Backup.csv", backupTitle) || !waitForImportList(screen, &main) ||
+	if (!backUpThroughMenu(io, screen, backupFilename, backupTitle) || !waitForImportList(screen, &main) ||
 	    !expectCommandMessages(backupResults, messages, 1))
 		return FALSE;
-	puts("PASS: Library > Back Up Game Data... reports the number of backed-up games");
+	puts("PASS: Library > Back Up My Game Data... prefills the filename and reports the number of backed-up games");
 	if (!empty)
 	{
 		/* PROGDIR: is LauncherTest:, and the case-insensitive name reaches the same library file. */
@@ -2798,6 +2816,7 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen,
 }
 
 static const char removalLibrary[] = "LauncherTest:gameslist.csv";
+static const char removalBackup[] = "LauncherTest:Backup.csv";
 static const char removalBoth[] = "LauncherTest:Gone\nLauncherTest:Keep\n";
 static const char removalKept[] = "LauncherTest:Keep\n";
 static char removalOriginal[1024];
@@ -2831,11 +2850,10 @@ static BOOL backUpBeforeRemoval(struct IOStdReq *io, struct Screen *screen, stru
 {
 	struct WindowState window;
 	if (!answerLocationRemoval(io, screen, state, REMOVAL_BACK_UP) ||
-	    !waitForCommandWindow(screen, &window, backupTitle, TRUE) ||
-	    !finishCommandPicker(io, screen, backupTitle, file))
+	    !finishCommandPicker(io, screen, backupPickerTitle, file, backupFilename))
 		return FALSE;
 	return file ? waitForCommandWindow(screen, &window, result, FALSE) && pressRequesterDefault(io) &&
-		waitForGameEditClose(screen, result) : waitForGameEditClose(screen, backupTitle);
+		waitForGameEditClose(screen, result) : waitForGameEditClose(screen, backupPickerTitle);
 }
 
 /* Copy the committed library for the host's exact comparison. */
@@ -2904,7 +2922,7 @@ static BOOL exerciseLocationRemoval(struct IOStdReq *io, struct Screen *screen)
 	    !selectFirstLocation(io, screen, &state, "select location again") ||
 	    !backUpBeforeRemoval(io, screen, &state, NULL, NULL) ||
 	    !expectRepositoryState(screen, &state, removalBoth, 0, FALSE, "backup picker Cancel") ||
-	    !expectCommandMessages(backupResults, NULL, 0) || !fileAbsent(backupFile) ||
+	    !expectCommandMessages(backupResults, NULL, 0) || !fileAbsent(backupDefaultPath) ||
 	    !removalLibraryUnchanged("backup picker Cancel"))
 		return FALSE;
 	puts("PASS: cancelling the backup picker keeps the location and writes nothing");
@@ -2913,7 +2931,7 @@ static BOOL exerciseLocationRemoval(struct IOStdReq *io, struct Screen *screen)
 	    !expectCommandMessages(backupResults, messages, 1) || !removalLibraryUnchanged("failed backup"))
 		return FALSE;
 	puts("PASS: a failed backup reports the write error and keeps the location");
-	if (!backUpBeforeRemoval(io, screen, &state, backupFile, backupTitle) ||
+	if (!backUpBeforeRemoval(io, screen, &state, removalBackup, backupTitle) ||
 	    !expectRepositoryState(screen, &state, removalKept, -1, FALSE, "successful backup") ||
 	    !expectRepositoryPrimaryState(&state, FALSE, "successful backup") ||
 	    !expectCommandMessages(backupResults, messages, 2) || !removalLibraryUnchanged("successful backup"))
@@ -2940,14 +2958,18 @@ static BOOL exerciseLocationRemovalReopen(struct IOStdReq *io, struct Screen *sc
 	return exitWorkflow(io, screen);
 }
 
-static const char restoreTitle[] = "Restore Game Data";
+static const char restoreTitle[] = "Restore My Game Data";
+static const char restorePickerTitle[] = "Select " APP_DISPLAY_NAME " Backup";
 static const char restoreResults[] = "LauncherTest:game-data-restore-results.txt";
 
 static BOOL restoreThroughMenu(struct IOStdReq *io, struct Screen *screen, const char *file, const char *result,
 	const char *const *messages, size_t count, const char *stage, const char *library, int saves)
 {
-	struct WindowState main;
-	return fileCommandThroughMenu(io, screen, 5, restoreTitle, file, result) && waitForImportList(screen, &main) &&
+	struct WindowState window, main;
+	return pickMenuItemAt(io, screen, "Library", 7, "Restore My Game Data...", 0) &&
+		finishCommandPicker(io, screen, restorePickerTitle, file, "") &&
+		(!file || (waitForCommandWindow(screen, &window, result, FALSE) && pressRequesterDefault(io))) &&
+		waitForImportList(screen, &main) &&
 		expectCommandMessages(restoreResults, messages, count) && captureSmokeList(library, stage, saves);
 }
 
@@ -3002,7 +3024,7 @@ static BOOL exerciseGameDataRestore(struct IOStdReq *io, struct Screen *screen,
 	if (!restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 3, "restore-first", library, 1) ||
 	    !expectFirstGame(io, screen, &main, "Ace"))
 		return FALSE;
-	puts("PASS: Library > Restore Game Data... saves once and reports each changed game");
+	puts("PASS: Library > Restore My Game Data... saves once and reports each changed game");
 	if (!restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 4, "restore-repeat", library, 1))
 		return FALSE;
 	puts("PASS: repeating the restore reports no updates and writes nothing");

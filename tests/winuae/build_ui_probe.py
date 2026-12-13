@@ -136,6 +136,12 @@ def instrument_list(path):
         attach = attach.replace('window, NULL', 'NULL, NULL', 1)
     selection = ('\tSetGadgetAttrs((struct Gadget *)view->games, window, NULL,\n'
                  '\t\tLISTBROWSER_Selected, index, LISTBROWSER_MakeVisible, index, TAG_DONE);')
+    if 'SetNativeAttrs(view->games, NULL,' in source:
+        attach = ('\tSetNativeAttrs(view->games, NULL,\n'
+                  '\t\tValueTag(LISTBROWSER_Labels, &view->rows), ValueTag(LISTBROWSER_Selected, -1),\n'
+                  '\t\tFixedTag(Top));\n\tsortNativeList(view, window);')
+        selection = ('\tSetNativeAttrs(browser, window,\n'
+                     '\t\tValueTag(LISTBROWSER_Selected, index), ValueTag(LISTBROWSER_MakeVisible, index));')
     legacy_startup = (
         (startup_visit, '\tULONG started = uiPerfStamp();\n' + startup_visit +
          '\n\tuiPerfRecord(UI_LIST_VISIT, started);'),

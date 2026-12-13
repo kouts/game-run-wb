@@ -1,36 +1,37 @@
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
-
+#include <string.h>
 #include <exec/types.h>
 
-/* Stand-ins for the native tag IDs. Only the constructor's arguments are tested. */
-enum { TAG_DONE, GA_ReadOnly, GA_Underscore, GA_Text, BUTTON_BevelStyle,
-	BUTTON_Transparent, BUTTON_Justification, BUTTON_SoftStyle };
-enum { BVS_NONE, BCJ_LEFT, BCJ_CENTER };
-
+typedef unsigned char UBYTE;
+typedef ULONG Object;
+struct Library;
+#include "nativeTags.h"
 #include "nativeTextLine.h"
 
-static void checkRegularText(const char *text, int alignment, ...)
+enum { BCJ_LEFT, BCJ_CENTER };
+
+static void checkRegularText(const char *text, ULONG alignment, const UBYTE *fields, ...)
 {
-	va_list tags;
-	va_start(tags, alignment);
-	assert(va_arg(tags, int) == GA_ReadOnly && va_arg(tags, int) == TRUE);
-	assert(va_arg(tags, int) == GA_Underscore && va_arg(tags, int) == 0);
-	assert(va_arg(tags, int) == GA_Text && va_arg(tags, const char *) == text);
-	assert(va_arg(tags, int) == BUTTON_BevelStyle && va_arg(tags, int) == BVS_NONE);
-	assert(va_arg(tags, int) == BUTTON_Transparent && va_arg(tags, int) == TRUE);
-	assert(va_arg(tags, int) == BUTTON_Justification && va_arg(tags, int) == alignment);
-	assert(va_arg(tags, int) == TAG_DONE);
-	va_end(tags);
+	const UBYTE expected[] = {
+		Fixed_GA_ReadOnly, Fixed_GA_Underscore, Value_GA_Text, Fixed_BUTTON_BevelStyle,
+		Fixed_BUTTON_Transparent, Value_BUTTON_Justification, NativeTagEnd
+	};
+	assert(!memcmp(fields, expected, sizeof(expected)));
+	va_list values;
+	va_start(values, fields);
+	assert(va_arg(values, ULONG) == (ULONG)text);
+	assert(va_arg(values, ULONG) == alignment);
+	va_end(values);
 }
 
 int main(void)
 {
-	const char *label = "Find Titles:";
+	const char *label = "Search:";
 	const char *prompt = "Select a game to see its details.";
-	checkRegularText(label, BCJ_LEFT, NATIVE_TEXT_LINE_TAGS(label, NATIVE_TEXT_LEFT));
-	checkRegularText(prompt, BCJ_CENTER, NATIVE_TEXT_LINE_TAGS(prompt, NATIVE_TEXT_CENTER));
+	checkRegularText(label, BCJ_LEFT, NativeFields(NATIVE_TEXT_LINE_TAGS(label, NATIVE_TEXT_LEFT)));
+	checkRegularText(prompt, BCJ_CENTER, NativeFields(NATIVE_TEXT_LINE_TAGS(prompt, NATIVE_TEXT_CENTER)));
 	assert(nativeTextFitWidth(64, 0, 0) == 64);
 	assert(nativeTextFitWidth(64, 2, 0) == 62);
 	assert(nativeTextFitWidth(64, 2, NATIVE_TITLE_OVERSTRIKE) == 61);

@@ -6,260 +6,366 @@
 
 @NODE "Main" "{app_name} documentation"
 @{lindent 3}
-Find and play your installed WHDLoad games and demos from Workbench. {app_name} was inspired by iGame.
+{app_name} is a WHDLoad launcher for the Amiga. Browse and play your games and demos from Workbench.
 
-@{b}Getting started@{ub}
-@{" Install and open {app_name}      " LINK "INST" 0}
-@{" Scan and play your first game   " LINK "FIRST" 0}
-@{" Import game metadata and artwork " LINK "IMPORT" 0}
+@{" Install and open " LINK "INST" 0}
+@{" Scan your first games " LINK "FIRST" 0}
+@{" Rescan and change locations " LINK "REPOS" 0}
+@{" Find and play " LINK "MAINWIN" 0}
 
 @{b}Your library@{ub}
-@{" Find and play games             " LINK "MAINWIN" 0}
-@{" Edit Game Information           " LINK "INFO" 0}
-@{" Game Launch Options             " LINK "PROPS" 0}
-@{" Add a standalone game           " LINK "ADDGAME" 0}
-@{" Back up and restore game data   " LINK "BACKUP" 0}
+@{" Edit game information " LINK "INFO" 0}
+@{" Launch options " LINK "PROPS" 0}
+@{" Standalone games " LINK "ADDGAME" 0}
+@{" Import, backup, restore " LINK "DATA" 0}
+@{" WHDLoad Database " LINK "WHDDB" 0}
+@{" Back up and restore " LINK "BACKUP" 0}
 
-@{b}Setup@{ub}
-@{" Manage scan locations           " LINK "REPOS" 0}
-@{" Settings                        " LINK "SETTINGS" 0}
-@{" Add screenshots                  " LINK "SCREENSHOTS" 0}
-
-@{b}Reference@{ub}
-@{" Menus and keyboard              " LINK "MENUS" 0}
-@{" Library files and backups       " LINK "FILES" 0}
-@{" System requirements             " LINK "REQS" 0}
-@{" Troubleshoot common problems    " LINK "TROUBLE" 0}
-@{" Credits and license             " LINK "CREDITS" 0}
+@{b}Setup and reference@{ub}
+@{" Set up WHDLoad games " LINK "IMPORT" 0}
+@{" Screenshots and covers " LINK "SCREENSHOTS" 0}
+@{" Settings " LINK "SETTINGS" 0}
+@{" Menus and keyboard " LINK "MENUS" 0}
+@{" Library files " LINK "FILES" 0}
+@{" Requirements " LINK "REQS" 0}
+@{" Troubleshooting " LINK "TROUBLE" 0}
+@{" Credits and license " LINK "CREDITS" 0}
 @ENDNODE
 
 @NODE "INST" "Install and open {app_name}"
 @{lindent 3}
-1. Unpack {app_stem}.lha with LhA into a drawer you can write to.
-2. Open the {app_stem} drawer created by extraction. On a 68020 or newer, double-click the {app_stem} icon. On a 68000, run {app_stem}.000 from Shell.
+1. Use LhA to unpack {app_stem}.lha somewhere you can write to.
+2. Open the {app_stem} drawer. On a 68020 or newer, double-click the {app_stem} icon. On a 68000, double-click {app_stem}.000.
 
-Keep {app_stem}.guide, genres, and any supplied Catalogs drawer beside the executable. {app_name} uses the preferred language in Workbench Locale when a matching catalog is available. English is built in.
+Keep both executables and their .info files together with {app_stem}.guide, genres and any supplied Catalogs drawer. {app_name} uses a matching catalog for the language set in Workbench Locale when available. English is built in.
 
-@{" System requirements " LINK "REQS" 0}
-@{" Use the icon on a 68000 " LINK "WB68000" 0}
-@{" Scan and play your first game " LINK "FIRST" 0}
+Install WHDLoad separately before playing WHDLoad games and demos. Put the WHDLoad command in C:.
+
+@{" Requirements and WHDLoad setup " LINK "REQS" 0}
+@{" Scan your first games " LINK "FIRST" 0}
 @ENDNODE
 
-@NODE "FIRST" "Scan and play your first game"
+@NODE "FIRST" "Scan your first games"
 @{lindent 3}
-1. Choose @{b}Library > Scan for Games...@{ub} or press Right Amiga+R.
-2. Choose @{b}Add Location...@{ub} to browse to a drawer or volume with installed WHDLoad games or demos. You can also type a path, volume name, or assign in the requester's @{b}Drawer@{ub} field.
-3. Choose @{b}Save & Scan@{ub} to remember the list and search all those locations and their subdrawers.
-4. When scanning succeeds, a message shows how many new games were added. Choose @{b}OK@{ub} to return to the list. Double-click a title to play.
+1. Choose @{b}Library > Scan for Games...@{ub} (Right Amiga+R).
+2. Choose @{b}Add Location...@{ub} and select the drawer or volume that holds your installed WHDLoad games and demos. You can also type a path, volume name or assign in the @{b}Drawer@{ub} field.
+3. Choose @{b}Save & Scan@{ub} to search the location and its subdrawers. When the scan completes successfully, choose @{b}OK@{ub} on the result.
+4. Select a title and choose @{b}Game > Play@{ub}, or double-click the title.
 
-@{" Find and play games " LINK "MAINWIN" 0}
-@{" Manage scan locations " LINK "REPOS" 0}
+{app_name} opens the saved list next time. Rescan after adding games. Back up your game data before moving or removing games.
+
+@{" Set up WHDLoad games " LINK "IMPORT" 0}
+@{" Find and play " LINK "MAINWIN" 0}
+@{" Rescan and change locations " LINK "REPOS" 0}
+@{" Back up and restore " LINK "BACKUP" 0}
 @ENDNODE
 
-@NODE "IMPORT" "Set up WHDLoad games, artwork and metadata"
+@NODE "IMPORT" "Set up WHDLoad games"
 @{lindent 3}
-If you already extracted your games, start at step 2. If {app_name} already lists them, go to step 5.
+You can use MrV2K's WHDLoad Download Tool to get Retroplay archives.
 
-1. On your computer, use MrV2K's WHDLoad Download Tool to download the Retroplay game archives you want. The tool and its releases are at https://github.com/MrV2K/WHDLoad-Download-Tool
-2. Extract the archives into your Amiga games drawer. Give each archive an outer drawer named after the archive, including its version and release number, and keep the inner drawers intact. For example, extract AbandonedPlaces_v1.3_1000.lha into Games:AbandonedPlaces_v1.3_1000/. Inside it you should find AbandonedPlaces/AbandonedPlaces.slave. The path identifies the exact release.
-3. For optional artwork, pick an iGame covers or screenshots pack for your display. Copy the game's igame.iff beside its .slave file as preview.iff. Turn on @{b}View > Show Details@{ub} to see it. If the preview picture is unavailable, {app_name} tries the game's icon. See packs at https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/ and see https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/ReadMe.txt for pack contents and filenames.
-4. Choose @{b}Library > Scan for Games... > Add Location...@{ub} and select your games drawer. Choose @{b}Save & Scan@{ub}, then dismiss the result with @{b}OK@{ub}. One scan location covers the game drawers beneath it.
-5. Save WHDLoad_Database.csv somewhere your Amiga can read. In {app_name}, choose @{b}Library > Import Game Metadata...@{ub} and select the file. The CSV is at https://raw.githubusercontent.com/MrV2K/WHDLoad-Database/main/WHDLoad_Database.csv
+https://github.com/MrV2K/WHDLoad-Download-Tool
 
-The import fills missing information for exact release matches, including hidden scanned games. When it finishes, choose @{b}OK@{ub} to dismiss the updated game count. Existing information and fields you deliberately cleared stay as you left them. For example, Abandoned Places can keep your Publisher and gain ArtGame as its Developer. To save and bring back your own information, favourites and play counts, use @{b}Back Up Game Data...@{ub} and @{b}Restore Game Data...@{ub} instead.
+For database import later, give each archive its own drawer. Name it after the archive, keeping the version and release number and dropping .lha or .lzx. Keep the drawers inside the archive intact.
 
-@{" Edit Game Information " LINK "INFO" 0}
-@{" Back up and restore game data " LINK "BACKUP" 0}
+For example, extract AbandonedPlaces_v1.3_1000.lha under Games: and keep this layout.
+
+@{lindent 6}
+Games:
+  AbandonedPlaces_v1.3_1000/
+    AbandonedPlaces/
+      AbandonedPlaces.slave
+@{lindent 3}
+
+Add Games: as one scan location to pick up the games beneath it.
+
+@{" Scan your first games " LINK "FIRST" 0}
+@{" Screenshots and covers " LINK "SCREENSHOTS" 0}
+@{" Import WHDLoad details " LINK "WHDDB" 0}
+@ENDNODE
+
+@NODE "DATA" "Import, backup and restore"
+@{lindent 3}
+Choose from the @{b}Library@{ub} menu.
+
+* @{b}Import WHDLoad Database...@{ub} fills in missing details for scanned WHDLoad games. Open MrV2K's external WHDLoad_Database.csv.
+* @{b}Back Up My Game Data...@{ub} saves your game details, edits, favourites, Hidden settings and play counts. The suggested name is {app_stem}_Backup.csv.
+* @{b}Restore My Game Data...@{ub} opens a backup you made with {app_name} and merges its data into matching games already in your library.
+
+@{" Import WHDLoad details " LINK "WHDDB" 0}
+@{" Back up and restore " LINK "BACKUP" 0}
+@ENDNODE
+
+@NODE "WHDDB" "Import the WHDLoad Database"
+@{lindent 3}
+Save MrV2K's WHDLoad_Database.csv somewhere your Amiga can read it.
+
+https://raw.githubusercontent.com/MrV2K/WHDLoad-Database/main/WHDLoad_Database.csv
+
+Choose @{b}Library > Import WHDLoad Database...@{ub} and open the file in @{b}Select WHDLoad_Database.csv@{ub}. A renamed copy works too. {app_name} reports how many games it updated.
+
+Import includes hidden scanned games. It fills in empty fields and keeps your current details and fields you cleared on purpose. For example, Abandoned Places can keep the @{b}Publisher:@{ub} you entered and gain ArtGame as its @{b}Developer:@{ub}.
+
+Import uses the last three parts of a game's path, ignoring case. The release drawer must match the archive name without .lha or .lzx, followed by the game drawer and the .slave filename. Each game needs exactly one matching database row.
+
+@{" Example game layout " LINK "IMPORT" 0}
+@{" Edit game information " LINK "INFO" 0}
+@{" Import, backup, restore " LINK "DATA" 0}
 @ENDNODE
 
 @NODE "MAINWIN" "Find and play games"
 @{lindent 3}
-Type in @{b}Find Titles:@{ub} to search the current view. Live search ignores case and starts at two characters. To submit each search with Return, turn on @{b}Press Return to search@{ub} in Settings. Clear the field to see all titles that match the current view and filters.
+Type part of a title in @{b}Search:@{ub} and press Return. Search ignores case. To clear it, empty the field and press Return again.
 
-Use the first chooser to switch between @{b}All Games@{ub}, @{b}Favourites@{ub}, @{b}Recently Played@{ub}, @{b}Most Played@{ub}, and @{b}Unplayed@{ub}. The genre and chipset choosers offer values from the whole active library, including hidden and standalone games. Use these filters in any view, including @{b}Show Only Games Marked Hidden@{ub}. A filter offers @{b}Unspecified@{ub} when at least one active game has no value for that field. Choose @{b}All Genres@{ub} or @{b}All Chipsets@{ub} to clear a filter. After an edit, scan or metadata import, each filter keeps its selection while that value is available, then falls back to its All choice.
+For live search, open @{b}{app_name} > Settings...@{ub}, clear @{b}Press Return to search@{ub}, then choose @{b}Save@{ub}. Live search starts at two characters. Empty the field to clear the search.
 
-Click the @{b}Title@{ub}, @{b}Year@{ub}, or @{b}Players@{ub} column heading to sort. Turn on @{b}View > Show Details@{ub} and select a game to see its information and preview. The frame centres preview.iff or, if that image is unavailable, the game's icon. It shows @{b}No preview@{ub} if neither is available, or @{b}N/A@{ub} if the frame is too narrow.
+Choose @{b}All Games@{ub}, @{b}Favourites@{ub}, @{b}Recently Played@{ub}, @{b}Most Played@{ub} or @{b}Unplayed@{ub}. Title search and filters work together in every view. Select the @{b}Title@{ub}, @{b}Year@{ub} or @{b}Players@{ub} heading to sort.
 
-Double-click a row or choose @{b}Game > Play@{ub}. With the list active, use the cursor keys to move and Return or keypad Enter to play. A joystick or joypad in port 2 also moves the selection and plays the game with its fire button.
+The genre and chipset filters get their choices from the whole library, including hidden and standalone games. @{b}Unspecified@{ub} appears when a game has no value for that field.
+
+Choose @{b}All Genres@{ub} or @{b}All Chipsets@{ub} to clear a filter. After an edit, scan or import, a filter returns to its All choice if its selected value has gone.
+
+Select a game and choose @{b}Game > Play@{ub}, or double-click its title. With the list active, use Up and Down to move one row, Left and Right to jump between title initials, and Return or keypad Enter to play. A joystick or joypad in port 2 also moves through the list. Press fire to play.
+
+@{" Find a hidden game " LINK "INFO" 0}
+@{" Screenshots and covers " LINK "SCREENSHOTS" 0}
 @ENDNODE
 
 @NODE "INFO" "Edit Game Information"
 @{lindent 3}
-Select a game and choose @{b}Game > Edit Information...@{ub}. Change its @{b}Title:@{ub}, @{b}Genre:@{ub}, @{b}Publisher:@{ub}, @{b}Developer:@{ub}, @{b}Year:@{ub}, @{b}Players:@{ub}, or @{b}Chipset:@{ub}. You can also change @{b}Favourite@{ub} and @{b}Hidden@{ub}, and see the recorded @{b}Play Count:@{ub}. Choose @{b}Save@{ub} to keep the changes or @{b}Cancel@{ub} to discard them.
+Select a game and choose @{b}Game > Edit Information...@{ub}. You can change @{b}Title:@{ub}, @{b}Genre:@{ub}, @{b}Publisher:@{ub}, @{b}Developer:@{ub}, @{b}Year:@{ub}, @{b}Players:@{ub}, @{b}Chipset:@{ub}, @{b}Favourite@{ub} and @{b}Hidden@{ub}.
 
-Clear @{b}Title:@{ub} to restore the game's discovered name. Clear Publisher and Developer independently. Leave @{b}Year:@{ub} blank for an unknown year. Choose @{b}Unspecified@{ub} to clear @{b}Genre:@{ub}, @{b}Players:@{ub}, or @{b}Chipset:@{ub}.
+Choose @{b}Save@{ub} to keep your changes or @{b}Cancel@{ub} to discard them.
 
-Genre choices come from the genres file. Choose 1 through 12 for Players, or OCS, ECS, or AGA for Chipset. When a game's saved value falls outside the choices, it appears at the end of that chooser and stays selected until you change it. Rescans keep your saved edits.
+Clear @{b}Title:@{ub} to use the original name. You can clear the publisher and developer separately. Leave the year blank or set it to 0 if unknown. Choose @{b}Unspecified@{ub} to clear the genre, player count or chipset.
 
-To bring back a game you hid, clear the search and filters, choose @{b}All Games@{ub}, then choose @{b}View > Show Only Games Marked Hidden@{ub}. Open the game's information, clear @{b}Hidden@{ub}, and choose @{b}Save@{ub}. Clear @{b}Show Only Games Marked Hidden@{ub} to return to the regular library.
+The genre picker uses the genres file. Choose 1 through 12 for players or OCS, ECS or AGA for chipset. If the saved value falls outside the choices, it stays selected at the end of the list until you change it.
 
+When {app_name} sends a launch command, it increases @{b}Play Count:@{ub} and marks the game as @{b}Recently Played@{ub}. The attempt counts even if the command reports an error. A missing game file or other preparation error stops the launch before it counts.
+
+@{b}Find a hidden game@{ub}
+Clear @{b}Search:@{ub} and press Return. Choose @{b}All Games@{ub}, @{b}All Genres@{ub} and @{b}All Chipsets@{ub}. Turn on @{b}View > Show Only Games Marked Hidden@{ub}. To bring a game back to the regular list, edit its information, clear @{b}Hidden@{ub} and choose @{b}Save@{ub}. Clear the View menu checkmark to return to the regular list.
 @ENDNODE
 
 @NODE "PROPS" "Game Launch Options"
 @{lindent 3}
-Select a game and choose @{b}Game > Launch Options...@{ub}. In @{b}Game File:@{ub}, type the path to an accessible file or choose @{b}Browse...@{ub} to pick it.
+Select a game and choose @{b}Game > Launch Options...@{ub}. Enter an accessible path in @{b}Game File:@{ub} or choose @{b}Browse...@{ub}. For a WHDLoad game, choose its .slave file.
 
-Choose the game file before editing @{b}Icon Tooltypes:@{ub}. You can edit tooltypes when the editor is available and the game file has an icon. Saving the tooltypes keeps the NewIcons image data. If a changed path causes the editor to reload the tooltypes, review or edit the new icon's values before choosing @{b}Save@{ub} again.
+Set the path before editing @{b}Icon Tooltypes:@{ub}. You can edit the tooltypes when the editor is available and the game file has an icon. For MyGame.slave the editor looks for MyGame.info. Saving writes to the icon and keeps its NewIcons image data.
 
-Choose @{b}Save@{ub} to keep your changes. Choose @{b}Cancel@{ub} or press Escape to close the window without saving.
+When you play a WHDLoad game, {app_name} reads options from the first readable icon in the game drawer with a SLAVE tooltype matching the .slave filename. That icon can have any name, so a game can still play when the editor finds no same-named icon.
+
+Choose @{b}Save@{ub} to keep a path change or tooltype edit.
+
+If the path changes while you have tooltype edits, saving can reload tooltypes for the new path. Review them before choosing @{b}Save@{ub} again.
+
+Choose @{b}Cancel@{ub} or press Escape to close without saving. To open the game's drawer in Workbench, choose @{b}Game > Open Drawer@{ub}.
 @ENDNODE
 
-@NODE "ADDGAME" "Add a standalone game"
+@NODE "ADDGAME" "Standalone games"
 @{lindent 3}
-Choose @{b}Library > Add Standalone Game...@{ub} to add a game or demo you can start without WHDLoad.
+Use @{b}Library > Add Standalone Game...@{ub} for a game or demo with its own executable.
 
 1. Enter a name in @{b}Game Title:@{ub}.
-2. Type the path to the executable in @{b}Game File:@{ub} or choose @{b}Browse...@{ub} to pick the file.
+2. Enter the executable path in @{b}Game File:@{ub} or choose @{b}Browse...@{ub}.
 3. Enter or choose a @{b}Genre:@{ub} if you want to filter by it later.
-4. Choose @{b}Add@{ub} to save the game to your library.
+4. Choose @{b}Add@{ub}.
 
-To remove a manually added entry, select it and choose @{b}Library > Remove Standalone Game...@{ub}. Confirm to remove the entry and its saved details from your library. The executable and its drawer stay on disk. A later scan can find it again if it is an installed WHDLoad game. To keep the entry and hide it from your usual views, check @{b}Hidden@{ub} in @{b}Game > Edit Information...@{ub}.
+@{b}Remove a standalone entry@{ub}
+Choose @{b}Library > Back Up My Game Data...@{ub} first. Select the game, choose @{b}Library > Remove Standalone Game...@{ub} and confirm with @{b}Remove@{ub}. The entry and its data leave the library when the save succeeds. The game file and its drawer stay on disk. If the file is a .slave, a later scan can find it again.
 
+To recover its data, add the game again with the original title and the same executable path, then restore your backup. To keep an entry out of the regular list, you can mark it @{b}Hidden@{ub} in @{b}Game > Edit Information...@{ub}.
+
+If you move a standalone executable, keep its library entry and update @{b}Game File:@{ub} in @{b}Game > Launch Options...@{ub} to keep its data.
+
+@{" Back up and restore " LINK "BACKUP" 0}
 @ENDNODE
 
 @NODE "BACKUP" "Back up and restore game data"
 @{lindent 3}
-Game data is the information, Favourite and Hidden settings and play count that {app_name} keeps for each game in your library.
+@{b}Make a backup@{ub}
+Choose @{b}Library > Back Up My Game Data...@{ub}. In @{b}Save {app_name} Backup@{ub}, choose a drawer and use {app_stem}_Backup.csv or enter another name. Pick a fresh name to keep an earlier backup. The result gives the number of games backed up, including hidden games.
 
-1. Choose @{b}Library > Back Up Game Data...@{ub} and enter a new file name. {app_name} saves every game, including hidden games, and reports how many it backed up. When you select a location in @{b}Library > Scan for Games...@{ub} and choose @{b}Remove@{ub}, a requester offers the same backup. @{b}Back up...@{ub} takes the location off the dialog's list after the backup succeeds. @{b}Remove without backup@{ub} takes it off the list at once, and @{b}Cancel@{ub} keeps it. Neither choice changes your library until you choose @{b}Save & Scan@{ub} or @{b}Save Locations@{ub}.
-2. Choose @{b}Save & Scan@{ub} to apply the removal, or @{b}Save Locations@{ub} after removing the last location. Scanned games found only in a removed location leave your library with their edits, favourites, Hidden setting and play count. Their files stay on disk. To remove a standalone entry, back up first with @{b}Library > Back Up Game Data...@{ub}, then select the entry, choose @{b}Library > Remove Standalone Game...@{ub} and confirm. The entry and its data leave your library at once, and the executable stays on disk.
-3. Put a game back in the library first. Add its location again, or the new location of a moved game, and choose @{b}Save & Scan@{ub}. For a standalone entry, choose @{b}Library > Add Standalone Game...@{ub}, enter its @{b}Game Title:@{ub} and the same executable path in @{b}Game File:@{ub}, and choose @{b}Add@{ub}.
-4. Choose @{b}Library > Restore Game Data...@{ub} and select the backup. The result reports how many games it updated.
+The backup holds each game's details and edits, including its genre. It also keeps favourites, Hidden settings and play counts. Copy your game files separately. See Library files below for how to copy your scan locations, genre suggestions and settings.
 
-Restore matches a game of the same kind at the same path, ignoring case. A scanned game that moved can match by its release drawer, game drawer and slave filename. After the exact path matches, this needs exactly one remaining game in your library and exactly one remaining backup entry with those names. Restore skips a game when it finds no match or more than one. A standalone entry matches only at its saved path. Restore never adds games. It fills empty fields, including a missing custom title, and keeps your current information and fields you cleared on purpose. A field cleared in the backup is cleared again only if it is still empty. Favourite and Hidden are on after Restore when either the library or the backup has them, so an older backup can turn on a setting you turned off. The higher play count is kept, and Recently Played keeps its order. If the file is not a {app_name} game data backup or cannot be read in full, nothing changes.
+@{b}Move scanned games to another drive@{ub}
+1. Before moving Games: to a new drive, make a game data backup as above. Copy the game files to NewGames: and keep the release drawers, game drawers and .slave filenames.
+2. Check that NewGames: is mounted and readable. Choose @{b}Library > Scan for Games...@{ub}, add NewGames: with @{b}Add Location...@{ub}, then select Games: and choose @{b}Remove@{ub}. The requester offers another chance to back up.
+3. Choose @{b}Save & Scan@{ub}. This saves the new locations and scans NewGames:. After the games appear in the library, choose @{b}Library > Restore My Game Data...@{ub}. Open the backup in @{b}Select {app_name} Backup@{ub}. The result gives the number of games updated.
 
-A backup holds game data only, including each game's genre. It does not include the genres file of genre suggestions, scan locations or settings. @{b}Library > Import Game Metadata...@{ub} is a separate command. It reads MrV2K's WHDLoad Database CSV and fills missing information for scanned WHDLoad games. It does not read {app_name} backups.
+@{b}How restore matches games@{ub}
+Restore updates games already in the library. It first matches games of the same kind at the same path, ignoring case. Standalone games match by path only.
 
-@{" Manage scan locations " LINK "REPOS" 0}
-@{" Library files and backups " LINK "FILES" 0}
+For a moved scanned game, restore then tries the release drawer, game drawer and .slave filename, ignoring case. Those names must match exactly one remaining entry in the library and one in the backup. Restore skips ambiguous matches.
+
+@{b}What restore brings back@{ub}
+Restore fills gaps, including a missing custom title. It keeps current details and fields you cleared on purpose. If you cleared a field in the backup, restore marks it as cleared only if it's still empty.
+
+The higher play count wins and each game's current @{b}Recently Played@{ub} status stays as it is. If either copy marks a game @{b}Favourite@{ub} or @{b}Hidden@{ub}, that setting will be on after restoring. An older backup can turn those settings back on.
+
+If {app_name} can't read the whole backup or recognise its format, it leaves your library alone.
+
+@{" Rescan and change locations " LINK "REPOS" 0}
+@{" Remove a standalone entry " LINK "ADDGAME" 0}
+@{" Library files " LINK "FILES" 0}
+@{" Import, backup, restore " LINK "DATA" 0}
 @ENDNODE
 
-@NODE "REPOS" "Manage scan locations"
+@NODE "REPOS" "Rescan and change locations"
 @{lindent 3}
-Choose @{b}Library > Scan for Games...@{ub} to open the scan dialog. It starts with the saved locations.
+Choose @{b}Library > Scan for Games...@{ub} (Right Amiga+R). The dialog opens with your saved locations. Choose @{b}Save & Scan@{ub} to scan those locations and their subdrawers again.
 
-Choose @{b}Add Location...@{ub} to open the Workbench requester. Browse to a location or type a drawer path, volume name, or assign in the @{b}Drawer@{ub} field and confirm. You can add a location on a volume that is currently offline. Select a location and choose @{b}Remove@{ub}. A requester offers to back up your game data first. @{b}Back up...@{ub} opens the @{b}Back Up Game Data...@{ub} file requester and takes the location off the draft list only after the backup succeeds. @{b}Remove without backup@{ub} takes it off at once and @{b}Cancel@{ub} keeps it.
+To add a location, choose @{b}Add Location...@{ub}. Browse to the drawer or type a path, volume name or assign in @{b}Drawer@{ub}. You can enter a location on a volume that's offline.
 
-@{b}Save & Scan@{ub} closes the dialog, scans the listed locations and saves the locations and game list together. Scanned games leave the active library if they belong only to a removed location or a complete scan finds their file missing. Their edited information, favourites, Hidden preference and play history are removed with them. An offline location or incomplete scan keeps the games it could not verify. If you remove the last location, @{b}Save Locations@{ub} keeps the empty list and the manually added games. Return or keypad Enter activates the enabled action. Choose @{b}Cancel@{ub}, press Escape, or close the window to discard your edits.
+To take out a location, select it and choose @{b}Remove@{ub}. @{b}Back up...@{ub} takes it off the dialog's list after the backup succeeds. @{b}Remove without backup@{ub} takes it off the list immediately. @{b}Cancel@{ub} in the requester keeps it.
 
-New WHDLoad games get titles from their drawers, with spaces added for readability. For example, FastLane becomes Fast Lane. When slaves in one drawer would share a title, new entries use distinct names embedded in the slaves where available, then readable names from the slave filenames. A fresh scan can discover Superfrog and Superfrog Intro separately, even though they share a drawer. The list adds a number if titles still match.
+Location changes take effect when you choose @{b}Save & Scan@{ub} and the save succeeds. After removing the last location, choose @{b}Save Locations@{ub} to save the empty location list and keep your standalone entries. Return or keypad Enter activates the enabled save action. Choose @{b}Cancel@{ub}, press Escape or close the scan dialog to discard location changes.
 
-Rescans keep the saved title, edited information, favourites, Hidden preference and play history of games that stay in the library. A game found again after it left the library returns as a new game with its discovered title. Use @{b}Game > Edit Information...@{ub} to change a title. To bring back its information, use @{b}Library > Restore Game Data...@{ub} with a backup.
+@{b}Which games stay in the library@{ub}
+Rescans keep your edits and play history for games that stay in the library. An offline location or incomplete scan leaves unverified games from that location in the list. Even after a scan error, a successful save can still apply location removals you requested and changes from locations scanned in full.
 
-@{" Back up and restore game data " LINK "BACKUP" 0}
+Saving a location removal drops games found only there. A completed scan can also drop games whose .slave files are missing. Pointing a scan assign at a different drawer can drop its old games after a complete scan.
+
+When a game leaves the library, its edits, favourites, Hidden setting and play history go with it. {app_name} leaves game files on disk. A game found again gets a fresh entry. Restore a backup to recover its data.
+
+@{b}How new games get their names@{ub}
+{app_name} turns drawer names like FastLane into Fast Lane. When several slaves share a drawer, it tries distinct names from the slaves, then readable names from the filenames. This can list Superfrog and Superfrog Intro separately. If titles still match, a number distinguishes them.
+
+@{" Back up and restore " LINK "BACKUP" 0}
+@{" Edit game information " LINK "INFO" 0}
 @ENDNODE
 
 @NODE "SETTINGS" "Settings"
 @{lindent 3}
-Choose @{b}{app_name} > Settings...@{ub}.
+Choose @{b}{app_name} > Settings...@{ub}. Choose @{b}Save@{ub} to apply and store your settings or @{b}Cancel@{ub} to discard your changes.
 
 @{b}Details@{ub}
 @{lindent 6}
-* @{b}Show Details@{ub} shows or hides the pane when you save and on the next launch. Use @{b}View > Show Details@{ub} to switch the pane for the current session.
-* @{b}Preview Area:@{ub} sets the maximum artwork space even while Details is hidden. Choose @{b}Small (120 x 96)@{ub}, @{b}Medium (160 x 128)@{ub}, @{b}Large (200 x 160)@{ub}, or @{b}Custom@{ub}. Custom enables @{b}Width:@{ub} and @{b}Height:@{ub}. Screenshots and icons are centered and reduced proportionally if needed. Growing the window restores the requested area when it fits.
+* @{b}Show Details@{ub} controls the pane now and on the next launch. It is on by default. At startup the pane stays collapsed if there is too little room for it and one game row. Use @{b}View > Show Details@{ub} to switch the pane for the current session.
+* @{b}Preview Area:@{ub} sets the maximum space for artwork. Choose @{b}Small (120 x 96)@{ub}, @{b}Medium (160 x 128)@{ub}, @{b}Large (200 x 160)@{ub} or @{b}Custom@{ub}. The default is Small. With @{b}Custom@{ub}, enter a positive @{b}Width:@{ub} and @{b}Height:@{ub}.
 @{lindent 3}
 
 @{b}Library@{ub}
 @{lindent 6}
-* @{b}Start in Favourites@{ub} starts in the Favourites view.
-* @{b}Press Return to search@{ub} searches only when you press Return.
-* @{b}Save play history when quitting@{ub} saves play statistics when {app_name} exits. Clear it to save the statistics when launching a game. Browsing and searching leave the saved list alone.
+* @{b}Start in Favourites@{ub} opens the Favourites view next time. The default opens All Games.
+* @{b}Press Return to search@{ub} is on by default. Clear it for live search from two characters.
+* @{b}Save play history when quitting@{ub} is on by default. Clear it to save each launch attempt just before running the game command. Browsing and searching leave the saved list alone.
 @{lindent 3}
 
-@{b}Save@{ub} applies the settings and stores them. @{b}Cancel@{ub} drops your changes.
+Save updates a readable whd-launcher.prefs in ENVARC: if there is one. Otherwise, it saves whd-launcher.prefs in the launcher drawer.
 
-If ENVARC:whd-launcher.prefs exists, Save updates it. Otherwise {app_name} saves whd-launcher.prefs in its own drawer.
+@{" Library files " LINK "FILES" 0}
 @ENDNODE
 
-@NODE "SCREENSHOTS" "Add screenshots"
+@NODE "SCREENSHOTS" "Screenshots and covers"
 @{lindent 3}
-To give a game a screenshot, put the picture in its drawer and name it preview.iff. Turn on @{b}View > Show Details@{ub} and select the game to see it.
+Put a picture called preview.iff beside the game's .slave file or standalone executable. From an iGame artwork pack, copy the game's igame.iff and name the copy preview.iff.
+
+iGame artwork packs
+https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/
+
+Pack contents and filenames
+https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/ReadMe.txt
+
+Turn on @{b}View > Show Details@{ub} and select a game to see its details and artwork. If the picture is unavailable, {app_name} tries the game's icon. If neither is usable, the pane shows @{b}No preview@{ub} (or @{b}N/A@{ub} in a narrow frame).
+
+The picture or icon is centred and shrinks proportionally to fit. Enlarge the window to make more room, or change @{b}Preview Area:@{ub} in Settings.
+
+@{" Preview settings " LINK "SETTINGS" 0}
 @ENDNODE
 
 @NODE "MENUS" "Menus and keyboard"
 @{lindent 3}
-To use a shortcut shown below, hold Right Amiga and press the indicated key.
+Hold Right Amiga and press the key shown next to a command. With the game list active, press Help to open this Guide, or Return or keypad Enter to play the selected game.
 
 @{b}{app_name}@{ub}
 @{lindent 6}
 * @{b}About...@{ub} (?) shows the version, build date, CPU target and source revision. On a US keyboard, hold Right Amiga and Shift and press /.
-* @{b}Settings...@{ub} (T) changes how {app_name} behaves.
-* @{b}Open Guide@{ub} opens this guide. You can also press Help while the game list is active.
-* @{b}Quit@{ub} (Q) closes {app_name}.
+* @{b}Settings...@{ub} (T)
+* @{b}Open Guide@{ub}
+* @{b}Quit@{ub} (Q)
 @{lindent 3}
 
 @{b}Game@{ub}
 @{lindent 6}
-* @{b}Play@{ub} starts the selected title.
-* @{b}Edit Information...@{ub} (I) edits the selected game's information, including its favourite and hidden status.
-* @{b}Launch Options...@{ub} (P) edits the selected game's path and icon tooltypes.
-* @{b}Open Drawer@{ub} (D) opens the selected game's drawer on Workbench.
+* @{b}Play@{ub}
+* @{b}Edit Information...@{ub} (I)
+* @{b}Launch Options...@{ub} (P)
+* @{b}Open Drawer@{ub} (D)
 @{lindent 3}
 
 @{b}Library@{ub}
 @{lindent 6}
-* @{b}Scan for Games...@{ub} (R) finds WHDLoad games and demos.
-* @{b}Add Standalone Game...@{ub} (A) adds a standalone executable.
-* @{b}Remove Standalone Game...@{ub} removes the selected manually added entry after confirmation.
-* @{b}Import Game Metadata...@{ub} fills in missing information from your local WHDLoad Database CSV.
-* @{b}Back Up Game Data...@{ub} saves the information, favourites and play history of every game to a file you choose. Choose a new file name to keep an earlier backup.
-* @{b}Restore Game Data...@{ub} fills in missing information, favourites, hidden games and higher play counts from a backup. It keeps the information you already have, and it skips a game when more than one game could match.
+* @{b}Scan for Games...@{ub} (R)
+* @{b}Add Standalone Game...@{ub} (A)
+* @{b}Remove Standalone Game...@{ub}
+* @{b}Import WHDLoad Database...@{ub}
+* @{b}Back Up My Game Data...@{ub}
+* @{b}Restore My Game Data...@{ub}
 @{lindent 3}
 
 @{b}View@{ub}
 @{lindent 6}
-* @{b}Show Details@{ub} opens or collapses Details in the current window.
-* @{b}Show Only Games Marked Hidden@{ub} (H) shows only games with @{b}Hidden@{ub} checked in @{b}Edit Information...@{ub}. Clear the menu checkmark to return to the normal list.
+* @{b}Show Details@{ub}
+* @{b}Show Only Games Marked Hidden@{ub} (H)
+@{lindent 3}
+
+@{" Find and play " LINK "MAINWIN" 0}
+@{" Import, backup, restore " LINK "DATA" 0}
 @ENDNODE
 
-@NODE "FILES" "Library files and backups"
+@NODE "FILES" "Library files"
 @{lindent 3}
-{app_name} keeps these files in its own drawer.
+To copy your library and settings, quit {app_name} and copy these files.
 
 @{lindent 6}
-* gameslist.csv holds the saved game list and scan locations, including edited game information, favourites and play history.
-* genres holds the supplied genre suggestions. Add your own suggestions with one name per line, up to 31 bytes each. Lines starting with # are comments. Both game editors read this file when they open. Add Standalone Game also offers genres assigned to games in the library, which are the genres listed by the main filter. The main chipset filter lists chipsets from the games in the library.
-* whd-launcher.prefs holds the settings. It can be in ENVARC: instead.
+* gameslist.csv in the launcher drawer holds the game list, scan locations, game information, favourites, Hidden settings and play history.
+* genres in the launcher drawer holds genre suggestions. Add one name per line, up to 31 bytes per name. Lines starting with # are comments.
+* whd-launcher.prefs holds the settings. {app_name} uses the copy in ENVARC: when it can read it, otherwise the copy in the launcher drawer.
 @{lindent 3}
 
-A game's own drawer can hold preview.iff with its screenshot.
+A game's screenshot or cover is preview.iff in its own drawer. Copy game files and artwork separately.
 
-To back up your setup, quit {app_name} and copy gameslist.csv, genres, and whd-launcher.prefs. {app_name} reads ENVARC:whd-launcher.prefs before the copy in its own drawer. To keep only your game data in a file you choose, use @{b}Library > Back Up Game Data...@{ub}.
+Both game editors read genres when they open. @{b}Add Standalone Game...@{ub} also offers genres assigned to games in the library. The main filters use the values assigned to games.
 
-When a saved genre or chipset matches an All or Unspecified caption, {app_name} puts a number in brackets before the action caption and keeps the saved value. The filters use Unspecified for a blank chipset, a blank genre, or the reserved genre Unknown in gameslist.csv.
+The filters use @{b}Unspecified@{ub} for a blank chipset, a blank genre or the reserved genre Unknown in gameslist.csv. If a saved genre or chipset shares a caption such as All Genres or Unspecified, a number in brackets marks the filter action and the saved value keeps its name.
 
-@{" Back up and restore game data " LINK "BACKUP" 0}
+@{" Back up game data only " LINK "BACKUP" 0}
 @ENDNODE
 
 @NODE "REQS" "System requirements"
 @{lindent 3}
-{app_name} requires AmigaOS 3.2.2 or later and the ReAction classes supplied with it. You need LhA to unpack the archive and the WHDLoad command in C: to run WHDLoad games and demos.
+{app_name} requires AmigaOS 3.2.2 or later and uses the libraries supplied with it. The launcher needs no MUI or third-party libraries.
 
-Use {app_stem} on a 68020, 68030, 68040, or 68060. Use {app_stem}.000 on a 68000, such as a stock A500, A600, or A2000.
+Both builds come in the same LhA archive. Open the {app_stem} icon on a 68020 or newer. Open {app_stem}.000 on a 68000, such as a stock A500, A600 or A2000.
 
+Install WHDLoad separately for WHDLoad games and demos. Keep the WHDLoad command in C: and follow the WHDLoad installation instructions for any files your games need.
+
+https://whdload.de/docs/en/install.html
+
+@{" Install and open " LINK "INST" 0}
 @ENDNODE
 
-@NODE "TROUBLE" "Troubleshoot common problems"
+@NODE "TROUBLE" "Troubleshooting"
 @{lindent 3}
-@{b}The {app_stem} drawer is missing in Workbench@{ub}
-Choose @{b}Window > Show > All Files@{ub} in the drawer where you unpacked the archive.
+@{b}The launcher drawer is missing in Workbench@{ub}
+Choose @{b}Window > Show > All Files@{ub} where you unpacked the archive.
 
-@{" Use the icon on a 68000 " LINK "WB68000" 0}
-
-@{b}{app_name} does not open@{ub}
-Start the executable for your CPU from Shell to see any error messages. Check that the Amiga runs classic AmigaOS 3.2.2 or later.
-
-@{b}The game list shows empty rows@{ub}
-On AmigaOS 3.2 without updates, the game count can be right while the rows in the list stay blank. Update to AmigaOS 3.2.2 or later.
+@{b}The launcher does not open or the list is blank@{ub}
+Check that you have AmigaOS 3.2.2 or later. On AmigaOS 3.2 without updates the count can be right while the rows stay blank. Start the build for your CPU from Shell to see startup errors.
 
 @{b}Games are missing from the list@{ub}
-Clear @{b}Find Titles:@{ub}, choose @{b}All Games@{ub}, @{b}All Chipsets@{ub}, and @{b}All Genres@{ub}, and clear @{b}View > Show Only Games Marked Hidden@{ub}. To find a game you hid, turn on @{b}Show Only Games Marked Hidden@{ub}. If a game is still missing after a scan, check that its volume is mounted, that the game drawer can be read, and that the WHDLoad .slave file is there. Add standalone programs with @{b}Library > Add Standalone Game...@{ub}.
+Clear @{b}Search:@{ub} and press Return. Choose @{b}All Games@{ub}, @{b}All Genres@{ub} and @{b}All Chipsets@{ub}, and clear @{b}View > Show Only Games Marked Hidden@{ub}. To look for games you've hidden, turn it on again.
+
+If a game is missing after a scan, check that its volume is mounted, its drawer can be read and its .slave file is there. Add other executables with @{b}Library > Add Standalone Game...@{ub}.
 
 @{b}A WHDLoad game does not start@{ub}
-Check that WHDLoad is in C: and that the game is still at the path shown in @{b}Game > Launch Options...@{ub}. Try the game's own icon to rule out a problem with its WHDLoad install.
+Check for WHDLoad in C: and check the path in @{b}Game > Launch Options...@{ub}. The game drawer needs an icon with a SLAVE tooltype matching its .slave filename. Try the game's own icon to check its WHDLoad setup.
 
-@{b}Help or screenshots are missing@{ub}
-Keep {app_stem}.guide, {app_stem}.info and genres next to the executable. Keep the optional Catalogs drawer there if you use translations. Check that MultiView can show preview.iff in the game drawer.
+@{" Launch options and icons " LINK "PROPS" 0}
+
+@{b}Help or artwork is missing@{ub}
+Keep {app_stem}.guide beside the executable. If a picture doesn't show in Details, check the name preview.iff in the game's drawer and try opening it with MultiView.
 @ENDNODE
 
 @NODE "CREDITS" "Credits and license"
@@ -271,7 +377,7 @@ Keep {app_stem}.guide, {app_stem}.info and genres next to the executable. Keep t
 Copyright 2005-2025 Emmanuel Vasilakis and contributors.
 Copyright 2026 Giannis Koutsaftakis and contributors.
 
-The source catalog documentation records the historical translator and converter credits.
+The source catalog documentation credits Amiguy (French), Martin Cornelius (German), George Sokianos (Greek), Samir Hawamdeh (Italian), Pedro Cotter (Portuguese) and Serkan Dursun (Turkish) for the historical translations. Jens Maus wrote the former catalog converter.
 
 The bundled genres file contains 143 genre labels from MrV2K's standalone WHDLoad Database CSV (MrV2K/WHDLoad-Database, revision 0b3ae90f3bb9dcd2e35773c8d2525ad4957e928f).
 
@@ -285,17 +391,11 @@ Release catalogs require native locale checks and maintainer approval.
 {app_name} is licensed under the GPL, version 3 or later. See LICENSE in the {app_stem} drawer.
 @ENDNODE
 
-@NODE "WB68000" "Use the icon on a 68000"
-@{lindent 3}
-The icon starts the file named {app_stem}. From the {app_stem} drawer in Shell, run these commands to give that name to the 68000 build.
-
-@{lindent 6}
-Rename {app_stem} {app_stem}.020
-Rename {app_stem}.000 {app_stem}
-@{lindent 3}
-@ENDNODE
-
 @NODE "INTR" "About {app_name}"
 @{lindent 3}
-{app_name} opens your saved library each time you start it. The library keeps your favourites and play history between sessions. You can scan for installed WHDLoad games and demos and add standalone programs to the same list.
+{app_name} opens your saved library each time you start it. The library keeps your favourites and play history between sessions. It can hold installed WHDLoad games and demos alongside your standalone programs.
+
+Choose @{b}{app_name} > About...@{ub} for the version, CPU target and build information.
+
+@{" Find and play " LINK "MAINWIN" 0}
 @ENDNODE

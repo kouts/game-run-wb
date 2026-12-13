@@ -66,7 +66,7 @@
     "library.error.save_cleanup": "Elenco salvato. I file temporanei sono rimasti.",
     "library.genre.any": "Generi (tutti)",
     "library.genre.heading": "Genere",
-    "library.search.label": "Cerca titoli:",
+    "library.search.label": "Cerca:",
     "library.search.live_hint": "Digita almeno 2 caratteri per cercare.",
     "library.status.empty": "Elenco vuoto. Scegli Libreria > Cerca giochi.",
     "library.status.loading": "Apertura dell'elenco dei giochi salvato...",

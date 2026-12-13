@@ -2,6 +2,7 @@
 """Build message declarations and native locale.library catalogs."""
 
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,6 @@ import shutil
 import struct
 import subprocess
 import tempfile
-from collections import Counter
 
 SOURCE = Path(__file__).resolve().parents[1] / 'assets/catalogs/independent'
 PRODUCT = Path(__file__).resolve().parents[1] / 'config/product.mk'
@@ -174,18 +174,72 @@ def read_translation(path, messages, languages, reviewed=False, app_name=None):
 
 
 def pack_english(raw):
-    pairs = bytearray()
-    for token in range(128, 256):
-        candidates = Counter(map(bytes, zip(raw, raw[1:])))
-        if not candidates:
-            break
-        pair, _ = candidates.most_common(1)[0]
-        packed = raw.replace(pair, bytes([token]))
-        if len(raw) - len(packed) <= 2:
-            break
-        pairs.extend(pair)
-        raw = packed
-    return pairs, raw
+    if not raw.isascii():
+        raise ValueError('Embedded English messages must contain only seven-bit bytes')
+
+    # Short literals use a flag and a four-bit index. Other literals use
+    # a flag and a byte. A reference uses the spare high bit of that byte.
+    counts = Counter(byte for byte in raw if 32 <= byte < 127)
+    common = bytes(c for c, _ in counts.most_common(16)).ljust(16, b'\0')
+    costs = [0] * (len(raw) + 1)
+    choices = [(1, byte) for byte in raw]
+    for pos in range(len(raw) - 1, -1, -1):
+        costs[pos] = costs[pos + 1] + (5 if raw[pos] in common else 9)
+        for length in range(3, min(34, len(raw) - pos) + 1):
+            # The closest match costs the fewest bits. Allow overlapping copies.
+            match = raw.rfind(raw[pos:pos + length], max(0, pos - 4096), pos + length - 1)
+            if match < 0:
+                break
+            distance = pos - match - 1
+            cost = costs[pos + length] + 9 + gamma_bits(length - 2) + gamma_bits((distance >> 7) + 1)
+            if cost < costs[pos]:
+                costs[pos] = cost
+                choices[pos] = (length, distance)
+
+    # Reserve control bytes on demand so the decoder needs only one input pointer.
+    packed = bytearray(common)
+    mask = 0
+    index = 0
+
+    def bit(value):
+        nonlocal index, mask
+        if not mask:
+            index = len(packed)
+            packed.append(0)
+            mask = 128
+        if value:
+            packed[index] |= mask
+        mask >>= 1
+
+    def gamma(value):
+        # Skip the leading one, prefix each remaining bit with zero, then stop with one.
+        for shift in range(value.bit_length() - 2, -1, -1):
+            bit(0)
+            bit(value & (1 << shift))
+        bit(1)
+
+    pos = 0
+    while pos < len(raw):
+        length, value = choices[pos]
+        if length == 1 and value in common:
+            bit(0)
+            code = common.index(value)
+            for shift in range(3, -1, -1):
+                bit(code & (1 << shift))
+        elif length == 1:
+            bit(1)
+            packed.append(value)
+        else:
+            bit(1)
+            packed.append(128 | (value & 127))
+            gamma((value >> 7) + 1)
+            gamma(length - 2)
+        pos += length
+    return packed
+
+
+def gamma_bits(value):
+    return value.bit_length() * 2 - 1
 
 
 def byte_array(name, data):
@@ -206,11 +260,14 @@ def generate_header(version, messages):
         'enum CatalogMessageId',
         '{',
     ]
-    for key, message in messages.items():
-        lines.append(f'\t{message_symbol(key)} = {message["id"]},')
     ids = [message['id'] for message in messages.values()]
     first, last = ids[0], ids[-1]
     dense = last - first + 1 <= 2 * len(ids)
+    # Dense catalogs use one-based slots in the app. Zero means no label.
+    # GetCatalogStr still receives the original IDs, including any gaps.
+    for key, message in messages.items():
+        slot = message['id'] - first + 1 if dense else message['id']
+        lines.append(f'\t{message_symbol(key)} = {slot},')
     lines.extend(('};', ''))
     if dense:
         lines.extend((f'#define CATALOG_FIRST_MESSAGE_ID {first}u',
@@ -252,10 +309,8 @@ def generate_header(version, messages):
                 offset = len(english)
                 english.extend(encoded)
             offsets[text] = offset
-    pairs, packed = pack_english(bytes(english))
     lines.append(f'#define CATALOG_ENGLISH_SIZE {len(english)}u')
-    lines.extend(byte_array('englishPairs', pairs or b'\0'))
-    lines.extend(byte_array('englishPacked', packed))
+    lines.extend(byte_array('englishPacked', pack_english(english)))
     if not dense:
         packed_type = 'unsigned short' if max(offsets.values()) <= 0x3fff else 'unsigned int'
         id_type = 'unsigned short' if last <= 65535 else 'unsigned int'

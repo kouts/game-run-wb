@@ -406,7 +406,7 @@
     },
     "library.search.label": {
       "id": 10064,
-      "text": "Find Titles:",
+      "text": "Search:",
       "printf": [],
       "context": "Label for the title search entry in both main-window layouts."
     },
@@ -716,7 +716,7 @@
       "id": 10178,
       "text": "Back up...",
       "printf": [],
-      "context": "Removal requester button: open the Back Up Game Data file picker, then remove the location from the list only after a successful backup.",
+      "context": "Removal requester button: open the Save GameRunWB Backup file picker, then remove the location from the list only after a successful backup.",
       "requester_button": true
     },
     "scan_drawers.remove_prompt.without_backup": {
@@ -898,15 +898,15 @@
     },
     "menu.manage_library.import_metadata": {
       "id": 10159,
-      "text": "Import Game Metadata...",
+      "text": "Import WHDLoad Database...",
       "printf": [],
       "context": "Library command to choose and import a local WHDLoad Database CSV."
     },
     "metadata.import.title": {
       "id": 10160,
-      "text": "Import Game Metadata",
+      "text": "Import WHDLoad Database",
       "printf": [],
-      "context": "Title of the import file picker and completion requester."
+      "context": "Title of the WHDLoad Database import completion requester."
     },
     "metadata.import.none": {
       "id": 10161,
@@ -941,15 +941,15 @@
     },
     "menu.manage_library.back_up": {
       "id": 10165,
-      "text": "Back Up Game Data...",
+      "text": "Back Up My Game Data...",
       "printf": [],
       "context": "Library command to save every game's data to a GameRunWB CSV chosen in a file picker."
     },
     "backup.title": {
       "id": 10166,
-      "text": "Back Up Game Data",
+      "text": "Back Up My Game Data",
       "printf": [],
-      "context": "Title of the backup file picker and completion requester."
+      "context": "Title of the backup completion requester."
     },
     "backup.one": {
       "id": 10167,
@@ -977,21 +977,39 @@
     },
     "menu.manage_library.restore": {
       "id": 10170,
-      "text": "Restore Game Data...",
+      "text": "Restore My Game Data...",
       "printf": [],
       "context": "Library command to choose a GameRunWB game data backup and fill gaps in matching games."
     },
     "restore.title": {
       "id": 10171,
-      "text": "Restore Game Data",
+      "text": "Restore My Game Data",
       "printf": [],
-      "context": "Title of the restore file picker and completion requester. The completion reuses the import result messages."
+      "context": "Title of the restore completion requester. The completion reuses the import result messages."
     },
     "restore.error_read": {
       "id": 10172,
       "text": "Could not read the game data backup.",
       "printf": [],
       "context": "Error when the chosen restore file is unreadable, is not a GameRunWB game data backup, or has a malformed row."
+    },
+    "metadata.import.picker_title": {
+      "id": 10180,
+      "text": "Select WHDLoad_Database.csv",
+      "printf": [],
+      "context": "Title of the import file picker. Keep the published CSV filename as written. Renamed copies of the CSV also work."
+    },
+    "backup.picker_title": {
+      "id": 10181,
+      "text": "Save {app_name} Backup",
+      "printf": [],
+      "context": "Title of the file picker for saving a game data backup."
+    },
+    "restore.picker_title": {
+      "id": 10182,
+      "text": "Select {app_name} Backup",
+      "printf": [],
+      "context": "Title of the file picker for opening a game data backup to restore."
     }
   }
 }

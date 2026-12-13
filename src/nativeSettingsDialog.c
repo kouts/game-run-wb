@@ -18,7 +18,6 @@
 
 #include "nativeControls.h"
 #include "nativeLocale.h"
-#undef SetGadgetAttrs
 
 static struct Library *CheckBoxBase;
 
@@ -65,10 +64,10 @@ static void updateControls(struct Window *window, const struct SettingsGadgets *
 		width = previewSizes[draft->screenshotSize].width;
 		height = previewSizes[draft->screenshotSize].height;
 	}
-	SetGadgetAttrs((struct Gadget *)gadgets->width, window, NULL,
-		STRINGA_LongVal, width, GA_Disabled, preset, TAG_DONE);
-	SetGadgetAttrs((struct Gadget *)gadgets->height, window, NULL,
-		STRINGA_LongVal, height, GA_Disabled, preset, TAG_DONE);
+	SetNativeAttrs(gadgets->width, window,
+		ValueTag(STRINGA_LongVal, width), ValueTag(GA_Disabled, preset));
+	SetNativeAttrs(gadgets->height, window,
+		ValueTag(STRINGA_LongVal, height), ValueTag(GA_Disabled, preset));
 }
 
 static Object *createSettingsWindow(struct Window *parent, const struct NativeSettingsDraft *draft,

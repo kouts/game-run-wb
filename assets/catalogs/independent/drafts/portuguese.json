@@ -66,7 +66,7 @@
     "library.error.save_cleanup": "Lista guardada. Os ficheiros temporários foram mantidos.",
     "library.genre.any": "Géneros (todos)",
     "library.genre.heading": "Género",
-    "library.search.label": "Procurar títulos:",
+    "library.search.label": "Procurar:",
     "library.search.live_hint": "Escreva pelo menos 2 caracteres para procurar.",
     "library.status.empty": "Lista vazia. Escolha Biblioteca > Pesquisar jogos.",
     "library.status.loading": "A abrir a lista de jogos guardada...",

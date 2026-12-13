@@ -49,6 +49,20 @@ The native binary requires that exact version. Keep English display text in
 printable ASCII for Workbench fonts. Use `{app_name}` where a public message
 names the application; the builder expands it from the product configuration.
 
+The generated executable header starts the English fallback pool with
+a table of 16 frequent printable bytes. Control bytes are read from
+the same stream as data bytes, most significant bit first. Fetch a
+new control byte only when the next bit is needed. A zero bit selects
+a four-bit table index. A one bit consumes a data byte. Values below
+128 are literal ASCII. For larger values, the low seven bits hold
+the low part of a backward distance minus one. Two positive integers
+follow in the control bits, using interleaved Elias gamma coding.
+They give the high part of that distance plus one and the copy length
+minus two. The encoder minimizes the bit count for this table using
+distances up to 4,096 bytes and lengths from 3 to 34. Copy forward
+to allow overlap and stop at the decoded pool size. Workbench catalogs
+use the external IDs and native FlexCat format.
+
 IDs 10021 and 10045 are reserved for the retired Hide Details and Play
 footer buttons. ID 10087 is reserved for the retired Settings menu heading.
 ID 10048 is reserved for the retired Launch File caption.

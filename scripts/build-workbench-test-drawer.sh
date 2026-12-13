@@ -25,11 +25,13 @@ staged=$(mktemp -d "$output/.$APP_FILE_STEM-build.XXXXXX")
 install -m 755 -- "$build/build/$APP_FILE_STEM" "$staged/$APP_FILE_STEM"
 install -m 755 -- "$build/build/$APP_FILE_STEM.000" "$staged/$APP_FILE_STEM.000"
 cp -p -- "$build/assets/launcher.info" "$staged/$APP_FILE_STEM.info"
+cp -p -- "$build/assets/launcher.info" "$staged/$APP_FILE_STEM.000.info"
 cp -p -- "$build/build/$APP_FILE_STEM.lha" "$build/build/$APP_FILE_STEM.lha.manifest.json" "$staged/"
 
 exec {output_lock}<"$output"
 flock "$output_lock"
-artifacts=("$APP_FILE_STEM" "$APP_FILE_STEM.000" "$APP_FILE_STEM.info" "$APP_FILE_STEM.lha" "$APP_FILE_STEM.lha.manifest.json")
+artifacts=("$APP_FILE_STEM" "$APP_FILE_STEM.000" "$APP_FILE_STEM.info" "$APP_FILE_STEM.000.info"
+    "$APP_FILE_STEM.lha" "$APP_FILE_STEM.lha.manifest.json")
 for name in "${artifacts[@]}"; do
     if [[ -d $output/$name ]]; then
         printf 'Cannot replace a directory with the build output: %s\n' "$output/$name" >&2

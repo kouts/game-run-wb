@@ -17,7 +17,6 @@
 #include "nativeLocale.h"
 #include "nativeRepositories.h"
 #include "savedListFile.h"
-#undef SetGadgetAttrs
 
 enum { REPO_LIST = 1, REPO_DRAWER, REPO_REMOVE = 4, REPO_SAVE, REPO_CANCEL };
 enum { KEY_ENTER = 0x43, KEY_RETURN = 0x44 };
@@ -71,9 +70,9 @@ static BOOL refreshRepositoryRows(struct Window *window, Object *browser, Object
 	LONG count = buildRepositoryRows(rows, list);
 	if (count < 0)
 		return FALSE;
-	SetGadgetAttrs((struct Gadget *)browser, window, NULL, LISTBROWSER_Labels, rows,
-		LISTBROWSER_Selected, -1, appended ? LISTBROWSER_MakeVisible : LISTBROWSER_Top,
-		appended ? count - 1 : 0, TAG_DONE);
+	SetNativeAttrs(browser, window,
+		ValueTag(LISTBROWSER_Labels, rows), ValueTag(LISTBROWSER_Selected, -1),
+		RuntimeTag(appended ? LISTBROWSER_MakeVisible : LISTBROWSER_Top, appended ? count - 1 : 0));
 	updateRepositoryRemove(window, browser, remove);
 	return TRUE;
 }
@@ -84,7 +83,7 @@ static BOOL refreshRepositoryRows(struct Window *window, Object *browser, Object
  */
 static BOOL confirmRepositoryRemoval(struct Window *window)
 {
-	static const UWORD parts[] = {
+	static const CatalogSlot parts[] = {
 		GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_LEAVE, GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_LOSE,
 		GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_FILES, GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_QUESTION,
 		GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_BACK_UP, GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_WITHOUT_BACKUP,
@@ -105,10 +104,8 @@ static BOOL removeSelectedRepository(struct Window *window, Object *browser, str
 	struct Node *row = selectedRepositoryRow(browser);
 	if (!row)
 		return FALSE;
-	ULONG selected = 0;
-	GetListBrowserNodeAttrs(row, LBNA_UserData, &selected, TAG_DONE);
-	return confirmRepositoryRemoval(window) &&
-		removeRepositoryDraftEntry(draft, (const struct RepositoryDirectory *)selected);
+	const struct RepositoryDirectory *selected = nativeRowData(row);
+	return confirmRepositoryRemoval(window) && removeRepositoryDraftEntry(draft, selected);
 }
 
 static const struct RepositoryDirectory *chooseRepository(struct Window *window, struct RepositoryDraft *draft,
@@ -186,8 +183,8 @@ static BOOL runRepositoryEditor(Object *dialog, struct Window *window, Object *b
 				repositoryMessage(window, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 				return FALSE;
 			}
-			SetGadgetAttrs((struct Gadget *)primary, window, NULL, GA_Text, repositoryPrimaryText(draft),
-				GA_Disabled, !repositoryDraftCanAccept(draft), TAG_DONE);
+			SetNativeAttrs(primary, window,
+				ValueTag(GA_Text, repositoryPrimaryText(draft)), ValueTag(GA_Disabled, !repositoryDraftCanAccept(draft)));
 			setNativeAttribute(hint, window, GA_Text, (ULONG)repositoryHintText(draft));
 		}
 	}

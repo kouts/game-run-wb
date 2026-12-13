@@ -57,7 +57,7 @@ with stdio. Smoke and timing probes that use stdio to record observations
 add its header to the staged sources through `ensure_observer_stdio`.
 
 For a manual check in a guest, `./scripts/build-workbench-test-drawer.sh`
-stages both executables, the Workbench icon, the LhA archive, and its
+stages both executables, their Workbench icons, the LhA archive, and its
 manifest in `tmp/`. Extract the LhA in the guest when checking the guide,
 default genres, or catalogs.
 
@@ -309,12 +309,12 @@ independent eighth field. Snapshot promotion publishes locations and game
 rows together. A row-only file opens without locations. The pre-release
 `repos.prefs` file is retired.
 
-A game data backup from Library → Back Up Game Data… starts with the line
+A game data backup from Library → Back Up My Game Data… starts with the line
 `GameRunWB game data`. One native game record per active game follows,
 including hidden games, written by the same row writer as `gameslist.csv`.
 The backup has no locations header.
 
-Restore Game Data… reads a backup only when it starts with that exact line, has
+Restore My Game Data… reads a backup only when it starts with that exact line, has
 no blank lines and every row re-encodes to the same bytes, so a backup that
 fails to parse or read changes nothing. A row matches a game of the same type at the same path,
 ignoring case. A remaining scanned row matches by installation only when exactly
