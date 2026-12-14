@@ -1044,10 +1044,9 @@ def verify_saved_list(shared, args):
         scanned = ['Unspecified', 'Fresh File', 'Strategy', 'Unused']
         choices = (shared / 'editor-genres.tsv').read_text(encoding='ascii').splitlines()
         observed = [line.split('\t') for line in choices]
-        add_title = 'Add Game' if observed and observed[0][0] == 'Add Game' else 'Add a Standalone Game'
-        expected = [[add_title, '0', *initial],
+        expected = [['Add Game', '0', *initial],
                     ['Game Information', '3', 'Unspecified', 'Strategy', 'Unused', 'Arcade'],
-                    [add_title, '0', *edited], ['Game Information', '2', *scanned]]
+                    ['Add Game', '0', *edited], ['Game Information', '2', *scanned]]
         if observed != expected:
             raise RuntimeError(f'Hidden-panel editor choices: expected {expected!r}, got {observed!r}')
         print('PASS: both hidden-panel editors offered current record and file genres')

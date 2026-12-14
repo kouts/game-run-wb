@@ -163,11 +163,6 @@ static BOOL detailTextPixels(struct Screen *screen, ULONG *hash)
 static BOOL checkDetailsTextRedraw(struct IOStdReq *io, struct Screen *screen,
 	WORD listX, WORD shortRow)
 {
-	if (previewStateHasLine("detail-unavailable\n"))
-	{
-		puts("SKIP: retained source has no observable detail text area");
-		return TRUE;
-	}
 	ULONG clean, afterLongTitle;
 	if (remove("LauncherTest:preview-state.txt") != 0 ||
 	    !click(io, screen, listX, shortRow) ||

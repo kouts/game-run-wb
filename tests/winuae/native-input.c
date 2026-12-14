@@ -23,7 +23,7 @@ struct GfxBase *GfxBase;
 /* VBCC startup reserves this stack for the probe's nested UI and file checks. */
 unsigned long __stack = 65536;
 
-enum { KEY_QUIT = 0x10, LEGACY_KEY_SCAN_DRAWERS = 0x12, KEY_SCAN = 0x13, KEY_RETURN = 0x44 };
+enum { KEY_QUIT = 0x10, KEY_SCAN = 0x13, KEY_RETURN = 0x44 };
 
 struct WindowState
 {
@@ -373,10 +373,9 @@ enum ScanStep { SCAN_CANCEL, SCAN_ADD, SCAN_REPEAT };
 static BOOL scanFixtureRepository(struct IOStdReq *io, struct Screen *screen, enum ScanStep step);
 static const char scanDialogMenuLabel[] = "Scan for Games...";
 static const char scanDialogTitle[] = "Scan for Games";
-static const char legacyScanMenuLabel[] = "Scan for WHDLoad Games";
 
-/* Retained releases start scanning from the menu. The current menu opens a draft. */
-static BOOL hasScanDialog(struct Screen *screen)
+/* A visible main window can precede its live menu strip on full-speed startup. */
+static BOOL scanMenuReady(struct Screen *screen)
 {
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
@@ -448,72 +447,6 @@ static BOOL dismissScanSuccess(struct IOStdReq *io, struct Screen *screen, BOOL 
 	return FALSE;
 }
 
-static BOOL selectRepository(struct IOStdReq *io, struct Screen *screen, const struct WindowState *main,
-	enum ScanStep step)
-{
-	if (hasScanDialog(screen))
-		return scanFixtureRepository(io, screen, step);
-	BOOL cancel = step == SCAN_CANCEL;
-	static const char requesterTitle[] = "Choose a Drawer to Scan";
-	if (!scanRepositories(io, screen, main))
-		return FALSE;
-
-	struct WindowState requester;
-	for (int retry = 0; !snapshotWindow(screen, &requester, requesterTitle); retry++)
-	{
-		if (retry == 50)
-		{
-			puts("FAIL: ASL repository requester didn't open");
-			return FALSE;
-		}
-		Delay(5);
-	}
-
-	Delay(8);
-	if (requester.top > 40)
-	{
-		/* Keep the ASL buttons on screen when the larger launcher window was moved down. */
-		if (!dragVertically(io, screen, requester.left + requester.width / 2,
-		    requester.top + requester.borderTop / 2, 16 - requester.top))
-			return FALSE;
-		Delay(8);
-		if (!snapshotWindow(screen, &requester, requesterTitle) || requester.top > 40)
-		{
-			puts("FAIL: could not position the ASL requester within the guest screen");
-			return FALSE;
-		}
-	}
-	if (!cancel)
-	{
-		/* This fixture has one drawer in the ASL list. Open it before accepting. */
-		WORD drawerX = requester.left + requester.width / 3;
-		WORD drawerY = requester.top + requester.borderTop + 9;
-		if (!click(io, screen, drawerX, drawerY))
-			return FALSE;
-		Delay(3);
-		if (!click(io, screen, drawerX, drawerY))
-			return FALSE;
-		Delay(8);
-	}
-	WORD buttonX = requester.width / 9;
-	if (cancel)
-		buttonX = requester.width - buttonX;
-	if (!click(io, screen, requester.left + buttonX,
-	           requester.top + requester.height - requester.borderBottom - 8))
-		return FALSE;
-
-	for (int retry = 0; retry < 50; retry++)
-	{
-		if (!snapshotWindow(screen, &requester, requesterTitle))
-			return TRUE;
-		Delay(5);
-	}
-	printf("FAIL: %s left ASL requester open at %d,%d (%dx%d, bottom border %d)\n",
-	       cancel ? "Cancel" : "OK", requester.left, requester.top, requester.width,
-	       requester.height, requester.borderBottom);
-	return FALSE;
-}
-
 static BOOL pressMenuKey(struct IOStdReq *io, UWORD key)
 {
 	struct InputEvent event = { 0 };
@@ -537,16 +470,13 @@ static BOOL pressWindowMenuKey(struct IOStdReq *io, struct Screen *screen,
 
 static BOOL scanRepositories(struct IOStdReq *io, struct Screen *screen, const struct WindowState *state)
 {
-	BOOL dialog = hasScanDialog(screen);
-	return pressWindowMenuKey(io, screen, state, KEY_SCAN) &&
-	       (!dialog || (waitForScanDialog(screen) && pressScanDefault(io)));
+	return pressWindowMenuKey(io, screen, state, KEY_SCAN) && waitForScanDialog(screen) && pressScanDefault(io);
 }
 
 static BOOL scanRepositoriesExpectSuccess(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *state)
 {
-	BOOL dialog = hasScanDialog(screen);
-	return scanRepositories(io, screen, state) && (!dialog || dismissScanSuccess(io, screen, TRUE, 600));
+	return scanRepositories(io, screen, state) && dismissScanSuccess(io, screen, TRUE, 600);
 }
 
 static BOOL waitForSavedList(const char *text)
@@ -1315,25 +1245,29 @@ static BOOL pickMenuItemAt(struct IOStdReq *io, struct Screen *screen, const cha
 
 static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *geometry, BOOL hidden)
 {
+	enum { ITEM_ANY, ITEM_DISABLED, ITEM_ENABLED, ITEM_SEPARATOR };
 	static const struct {
 		const char *label;
 		const char *key;
+		UBYTE state;
 	} entries[][9] = {
-		{ { APP_DISPLAY_NAME }, { "About " APP_DISPLAY_NAME "...", GL_SHORTCUT_ABOUT }, { "Open Guide" },
-		  { "Settings...", GL_SHORTCUT_SETTINGS }, { "Quit", GL_SHORTCUT_QUIT } },
-		{ { "Game" }, { "Play" }, { "Edit Game Information...", GL_SHORTCUT_EDIT_INFO },
-		  { "Launch Options...", GL_SHORTCUT_LAUNCH_OPTIONS }, { "Open Game Drawer", GL_SHORTCUT_OPEN_DRAWER } },
-		{ { "Library" }, { legacyScanMenuLabel, GL_SHORTCUT_SCAN },
-		  { "Scan Drawers...", "E" }, { "Add Game...", GL_SHORTCUT_ADD_GAME } },
-		{ { "View" }, { "Show Details" }, { "Hidden Games Only", GL_SHORTCUT_HIDDEN_ONLY } },
+		{ { APP_DISPLAY_NAME }, { "About...", GL_SHORTCUT_ABOUT }, { "Settings...", GL_SHORTCUT_SETTINGS },
+		  { "Open Guide" }, { "Quit", GL_SHORTCUT_QUIT } },
+		{ { "Game" }, { "Play" }, { "Edit Information...", GL_SHORTCUT_EDIT_INFO },
+		  { "Launch Options...", GL_SHORTCUT_LAUNCH_OPTIONS }, { "Open Drawer", GL_SHORTCUT_OPEN_DRAWER } },
+		/* The core fixture selects a scanned game, so removal must be disabled. */
+		{ { "Library" }, { scanDialogMenuLabel, GL_SHORTCUT_SCAN },
+		  { "Add Standalone Game...", GL_SHORTCUT_ADD_GAME }, { "Remove Standalone Game...", NULL, ITEM_DISABLED },
+		  { NULL, NULL, ITEM_SEPARATOR }, { "Import WHDLoad Database...", NULL, ITEM_ENABLED },
+		  { NULL, NULL, ITEM_SEPARATOR }, { "Back Up My Game Data...", NULL, ITEM_ENABLED },
+		  { "Restore My Game Data...", NULL, ITEM_ENABLED } },
+		{ { "View" }, { "Show Details" }, { "Show Only Games Marked Hidden", GL_SHORTCUT_HIDDEN_ONLY } },
 	};
-	BOOL viewMenu = geometry->detailsX == 0;
-	BOOL scanDialog = hasScanDialog(screen);
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
 	const struct Menu *menu = window && window->WScreen == screen ? window->MenuStrip : NULL;
 	BOOL matches = TRUE;
-	for (size_t group = 0; matches && group < (viewMenu ? 4 : 3); group++)
+	for (size_t group = 0; matches && group < sizeof(entries) / sizeof(entries[0]); group++)
 	{
 		if (!menu || strcmp(menu->MenuName, entries[group][0].label))
 		{
@@ -1347,92 +1281,28 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 		{
 			const char *label = entries[group][i].label;
 			const char *key = entries[group][i].key;
-			if (scanDialog && group == 0 && i == 2)
+			UBYTE state = entries[group][i].state;
+			if (state == ITEM_SEPARATOR)
 			{
-				label = "Settings...";
-				key = GL_SHORTCUT_SETTINGS;
-			}
-			else if (scanDialog && group == 0 && i == 3)
-			{
-				label = "Open Guide";
-				key = NULL;
-			}
-			if (scanDialog && group == 0 && i == 1)
-				label = "About...";
-			else if (scanDialog && group == 1 && i == 2)
-				label = "Edit Information...";
-			else if (scanDialog && group == 1 && i == 4)
-				label = "Open Drawer";
-			else if (scanDialog && group == 2)
-			{
-				if (i == 1)
-					label = scanDialogMenuLabel;
-				else if (i == 2)
+				matches = item && item->ItemFill && !(item->Flags & (ITEMTEXT | COMMSEQ | ITEMENABLED));
+				if (!matches)
 				{
-					label = "Add Standalone Game...";
-					key = GL_SHORTCUT_ADD_GAME;
-				}
-				else if (i == 3)
-				{
-					label = "Remove Standalone Game...";
-					key = NULL;
-				}
-				else if (i == 4 || i == 6)
-				{
-					matches = item && item->ItemFill && !(item->Flags & (ITEMTEXT | COMMSEQ | ITEMENABLED));
-					if (!matches)
-					{
-						printf("FAIL: expected a separator at Library item %lu\n", (unsigned long)i);
-						break;
-					}
-					item = item->NextItem;
-					continue;
-				}
-				else if (i == 5)
-				{
-					label = "Import WHDLoad Database...";
-					key = NULL;
-				}
-				else if (i == 7)
-				{
-					label = "Back Up My Game Data...";
-					key = NULL;
-				}
-				else if (i == 8)
-				{
-					label = "Restore My Game Data...";
-					key = NULL;
-				}
-				else
+					printf("FAIL: expected a separator at %s item %lu\n", menu->MenuName, (unsigned long)i);
 					break;
-			}
-			else if (scanDialog && group == 3 && i == 2)
-				label = "Show Only Games Marked Hidden";
-			else if (!viewMenu && group == 2 && i == 4)
-			{
-				label = "Show Hidden Games Only";
-				key = GL_SHORTCUT_HIDDEN_ONLY;
+				}
+				item = item->NextItem;
+				continue;
 			}
 			if (!label)
 				break;
-			UWORD mask = ITEMTEXT | COMMSEQ;
+			UWORD mask = ITEMTEXT | COMMSEQ | CHECKIT | MENUTOGGLE | CHECKED;
 			UWORD flags = ITEMTEXT | (key ? COMMSEQ : 0);
-			if (scanDialog && group == 2 && i == 3)
-			{
+			if (state != ITEM_ANY)
 				mask |= ITEMENABLED;
-				/* The core fixture selects a scanned game, so removal must be disabled. */
-			}
-			if (scanDialog && group == 2 && i >= 4)
-			{
-				mask |= ITEMENABLED;
+			if (state == ITEM_ENABLED)
 				flags |= ITEMENABLED;
-			}
-			if (viewMenu)
-			{
-				mask |= CHECKIT | MENUTOGGLE | CHECKED;
-				if (group == 3)
-					flags |= CHECKIT | MENUTOGGLE | ((i == 1 ? geometry->detailsShown : hidden) ? CHECKED : 0);
-			}
+			if (group == 3)
+				flags |= CHECKIT | MENUTOGGLE | ((i == 1 ? geometry->detailsShown : hidden) ? CHECKED : 0);
 			matches = item && (item->Flags & mask) == flags && item->ItemFill &&
 				(!key || toupper((unsigned char)item->Command) == key[0]) &&
 				!strcmp(((const struct IntuiText *)item->ItemFill)->IText, label);
@@ -1657,7 +1527,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 	if (!click(io, screen, x, state.top + state.borderTop / 2))
 		return FALSE;
 	Delay(5);
-	BOOL checkGameCommands = !mode[0] && hasScanDialog(screen);
+	BOOL checkGameCommands = !mode[0];
 	if (checkGameCommands && !expectGameCommands(screen, FALSE))
 		return FALSE;
 
@@ -1729,7 +1599,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 	{
 		if (!recoveryPath)
 		{
-			if (!selectRepository(io, screen, &state, SCAN_CANCEL) ||
+			if (!scanFixtureRepository(io, screen, SCAN_CANCEL) ||
 			    !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune [1]") ||
 			    !click(io, screen, x, firstRow + 3 * rowHeight) ||
 			    !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune [1]"))
@@ -1739,7 +1609,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 		for (int scans = 0; scans < (recoveryPath ? 1 : 2); scans++)
 		{
 			BOOL started = recoveryPath ? scanRepositoriesExpectSuccess(io, screen, &state) :
-				selectRepository(io, screen, &state, scans ? SCAN_REPEAT : SCAN_ADD);
+				scanFixtureRepository(io, screen, scans ? SCAN_REPEAT : SCAN_ADD);
 			if (!started || !expectTitle(screen, APP_DISPLAY_NAME) ||
 			    !click(io, screen, x, firstRow + 4 * rowHeight) ||
 			    !expectStableTitle(screen, APP_DISPLAY_NAME) ||
@@ -1972,9 +1842,7 @@ static BOOL dismissOfflineRepositoryWarning(struct IOStdReq *io, struct Screen *
 
 static BOOL dismissOfflineRepository(struct IOStdReq *io, struct Screen *screen)
 {
-	BOOL dialog = hasScanDialog(screen);
-	return pressMenuKey(io, KEY_SCAN) &&
-	       (!dialog || (waitForScanDialog(screen) && pressScanDefault(io))) &&
+	return pressMenuKey(io, KEY_SCAN) && waitForScanDialog(screen) && pressScanDefault(io) &&
 	       dismissOfflineRepositoryWarning(io, screen);
 }
 
@@ -1983,12 +1851,10 @@ static BOOL exerciseSavedRepositories(struct IOStdReq *io, struct Screen *screen
 	struct WindowState main;
 	if (!expectTitle(screen, APP_DISPLAY_NAME) || !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME))
 		return FALSE;
-	BOOL dialog = hasScanDialog(screen);
-	const char *label = dialog ? scanDialogMenuLabel : legacyScanMenuLabel;
-	if (!pickFirstMenuItem(io, screen, "Library", label, GL_SHORTCUT_SCAN[0]) ||
-	    (dialog && (!waitForScanDialog(screen) || !pressScanDefault(io))))
+	if (!pickFirstMenuItem(io, screen, "Library", scanDialogMenuLabel, GL_SHORTCUT_SCAN[0]) ||
+	    !waitForScanDialog(screen) || !pressScanDefault(io))
 		return FALSE;
-	printf("PASS: picked %s from Library\n", label);
+	printf("PASS: picked %s from Library\n", scanDialogMenuLabel);
 	if (!dismissOfflineRepositoryWarning(io, screen) ||
 	    !waitForSavedList("Repository Alpha") || !waitForSavedList("Repository Beta"))
 		return FALSE;

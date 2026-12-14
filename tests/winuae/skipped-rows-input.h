@@ -89,15 +89,14 @@ struct SavedListWarning
 
 static BOOL snapshotSavedListWarning(struct Screen *screen, struct SavedListWarning *warning)
 {
-	static const char legacyTitle[] = APP_DISPLAY_NAME " error", freshTitle[] = APP_DISPLAY_NAME " Error";
+	static const char errorTitle[] = APP_DISPLAY_NAME " Error";
 	const char *title = NULL;
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
 	if (window && window->WScreen == screen && window->Title &&
 	    (window->Flags & WFLG_WINDOWACTIVE) && window->UserPort && !window->FirstRequest)
 	{
-		title = !strcmp(window->Title, legacyTitle) ? legacyTitle :
-			!strcmp(window->Title, freshTitle) ? freshTitle : NULL;
+		title = !strcmp(window->Title, errorTitle) ? errorTitle : NULL;
 	}
 	if (title)
 	{

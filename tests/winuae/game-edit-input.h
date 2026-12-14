@@ -157,9 +157,7 @@ enum { GE_INFO_TITLE, GE_INFO_GENRE, GE_INFO_PUBLISHER, GE_INFO_DEVELOPER,
 	GE_INFO_SAVE, GE_INFO_CANCEL, GE_INFO_COUNT };
 static const char editInfoTitle[] = "Game Information";
 static const char editPropertiesTitle[] = "Game Launch Options";
-static const char editAddLegacyTitle[] = "Add a Standalone Game";
-static const char editAddCandidateTitle[] = "Add Game";
-static const char *editAddTitle = editAddLegacyTitle;
+static const char editAddTitle[] = "Add Game";
 static const char editGeometryFile[] = "LauncherTest:game-edit-controls.txt";
 static const char editOldPath[] = "LauncherTest:edits/old.slave";
 static const char editNewPath[] = "LauncherTest:edits/new.slave";
@@ -256,7 +254,6 @@ static BOOL waitForGameEditMain(struct Screen *screen, struct WindowState *main,
 static BOOL openGameEditProbeCount(struct IOStdReq *io, struct Screen *screen, UWORD menuKey,
 	const char *title, int positions[][2], int count)
 {
-	BOOL addGameTitle = !strcmp(title, editAddLegacyTitle) || !strcmp(title, editAddCandidateTitle);
 	remove(editGeometryFile);
 	struct WindowState main;
 	if (!snapshot(screen, &main) ||
@@ -267,22 +264,7 @@ static BOOL openGameEditProbeCount(struct IOStdReq *io, struct Screen *screen, U
 	struct WindowState dialog;
 	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
 	{
-		BOOL ready = FALSE;
-		if (addGameTitle)
-		{
-			if (snapshotWindow(screen, &dialog, editAddCandidateTitle) && windowAcceptsInput(&dialog))
-			{
-				editAddTitle = editAddCandidateTitle;
-				ready = TRUE;
-			}
-			else if (snapshotWindow(screen, &dialog, editAddLegacyTitle) && windowAcceptsInput(&dialog))
-			{
-				editAddTitle = editAddLegacyTitle;
-				ready = TRUE;
-			}
-		}
-		else
-			ready = snapshotWindow(screen, &dialog, title) && windowAcceptsInput(&dialog);
+		BOOL ready = snapshotWindow(screen, &dialog, title) && windowAcceptsInput(&dialog);
 		if (ready)
 		{
 			FILE *file = fopen(editGeometryFile, "r");
@@ -850,7 +832,7 @@ static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	if (!selectHiddenGenreAlpha(io, screen))
 	{
-		puts("FAIL: could not select alpha after cancelling Add a Standalone Game");
+		puts("FAIL: could not select alpha after cancelling Add Standalone Game");
 		return FALSE;
 	}
 	int infoPositions[GE_INFO_COUNT][2];
@@ -954,13 +936,13 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const c
 	puts("PASS: Game Launch Options opens ASL and saves the new path on confirmation");
 	if (!addGameEditFixture(io, screen, FALSE) || !captureSmokeList(library, "add-cancel", 2))
 	{
-		puts("FAIL: cancelling Add a Standalone Game changed the saved list");
+		puts("FAIL: cancelling Add Standalone Game changed the saved list");
 		return FALSE;
 	}
 	if (!addGameEditFixture(io, screen, TRUE) || !captureSmokeList(library, "add-save", 3) ||
 	    !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - added"))
 	{
-		puts("FAIL: Add a Standalone Game didn't save the executable and list the new title");
+		puts("FAIL: Add Standalone Game didn't save the executable and list the new title");
 		return FALSE;
 	}
 	if (!checkLaunchPathCollision(io, screen, library) || !launchAddedExecutable(io, screen))
@@ -968,7 +950,7 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const c
 	if (!captureSmokeList(library, "standalone-launch", 4))
 		return FALSE;
 	puts("PASS: playing the manually added executable ran its program and returned to the library");
-	puts("PASS: Add a Standalone Game opens ASL and saves the title, executable and genre");
+	puts("PASS: Add Standalone Game opens ASL and saves the title, executable and genre");
 	if (!verifyEditedGameView(io, screen, library))
 		return FALSE;
 	if (!waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - renamed") ||

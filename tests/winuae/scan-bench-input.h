@@ -257,7 +257,8 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 	else
 		Delay(5);
 
-	BOOL dialog = hasScanDialog(screen);
+	/* Encoded candidates have an older menu and scan directly from the shortcut. */
+	BOOL dialog = scanMenuReady(screen);
 	if (dialog && (!pressMenuKey(io, KEY_SCAN) || !waitForScanDialog(screen)))
 		return FALSE;
 	/* Measure free memory at submission, after the location dialog is ready. */
