@@ -25,13 +25,12 @@
 
 #include "nativeControls.h"
 #include "nativePreview.h"
+#include "nativePreviewFiles.h"
 #include "nativeLocale.h"
 #include "strfuncs.h"
 
 /* The icon.library vector takes tags in A4. The linker-library stub preserves the small-data base. */
 #undef GetIconRectangleA
-
-#define GAME_SCREENSHOT_FILE "preview.iff"
 
 /* Give the bevel room to report its actual insets on the first layout. */
 enum { MIN_PREVIEW_SLOT = 16 };
@@ -240,7 +239,7 @@ static BOOL loadPicture(struct NativePreview *preview, struct Window *window, co
 	GetDTAttrs(picture, PDTA_DestBitMap, &bitmap, TAG_DONE);
 	if (!bitmap)
 	{
-		preview->retryOnGrowth = scaled;
+		preview->retryOnGrowth |= scaled;
 		DisposeDTObject(picture);
 		return FALSE;
 	}
@@ -295,8 +294,8 @@ static struct BitMap *scaleIcon(struct NativePreview *preview, struct Window *wi
 static void loadGamePreview(struct NativePreview *preview, struct Window *window, const struct GameRecord *game)
 {
 	char path[GAME_PATH_CAPACITY];
-	nativeDrawer(game->path, path);
-	if (AddPart(path, GAME_SCREENSHOT_FILE, sizeof(path)) && loadPicture(preview, window, path))
+	const size_t drawerLength = nativeDrawer(game->path, path) - game->path;
+	if (loadGamePictures(path, drawerLength, preview, window, loadPicture))
 		return;
 	size_t length = copyText(path, game->path, sizeof(path));
 	if (length >= 6 && findTextIgnoringCase(path + length - 6, ".slave"))

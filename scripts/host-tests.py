@@ -21,7 +21,8 @@ SUITES = {
     'saved-list': ('src/libraryGames.c', 'src/libraryCsv.c', 'src/strfuncs.c', 'tests/host/file-stream.c',
                    'tests/host/saved-list.c'),
     'saved-list-file': ('src/savedListFile.c', 'src/libraryGames.c', 'src/libraryCsv.c', 'src/metadataImport.c',
-                        'src/fileReplacement.c', 'src/fileReplacementDos.c', 'src/strfuncs.c',
+                        'src/fileReplacement.c', 'src/fileReplacementDos.c', 'src/repository.c',
+                        'src/textSearch.c', 'src/strfuncs.c',
                         'tests/host/file-stream.c', 'tests/host/saved-list-file.c'),
     'repository': ('src/repository.c', 'src/libraryGames.c', 'src/libraryCsv.c',
                    'src/textSearch.c', 'src/strfuncs.c', 'tests/host/file-stream.c',
@@ -42,6 +43,7 @@ SUITES = {
                         'tests/host/native-settings.c'),
     'native-text-line': ('tests/host/native-text-line.c',),
     'native-tags': ('tests/host/native-tags.c',),
+    'native-preview-files': ('tests/host/native-preview-files.c',),
     'string-helpers': ('src/strfuncs.c', 'src/textSearch.c', 'src/nativeRuntime.c', 'tests/host/string-helpers.c'),
 }
 FLAGS = ('-D__saveds=', '-std=c99', '-Wall', '-Wextra', '-Werror', '-Itests/host/include', '-Isrc')

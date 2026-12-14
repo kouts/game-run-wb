@@ -1,22 +1,18 @@
 # GameRunWB
 
-GameRunWB is a WHDLoad launcher for the Amiga. Browse and play your games
-and demos right from Workbench.
+GameRunWB is a WHDLoad launcher for classic Amigas running **AmigaOS 3.2.2
+or later**. Browse and play your games and demos from Workbench.
 
-I used [iGame](https://github.com/MrZammler/iGame) for years, and it’s what
-inspired me to write GameRunWB. I didn’t need support for AmigaOS 4 or
-the other platforms iGame runs on. I wanted something lean for my classic
-Amiga that made the most of what came with AmigaOS 3.2.2.
+![GameRunWB on Workbench showing the game library and details for Agony](assets/artwork/game-run-wb.png)
 
-That meant keeping the interface simple, cutting down on scan times and
-getting the game list on screen as soon as I opened the launcher.
+After years of using [iGame](https://github.com/MrZammler/iGame), I wanted
+a lightweight launcher that doesn’t require installing any third-party
+libraries. I built GameRunWB around a simple interface, fast scans and a
+game list that’s ready when I open it.
 
-- **Small executables.** Both the 68000 and 68020 builds are kept
-  under 50 KB unpacked.
-- **No MUI or third-party libraries required.** GameRunWB uses the
-  libraries supplied with **AmigaOS 3.2.2 or later**.
-- **A saved game library.** Scan your drawers once and your list is
-  ready the next time you open GameRunWB.
+- **Small executables.** Both builds are under 50 KB unpacked.
+- **No MUI or third-party libraries required.**
+- **A saved game library.** Your list is ready the next time you open GameRunWB.
 - **Search and filters.** Find games by title, filter by genre or chipset
   and browse [screenshots and covers](#screenshots-and-covers).
 - **Joystick support.** Browse the list with a joystick or joypad in
@@ -24,25 +20,21 @@ getting the game list on screen as soon as I opened the launcher.
 
 ## Get started
 
-GameRunWB requires **AmigaOS 3.2.2 or later**. Use LhA to unpack
-the archive. To play WHDLoad games and demos,
-[install WHDLoad](https://whdload.de/docs/en/install.html) separately
-with the `WHDLoad` command in `C:`.
+To play WHDLoad games and demos, [install WHDLoad](https://whdload.de/docs/en/install.html)
+and put the `WHDLoad` command in `C:`.
 
-1. Unpack `GameRunWB.lha` somewhere you can write to and open the
-   `GameRunWB` drawer.
-2. On a **68020 or newer**, double-click the **GameRunWB** icon. On a
-   **68000**, double-click **GameRunWB.000**.
+1. Use LhA to unpack `GameRunWB.lha` somewhere you can write to.
+2. In the **GameRunWB** drawer, open **GameRunWB** on a **68020 or newer**,
+   or **GameRunWB.000** on a **68000**.
 3. Choose **Library > Scan for Games...** (Right Amiga+R), then **Add
    Location...**. Choose your games drawer or volume. You can also type a
    path, volume name or assign in the **Drawer** field.
-4. Choose **Save & Scan**. GameRunWB searches the locations and their
-   subdrawers for WHDLoad games and demos. Choose **OK** to see your list.
-5. Double-click a title to play, or select it and choose **Game > Play**.
-   With the list active, you can use the cursor keys and press Return.
+4. Choose **Save & Scan**. Once the scan finishes, choose **OK** to see
+   your library.
+5. To play, open a game from the list or select it and choose **Game > Play**.
+   You can also use the arrow keys to select a game and press Return.
 
-Next time you open GameRunWB, it reads your saved list. Scan again when
-you’ve added games. If you’re moving or removing games,
+Scan again after adding games. If you’re moving or removing games,
 [back up your game data first](#back-up-and-restore-game-data).
 
 To open the bundled AmigaGuide, press **Help** while the list is active
@@ -54,14 +46,14 @@ Switch between **All Games**, **Favourites**, **Recently Played**,
 **Most Played** and **Unplayed**. Search and filters work together in
 every view. Select **Title**, **Year** or **Players** to sort the list.
 
-Type part of a title in **Search:** and press Return. For live search,
-open **GameRunWB > Settings...** and clear **Press Return to search**.
-You can also turn on **Start in Favourites** here. Choose **Save** to
-keep your settings. Live search starts at two characters.
+Type part of a title in **Search:** and press Return. To search as you type,
+clear **Press Return to search** in **GameRunWB > Settings...**. Live search
+starts after two characters. You can also turn on **Start in Favourites**
+here. Choose **Save** to keep your settings.
 
-GameRunWB turns drawer names like `FastLane` into **Fast Lane**. It can
-even list **Superfrog** and **Superfrog Intro** separately when they share
-a drawer. To change a title, mark a favourite or hide a game, choose
+GameRunWB turns drawer names like `FastLane` into **Fast Lane** and can
+list games separately when they share a drawer, as with **Superfrog** and
+**Superfrog Intro**. To change a title, mark a favourite or hide a game, choose
 **Game > Edit Information...**. You can also edit the genre, publisher,
 developer, year, player count and chipset. Clear a custom title to go
 back to the name found by the scan.
@@ -79,17 +71,16 @@ To find a hidden game, clear **Search:** and press Return. Choose
 
 ### Screenshots and covers
 
-Put a picture called `preview.iff` next to the game’s `.slave` file.
-If you have an [iGame artwork pack](https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/),
-copy the game’s `igame.iff` there and name the copy `preview.iff`.
-[Pack contents and filenames](https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/ReadMe.txt)
+Put `preview.iff` or `igame.iff` next to the game’s `.slave` file or
+standalone executable. GameRunWB tries `preview.iff` first, then `igame.iff`,
+then the game’s icon. You can use the original filenames from an
+[iGame artwork pack](https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/).
 
 Choose **View > Show Details** to see the picture for the selected game.
-GameRunWB tries the game’s icon if the picture is missing. To keep the
-pane open next time or change the **Preview Area**, open **GameRunWB >
-Settings...**, choose your settings and select **Save**.
+To keep the pane open next time or change the **Preview Area**, open
+**GameRunWB > Settings...**, choose your settings and select **Save**.
 
-### Which command should I use?
+### Import, backup and restore
 
 | What you want to do | Choose from **Library** | File |
 | --- | --- | --- |
@@ -99,15 +90,15 @@ Settings...**, choose your settings and select **Save**.
 
 ## Import the WHDLoad Database
 
-For example, you might have entered the publisher for **Abandoned Places**
-and left the developer blank. Import can fill in **ArtGame** as the
-developer and keep the publisher you entered. It also respects fields
-you deliberately cleared and includes hidden games.
+Import fills in missing details for matching WHDLoad games, including hidden
+ones. It keeps your edits and any fields you cleared on purpose. If you’ve
+already entered a publisher for **Abandoned Places**, for example, import can
+add **ArtGame** as the developer and keep your publisher.
 
 1. Save [MrV2K’s WHDLoad_Database.csv](https://raw.githubusercontent.com/MrV2K/WHDLoad-Database/main/WHDLoad_Database.csv)
    somewhere your Amiga can read it.
-2. Choose **Library > Import WHDLoad Database...** and open the CSV. A
-   renamed copy works too. GameRunWB reports how many games it updated.
+2. Choose **Library > Import WHDLoad Database...** and open the CSV.
+   GameRunWB tells you how many games it updated.
 
 ### How GameRunWB recognises a release
 
@@ -133,10 +124,10 @@ it finds no matching database row or more than one.
 ## Back up and restore game data
 
 Rescanning keeps your edits and play history for games that stay in the
-library. An offline volume or incomplete scan leaves unverified games
-alone. **Removing a scan location or completing a scan that finds a game
-missing can remove its entry and all your edits.** The game files stay
-on disk.
+library. If a volume is offline or a scan is incomplete, GameRunWB keeps
+entries it couldn’t check. **Removing a scan location or running a complete
+scan after a game goes missing can remove its entry and your edits.** The
+game files stay on disk.
 
 ### Moving your games to another drive
 
@@ -187,27 +178,14 @@ application settings and game files.
 | `gameslist.csv` | Library, scan locations, game information and play history | GameRunWB drawer |
 | `genres` | Genre suggestions | GameRunWB drawer |
 | `whd-launcher.prefs` | Settings | `ENVARC:` first, otherwise the GameRunWB drawer |
-| `preview.iff` | Optional screenshot or cover | Game drawer |
-
-## Technical details
-
-Both executables ship with Workbench icons in the same drawer and use
-the same AmigaGuide and game library.
-
-### Build from source
-
-You need Make, a host C99 compiler, Python 3.9 or later, and Docker for the
-pinned GCC cross-compiler. Run `make test` for the host tests and
-`make package` to build both executables and write `build/GameRunWB.lha`
-and its input manifest. [Build and test instructions](CONTRIBUTING.md)
+| `preview.iff`, `igame.iff` | Optional screenshot or cover | Game drawer |
 
 ## Credits and license
 
 Copyright 2026 Giannis Koutsaftakis and contributors.
 Licensed under the [GNU GPL v3 or later](LICENSE).
 
-Thanks to the [iGame](https://github.com/MrZammler/iGame) team for the
-inspiration and to MrV2K for the [WHDLoad Database](https://github.com/MrV2K/WHDLoad-Database/blob/0b3ae90f3bb9dcd2e35773c8d2525ad4957e928f/WHDLoad_Database.csv)
-that supplied the genre list.
+Thanks to the iGame team for the inspiration. I put together the bundled
+genre list using labels from [MrV2K’s WHDLoad Database CSV](https://github.com/MrV2K/WHDLoad-Database/blob/0b3ae90f3bb9dcd2e35773c8d2525ad4957e928f/WHDLoad_Database.csv).
 
-[Translations](assets/catalogs/independent/README.md) · [Artwork](assets/artwork/README.md)
+[Build from source](CONTRIBUTING.md) · [Translations](assets/catalogs/independent/README.md) · [Artwork](assets/artwork/README.md)

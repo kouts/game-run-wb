@@ -795,32 +795,37 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	         !press(io, IECLASS_RAWKEY, KEY_RETURN, TRUE))
 		return FALSE;
 
-	if (!strcmp(scenario, "missing") || !strcmp(scenario, "failed") || !strcmp(scenario, "no-icon"))
+	BOOL launched = FALSE;
+	for (int retry = 0; retry < 50 && !launched; retry++)
 	{
-		if (!expectLaunchError(io, screen))
-			return FALSE;
-	}
-	else
-	{
-		BOOL launched = FALSE;
-		for (int retry = 0; retry < 50 && !launched; retry++)
+		FILE *log = fopen("LauncherTest:launch.log", "r");
+		if (log)
 		{
-			FILE *log = fopen("LauncherTest:launch.log", "r");
-			if (log)
-			{
-				launched = fgetc(log) != EOF;
-				fclose(log);
-			}
-			if (!launched)
-				Delay(5);
+			launched = fgetc(log) != EOF;
+			fclose(log);
 		}
 		if (!launched)
+			Delay(5);
+	}
+	if (!launched)
+	{
+		printf("FAIL: no launch from the window at %d,%d (%dx%d)\n",
+		       main.left, main.top, main.width, main.height);
+		return FALSE;
+	}
+	puts("PASS: launcher started the fixture launcher");
+
+	/* Exercise the requester in the same functional boot after a successful launch. */
+	if (!timed && !strcmp(scenario, "whdload"))
+	{
+		if (!DeleteFile("LauncherTest:Launch Drawer/Space Game.slave"))
 		{
-			printf("FAIL: no launch from the window at %d,%d (%dx%d)\n",
-			       main.left, main.top, main.width, main.height);
+			puts("FAIL: could not remove the launch fixture slave");
 			return FALSE;
 		}
-		puts("PASS: launcher started the fixture launcher");
+		if (!press(io, IECLASS_RAWKEY, KEY_RETURN, FALSE) ||
+		    !press(io, IECLASS_RAWKEY, KEY_RETURN, TRUE) || !expectLaunchError(io, screen))
+			return FALSE;
 	}
 
 	if (!click(io, screen, main.left + 8, main.top + main.borderTop / 2))

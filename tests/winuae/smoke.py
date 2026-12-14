@@ -148,10 +148,6 @@ ROW_STEPS = {
 LAUNCH_TARGETS = {
     'whdload': 'Space Game.slave',
     'workbench': 'Workbench Game',
-    'missing': 'Missing Game.slave',
-    'failed': 'Failure Game.slave',
-    'cancelled': 'Cancelled Game.slave',
-    'no-icon': 'No Icon.slave',
 }
 LAUNCH_DRAWER = 'LauncherTest:Launch Drawer'
 LAUNCH_BENCH_DRAWER = 'SYS:LaunchBench'
@@ -297,28 +293,21 @@ def launch_preferences(save_on_exit, *, real_library=False):
 
 def verify_launch_log(shared, case, save_on_exit, *, encoded=False, image_tooltype=False):
     log = shared / 'launch.log'
-    dispatched = case not in ('missing', 'no-icon')
-    if not dispatched:
-        if log.exists():
-            raise RuntimeError('A launcher was called for an unavailable entry')
-    else:
-        expected = {
-            'whdload': f'{LAUNCH_DRAWER}\nSpace Game.slave\n1\n10\nData Folder\n',
-            'failed': f'{LAUNCH_DRAWER}\nFailure Game.slave\n0\n0\n\n',
-            'cancelled': f'{LAUNCH_DRAWER}\nCancelled Game.slave\n0\n0\n\n',
-            'workbench': 'Workbench startup\n',
-        }[case]
-        if image_tooltype:
-            expected += 'foo\n'
-        if not encoded:
-            expected += '4\n' if save_on_exit else '5\n'
-        if not log.is_file() or log.read_text(encoding='ascii') != expected:
-            raise RuntimeError('Launcher arguments or play count at dispatch did not match')
+    expected = {
+        'whdload': f'{LAUNCH_DRAWER}\nSpace Game.slave\n1\n10\nData Folder\n',
+        'workbench': 'Workbench startup\n',
+    }[case]
+    if image_tooltype:
+        expected += 'foo\n'
+    if not encoded:
+        expected += '4\n' if save_on_exit else '5\n'
+    if not log.is_file() or log.read_text(encoding='ascii') != expected:
+        raise RuntimeError('Launcher arguments or play count at dispatch did not match')
 
 
 def verify_launch(shared, saved, case, save_on_exit, total=2, *, image_tooltype=False):
     verify_launch_log(shared, case, save_on_exit, image_tooltype=image_tooltype)
-    if saved_rows(saved) != launch_rows(case, played=case not in ('missing', 'no-icon'), total=total):
+    if saved_rows(saved) != launch_rows(case, played=True, total=total):
         raise RuntimeError('Launch play count or other saved records did not match')
     print(f'PASS: {APP_DISPLAY_NAME} output and persisted stats match', flush=True)
 
@@ -1447,9 +1436,6 @@ def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, ti
     drawer = shared / 'Launch Drawer'
     drawer.mkdir()
     (drawer / 'Space Game.slave').touch()
-    (drawer / 'Failure Game.slave').touch()
-    (drawer / 'Cancelled Game.slave').touch()
-    (drawer / 'No Icon.slave').touch()
     if case == 'whdload' and not timed:
         build_probe(shared, 'launch-fixture', launch_image_tooltype=True)
     else:

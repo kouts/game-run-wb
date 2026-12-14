@@ -1,6 +1,7 @@
 /* File-layer characterization adapted from the CSV buffering host oracle. */
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@
 #include "savedListFile.h"
 #include "libraryGames.h"
 #include "metadataImport.h"
+#include "repository.h"
 #include "repositoryDraft.h"
 
 #ifdef NDEBUG
@@ -57,6 +59,7 @@ static unsigned int lineRequests, rowRequests, resizeRequests, bufferRequests, r
 static char moves[8];
 static size_t moveCount;
 static struct stat heldLocks[4];
+static DIR *lockDirectories[4];
 static char lockPaths[4][GAME_PATH_CAPACITY];
 static BOOL lockHeld[4], lockExclusive[4];
 static unsigned int lockRequests, writeOpens;
@@ -170,6 +173,8 @@ BPTR Lock(const char *name, LONG mode)
 	}
 	if (length < 8 ? !length : !strcmp(path + length - 8, "PROGDIR:"))
 		return holdLock(".", path, mode);
+	if (!strcmp(path, "New:Games"))
+		path = "New Games";
 	return holdLock(path, path, mode);
 }
 
@@ -180,6 +185,81 @@ const char *FilePart(const char *path)
 		if (*path == ':' || *path == '/')
 			name = path + 1;
 	return name;
+}
+
+BOOL AddPart(char *path, const char *part, LONG size)
+{
+	size_t length = strlen(path);
+	BOOL slash = length && path[length - 1] != ':' && path[length - 1] != '/';
+	if (length + slash + strlen(part) >= (size_t)size)
+		return FALSE;
+	if (slash)
+		path[length++] = '/';
+	strcpy(path + length, part);
+	return TRUE;
+}
+
+BOOL NameFromLock(BPTR lock, char *path, LONG size)
+{
+	assert(lock > 0 && lockHeld[lock - 1]);
+	if (strlen(lockPaths[lock - 1]) >= (size_t)size)
+	{
+		dosError = ERROR_LINE_TOO_LONG;
+		return FALSE;
+	}
+	strcpy(path, lockPaths[lock - 1]);
+	return TRUE;
+}
+
+void *AllocDosObject(ULONG type, void *tags)
+{
+	assert(type == DOS_FIB && !tags);
+	return calloc(1, sizeof(struct FileInfoBlock));
+}
+
+void FreeDosObject(ULONG type, void *object)
+{
+	assert(type == DOS_FIB);
+	free(object);
+}
+
+BOOL Examine(BPTR lock, struct FileInfoBlock *info)
+{
+	assert(lock > 0 && lockHeld[lock - 1] && !lockDirectories[lock - 1]);
+	const char *path = lockPaths[lock - 1];
+	assert(strlen(FilePart(path)) < sizeof(info->fib_FileName));
+	strcpy(info->fib_FileName, FilePart(path));
+	info->fib_DirEntryType = S_ISDIR(heldLocks[lock - 1].st_mode) ? ST_USERDIR : ST_FILE;
+	if (info->fib_DirEntryType == ST_USERDIR)
+	{
+		lockDirectories[lock - 1] = opendir(path);
+		assert(lockDirectories[lock - 1]);
+	}
+	return TRUE;
+}
+
+BOOL ExNext(BPTR lock, struct FileInfoBlock *info)
+{
+	assert(lock > 0 && lockHeld[lock - 1] && lockDirectories[lock - 1]);
+	struct dirent *entry;
+	do
+	{
+		entry = readdir(lockDirectories[lock - 1]);
+		if (!entry)
+		{
+			dosError = ERROR_NO_MORE_ENTRIES;
+			return FALSE;
+		}
+	} while (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."));
+
+	assert(strlen(entry->d_name) < sizeof(info->fib_FileName));
+	strcpy(info->fib_FileName, entry->d_name);
+	char path[GAME_PATH_CAPACITY];
+	strcpy(path, lockPaths[lock - 1]);
+	struct stat status;
+	assert(AddPart(path, entry->d_name, sizeof(path)) && stat(path, &status) == 0);
+	info->fib_DirEntryType = S_ISDIR(status.st_mode) ? ST_USERDIR : ST_FILE;
+	return TRUE;
 }
 
 /* Like the FFS, report a soft link's target, or ERROR_LINE_TOO_LONG when it does not fit. */
@@ -258,11 +338,18 @@ void UnLock(BPTR lock)
 	if (!lock)
 		return;
 	assert(lock > 0 && (size_t)lock <= sizeof(lockHeld) / sizeof(*lockHeld) && lockHeld[lock - 1]);
+	if (lockDirectories[lock - 1])
+	{
+		assert(closedir(lockDirectories[lock - 1]) == 0);
+		lockDirectories[lock - 1] = NULL;
+	}
 	lockHeld[lock - 1] = FALSE;
 }
 
 BPTR Open(const char *path, LONG mode)
 {
+	if (mode == MODE_OLDFILE)
+		return (BPTR)fopen(path, "rb");
 	assert(!strcmp(path, writeLock) && mode == MODE_NEWFILE);
 	if (updateHandle)
 	{
@@ -277,10 +364,24 @@ BPTR Open(const char *path, LONG mode)
 
 BOOL Close(BPTR handle)
 {
+	if (handle != 2)
+		return fclose((FILE *)handle) == 0;
 	assert(handle == 2 && updateHandle && fclose(updateHandle) == 0);
 	updateHandle = NULL;
 	heldLock = NULL;
 	return TRUE;
+}
+
+LONG Seek(BPTR file, LONG offset, LONG origin)
+{
+	assert(origin == OFFSET_BEGINNING);
+	long position = ftell((FILE *)file);
+	return position >= 0 && fseek((FILE *)file, offset, SEEK_SET) == 0 ? position : -1;
+}
+
+LONG Read(BPTR file, void *buffer, LONG length)
+{
+	return (LONG)fread(buffer, 1, (size_t)length, (FILE *)file);
 }
 
 BOOL Rename(const char *from, const char *to)
@@ -391,9 +492,8 @@ void *savedListTestMalloc(size_t size)
 {
 	if (importing)
 		return failImportAllocation() ? NULL : malloc(size);
-	if (size <= sizeof(struct GameMetadata) + 2 * GAME_PUBLISHER_CAPACITY)
+	if (size != 933)
 		return malloc(size);
-	assert(size == 933);
 	lineRequests++;
 	return failLine ? NULL : malloc(size);
 }
@@ -402,10 +502,10 @@ void *savedListTestCalloc(size_t count, size_t size)
 {
 	if (importing)
 		return failImportAllocation() ? NULL : calloc(count, size);
-	assert(count == 1);
-	if (size == sizeof(struct RepositoryDirectory))
+	if (count == 1 && size == sizeof(struct RepositoryDirectory))
 		return failLocation ? NULL : calloc(count, size);
-	assert(size == sizeof(struct GameRecord));
+	if (count != 1 || size != sizeof(struct GameRecord))
+		return calloc(count, size);
 	rowRequests++;
 	if (rowsBeforeFailure == 0)
 		return NULL;
@@ -960,6 +1060,80 @@ static void checkAtomicLocationsAndStandalone(void)
 	freeNativeRepositories(session.repositories);
 	gameLibraryClear(&liveGameLibrary);
 	puts("PASS: atomic location recovery, removed and standalone rows forgotten after save, Publisher cleanup and restart");
+}
+
+static void checkScanRollback(void)
+{
+#define KEPT_ROW "0;\"Kept\";\"Arcade\";\"Kept/Kept.slave\";1;7;1;0;0;\"\";1992;2;\"AGA\";\n"
+#define TOOL_ROW "0;\"Tool\";\"Other\";\"Work:Tool\";0;2;0;0;-1;\"\";0;0;\"\";\n"
+	static const char before[] = "@locations\nPKept\nDKept\nPOld\nDOld\n@\n"
+		KEPT_ROW
+		"0;\"Old\";\"Other\";\"Old/Old.slave\";0;3;0;0;0;\"\";0;0;\"\";\n"
+		TOOL_ROW;
+	static const char after[] = "@locations\nPKept\nDKept\nPNew:Games\nDNew Games\n@\n"
+		KEPT_ROW TOOL_ROW
+		"0;\"New Games\";\"Unknown\";\"New Games/New.slave\";0;0;0;0;0;\"\";0;0;\"\";\n";
+#undef KEPT_ROW
+#undef TOOL_ROW
+
+	assert(mkdir("Kept", 0700) == 0 && mkdir("New Games", 0700) == 0);
+	writeFixture("Kept/Kept.slave", "");
+	writeFixture("New Games/New.slave", "");
+	writeFixture(current, before);
+	struct SavedListSession session = {0};
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	struct RepositoryDirectory *original = session.repositories;
+	struct RepositoryDirectory *keptRoot = calloc(1, sizeof(*keptRoot));
+	struct RepositoryDirectory *newRoot = calloc(1, sizeof(*newRoot));
+	assert(keptRoot && newRoot);
+	strcpy(keptRoot->path, "Kept");
+	strcpy(keptRoot->resolved, "Kept");
+	strcpy(newRoot->path, "New:Games");
+	keptRoot->next = newRoot;
+	struct RepositoryDraft draft = { .first = keptRoot, .hadLocations = TRUE, .changed = TRUE };
+	struct GameRecord *kept = liveGameLibrary.first;
+	struct GameRecord *old = kept->next;
+	struct GameRecord *tool = old->next;
+
+	failPromotion = TRUE;
+	struct RepositoryScanResult result = scanAndSaveRepositories(&session, &draft, NULL);
+	failPromotion = FALSE;
+	assert(!result.error && result.added == 0 && result.save == SAVED_LIST_SAVE_FAILED);
+	assert(session.repositories == original && !strcmp(original->next->path, "Old"));
+	assert(draft.first == keptRoot && keptRoot->next == newRoot && !newRoot->next);
+	assert(liveGameLibrary.first == kept && kept->next == old && old->next == tool);
+	assert(liveGameLibrary.last == tool && !tool->next);
+	assert(kept->deleted == GAME_SCANNED && kept->playCount == 7);
+	assert(old->deleted == GAME_SCANNED && old->playCount == 3);
+	assert(gameIsStandalone(tool) && tool->playCount == 2);
+	expectMoves("BPR");
+	expectFixture(current, before);
+	expectMissing(staged);
+	expectMissing(previous);
+	expectMissing(writeLock);
+	expectNoLocks();
+
+	result = scanAndSaveRepositories(&session, &draft, NULL);
+	assert(!result.error && result.added == 1 && result.save == SAVED_LIST_SAVED);
+	assert(session.repositories == keptRoot && keptRoot->next == newRoot && !draft.first);
+	assert(old->deleted == GAME_SCAN_UNSEEN && tool->next == liveGameLibrary.last);
+	expectMoves("BP");
+	expectFixture(current, after);
+	expectNoLocks();
+
+	forgetRemovedGames();
+	assert(kept->next == tool && !strcmp(tool->next->path, "New Games/New.slave"));
+	gameLibraryClear(&liveGameLibrary);
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	assert(!strcmp(session.repositories->next->resolved, "New Games"));
+	kept = liveGameLibrary.first;
+	tool = kept->next;
+	assert(kept->playCount == 7 && kept->recentlyPlayed && gameIsStandalone(tool) && tool->playCount == 2);
+	assert(tool->next == liveGameLibrary.last && !strcmp(tool->next->path, "New Games/New.slave"));
+	freeNativeRepositories(session.repositories);
+	gameLibraryClear(&liveGameLibrary);
+	lineRequests = rowRequests = bufferRequests = 0;
+	puts("PASS: failed repository scan promotion restores the library and locations, and retry commits and reloads");
 }
 
 #define BACKUP_MARKER GAME_DATA_BACKUP_MARKER "\n"
@@ -1814,6 +1988,7 @@ int main(void)
 	checkEditedRowSave();
 	checkLocationHeader();
 	checkAtomicLocationsAndStandalone();
+	checkScanRollback();
 	checkMetadataImport();
 	checkMixedEditorClears();
 	checkEditorImportIntent();

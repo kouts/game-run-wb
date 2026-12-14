@@ -6,7 +6,7 @@
 
 @NODE "Main" "{app_name} documentation"
 @{lindent 3}
-{app_name} is a WHDLoad launcher for the Amiga. Browse and play your games and demos from Workbench.
+{app_name} is a WHDLoad launcher for classic Amigas running AmigaOS 3.2.2 or later. Browse and play your games and demos from Workbench.
 
 @{" Install and open " LINK "INST" 0}
 @{" Scan your first games " LINK "FIRST" 0}
@@ -259,7 +259,7 @@ Save updates a readable whd-launcher.prefs in ENVARC: if there is one. Otherwise
 
 @NODE "SCREENSHOTS" "Screenshots and covers"
 @{lindent 3}
-Put a picture called preview.iff beside the game's .slave file or standalone executable. From an iGame artwork pack, copy the game's igame.iff and name the copy preview.iff.
+Put preview.iff or igame.iff beside the game's .slave file or standalone executable. {app_name} tries preview.iff first, then igame.iff, then the game's icon. You can keep the artwork pack's igame.iff and add a preview.iff of your own.
 
 iGame artwork packs
 https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/
@@ -267,7 +267,7 @@ https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/
 Pack contents and filenames
 https://ftp2.grandis.nu/turran/FTP/Collection/Various/WHDLoad_Images/ReadMe.txt
 
-Turn on @{b}View > Show Details@{ub} and select a game to see its details and artwork. If the picture is unavailable, {app_name} tries the game's icon. If neither is usable, the pane shows @{b}No preview@{ub} (or @{b}N/A@{ub} in a narrow frame).
+Turn on @{b}View > Show Details@{ub} and select a game to see its details and artwork. When no artwork can be loaded, the pane shows @{b}No preview@{ub} (or @{b}N/A@{ub} in a narrow frame).
 
 The picture or icon is centred and shrinks proportionally to fit. Enlarge the window to make more room, or change @{b}Preview Area:@{ub} in Settings.
 
@@ -324,7 +324,7 @@ To copy your library and settings, quit {app_name} and copy these files.
 * whd-launcher.prefs holds the settings. {app_name} uses the copy in ENVARC: when it can read it, otherwise the copy in the launcher drawer.
 @{lindent 3}
 
-A game's screenshot or cover is preview.iff in its own drawer. Copy game files and artwork separately.
+A game's screenshot or cover is preview.iff or igame.iff in its own drawer. Include these files when you copy the game drawer.
 
 Both game editors read genres when they open. @{b}Add Standalone Game...@{ub} also offers genres assigned to games in the library. The main filters use the values assigned to games.
 
@@ -365,7 +365,7 @@ Check for WHDLoad in C: and check the path in @{b}Game > Launch Options...@{ub}.
 @{" Launch options and icons " LINK "PROPS" 0}
 
 @{b}Help or artwork is missing@{ub}
-Keep {app_stem}.guide beside the executable. If a picture doesn't show in Details, check the name preview.iff in the game's drawer and try opening it with MultiView.
+Keep {app_stem}.guide beside the executable. If a picture doesn't show in Details, check for preview.iff or igame.iff in the game's drawer and try opening the file with MultiView.
 @ENDNODE
 
 @NODE "CREDITS" "Credits and license"

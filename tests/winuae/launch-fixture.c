@@ -125,15 +125,11 @@ static int setup(BOOL keepAppIcon)
 #ifdef SMOKE_LAUNCH_IMAGE_TOOLTYPE
 	gameToolTypes[30] = "IMAGE=foo";
 #endif
-	STRPTR failureToolTypes[] = { "SLAVE=Failure Game.slave", NULL };
-	STRPTR cancelToolTypes[] = { "SLAVE=Cancelled Game.slave", NULL };
 	IconBase = OpenLibrary("icon.library", 37);
 	if (!IconBase)
 		return 10;
 	BOOL saved =
 		putTestIcon("LauncherTest:Launch Drawer/Matching Icon", WBPROJECT, gameToolTypes) &&
-		putTestIcon("LauncherTest:Launch Drawer/Failure Icon", WBPROJECT, failureToolTypes) &&
-		putTestIcon("LauncherTest:Launch Drawer/Cancel Icon", WBPROJECT, cancelToolTypes) &&
 		putTestIcon("LauncherTest:Launch Drawer/Workbench Game", WBTOOL, NULL) &&
 		(keepAppIcon || putTestIcon("LauncherTest:" APP_FILE_STEM, WBTOOL, NULL));
 	CloseLibrary(IconBase);
@@ -197,7 +193,7 @@ static int whdloadStart(BOOL encoded)
 	BOOL located = GetCurrentDirName(drawer, sizeof(drawer));
 	FILE *file = located ? fopen("LauncherTest:launch.log", "w") : NULL;
 	const char *slave = (const char *)values[SLAVE];
-	BOOL failed = !file || !strcmp(slave, "Failure Game.slave");
+	BOOL failed = !file;
 	if (file)
 	{
 		if (fprintf(file, "%s\n%s\n%d\n%ld\n%s\n", drawer, slave, values[PRELOAD] != 0,
@@ -213,9 +209,8 @@ static int whdloadStart(BOOL encoded)
 		if (fclose(file))
 			failed = TRUE;
 	}
-	BOOL cancelled = !strcmp(slave, "Cancelled Game.slave");
 	FreeArgs(args);
-	return failed ? RETURN_ERROR : (cancelled ? RETURN_WARN : RETURN_OK);
+	return failed ? RETURN_ERROR : RETURN_OK;
 }
 
 int main(int argc, char **argv)

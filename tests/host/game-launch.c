@@ -12,13 +12,25 @@
 #include "repository.h"
 #include "strfuncs.h"
 
-enum { GAME = 1, LOADER, INPUT, OUTPUT, DRAWER };
+enum { GAME = 1, LOADER, INPUT, OUTPUT, DRAWER, NIL_INPUT };
 static const char path[] = "Games:Fixture Drawer/Tool*\"name";
+static const char slavePath[] = "Games:Fixture Drawer/Agony Demo.slave";
+enum IconFixture { NO_MATCHING_ICON, MATCHING_ICON, INVALID_TOOLTYPE };
+enum InputFixture { SHELL_INPUT, OPEN_NIL, NO_INPUT };
+static enum IconFixture iconFixture;
+static enum InputFixture inputFixture;
 static BOOL missing, haveLoader, cannotResolvePath;
 static LONG exitStatus;
 static char command[128], events[16];
-static unsigned int eventCount, locks;
+static unsigned int eventCount, locks, openIcons;
 static BPTR currentDrawer;
+static BOOL infoAllocated, nilOpen;
+static struct FileInfoBlock drawerInfo;
+static STRPTR wrongTools[] = { "SLAVE=Other.slave", "CUSTOM1=99", NULL };
+static STRPTR gameTools[] = { "SLAVE=agony demo.slave", "IM1=image", "IM2=image",
+	"(NOCACHE)", "PRELOAD", "CUSTOM1=$10", "CUSTOM2=Soft * audio", NULL };
+static STRPTR invalidTools[] = { "SLAVE=Agony Demo.slave", "CUSTOM1=bad\nvalue", NULL };
+static struct DiskObject wrongIcon = { .do_ToolTypes = wrongTools }, gameIcon;
 struct Library { int marker; };
 static struct Library dos;
 struct Library *IconBase;
@@ -33,8 +45,10 @@ static void record(char event)
 BPTR Lock(const char *name, LONG mode)
 {
 	assert(mode == SHARED_LOCK);
-	if (!strcmp(name, path) && !missing)
+	if (!strcmp(name, path) || !strcmp(name, slavePath))
 	{
+		if (missing)
+			return 0;
 		locks++;
 		return GAME;
 	}
@@ -43,7 +57,7 @@ BPTR Lock(const char *name, LONG mode)
 		locks++;
 		return LOADER;
 	}
-	assert(!strcmp(name, "C:WBRun") || !strcmp(name, "C:WBLoad") || !strcmp(name, path));
+	assert(!strcmp(name, "C:WBRun") || !strcmp(name, "C:WBLoad"));
 	return 0;
 }
 
@@ -73,10 +87,23 @@ BOOL NameFromLock(BPTR lock, char *out, LONG size)
 	return !cannotResolvePath && copyText(out, path, size) < size;
 }
 
-BPTR Input(void) { return INPUT; }
+BPTR Input(void) { return inputFixture == SHELL_INPUT ? INPUT : 0; }
 BPTR Output(void) { return OUTPUT; }
-BPTR Open(const char *name, LONG mode) { assert(0); (void)name; (void)mode; return 0; }
-BOOL Close(BPTR file) { assert(0); (void)file; return FALSE; }
+
+BPTR Open(const char *name, LONG mode)
+{
+	assert(inputFixture != SHELL_INPUT && !nilOpen);
+	assert(!strcmp(name, "NIL:") && mode == MODE_OLDFILE);
+	nilOpen = inputFixture == OPEN_NIL;
+	return nilOpen ? NIL_INPUT : 0;
+}
+
+BOOL Close(BPTR file)
+{
+	assert(file == NIL_INPUT && nilOpen);
+	nilOpen = FALSE;
+	return TRUE;
+}
 
 struct Library *OpenLibrary(const char *name, ULONG version)
 {
@@ -88,7 +115,8 @@ void CloseLibrary(struct Library *library) { assert(library == &dos); }
 
 LONG SystemTagList(const char *text, const struct TagItem *tags)
 {
-	assert(tags[0].ti_Tag == SYS_Input && tags[0].ti_Data == INPUT);
+	assert(inputFixture != NO_INPUT);
+	assert(tags[0].ti_Tag == SYS_Input && tags[0].ti_Data == (nilOpen ? NIL_INPUT : INPUT));
 	assert(tags[1].ti_Tag == SYS_Output && tags[1].ti_Data == OUTPUT);
 	assert(tags[2].ti_Tag == TAG_DONE);
 	assert(haveLoader ? currentDrawer == 0 : currentDrawer == DRAWER);
@@ -106,16 +134,81 @@ BOOL Execute(const char *text, BPTR in, BPTR out)
 	return FALSE;
 }
 
-BOOL isSlaveFile(const char *name) { assert(!strcmp(name, path)); return FALSE; }
-const char *FilePart(const char *name) { assert(0); return name; }
-void *AllocDosObject(ULONG type, void *tags) { assert(0); (void)type; return tags; }
-void FreeDosObject(ULONG type, void *data) { assert(0); (void)type; (void)data; }
-BOOL Examine(BPTR lock, struct FileInfoBlock *info) { assert(0); (void)lock; (void)info; return FALSE; }
-BOOL ExNext(BPTR lock, struct FileInfoBlock *info) { assert(0); (void)lock; (void)info; return FALSE; }
-struct DiskObject *GetDiskObject(const char *name) { assert(0); (void)name; return NULL; }
-void FreeDiskObject(struct DiskObject *icon) { assert(0); (void)icon; }
-STRPTR FindToolType(STRPTR *values, const char *name) { assert(0); (void)values; (void)name; return NULL; }
-BOOL MatchToolValue(const char *value, const char *name) { assert(0); (void)value; (void)name; return FALSE; }
+BOOL isSlaveFile(const char *name)
+{
+	assert(!strcmp(name, path) || !strcmp(name, slavePath));
+	return !strcmp(name, slavePath);
+}
+
+const char *FilePart(const char *name)
+{
+	assert(!strcmp(name, slavePath));
+	return strrchr(name, '/') + 1;
+}
+
+void *AllocDosObject(ULONG type, void *tags)
+{
+	assert(type == DOS_FIB && !tags && !infoAllocated);
+	infoAllocated = TRUE;
+	return &drawerInfo;
+}
+
+void FreeDosObject(ULONG type, void *data)
+{
+	assert(type == DOS_FIB && data == &drawerInfo && infoAllocated);
+	infoAllocated = FALSE;
+}
+
+BOOL Examine(BPTR lock, struct FileInfoBlock *info)
+{
+	assert(lock == DRAWER && currentDrawer == DRAWER && info == &drawerInfo && infoAllocated);
+	info->next = 0;
+	return TRUE;
+}
+
+BOOL ExNext(BPTR lock, struct FileInfoBlock *info)
+{
+	static const char *const entries[] = { "ReadMe", "Other.info", "Play Agony.INFO" };
+	assert(lock == DRAWER && info == &drawerInfo && infoAllocated);
+	if (info->next == sizeof(entries) / sizeof(*entries))
+		return FALSE;
+	strcpy(info->fib_FileName, entries[info->next++]);
+	info->fib_DirEntryType = ST_FILE;
+	return TRUE;
+}
+
+struct DiskObject *GetDiskObject(const char *name)
+{
+	assert(currentDrawer == DRAWER);
+	if (!strcmp(name, "Other"))
+	{
+		openIcons++;
+		return &wrongIcon;
+	}
+	assert(!strcmp(name, "Play Agony"));
+	if (iconFixture == NO_MATCHING_ICON)
+		return NULL;
+	gameIcon.do_ToolTypes = iconFixture == INVALID_TOOLTYPE ? invalidTools : gameTools;
+	openIcons++;
+	return &gameIcon;
+}
+
+void FreeDiskObject(struct DiskObject *icon)
+{
+	assert((icon == &wrongIcon || icon == &gameIcon) && openIcons > 0);
+	openIcons--;
+}
+
+STRPTR FindToolType(STRPTR *values, const char *name)
+{
+	assert(!strcmp(name, "SLAVE"));
+	for (; *values; values++)
+		if (!strncmp(*values, "SLAVE=", 6))
+			return *values + 6;
+	return NULL;
+}
+
+BOOL MatchToolValue(const char *value, const char *name) { return equalTextIgnoringCase(value, name); }
 
 static void saveStats(void *context)
 {
@@ -131,11 +224,11 @@ static void setBusy(void *context, BOOL busy)
 	record(busy ? 'B' : 'C');
 }
 
-static void checkLaunch(BOOL deferred, enum LaunchStatus status, const char *sequence,
-	const char *expectedCommand)
+static void checkLaunch(const char *gamePath, BOOL deferred, enum LaunchStatus status, const char *sequence,
+	const char *expectedCommand, int startingPlayCount)
 {
-	struct GameRecord game = { .playCount = deferred ? INT_MAX : 4 };
-	strcpy(game.path, path);
+	struct GameRecord game = { .playCount = startingPlayCount };
+	strcpy(game.path, gamePath);
 	const struct LaunchHooks hooks = { saveStats, setBusy, &game };
 	command[0] = events[0] = '\0';
 	eventCount = 0;
@@ -144,24 +237,53 @@ static void checkLaunch(BOOL deferred, enum LaunchStatus status, const char *seq
 	assert(actual.status == status);
 	assert(actual.saveOnExit == (deferred && dispatched));
 	assert(game.recentlyPlayed == dispatched);
-	assert(game.playCount == (deferred ? INT_MAX : 4 + dispatched));
+	const int increment = dispatched && startingPlayCount < INT_MAX;
+	assert(game.playCount == startingPlayCount + increment);
 	assert(!strcmp(events, sequence) && !strcmp(command, expectedCommand));
-	assert(locks == 0 && currentDrawer == 0);
+	assert(locks == 0 && currentDrawer == 0 && openIcons == 0 && !infoAllocated && !nilOpen);
 }
 
 int main(void)
 {
 	missing = TRUE;
-	checkLaunch(FALSE, LAUNCH_MISSING, "", "");
+	checkLaunch(path, FALSE, LAUNCH_MISSING, "", "", 4);
 	missing = FALSE;
 	cannotResolvePath = TRUE;
-	checkLaunch(FALSE, LAUNCH_UNAVAILABLE, "", "");
+	checkLaunch(path, FALSE, LAUNCH_UNAVAILABLE, "", "", 4);
 	cannotResolvePath = FALSE;
 	haveLoader = TRUE;
-	checkLaunch(FALSE, LAUNCH_SUCCEEDED, "SBDC", "C:WBLoad \"Games:Fixture Drawer/Tool***\"name\"");
+	checkLaunch(path, FALSE, LAUNCH_SUCCEEDED, "SBDC", "C:WBLoad \"Games:Fixture Drawer/Tool***\"name\"", 4);
 	exitStatus = 10;
 	haveLoader = FALSE;
-	checkLaunch(TRUE, LAUNCH_FAILED, "BDC", "Run >NIL: \"Games:Fixture Drawer/Tool***\"name\"");
+	checkLaunch(path, TRUE, LAUNCH_FAILED, "BDC", "Run >NIL: \"Games:Fixture Drawer/Tool***\"name\"", INT_MAX);
 	puts("PASS: missing launch, command quoting, stats timing and failed dispatch cleanup");
+
+	IconBase = &dos;
+	missing = TRUE;
+	checkLaunch(slavePath, FALSE, LAUNCH_MISSING, "", "", 4);
+	missing = FALSE;
+	checkLaunch(slavePath, FALSE, LAUNCH_UNAVAILABLE, "", "", 4);
+	iconFixture = INVALID_TOOLTYPE;
+	checkLaunch(slavePath, FALSE, LAUNCH_UNAVAILABLE, "", "", 4);
+	puts("PASS: a missing slave, unmatched icon or invalid options leaves play history alone");
+
+	iconFixture = MATCHING_ICON;
+	const char *whdCommand = "WHDLoad SLAVE=\"Agony Demo.slave\" PRELOAD CUSTOM1=16 CUSTOM2=\"Soft ** audio\"";
+	exitStatus = RETURN_WARN;
+	checkLaunch(slavePath, FALSE, LAUNCH_SUCCEEDED, "SBDC", whdCommand, 4);
+	exitStatus = 101;
+	checkLaunch(slavePath, TRUE, LAUNCH_SUCCEEDED, "BDC", whdCommand, 4);
+	exitStatus = 100;
+	checkLaunch(slavePath, FALSE, LAUNCH_FAILED, "SBDC", whdCommand, 4);
+	exitStatus = 10;
+	checkLaunch(slavePath, FALSE, LAUNCH_FAILED, "SBDC", whdCommand, 4);
+	puts("PASS: WHDLoad matches the slave tooltype, builds the command and interprets exit codes");
+
+	inputFixture = OPEN_NIL;
+	exitStatus = 0;
+	checkLaunch(slavePath, FALSE, LAUNCH_SUCCEEDED, "SBDC", whdCommand, 4);
+	inputFixture = NO_INPUT;
+	checkLaunch(slavePath, FALSE, LAUNCH_FAILED, "SBC", "", 4);
+	puts("PASS: a launch without Shell input uses and closes NIL: or reports dispatch failure");
 	return 0;
 }
