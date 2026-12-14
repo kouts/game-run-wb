@@ -14,9 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cp -R -- src assets config Makefile.docker LICENSE "$build/"
-mkdir -- "$build/scripts"
-cp -- scripts/package-release.sh scripts/build-catalog.py "$build/scripts/"
+cp -R -- src assets config scripts Makefile.docker LICENSE "$build/"
 ./scripts/run-toolchain.sh "$build" make -f Makefile.docker release-native
 
 output="$PWD/tmp"

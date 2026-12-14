@@ -11,11 +11,13 @@ logs stay on your own machine.
 You need Git, Make, a C99 compiler, and Python 3.9 or later in a Unix-like
 build environment. The Amiga build runs the GCC image pinned in
 [`config/gcc-image`](config/gcc-image) on a running Docker engine. The build
-wrapper uses the host C compiler in the pinned [VBCC image](config/vbcc-image)
-to build a GCC extension against the cross compiler's own headers. The
-assembler can then shorten direct calls and jumps when the target is in range.
-The wrapper caches the extension under `build/gcc-plugins/`. WinUAE helper
-programs and older VBCC revisions also use the VBCC image.
+also needs the pinned [VBCC image](config/vbcc-image). The GCC image has no
+host C compiler, so the build wrapper uses the host compiler in the VBCC
+image to build a GCC extension against the cross compiler's own headers.
+The assembler can then shorten direct calls and jumps when the target is in
+range. The wrapper caches the extension under `build/gcc-plugins/`. The
+WinUAE helper programs are built with VBCC from the same image so they also
+run on a 68000.
 
 The guide, Workbench icon, and default genres are in `assets/`.
 Build and development scripts are in `scripts/`. For translation sources
@@ -409,7 +411,7 @@ builds, with the CSV format unchanged.
 
 `smoke.py --native --launch whdload --time-launch` runs the WHDLoad
 fixture through the native UI on a disposable IDE image. GameRunWB loads
-the staged CSV from `SYS:LaunchBench`. The Stage 2 real-library workload,
+the staged CSV from `SYS:LaunchBench`. The real-library workload,
 `real-203-plus-dispatch-v1`, prepends `! Stage 2 Launch Fixture` to the
 CSV supplied by `--launch-library`. The CSV must contain 203 visible,
 canonical 13-field records with distinct `BENCH:Games/` slave paths.
@@ -424,22 +426,18 @@ the saved list. The interval includes input delivery, GameRunWB's dispatch
 and the fixture's executable startup. In save-before-launch mode it also
 includes the IDE save.
 
-Build the Stage 2 reference executables with the pinned VBCC toolchain.
-The commands below fetch the reference commit if your clone
-lacks it. For a candidate, use the matching executable from `make build`
-in the candidate checkout.
+Time the executables from `make build`, stamped with the commit they were
+built from. To compare with an earlier revision, build that revision's
+executables from a clean export with the same pinned image and
+`RELEASE_DATE`. Measurements of builds from before the current source layout
+are kept with their recorded results. Run them from their own source
+revision, as described below.
 
 ```sh
-launch_revision=9db489299b4b826183deb9ec69f00da1d54a6a81
-if git cat-file -e "$launch_revision^{commit}" 2>/dev/null ||
-  git fetch origin "$launch_revision"; then
-  mkdir -p build
-  launch_reference=$(mktemp -d "$PWD/build/launch-reference.XXXXXX")
-  git archive "$launch_revision" | tar -x -C "$launch_reference"
-  SOURCE_REVISION="$launch_revision" ./scripts/run-toolchain.sh "$launch_reference" make -f Makefile.docker all
-  launch_reference_68000=$(find "$launch_reference/build" -maxdepth 1 -name '*.000' -print -quit)
-  launch_reference_68020=${launch_reference_68000%.000}
-fi
+launch_revision=$(git rev-parse --short=12 HEAD)
+SOURCE_REVISION=$launch_revision make build
+launch_68020=build/GameRunWB
+launch_68000=build/GameRunWB.000
 ```
 
 Run the same workload on both trusted local [IDE benchmark profiles](#scan-benchmarks).
@@ -456,12 +454,12 @@ a600_profile=/path/to/a600-68000.47.111.template.uae
 
 python3 tests/winuae/smoke.py --native --launch whdload --time-launch \
   --launch-machine a1200-68020 --launch-profile "$fixture/bench.uae" \
-  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference_68020" \
+  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_68020" \
   --launch-library "$fixture/gameslist.csv"
 
 python3 tests/winuae/smoke.py --native --launch whdload --time-launch \
   --launch-machine a600-68000 --launch-profile "$a600_profile" \
-  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_reference_68000" \
+  --launch-image "$fixture/real-203.hdf" --launch-binary "$launch_68000" \
   --launch-library "$fixture/gameslist.csv"
 ```
 
@@ -484,16 +482,18 @@ it requires historical guest fixtures. For the real workload,
 real and dispatch records.
 
 For a matching startup check, build a UI probe from the same source
-revision and pass the same profile, HDF and source CSV. This example covers
-the 68000. For the 68020, use `--cpu 68020`, `--machine a1200-68020`, and
-`--profile "$fixture/bench.uae"`.
+revision and pass the same profile, HDF and source CSV. `--source-rev`
+builds the probe from that commit, which must use the current source
+layout, and stamps it with the revision the benchmark requires. This
+example covers the 68000. For the 68020, use `--cpu 68020`,
+`--machine a1200-68020`, and `--profile "$fixture/bench.uae"`.
 
 ```sh
 python3 tests/winuae/build_ui_probe.py --source-rev "$launch_revision" \
   --cpu 68000 --no-memory-sampling build/real-launch-ui.000
 python3 tests/winuae/ui_bench.py --machine a600-68000 --profile "$a600_profile" \
   --image "$fixture/real-203.hdf" --probe build/real-launch-ui.000 \
-  --startup-launch-library "$fixture/gameslist.csv" --no-memory-sampling
+  --startup-launch-library "$fixture/gameslist.csv" --game-previews --no-memory-sampling
 ```
 
 Pass `--save-stats-on-exit` to the startup command when pairing it with a
@@ -501,7 +501,7 @@ deferred launch. Use `--startup-csv "$fixture/gameslist.csv"` for the
 separate 203-record startup baseline with default preferences. The matching
 startup run builds the same 204-row CSV. After the startup sample closes,
 the native driver checks Favourites, uses live search for `sta`, selects the
-dispatch row and verifies that the bundled fallback was drawn. It clears the
+dispatch row and verifies that its staged screenshot was drawn. It clears the
 search and checks the full list and empty selection. The host verifies the
 captured paths, displayed titles and order, along with the CSV and preference
 readbacks. The `ui_correctness` report field links these checks to their
@@ -515,7 +515,7 @@ embeds the 12-character prefix of the source commit.
 `build_origin = external-binary`. The executable must embed its CPU target
 and source revision. `app_revision` comes from the staged executable and
 `launch_inputs.binary` records its SHA-256, CPU, and revision. Retain either
-report before the runner prunes old runs. A qualified Stage 2 entry must
+report before the runner prunes old runs. A qualified launch entry must
 link the launch run ID to passing UI
 verification run IDs for the same source revision, CPU/profile, disk and
 logical workload. Those runs must check complete row identity and order,

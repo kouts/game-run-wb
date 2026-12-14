@@ -484,8 +484,6 @@ def verify_package(shared, args):
     if manifest['archive_sha256'] != hashlib.sha256(archive.read_bytes()).hexdigest():
         raise RuntimeError('The release manifest describes a different archive')
     hashes = manifest['files']
-    # Retained archives can contain the former notices and fallback picture.
-    expected.update(hashes.keys() & {'HISTORICAL-NOTICES', HISTORICAL_PREVIEW_NAME})
     catalogs = set(hashes) - expected
     if not expected.issubset(hashes) or any(
             not re.fullmatch(rf'Catalogs/[^/]+/{re.escape(CATALOG_FILENAME)}', name) for name in catalogs):
@@ -1613,31 +1611,20 @@ def instrument_title_storage(build):
     source.write_text('#include <stdio.h>\n\n' + text.replace(anchor, observer + anchor), encoding='utf-8')
 
 
-def instrument_repositories(build, *, scan_dialog=False):
+def instrument_repositories(build):
     source = build / 'src/nativeRepositories.c'
     shutil.copyfile(TESTS / 'repositories-input.h', source.with_name('repositories-input.h'))
     text = source.read_text(encoding='utf-8')
-    include = '#define SMOKE_REPOSITORY_GEOMETRY\n#include "repositories-input.h"\n\nstatic void repositoryMessage'
-    if scan_dialog:
-        anchors = (
-            ('static void repositoryMessage', include),
-            ('\tULONG signal = nativeAttribute(dialog, WINDOW_SigMask, 0);',
-             '\trecordRepositoryGeometry(window, browser, remove, primary, rows);\n'
-             '\tULONG signal = nativeAttribute(dialog, WINDOW_SigMask, 0);'),
-            ('\t\t}\n\t}\n}\n\nBOOL chooseNativeScanDrawers',
-             '\t\t}\n\t\trecordRepositoryGeometry(window, browser, remove, primary, rows);\n'
-             '\t}\n}\n\nBOOL chooseNativeScanDrawers'),
-        )
-    else:
-        anchors = (
-            ('static void repositoryMessage', include),
-            ('\t\tWait(signal);',
-             '\t\trecordRepositoryGeometry(window, browser, remove, NULL, rows);\n'
-             '\t\tWait(signal);'),
-            ('\tActivateLayoutGadget((struct Gadget *)layout, window, NULL, (ULONG)field);\n\tULONG signals',
-             '\trecordPathCancel(window);\n'
-             '\tActivateLayoutGadget((struct Gadget *)layout, window, NULL, (ULONG)field);\n\tULONG signals'),
-        )
+    anchors = (
+        ('static void repositoryMessage',
+         '#define SMOKE_REPOSITORY_GEOMETRY\n#include "repositories-input.h"\n\nstatic void repositoryMessage'),
+        ('\tULONG signal = nativeAttribute(dialog, WINDOW_SigMask, 0);',
+         '\trecordRepositoryGeometry(window, browser, remove, primary, rows);\n'
+         '\tULONG signal = nativeAttribute(dialog, WINDOW_SigMask, 0);'),
+        ('\t\t}\n\t}\n}\n\nBOOL chooseNativeScanDrawers',
+         '\t\t}\n\t\trecordRepositoryGeometry(window, browser, remove, primary, rows);\n'
+         '\t}\n}\n\nBOOL chooseNativeScanDrawers'),
+    )
     for anchor, replacement in anchors:
         if text.count(anchor) != 1:
             raise RuntimeError('Cannot attach the repository editor observer')
@@ -1688,25 +1675,8 @@ def instrument_scan_success_requester(build):
     source.write_text(text.replace(anchor, observer), encoding='utf-8')
 
 
-def catalog_lookup_name(source):
-    calls = set(re.findall(r'\b([A-Za-z_]\w*)\(GLMSG_LIBRARY_ERROR_SAVE\)', source))
-    if len(calls) == 1:
-        return calls.pop()
-    if not calls and 'GetMBString(MSG_ListSaveFailed)' in source:
-        return 'GetMBString'
-    raise RuntimeError('Cannot identify the native catalog lookup')
-
-
 def native_main_source(build):
-    source = build / 'src/nativeMain.c'
-    if source.is_file():
-        return source
-    # Find the entry point in retained sources by the event loop we instrument.
-    candidates = [path for path in (build / 'src').glob('*.c')
-                  if 'static BOOL runWindow(struct NativeWindow *ui,' in path.read_text()]
-    if len(candidates) != 1:
-        raise RuntimeError('Cannot identify the retained native main source')
-    return candidates[0]
+    return build / 'src/nativeMain.c'
 
 
 def stage_record_dump(src):
@@ -1913,16 +1883,9 @@ def instrument_game_edit(build, workflow, translated_title_label=False):
             call += '\n\t\trecordEditorGenres(editor.window, genreChoice, &choices);'
         text = text.replace(anchor, anchor + call)
     if translated_title_label:
-        label = 'newNativeLabel(catalogMessage(GLMSG_GAME_INFO_TITLE_LABEL))'
-        replacement = 'newNativeLabel(recordGameEditTitleLabel(catalogMessage(GLMSG_GAME_INFO_TITLE_LABEL)))'
-        if 'newCatalogLabel(row->label)' in text:
-            label = '\t\tULONG label = row->label == EDITOR_EMPTY_LABEL'
-            replacement = ('\t\tif (row->label == GLMSG_GAME_INFO_TITLE_LABEL)\n'
-                           '\t\t\trecordGameEditTitleLabel(catalogMessage(row->label));\n' + label)
-        elif 'label = labels[i];' in text:
-            label = 'label = labels[i];'
-            replacement = (label + '\n\t\tif (label == GLMSG_GAME_INFO_TITLE_LABEL)\n'
-                           '\t\t\trecordGameEditTitleLabel(catalogMessage(label));')
+        label = 'label = labels[i];'
+        replacement = (label + '\n\t\tif (label == GLMSG_GAME_INFO_TITLE_LABEL)\n'
+                       '\t\t\trecordGameEditTitleLabel(catalogMessage(label));')
         if text.count(label) != 1:
             raise RuntimeError('Cannot observe the translated Edit Information Title label')
         text = text.replace(label, replacement)
@@ -1984,12 +1947,8 @@ def instrument_game_data_restore(build):
 def instrument_preview(build):
     source = build / 'src/nativePreview.c'
     text = source.read_text(encoding='utf-8')
-    has_detail_text_area = 'ui->detailTextArea' in native_main_source(build).read_text(encoding='utf-8')
-    text_fallback = 'DEFAULT_SCREENSHOT_FILE' not in text
     redraw = 'redrawNativePreviewGadget(preview->area, window);'
-    preview_slot = 'static void drawMissingPreview(' in text or redraw in text
-    if redraw not in text:
-        redraw = 'DoGadgetMethodA((struct Gadget *)preview->area, window, NULL, (Msg)&render);'
+    icon_render = 'preview->iconTop, IDS_NORMAL, borderless);'
     record_state = r'''
 static BOOL previewDrawn;
 
@@ -2017,32 +1976,18 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
 		GetAttr(SPACE_AreaBox, preview->area, &area);
 		const struct IBox *box = (const struct IBox *)area;
 		const char *kind = preview->icon ? "icon" : preview->bitmap ? "image" :
-			preview->showFallback ? "default" : "missing";
+			"missing";
 		fprintf(out, "%s %d\nbox %d %d %d %d, picture %lu x %lu\n", kind,
 			previewDrawn && strcmp(kind, "missing") != 0,
 			box ? window->LeftEdge + box->Left : -1, box ? window->TopEdge + box->Top : -1,
 			box ? box->Width : -1, box ? box->Height : -1,
-			preview->showFallback ? preview->fallbackWidth : preview->pictureWidth,
-			preview->showFallback ? preview->fallbackHeight : preview->pictureHeight);
+			preview->pictureWidth,
+			preview->pictureHeight);
 	}
 	else
 		fputs("hidden 1\n", out);
-	fclose(out);
-}
-'''
-    if not has_detail_text_area:
-        record_state = record_state.replace(
-            '\telse\n\t\tfputs("hidden 1\\n", out);\n\tfclose(out);',
-            '\telse\n\t\tfputs("hidden 1\\n", out);\n'
-            '\tfputs("detail-unavailable\\n", out);\n\tfclose(out);')
-    if text_fallback:
-        record_state = (record_state
-            .replace('preview->showFallback ? "default" : "missing"', '"missing"')
-            .replace('preview->showFallback ? preview->fallbackWidth : preview->pictureWidth', 'preview->pictureWidth')
-            .replace('preview->showFallback ? preview->fallbackHeight : preview->pictureHeight', 'preview->pictureHeight')
-            .replace('\tfclose(out);', '\tfputs("text-fallback\\n", out);\n\tfclose(out);', 1))
-    if preview_slot:
-        record_state = record_state.replace('\tfclose(out);', r'''	fputs("preview-slot\n", out);
+	fputs("text-fallback\n", out);
+	fputs("preview-slot\n", out);
 	fclose(out);
 	out = fopen("LauncherTest:preview-label.txt", "w");
 	if (out)
@@ -2050,8 +1995,9 @@ void recordPreviewState(const struct NativePreview *preview, const struct Window
 		if (preview->missingText)
 			fputs(preview->missingText, out);
 		fclose(out);
-	}''')
-    record_state += r'''
+	}
+}
+
 
 void recordDetailTextArea(Object *area, const struct Window *window)
 {
@@ -2069,26 +2015,13 @@ void recordDetailTextArea(Object *area, const struct Window *window)
 		fclose(out);
 	}
 }
-
-void recordDetailUnavailable(void)
-{
-	FILE *out = fopen("LauncherTest:preview-state.txt", "a");
-	if (out)
-	{
-		fputs("detail-unavailable\n", out);
-		fclose(out);
-	}
-}
 '''
-    icon_render = ('preview->iconTop, IDS_NORMAL, borderless);' if text_fallback
-                   else 'bounds.MinY, IDS_NORMAL, borderless);')
-    area_return = 'return FALSE;' if 'BOOL updateNativePreview(' in text else 'return;'
     for anchor, replacement in (
         ('#include <string.h>', '#include <stdio.h>\n#include <string.h>'),
         ('static struct GfxBase *GfxBase;', 'static struct GfxBase *GfxBase;\n' + record_state),
-        (f'\tif (!preview->area)\n\t\t{area_return}\n',
+        ('\tif (!preview->area)\n\t\treturn;\n',
          '\tif (!preview->area)\n\t{\n\t\trecordPreviewState(preview, window);\n'
-         f'\t\t{area_return}\n\t}}\n'),
+         '\t\treturn;\n\t}\n'),
         ('width, height, 0xc0);', 'width, height, 0xc0), previewDrawn = TRUE;'),
         (icon_render, icon_render[:-1] + ', previewDrawn = TRUE;'),
         (redraw, f'previewDrawn = FALSE;\n\t{redraw}\n'
@@ -2101,66 +2034,31 @@ void recordDetailUnavailable(void)
 
     source = native_main_source(build)
     text = source.read_text(encoding='utf-8')
-    anchor = 'static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)\n{'
-    if text.count(anchor) != 1:
-        raise RuntimeError('Cannot observe previews at startup')
-    declaration = 'extern void recordPreviewState(const struct NativePreview *preview, const struct Window *window);'
-    detail_declaration = 'extern void recordDetailTextArea(Object *area, const struct Window *window);'
-    unavailable_declaration = 'extern void recordDetailUnavailable(void);'
-    details = '\tif (shown && game)\n\t\tupdateNativePreview(&ui->preview, ui->window, game);'
-    if 'fitNativePreview(' in text:
-        details = ('\tif (shown && game)\n\t{\n'
-                   '\t\tfitNativePreview(&ui->preview, ui->window, ui->layout, ui->list.games);\n'
-                   '\t\tupdateNativePreview(&ui->preview, ui->window, game);\n\t}')
-        resize = '\t\t\t\t/* The size gadget deactivates the string gadget during the drag. */'
-        if text.count(resize) != 1:
-            raise RuntimeError('Cannot observe the resized preview')
-        text = text.replace(resize, '\t\t\t\trecordPreviewState(&ui->preview, window);\n' + resize)
-    if text_fallback and not preview_slot:
-        details = details.replace('updateNativePreview(&ui->preview, ui->window, game)', 'showDetailsPreview(ui, game)')
-        label = (f'\t\tgame && !available ? {catalog_lookup_name(text)}'
-                 '(GLMSG_DETAILS_PREVIEW_UNAVAILABLE) : "");')
-        if text.count(label) != 1:
-            raise RuntimeError('Cannot observe the missing-preview label')
-        text = text.replace(label, label + '\n' + r'''	ULONG status = 0;
-	GetAttr(GA_Text, ui->previewStatus, &status);
-	FILE *file = fopen("LauncherTest:preview-label.txt", "w");
-	if (file)
-	{
-		if (status)
-			fputs((const char *)status, file);
-		fclose(file);
-	}
-'''.rstrip())
-    if text.count(details) != 1:
-        raise RuntimeError('Cannot observe an empty preview after the details pane is rebuilt')
-    helper_declarations = declaration
-    helper_declarations += '\n' + detail_declaration if has_detail_text_area else '\n' + unavailable_declaration
-    declaration_anchor = 'static void showSelectedDetails(' if has_detail_text_area else 'static BOOL setDetailsVisible('
-    if text.count(declaration_anchor) != 1:
-        raise RuntimeError('Cannot declare the preview observer for this retained source')
-    text = text.replace(declaration_anchor, helper_declarations +
-                        '\n\n' + declaration_anchor, 1)
-    observed_details = details
-    if has_detail_text_area:
-        observed_details = details.replace(
-            '\t\tupdateNativePreview(&ui->preview, ui->window, game);',
-            '\t\tupdateNativePreview(&ui->preview, ui->window, game);\n'
-            '\t\trecordDetailTextArea(ui->detailTextArea, ui->window);')
-    text = text.replace(details, observed_details + '\n\telse\n\t\trecordPreviewState(&ui->preview, ui->window);')
-    text = text.replace(anchor, anchor + '\n\trecordPreviewState(&ui->preview, ui->window);' +
-                        ('\n\trecordDetailTextArea(ui->detailTextArea, ui->window);' if has_detail_text_area else ''))
+    startup = 'static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)\n{'
+    declarations = ('extern void recordPreviewState(const struct NativePreview *preview, const struct Window *window);\n'
+                    'extern void recordDetailTextArea(Object *area, const struct Window *window);\n\n')
+    details = ('\tif (shown && game)\n\t{\n'
+               '\t\tfitNativePreview(&ui->preview, ui->window, ui->layout, ui->list.games);\n'
+               '\t\tupdateNativePreview(&ui->preview, ui->window, game);\n\t}')
+    observed_details = details.replace(
+        '\t\tupdateNativePreview(&ui->preview, ui->window, game);',
+        '\t\tupdateNativePreview(&ui->preview, ui->window, game);\n'
+        '\t\trecordDetailTextArea(ui->detailTextArea, ui->window);')
     selected_details = ('\tif (game || ui->detailsPageShown == DETAILS_GAME)\n'
                         '\t\tupdateNativePreview(&ui->preview, ui->window, game);')
-    if has_detail_text_area:
-        if text.count(selected_details) != 1:
-            raise RuntimeError('Cannot observe the selected game details area')
-        text = text.replace(selected_details, selected_details +
-                            '\n\tif (ui->detailTextArea)\n'
-                            '\t\trecordDetailTextArea(ui->detailTextArea, ui->window);')
-    else:
-        if text.count(selected_details) == 1:
-            text = text.replace(selected_details, selected_details + '\n\trecordDetailUnavailable();')
+    resize = '\t\t\t\t/* The size gadget deactivates the string gadget during the drag. */'
+    for anchor, replacement in (
+        (resize, '\t\t\t\trecordPreviewState(&ui->preview, window);\n' + resize),
+        ('static void showSelectedDetails(', declarations + 'static void showSelectedDetails('),
+        (details, observed_details + '\n\telse\n\t\trecordPreviewState(&ui->preview, ui->window);'),
+        (startup, startup + '\n\trecordPreviewState(&ui->preview, ui->window);'
+         '\n\trecordDetailTextArea(ui->detailTextArea, ui->window);'),
+        (selected_details, selected_details + '\n\tif (ui->detailTextArea)\n'
+         '\t\trecordDetailTextArea(ui->detailTextArea, ui->window);'),
+    ):
+        if text.count(anchor) != 1:
+            raise RuntimeError(f'Cannot attach the preview observer at {anchor!r}')
+        text = text.replace(anchor, replacement)
     source.write_text(text, encoding='utf-8')
 
 
@@ -2510,11 +2408,9 @@ def instrument_native_geometry(build):
 {
 	const struct Gadget *games = (const struct Gadget *)ui->list.games;
 	const struct Gadget *search = (const struct Gadget *)ui->list.search;
-	const struct Gadget *group = (const struct Gadget *)(ui->compact ? ui->list.group : ui->list.library);
-	const struct Gadget *genre = (const struct Gadget *)(ui->compact ? ui->list.genreChooser : ui->list.genres);
+	const struct Gadget *group = (const struct Gadget *)ui->list.group;
+	const struct Gadget *genre = (const struct Gadget *)ui->list.genreChooser;
 	const struct Gadget *chipset = (const struct Gadget *)ui->list.chipsets;
-	const struct Gadget *launch = (const struct Gadget *)ui->launch;
-	const struct Gadget *details = (const struct Gadget *)ui->detailsToggle;
 	FILE *file = fopen("LauncherTest:native-geometry.txt", "w");
 	/* The driver's read briefly holds the file and refuses a new one. Log each retried write. */
 	int retries = 0;
@@ -2537,19 +2433,27 @@ def instrument_native_geometry(build):
 		fprintf(file, "%d %d %d %d %d %d %d %d %d\\n", ui->window->Width,
 			games->LeftEdge, games->TopEdge, games->Width, games->Height,
 			search->LeftEdge, search->TopEdge, search->Width, search->Height);
-		fprintf(file, "%d %d %d %d %d %d %d %d %d\\n", ui->compact,
+		fprintf(file, "%d %d %d %d %d %d %d %d %d\\n", TRUE,
 			group ? group->LeftEdge + group->Width / 2 : 0,
 			group ? group->TopEdge : 0, group ? group->Height : 0,
 			genre ? genre->LeftEdge + genre->Width / 2 : 0,
 			genre ? genre->TopEdge : 0, genre ? genre->Height : 0,
 			chipset->LeftEdge + chipset->Width / 2, chipset->TopEdge + chipset->Height / 2);
-		fprintf(file, "%d %d\\n", launch->LeftEdge + launch->Width / 2,
-			launch->TopEdge + launch->Height / 2);
+		fprintf(file, "%d %d\\n", 0,
+			0);
 		fprintf(file, "%d %d\\n",
 			ui->list.columns[1].ci_Flags & CIF_FIXED ? ui->list.columns[1].ci_Width : 0,
 			ui->list.columns[2].ci_Flags & CIF_FIXED ? ui->list.columns[2].ci_Width : 0);
-		fprintf(file, "%d %d %d\\n", details->LeftEdge + details->Width / 2,
-			details->TopEdge + details->Height / 2, ui->detailsShown);
+		fprintf(file, "%d %d %d", 0,
+			0, ui->detailsShown);
+		const struct Gadget *pane = (const struct Gadget *)ui->detailsPage;
+		fprintf(file, " %d %d %d %d\\n",
+			pane ? pane->LeftEdge : 0, pane ? pane->TopEdge : 0,
+			pane ? pane->Width : 0, pane ? pane->Height : 0);
+		const struct Window *window = ui->window;
+		fprintf(file, "limits %d %d screen %d %d borders %d %d %d %d\\n",
+			window->MinWidth, window->MinHeight, window->WScreen->Width, window->WScreen->Height,
+			window->BorderLeft, window->BorderRight, window->BorderTop, window->BorderBottom);
 		BOOL written = !ferror(file);
 		return fclose(file) == 0 && written;
 	}
@@ -2558,35 +2462,6 @@ def instrument_native_geometry(build):
 
 '''
     text = source.read_text(encoding='utf-8')
-    if 'static Object *newChoiceRow(' in text:
-        recorder = (recorder
-            .replace('(ui->compact ? ui->list.group : ui->list.library)', 'ui->list.group')
-            .replace('(ui->compact ? ui->list.genreChooser : ui->list.genres)', 'ui->list.genreChooser')
-            .replace('ui->compact,', 'TRUE,')
-            .replace('\t\tBOOL written = !ferror(file);', '''		const struct Window *window = ui->window;
-		fprintf(file, "limits %d %d screen %d %d borders %d %d %d %d\\n",
-			window->MinWidth, window->MinHeight, window->WScreen->Width, window->WScreen->Height,
-			window->BorderLeft, window->BorderRight, window->BorderTop, window->BorderBottom);
-		BOOL written = !ferror(file);'''))
-    if 'CMD_TOGGLE_DETAILS' in text:
-        recorder = (recorder
-            .replace('\tconst struct Gadget *launch = (const struct Gadget *)ui->launch;\n', '')
-            .replace('\tconst struct Gadget *details = (const struct Gadget *)ui->detailsToggle;\n', '')
-            .replace('launch->LeftEdge + launch->Width / 2', '0')
-            .replace('launch->TopEdge + launch->Height / 2', '0')
-            .replace('details->LeftEdge + details->Width / 2', '0')
-            .replace('details->TopEdge + details->Height / 2', '0'))
-    if 'static Object *newDetailsPage(' in text:
-        pane_anchor = '''		fprintf(file, "%d %d %d\\n", 0,
-			0, ui->detailsShown);'''
-        if recorder.count(pane_anchor) != 1:
-            raise RuntimeError('Cannot attach the Details pane geometry observer')
-        recorder = recorder.replace(pane_anchor, '''		fprintf(file, "%d %d %d", 0,
-			0, ui->detailsShown);
-		const struct Gadget *pane = (const struct Gadget *)ui->detailsPage;
-		fprintf(file, " %d %d %d %d\\n",
-			pane ? pane->LeftEdge : 0, pane ? pane->TopEdge : 0,
-			pane ? pane->Width : 0, pane ? pane->Height : 0);''')
     wait = '\t\tif (Wait(windowSignal | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)'
     if text.count(anchor) != 1 or text.count(wait) != 1:
         raise RuntimeError('Cannot attach the native layout observer')
@@ -2607,19 +2482,6 @@ def instrument_native_choices(build):
     observer = source.with_name('choice-observer.h')
     shutil.copyfile(TESTS / 'choice-observer.h', observer)
     text = source.read_text(encoding='utf-8')
-    if 'static Object *newChoiceRow(' in text:
-        choices = observer.read_text(encoding='utf-8')
-        choices = (choices
-            .replace('(ui->compact ? view->genreChooser : view->genres)', 'view->genreChooser')
-            .replace('ui->compact ? view->genreChooser : view->genres', 'view->genreChooser')
-            .replace('ui->compact ? view->group : view->library', 'view->group')
-            .replace('ui->compact,', 'TRUE,'))
-        observer.write_text(choices, encoding='utf-8')
-    if 'CMD_TOGGLE_DETAILS' in text:
-        choices = observer.read_text(encoding='utf-8')
-        choices = choices.replace('\tconst struct Gadget *launch = (const struct Gadget *)ui->launch;\n', '')
-        choices = choices.replace('(launch->Flags & GFLG_DISABLED) != 0', 'game == NULL')
-        observer.write_text(choices, encoding='utf-8')
     refresh_definition = re.findall(r'^static BOOL refreshList\([^;{}]+\)\s*\{', text, re.MULTILINE)
     if len(refresh_definition) != 1:
         raise RuntimeError('Cannot find the native list refresh definition')
@@ -2688,10 +2550,8 @@ def stage_build(build, shared, plan):
         shutil.copyfile(ROOT / name, destination)
     if args.workflow == 'settings':
         instrument_settings(build)
-    game_native = native_main_source(build).read_text(encoding='utf-8')
-    scan_dialog = 'chooseNativeScanDrawers(' in game_native
-    if args.workflow in ('repositories', 'scan-outcomes', 'title-collision-real', LOCATION_REMOVAL) or (args.scan and scan_dialog):
-        instrument_repositories(build, scan_dialog=scan_dialog)
+    if args.workflow in ('repositories', 'scan-outcomes', 'title-collision-real', LOCATION_REMOVAL) or args.scan:
+        instrument_repositories(build)
     if args.workflow in ('repositories', 'scan-outcomes'):
         instrument_repository_status(build)
     if args.workflow == 'scan-outcomes':
@@ -2736,8 +2596,7 @@ def stage_build(build, shared, plan):
             stage_test_catalog(shared, build, language)
     if args.packaged:
         return stage_native_package(build, shared)
-    # The source observers add code beyond the release layout's branch reach.
-    run(str(TOOLCHAIN), str(build), 'make', '-f', 'Makefile.docker', source.target, 'NATIVE_NEAR_CODE=')
+    run(str(TOOLCHAIN), str(build), 'make', '-f', 'Makefile.docker', source.target)
     cpu = getattr(args, 'native_cpu', None)
     member = f'{PACKAGE_DRAWER}.000' if cpu == '68000' else PACKAGE_DRAWER
     executable = build / 'build' / member

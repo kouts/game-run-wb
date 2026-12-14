@@ -138,7 +138,7 @@ static BOOL uiPerfSnapshot(const struct NativeWindow *ui, struct UiPerfMessage *
 	request->searchX = ui->window->LeftEdge + search->LeftEdge + search->Width / 2;
 	request->searchY = ui->window->TopEdge + search->TopEdge + search->Height / 2;
 	request->compact = ui->list.group != NULL;
-	const struct Gadget *group = (const struct Gadget *)(ui->list.group ? ui->list.group : ui->list.library);
+	const struct Gadget *group = (const struct Gadget *)ui->list.group;
 	request->groupX = ui->window->LeftEdge + group->LeftEdge + group->Width / 2;
 	request->groupY = ui->window->TopEdge + group->TopEdge + (ui->list.group ? group->Height / 2 : 0);
 	if (request->command == UI_PERF_LIST_BOX)

@@ -42,9 +42,8 @@ static BOOL recordChoiceGames(FILE *out, const struct NativeWindow *ui)
 	    !GetAttr(LISTBROWSER_Selected, ui->list.games, &selected))
 		return FALSE;
 	const struct GameRecord *game = nativeListSelection(&ui->list);
-	const struct Gadget *launch = (const struct Gadget *)ui->launch;
 	fprintf(out, "S\t%ld\t%d\t%s\t%d\n", (long)selected,
-		(launch->Flags & GFLG_DISABLED) != 0, game ? game->path : "", game ? game->instance : -1);
+		game == NULL, game ? game->path : "", game ? game->instance : -1);
 	fprintf(out, "D\t%s\n", ui->detailText[NATIVE_DETAIL_GENRE_LINE]);
 	ULONG count = 0;
 	for (struct Node *node = ((struct List *)labels)->lh_Head; node->ln_Succ; node = node->ln_Succ, count++)
@@ -76,15 +75,15 @@ static void observeNativeChoices(const struct NativeWindow *ui)
 	if (!out)
 		return;
 	const struct NativeListView *view = &ui->list;
-	const struct Gadget *genreControl = (const struct Gadget *)(ui->compact ? view->genreChooser : view->genres);
+	const struct Gadget *genreControl = (const struct Gadget *)view->genreChooser;
 	fprintf(out, "H\t%s\t%lu\t%d\t%d\t%lu\t%lu\t%d\t%d\t%d\n", stage, choiceRefreshSerial,
-		ui->compact, view->state.hiddenOnly, view->sortColumn, view->sortDirection,
+		TRUE, view->state.hiddenOnly, view->sortColumn, view->sortDirection,
 		ui->window->Width, ui->window->MinWidth, genreControl->Width);
 	ULONG group = ~0UL, genre = ~0UL, chipset = ~0UL;
-	BOOL recorded = recordChoiceGadget(out, 'L', ui->compact ? view->group : view->library,
-		ui->compact, NULL, &group) &&
-		recordChoiceGadget(out, 'G', ui->compact ? view->genreChooser : view->genres,
-			ui->compact, &view->choices.genres, &genre) &&
+	BOOL recorded = recordChoiceGadget(out, 'L', view->group,
+		TRUE, NULL, &group) &&
+		recordChoiceGadget(out, 'G', view->genreChooser,
+			TRUE, &view->choices.genres, &genre) &&
 		recordChoiceGadget(out, 'C', view->chipsets, TRUE, &view->choices.chipsets, &chipset) &&
 		recordChoiceGames(out, ui);
 	if (fclose(out) || !recorded)

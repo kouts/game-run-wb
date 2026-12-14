@@ -50,7 +50,7 @@ define track-inputs
 	{ cmp -s "$$value" "$@" || mv -f -- "$$value" "$@"; }
 endef
 
-# scripts/run-toolchain.sh selects the GCC image for build files with this rule.
+# Rebuild when scripts/run-toolchain.sh runs a different pinned GCC image.
 build/.gcc-image: FORCE
 	$(call track-inputs,$(call quote,$(GCC_IMAGE_STAMP)))
 

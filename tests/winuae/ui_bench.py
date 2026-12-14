@@ -12,7 +12,6 @@ import bench
 from benchmark_rows import (CSV_LIST, attached_rows, build_csv_record_tool, dump_records, normalized_snapshot,
                             record_rows, saved_list_name, snapshot_name, verify_attached_rows, verify_csv_framing,
                             visible_saved_row)
-from build_ui_probe import CODEC_PHASES, CODEC_REPORT, CODEC_SNAPSHOT
 import smoke
 
 
@@ -94,7 +93,7 @@ def startup_library_kind(folder, filename):
 
 
 def stage_startup(folder, fixture, tool, *, filename=CSV_LIST, launch_library=None, save_on_exit=False,
-                  reference=None, csv_tool=None, check_live_records=False, codec_phases=False, game_previews=False):
+                  reference=None, csv_tool=None, check_live_records=False, game_previews=False):
     filename = saved_list_name(filename)
     staged = staged_library(folder, filename)
     setup = RUN_SETUP
@@ -166,9 +165,6 @@ ENDIF
     launch += app_failed + check_after + app_failed
     if staged.is_file():
         launch += f'Copy SYS:ScanBench/{filename} LauncherTest:{snapshot_name("saved", filename)}\n' + app_failed
-    if codec_phases and staged.is_file():
-        launch += (f'C:Copy SYS:ScanBench/{CODEC_SNAPSHOT} LauncherTest:{CODEC_SNAPSHOT}\n'
-                   + app_failed)
     if launch_library:
         launch += f'C:Copy ENVARC:{smoke.PREFERENCES_FILE} LauncherTest:startup-prefs-after\n' + app_failed
     launch += 'Echo 0 >LauncherTest:app-rc.txt\n'
@@ -419,95 +415,6 @@ def launch_ui_artifact_digests(folder):
     return {name: bench.sha256(folder / name) for name in artifacts}
 
 
-CODEC_FILENAMES = {
-    'inline-csv': CSV_LIST, 'compact-csv': CSV_LIST,
-    'compact-tsv': 'gameslist.tsv', 'compact-binary': 'gameslist.bin',
-}
-
-
-def verify_codec_phases(shared, codec, filename, tool, report):
-    path = shared / CODEC_REPORT
-    snapshot = shared / CODEC_SNAPSHOT
-    if codec is None:
-        if path.exists() or snapshot.exists():
-            raise ValueError('Codec probe requires --codec-phases')
-        return None
-
-    staged = staged_library(shared, filename)
-    present = staged.is_file()
-    if snapshot.is_file() != present:
-        raise ValueError('Scratch codec snapshot presence differs from the startup fixture')
-    count = 0
-    snapshot_report = None
-    if present:
-        control = record_rows(dump_records(tool, staged))
-        actual = dump_records(tool, snapshot)
-        count = len(control)
-        smoke.expect_smoke_records(record_rows(actual), control, snapshot.name)
-        snapshot_report = dict(bytes=snapshot.stat().st_size, sha256=bench.sha256(snapshot),
-                               records_sha256=hashlib.sha256(actual).hexdigest())
-
-    records = path.read_text(encoding='ascii').splitlines()
-    frequency = report['frequency']
-    if (len(records) != len(CODEC_PHASES) + 1 or
-            records[0].split() != ['codec-phases-v1', codec, str(frequency)]):
-        raise ValueError('Invalid codec phase report, codec variant or EClock frequency')
-    phases = {}
-    for name, line in zip(CODEC_PHASES, records[1:]):
-        fields = line.split()
-        if (len(fields) != 3 or fields[0] != name or
-                any(not value.isdecimal() or len(value) > 10 for value in fields[1:])):
-            raise ValueError(f'Invalid codec phase line {line!r}')
-        ticks, calls = map(int, fields[1:])
-        if max(ticks, calls) > 0xffffffff or (ticks and not calls):
-            raise ValueError(f'Invalid codec phase counts for {name}')
-        phases[name] = dict(ticks=ticks, calls=calls, seconds=ticks / frequency)
-
-    binary = codec == 'compact-binary'
-    tsv = codec == 'compact-tsv'
-    expect = {
-        'read-codec': 1, 'read-build': count, 'read-publish': int(tsv or binary),
-        'read-decode': 2 * count if codec == 'compact-csv' else count,
-        'read-crc': 1 + count + bool(count) if binary else 0,
-        'write-codec': 1, 'write-pool': int(binary), 'write-encode': count, 'write-finish': 1,
-    }
-    if binary:
-        expect.update({'read-stdio': 3 + count + bool(count), 'read-frame': 2 + bool(count),
-                       'read-alloc': int(bool(count)), 'write-crc': phases['write-stdio']['calls'] - 1})
-    else:
-        expect.update({'write-crc': 0, 'write-stdio': count + int(tsv)})
-        if not tsv:
-            expect['read-alloc'] = 2
-    if not present:
-        expect = dict.fromkeys(CODEC_PHASES, 0)
-    for name, calls in expect.items():
-        if phases[name]['calls'] != calls:
-            raise ValueError(f'Expected {calls} {name} calls, saw {phases[name]["calls"]}')
-    if present:
-        minimum = {
-            'read-stdio': 2 if tsv else count + 1,
-            'read-frame': count + int(tsv) if not binary else 2,
-            'read-alloc': int(bool(count)) if tsv else 0,
-            'write-stdio': count + 2 + bool(count) if binary else count,
-        }
-        for name, calls in minimum.items():
-            if phases[name]['calls'] < calls:
-                raise ValueError(f'Expected at least {calls} {name} calls, saw {phases[name]["calls"]}')
-        if tsv and not count and phases['read-alloc']['calls']:
-            raise ValueError('Empty TSV unexpectedly allocated backing')
-
-    for operation in ('read', 'write'):
-        total = phases[f'{operation}-codec']['ticks']
-        subtotal = sum(phases[name]['ticks'] for name in CODEC_PHASES
-                       if name.startswith(operation + '-') and name not in ('read-codec', 'write-codec', 'write-finish'))
-        if subtotal > total:
-            raise ValueError(f'Summed {operation} subphases exceed the codec span')
-    if phases['read-codec']['ticks'] > report['stages']['startup']['phases']['csv-load']['ticks']:
-        raise ValueError('Codec load exceeded the saved-list load span')
-    return dict(codec=codec, frequency=frequency, stored_rows=count, phases=phases, snapshot=snapshot_report,
-                report_sha256=bench.sha256(path))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True, type=Path, help='calibrated IDE template')
@@ -515,8 +422,6 @@ def main():
     parser.add_argument('--probe', required=True, type=Path, help='instrumented launcher binary')
     parser.add_argument('--no-memory-sampling', action='store_true',
                         help='require a probe built with --no-memory-sampling')
-    parser.add_argument('--codec-phases', choices=CODEC_FILENAMES,
-                        help='require and verify the named codec diagnostic probe on a startup fixture')
     bench.add_machine_argument(parser)
     parser.add_argument('--driver', type=Path, help='prebuilt native-input')
     workloads = parser.add_mutually_exclusive_group(required=True)
@@ -569,9 +474,6 @@ def main():
         decoder = Path(args.storage[1])
         if not decoder.is_file() or not os.access(decoder, os.X_OK):
             parser.error('--storage requires an executable host decoder')
-    if args.codec_phases and (not startup_only or args.startup_launch_library or
-                             filename != CODEC_FILENAMES[args.codec_phases]):
-        parser.error('--codec-phases requires --startup-empty or a matching --startup-csv/--startup-library')
     if args.startup_library and not args.storage:
         parser.error('--startup-library requires --storage')
     if args.check_live_records and not args.startup_library:
@@ -633,7 +535,7 @@ def run_benchmark(args, template_bytes, template, binary_cpu, filename, control)
         expected = stage_startup(shared, startup_fixture, tool, filename=filename,
                                  launch_library=args.startup_launch_library, save_on_exit=args.save_stats_on_exit,
                                  reference=reference, csv_tool=csv_tool, check_live_records=args.check_live_records,
-                                 codec_phases=bool(args.codec_phases), game_previews=args.game_previews)
+                                 game_previews=args.game_previews)
         if args.storage and startup_fixture:
             reference = (shared / STARTUP_REFERENCE).read_bytes()
             staged_digest = bench.sha256(staged_library(shared, filename))
@@ -705,9 +607,6 @@ def run_benchmark(args, template_bytes, template, binary_cpu, filename, control)
                                startup_only=startup_only, game_previews=args.game_previews)
     if args.no_memory_sampling and any('memory_low_water' in stage for stage in report['stages'].values()):
         raise RuntimeError('The probe was built with memory sampling enabled')
-    codec_phases = verify_codec_phases(shared, args.codec_phases, filename, tool, report)
-    if codec_phases is not None:
-        report['codec_phases'] = codec_phases
     memory = report['stages']['startup']['memory']
     bench.verify_guest_memory(args.machine, memory['chip_before'], memory['fast_before'])
     fixture_digests = {name: bench.sha256(shared / name) for name in assets}

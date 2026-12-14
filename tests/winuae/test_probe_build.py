@@ -10,17 +10,16 @@ import build_ui_probe
 import probe_build
 import smoke
 
-BASELINE = '9db489299b4b826183deb9ec69f00da1d54a6a81'
-RETAINED = '4b0effb8e3e7f2122ec4da86b951280290366db1'
 BEFORE_FORGET = '325fda610f08042c61468e4ed6cd22392c35b4e5'
 BUILDERS = (build_scan_probe, build_ui_probe)
+PRODUCT = 'APP_DISPLAY_NAME := Launcher\nAPP_FILE_STEM := launcher\n'
 # Stands in for scripts/run-toolchain.sh and records what it was asked to build.
-FAKE_VBCC = '''#!/bin/sh
+FAKE_TOOLCHAIN = '''#!/bin/sh
 cd "$1" || exit
 mkdir build
 case "$5" in
-launcher.native) binary=build/launcher ;;
-build/launcher.000) binary=$5 ;;
+native-68020) binary=build/launcher ;;
+native-68000) binary=build/launcher.000 ;;
 *) exit 2 ;;
 esac
 printf '%s %s\\n' "$5" "${SOURCE_REVISION-unset}" > "$binary"
@@ -40,12 +39,13 @@ def commit_sources(repository):
             check=True, capture_output=True, text=True).stdout.strip()
 
     for name in ('src/main.c', 'assets/data', 'Makefile.docker', 'config/product.mk',
+                 'scripts/build-catalog.py', 'scripts/shorten-relocations.py',
                  'scripts/m68k-calls/calls.c', 'scripts/m68k-calls/build.sh',
                  'config/gcc-image', 'config/vbcc-image'):
         path = repository / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        contents = 'launcher.native: build/launcher\n' if name == 'Makefile.docker' else 'committed\n'
-        path.write_text(contents, encoding='ascii')
+        contents = {'Makefile.docker': 'native-68020: build/launcher\n', 'config/product.mk': PRODUCT}
+        path.write_text(contents.get(name, 'committed\n'), encoding='ascii')
     git('init', '--quiet')
     git('add', '.')
     git('commit', '--quiet', '-m', 'sources')
@@ -75,22 +75,15 @@ class ProbeInstrumentationTests(unittest.TestCase):
                 for source, header in sources:
                     app = source.read_text()
                     self.assertIn(f'#include "{header}"', app)
-                    expected = (smoke.TESTS / header).read_bytes()
-                    if header == 'ui-perf-capture.h' and 'static Object *newChoiceRow(' in app:
-                        expected = expected.replace(
-                            b'(ui->list.group ? ui->list.group : ui->list.library)', b'ui->list.group')
-                    self.assertEqual((work / 'src' / header).read_bytes(), expected)
+                    self.assertEqual((work / 'src' / header).read_bytes(), (smoke.TESTS / header).read_bytes())
 
     def test_checkout_sources_accept_the_probes(self):
         self.assert_probes_instrument(None)
 
-    def test_retained_sources_accept_the_probes(self):
-        revisions = [revision for revision in (BASELINE, RETAINED) if has_revision(revision)]
-        if not revisions:
-            self.skipTest('historical probe sources are not in this checkout')
-        for revision in revisions:
-            with self.subTest(revision=revision):
-                self.assert_probes_instrument(revision)
+    def test_main_history_accepts_the_probes(self):
+        if not has_revision(BEFORE_FORGET):
+            self.skipTest('the first main revision is not in this checkout')
+        self.assert_probes_instrument(BEFORE_FORGET)
 
     def test_scan_completion_follows_forgotten_row_cleanup(self):
         finish = '\tscanBenchFinish(nativeListCount(&ui->list));'
@@ -122,7 +115,7 @@ class ProbeBuildTests(unittest.TestCase):
 
     def test_revision_excludes_checkout_changes(self):
         (self.repository / 'src/main.c').write_text('edited\n', encoding='ascii')
-        (self.repository / 'config/product.mk').write_text('edited\n', encoding='ascii')
+        (self.repository / 'config/product.mk').write_text('APP_FILE_STEM := edited\n', encoding='ascii')
         (self.repository / 'scripts/m68k-calls/calls.c').write_text('edited\n', encoding='ascii')
         (self.repository / 'src/generated.h').write_text('generated\n', encoding='ascii')
         pinned, current = self.work / 'pinned', self.work / 'current'
@@ -132,12 +125,13 @@ class ProbeBuildTests(unittest.TestCase):
         self.assertIsNone(probe_build.stage_sources(current))
         self.assertEqual((pinned / 'src/main.c').read_text(), 'committed\n')
         self.assertFalse((pinned / 'src/generated.h').exists())
-        for name in ('assets/data', 'config/product.mk', 'scripts/m68k-calls/calls.c',
+        for name in ('assets/data', 'scripts/m68k-calls/calls.c',
                      'scripts/m68k-calls/build.sh', 'config/gcc-image', 'config/vbcc-image'):
             self.assertEqual((pinned / name).read_text(), 'committed\n')
-        self.assertEqual((pinned / 'Makefile.docker').read_text(), 'launcher.native: build/launcher\n')
+        self.assertEqual((pinned / 'config/product.mk').read_text(), PRODUCT)
+        self.assertEqual((pinned / 'Makefile.docker').read_text(), 'native-68020: build/launcher\n')
         self.assertEqual((current / 'src/main.c').read_text(), 'edited\n')
-        self.assertEqual((current / 'config/product.mk').read_text(), 'edited\n')
+        self.assertEqual((current / 'config/product.mk').read_text(), 'APP_FILE_STEM := edited\n')
         self.assertEqual((current / 'scripts/m68k-calls/calls.c').read_text(), 'edited\n')
         self.assertEqual((current / 'src/generated.h').read_text(), 'generated\n')
 
@@ -146,20 +140,20 @@ class ProbeBuildTests(unittest.TestCase):
             probe_build.stage_sources(self.work, 'missing')
 
     def test_builders_select_the_cpu_target_and_label_pinned_sources(self):
-        vbcc = self.work / 'vbcc'
-        vbcc.write_text(FAKE_VBCC, encoding='ascii')
-        vbcc.chmod(0o755)
+        toolchain = self.work / 'toolchain'
+        toolchain.write_text(FAKE_TOOLCHAIN, encoding='ascii')
+        toolchain.chmod(0o755)
         output = self.work / 'probe'
         cases = (
-            ([], 'launcher.native inherited'),
-            (['--cpu', '68020'], 'launcher.native inherited'),
-            (['--cpu', '68000'], 'build/launcher.000 inherited'),
-            (['--cpu', '68000', '--source-rev', 'HEAD'], f'build/launcher.000 {self.commit[:12]}'),
+            ([], 'native-68020 inherited'),
+            (['--cpu', '68020'], 'native-68020 inherited'),
+            (['--cpu', '68000'], 'native-68000 inherited'),
+            (['--cpu', '68000', '--source-rev', 'HEAD'], f'native-68000 {self.commit[:12]}'),
         )
         for builder in BUILDERS:
             for arguments, built in cases:
                 with self.subTest(builder=builder.__name__, arguments=arguments), \
-                        patch.object(smoke, 'TOOLCHAIN', vbcc), \
+                        patch.object(smoke, 'TOOLCHAIN', toolchain), \
                         patch.object(builder, 'instrument_sources'), \
                         patch.dict('os.environ', SOURCE_REVISION='inherited'), \
                         patch.object(sys, 'argv', ['builder', str(output), *arguments]), \
