@@ -201,7 +201,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
                     self.assertEqual(expected[0], (f'{smoke.LAUNCH_DRAWER}/Space Game.slave'.encode(),
                                                    smoke.REAL_LAUNCH_TITLE.encode()))
                     self.assertEqual((startup / 'gameslist.csv').read_bytes(), before)
-                    flags = (f'save_stats_on_exit={int(deferred)}\nfilter_use_enter=0\nhide_screenshots=0\n'
+                    flags = (f'save_stats_on_exit={int(deferred)}\nfilter_use_enter=0\n'
                              'hide_side_panel=0\nstart_with_favorites=0\n').encode('ascii')
                     self.assertEqual((startup / 'launch.prefs').read_bytes(), flags)
                     self.assertEqual((shared / 'launch.prefs').read_bytes(), flags)
@@ -233,7 +233,8 @@ class LaunchBenchmarkTests(unittest.TestCase):
             'saved.csv': (self.shared / 'gameslist.csv').read_bytes(),
             'startup-prefs-before': prefs,
             'startup-prefs-after': prefs,
-            'ui-driver.log': startup_log + ui_bench.LAUNCH_UI_MARKER.encode('ascii') + b'\n',
+            'ui-driver.log': startup_log + (f'{ui_bench.RENDERED_GAME_PREVIEW_MARKER}\n'
+                                            f'{ui_bench.LAUNCH_UI_MARKER}\n').encode('ascii'),
             'startup-files.log': b'UI_STARTUP_FILES_VERIFIED launch-csv\n' * 2,
             'startup-rows.bin': capture(expected),
             'launch-ui-favourites.bin': capture([dispatch]),
@@ -253,10 +254,12 @@ class LaunchBenchmarkTests(unittest.TestCase):
         self.assertEqual(evidence['persisted']['csv_sha256'], bench.sha256(self.shared / 'gameslist.csv'))
         for filename, corrupted, error in (
             ('ui-driver.log', startup_log, 'verify the real launch library interactions'),
+            ('ui-driver.log', startup_log + ui_bench.LAUNCH_UI_MARKER.encode('ascii') + b'\n',
+             'rendered game preview'),
             ('launch-ui-favourites.bin', capture([search[1]]), r'launch-ui-favourites\.bin row 1'),
             ('launch-ui-search.bin', capture([search[0], search[2], search[1]]), r'launch-ui-search\.bin row 2'),
             ('launch-ui-restored.bin', capture(expected[::-1]), r'launch-ui-restored\.bin row 1'),
-            ('launch-ui-selection.path', search[1][0], 'dispatch path with a rendered fallback'),
+            ('launch-ui-selection.path', search[1][0], 'dispatch path with a rendered game preview'),
             ('saved.csv', contents['saved.csv'][:-1], 'changed the saved game list'),
             ('startup-prefs-before', b'wrong', 'preferences did not match before'),
             ('startup-prefs-after', b'wrong', 'preferences did not match after'),
@@ -317,7 +320,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
                         'saved.raw': before_bytes, 'startup-before.raw': before_bytes,
                         'startup-prefs-before': prefs, 'startup-prefs-after': prefs,
                         'ui-driver.log': (f'UI_STARTUP_VERIFIED 204 rows, empty selection\n'
-                                          f'{ui_bench.RENDERED_FALLBACK_MARKER}\n'
+                                          f'{ui_bench.RENDERED_GAME_PREVIEW_MARKER}\n'
                                           f'{ui_bench.LAUNCH_UI_MARKER}\n').encode('ascii'),
                         'startup-files.log': b'UI_STARTUP_FILES_VERIFIED launch-present\n' * 2,
                         'startup-rows.bin': capture(expected), 'launch-ui-favourites.bin': capture(expected[:1]),
@@ -352,6 +355,9 @@ class LaunchBenchmarkTests(unittest.TestCase):
                 self.assertIn('LaunchBench/Library.bin LauncherTest:launch-after.raw',
                               (shared / 'run-native-app').read_text())
                 self.assertEqual((shared / smoke.LAUNCH_LIBRARY_NAME).read_bytes(), b'Library.bin\n')
+                self.assertEqual((shared / smoke.REAL_LAUNCH_PREVIEW).read_bytes(),
+                                 (startup / ui_bench.LAUNCH_GAME_PREVIEW).read_bytes())
+                self.assertIn('hide_screenshots=0\n', (shared / 'launch.prefs').read_text())
                 with patch.object(bench, 'emulator_hash', return_value='a' * 64), \
                      patch.object(smoke, 'windows_path', side_effect=str), patch.object(bench, 'install_startup'), \
                      patch.object(smoke, 'install_launch_fixture'), patch.object(smoke, 'disk_tool') as disk_tool:
@@ -378,11 +384,12 @@ class LaunchBenchmarkTests(unittest.TestCase):
                         ('launch-ui-favourites.bin', b'', RuntimeError, 'Incomplete launch-ui-favourites'),
                         ('launch-ui-selection.path', b'BENCH:Other/Run.slave', RuntimeError, 'dispatch path'),
                         ('ui-driver.log', b'UI_STARTUP_VERIFIED 204 rows, empty selection\n'
-                         + ui_bench.LAUNCH_UI_MARKER.encode() + b'\n', RuntimeError, 'rendered launch fallback'),
+                         + ui_bench.LAUNCH_UI_MARKER.encode() + b'\n', RuntimeError, 'rendered game preview'),
                         ('startup-files.log', b'UI_STARTUP_FILES_VERIFIED launch-present\n',
                          RuntimeError, 'startup files'),
                         ('app-rc.txt', b'10\n', RuntimeError, 'app-rc.txt'),
                         *((asset, b'wrong asset', ValueError, asset) for asset in smoke.LAUNCH_BENCH_ASSETS),
+                        (ui_bench.LAUNCH_GAME_PREVIEW, smoke.solid_ilbm(8, 8), ValueError, r'preview\.iff bytes'),
                     ):
                         with self.subTest(artifact=name):
                             path = startup / name

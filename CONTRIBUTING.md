@@ -250,20 +250,22 @@ python3 tests/winuae/bench.py --profile bench.uae --image library.hdf \
   --expected-paths expected-slaves.txt \
   --build baseline=/path/to/baseline-scan-probe \
   --build candidate=/path/to/candidate-scan-probe \
-  --snapshot-locations candidate --same-records baseline candidate --ready
+  --same-records baseline candidate --ready
 ```
 
 The expected-paths file lists one `BENCH:Games/...` guest path per line.
 Each sample starts with the same scan preferences and a fresh copy of the
-IDE image verified against the recorded digest before staging. The example
-pairs two instrumented builds. Pass `--snapshot-locations` for each build
-that stores its locations in `gameslist.csv`. The runner measures an
+IDE image verified against the recorded digest before staging. The runner
+stages `BENCH:Games` as the only scan location in the `@locations` header
+of `gameslist.csv` and checks that the saved CSV starts with that location
+resolved. The example pairs two instrumented builds. The runner measures an
 empty-start scan from shortcut submission to first shared access to the
 saved CSV. It checks the complete path set and records observed memory
 lows through that checkpoint. Each build gets five samples by default.
 
-Use `--ready` with current scan probes to also measure the native list
-refresh. The driver focuses GameRunWB and waits for its event loop to
+CSV builds need `--ready` and current scan probes, because the staged
+location header makes the saved list readable before the scan saves.
+`--ready` also measures the native list refresh. The driver focuses GameRunWB and waits for its event loop to
 acknowledge an active window, a clear requester, and an enabled scan menu.
 It submits Right-Amiga+R once. The probe must acknowledge the native menu
 dispatch within five guest seconds. The app publishes save commitment after
@@ -276,13 +278,13 @@ that capture against the expected displayed rows in title order.
 Use `--rescan-fixture CSV` to stage an existing visible library on the boot
 partition and time first shared access after the rescan. The reference CSV
 contains only game rows and must match the expected path set. The harness
-seeds locations for each build. Rescan implies `--ready` and uses OFS/FFS
-file identity to record whether the rescan replaced the starting CSV. Pass
-`--expected-csv CSV` in either workload to compare each capture with a
-reference. For `--snapshot-locations` builds, the runner compares decoded
-records with the reference and checks the location header. Other CSV builds
-must also match the reference bytes. Choose a reference
-produced with the same preferences and starting data.
+adds the location header with the location already resolved. Rescan implies
+`--ready` and uses OFS/FFS file identity to record whether the rescan
+replaced the starting CSV. Pass `--expected-csv CSV` in either workload to
+compare each capture with a row-only reference. The runner compares decoded
+records with the reference, and the saved rows after the location header
+must match its bytes. Choose a reference produced with the same preferences
+and starting data.
 
 Build the host record tool with
 `python3 scripts/host-tests.py build-record-tool --output build/library-records`.
@@ -324,11 +326,9 @@ one unmatched game shares it. Restore fills only empty fields and the title
 override, turns on Favourite and Hidden, keeps the higher play count and
 publishes all changes through one library save.
 
-For a paired scan with an older build, pass `--snapshot-locations candidate`
-and `--same-records baseline candidate` to the benchmark. The harness stages
-the same location in the format each build reads. It compares all decoded
-rows and verifies that the new snapshot contains the resolved location.
-On unchanged rescans it also records whether the saved file was replaced.
+For a paired scan, pass `--same-records baseline candidate` to the
+benchmark to compare all decoded rows. On unchanged rescans it also records
+whether the saved file was replaced.
 
 When an assign resolves to a different drawer and the scan fails, its
 committed drawer continues to cover games. A separately saved root that
@@ -388,9 +388,9 @@ For a UI startup measurement, pass `--startup-empty` or `--startup-csv CSV`
 to `tests/winuae/ui_bench.py`. A supplied CSV may contain up to 3,000
 visible, nondeleted rows. The runner verifies the attached rows and compares
 the staged CSV byte for byte after exit, including when it has zero visible rows.
-For browse measurements on current builds, add `--game-previews` to
-`--startup-launch-library` or `--rows`. The runner stages per-game screenshots
-and verifies the selected preview alongside the visible list.
+For browse measurements with `--startup-launch-library` or `--rows`, the
+runner stages per-game screenshots and verifies the selected preview
+alongside the visible list.
 
 ### Earlier ReAction measurements
 
@@ -493,7 +493,7 @@ python3 tests/winuae/build_ui_probe.py --source-rev "$launch_revision" \
   --cpu 68000 --no-memory-sampling build/real-launch-ui.000
 python3 tests/winuae/ui_bench.py --machine a600-68000 --profile "$a600_profile" \
   --image "$fixture/real-203.hdf" --probe build/real-launch-ui.000 \
-  --startup-launch-library "$fixture/gameslist.csv" --game-previews --no-memory-sampling
+  --startup-launch-library "$fixture/gameslist.csv" --no-memory-sampling
 ```
 
 Pass `--save-stats-on-exit` to the startup command when pairing it with a
@@ -546,7 +546,7 @@ source records in stored order. Use the exact same UI probe executable for
 `--probe` and `--launch-binary`, the same profile, image and save mode,
 and pass the startup run's `report.json` as `--launch-ui-report` to the
 timed command. Keep the sibling `control/` directory with the report.
-The timed run verifies the captured rows, selection, rendered-fallback
+The timed run verifies the captured rows, selection, rendered game preview
 marker, successful completion markers, preferences and fixtures before
 boot. It retains the report and checked files with their SHA-256 hashes.
 The WHDLoad stand-in records the entry timestamp

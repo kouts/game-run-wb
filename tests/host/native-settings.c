@@ -16,9 +16,9 @@ static const char localLock[] = "PROGDIR:whd-launcher.prefs.lock";
 static const char previous[] = "ENVARC:whd-launcher.prefs.previous";
 static const char pending[] = "ENVARC:whd-launcher.prefs.pending";
 static const char localFixture[] = "filter_use_enter=0\nstart_with_favorites=1";
-static const char editedFixture[] = "save_stats_on_exit=0\r\nhide_screenshots=1\r\n"
-	"titles_from_dirs=0\r\nno_smart_spaces=1\r\nscreenshot_width=272\r\n"
-	"screenshot_height=400\r\nlast_scan_setup=2";
+/* Unknown keys, CRLF and an unterminated last line are read and not saved back. */
+static const char editedFixture[] = "save_stats_on_exit=0\r\nunknown_option=1\r\n"
+	"screenshot_width=272\r\nscreenshot_height=400\r\nunknown_last=2";
 static const char savedFixture[] = "filter_use_enter=1\nhide_side_panel=1\n"
 	"start_with_favorites=0\nsave_stats_on_exit=0\n"
 	"screenshot_width=272\nscreenshot_height=400\n";

@@ -11,7 +11,6 @@ struct Device *TimerBase;
 BOOL uiPerfActive;
 struct UiPerfCount uiPerfCounters[UI_PHASES];
 UWORD uiPerfPicture;
-BOOL uiPerfFallbackDrawn;
 BOOL uiPerfGamePreviewDrawn;
 
 static struct MsgPort *uiPerfPort, *uiPerfTimerPort;
@@ -187,11 +186,10 @@ static BOOL uiPerfDumpLiveRecords(void)
 	return fclose(out) == 0 && wrote;
 }
 
-static BOOL uiPerfCaptureLaunchPreview(const struct NativeWindow *ui, BOOL gamePreview)
+static BOOL uiPerfCaptureLaunchPreview(const struct NativeWindow *ui)
 {
 	ULONG selected = ~0UL;
-	BOOL drawn = gamePreview ? uiPerfGamePreviewDrawn && uiPerfPicture == UI_GAME_PICTURE :
-		uiPerfFallbackDrawn && uiPerfPicture == UI_DEFAULT_PICTURE;
+	BOOL drawn = uiPerfGamePreviewDrawn && uiPerfPicture == UI_GAME_PICTURE;
 	if (uiPerfActive || !uiPerfSamples[UI_STARTUP].recorded || !drawn ||
 	    !GetAttr(LISTBROWSER_Selected, ui->list.games, &selected) || selected != 0)
 		return FALSE;
@@ -241,7 +239,7 @@ static void uiPerfCommands(const struct NativeWindow *ui)
 					request->ok = uiPerfCaptureRows(ui, request);
 					break;
 				case UI_PERF_LAUNCH_PREVIEW:
-					request->ok = uiPerfCaptureLaunchPreview(ui, request->stage != 0);
+					request->ok = uiPerfCaptureLaunchPreview(ui);
 					break;
 				case UI_PERF_LIVE_RECORDS:
 					request->ok = uiPerfDumpLiveRecords();
@@ -273,8 +271,8 @@ static void uiPerfClose(void)
 		static const char *const stages[] = { "startup", "search-1", "search-2", "groups", "navigation",
 			"first-preview", "layout" };
 		static const char *const phases[] = { "list", "detach-free", "visit-alloc", "attach-sort",
-			"selection", "choices", "row-alloc", "move", "preview", "default-load", "game-load",
-			"default-decode", "game-decode", "icon-attempt", "render",
+			"selection", "choices", "row-alloc", "move", "preview", "game-load",
+			"game-decode", "icon-attempt", "render",
 			"csv-load", "window-open", "startup-ready", "preview-layout", "layout-mode" };
 		FILE *out = fopen("LauncherTest:ui-perf.txt", "w");
 		if (out)

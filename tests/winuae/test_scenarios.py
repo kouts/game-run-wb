@@ -473,7 +473,7 @@ class ScenarioTests(unittest.TestCase):
                     expected_rows = smoke.saved_rows(plan.options.fixture)
                 self.assertEqual(smoke.saved_rows(shared / 'gameslist.csv'), expected_rows)
                 self.assertEqual((shared / 'rows.prefs').read_text(),
-                                 'save_stats_on_exit=0\nhide_screenshots=1\n'
+                                 'save_stats_on_exit=0\n'
                                  f'filter_use_enter={int(name != "live-search")}\n')
                 self.assertIn(' '.join(plan.driver), (shared / 'run').read_text())
                 if name == 'genre':
@@ -511,7 +511,7 @@ class ScenarioTests(unittest.TestCase):
             case = self.shared / name
             self.assertEqual((case / 'original.csv').read_bytes(), plan.options.fixture.read_bytes())
             self.assertEqual((case / 'rows.prefs').read_text(),
-                             'save_stats_on_exit=0\nhide_screenshots=1\n'
+                             'save_stats_on_exit=0\n'
                              f'filter_use_enter={enter}\n')
             prefix = f'LauncherTest:{name}/'
             app = (case / 'run-native-app').read_text()

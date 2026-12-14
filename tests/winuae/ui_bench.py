@@ -17,15 +17,14 @@ import smoke
 
 STAGES = ('startup', 'search-1', 'search-2', 'groups', 'navigation', 'first-preview', 'layout')
 PHASES = ('list', 'detach-free', 'visit-alloc', 'attach-sort', 'selection', 'choices',
-          'row-alloc', 'move', 'preview', 'default-load', 'game-load', 'default-decode',
+          'row-alloc', 'move', 'preview', 'game-load',
           'game-decode', 'icon-attempt', 'render', 'csv-load', 'window-open',
           'startup-ready', 'preview-layout', 'layout-mode')
-IMAGE_WORK = ('default-load', 'game-load', 'default-decode', 'game-decode', 'icon-attempt')
+IMAGE_WORK = ('game-load', 'game-decode', 'icon-attempt')
 LIST_WORK = ('list', 'detach-free', 'visit-alloc', 'attach-sort', 'row-alloc')
-DEFAULT_FALLBACK = smoke.HISTORICAL_PREVIEW
 ROOT_PATH = 'SYS:ScanBench/UiLibrary'
 UI_STARTUP_MAX_ROWS = 5000  # Matches ui-perf-wire-input.h.
-PREFERENCES = ('hide_side_panel=0\nhide_screenshots=0\n'
+PREFERENCES = ('hide_side_panel=0\n'
                'screenshot_width=160\nscreenshot_height=128\n'
                'filter_use_enter=0\nstart_with_favorites=0\nsave_stats_on_exit=0\n')
 RUN_SETUP = '''FailAt 21
@@ -55,11 +54,9 @@ STARTUP_REFERENCE = 'startup-expected.records'
 STARTUP_LIVE = 'startup-live.records'
 STARTUP_LIVE_MARKER = 'UI_STARTUP_RECORDS_CAPTURED'
 LAUNCH_SEARCH = 'sta'  # Matches the native driver's live-search input.
-LAUNCH_UI_MARKER = 'UI_LAUNCH_VERIFIED favourites, live search, fallback and restored list'
-RENDERED_FALLBACK_MARKER = 'UI_LAUNCH_FALLBACK_RENDERED'
+LAUNCH_UI_MARKER = 'UI_LAUNCH_VERIFIED favourites, live search, game preview and restored list'
 RENDERED_GAME_PREVIEW_MARKER = 'UI_LAUNCH_GAME_PREVIEW_RENDERED'
-GAME_PREVIEWS = 'ui-game-previews'
-LAUNCH_GAME_PREVIEW = f"{smoke.LAUNCH_DRAWER.split(':', 1)[1]}/{smoke.SCREENSHOT_FILE}"
+LAUNCH_GAME_PREVIEW = smoke.REAL_LAUNCH_PREVIEW
 LAUNCH_UI_ROWS = {
     'startup': 'startup-rows.bin', 'favourites': 'launch-ui-favourites.bin',
     'quick_search': 'launch-ui-search.bin', 'restored': 'launch-ui-restored.bin',
@@ -68,7 +65,7 @@ LAUNCH_UI_ARTIFACTS = (
     *LAUNCH_UI_ROWS.values(), 'launch-ui-selection.path', 'ui-driver.log', 'startup-files.log',
     'result.txt', 'app-rc.txt', STARTUP_PREFS, 'startup-prefs-before', 'startup-prefs-after',
     CSV_LIST, STARTUP_REFERENCE, 'starting-gameslist.raw', 'startup-before.raw', 'saved.raw',
-    smoke.PACKAGE_DRAWER, *smoke.LAUNCH_BENCH_ASSETS,
+    smoke.PACKAGE_DRAWER, *smoke.LAUNCH_BENCH_ASSETS, LAUNCH_GAME_PREVIEW,
 )
 
 
@@ -93,20 +90,15 @@ def startup_library_kind(folder, filename):
 
 
 def stage_startup(folder, fixture, tool, *, filename=CSV_LIST, launch_library=None, save_on_exit=False,
-                  reference=None, csv_tool=None, check_live_records=False, game_previews=False):
+                  reference=None, csv_tool=None, check_live_records=False):
     filename = saved_list_name(filename)
     staged = staged_library(folder, filename)
     setup = RUN_SETUP
     if launch_library:
         smoke.stage_real_launch_csv(folder, launch_library)
-        preferences = smoke.launch_preferences(save_on_exit, real_library=True)
+        preferences = smoke.launch_preferences(save_on_exit, real_library=True, encoded=filename != CSV_LIST)
         (folder / STARTUP_PREFS).write_text(preferences, encoding='ascii')
-        if game_previews:
-            screenshot = folder / LAUNCH_GAME_PREVIEW
-            screenshot.parent.mkdir()
-            screenshot.write_bytes(smoke.solid_ilbm(120, 72))
-        else:
-            shutil.copyfile(DEFAULT_FALLBACK, folder / smoke.HISTORICAL_PREVIEW_NAME)
+        smoke.stage_launch_preview(folder)
         if filename != CSV_LIST:
             if fixture is None or csv_tool is None:
                 raise ValueError('Encoded launch UI requires a fixture and a CSV control decoder')
@@ -186,13 +178,10 @@ def prepare_startup_image(source, disk, binary, folder, startup, *, image_digest
     staged = staged_library(folder, filename)
     if staged.is_file():
         commands.extend(('+', 'write', str(staged), f'ScanBench/{filename}'))
-    fallback = folder / smoke.HISTORICAL_PREVIEW_NAME
-    if fallback.is_file():
-        commands.extend(('+', 'write', str(fallback), f'ScanBench/{smoke.HISTORICAL_PREVIEW_NAME}'))
     smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
 
 
-def write_fixture(folder, rows, fallback=DEFAULT_FALLBACK, *, game_previews=False):
+def write_fixture(folder, rows):
     if rows not in (1000, 3000):
         raise ValueError('Expected a fixed 1,000- or 3,000-row fixture')
     with (folder / CSV_LIST).open('w', encoding='ascii', newline='\n') as output:
@@ -202,17 +191,13 @@ def write_fixture(folder, rows, fallback=DEFAULT_FALLBACK, *, game_previews=Fals
             path = f'{ROOT_PATH}/{i:04d}/Run.slave'
             output.write(f'0;"{title}";"Arcade";"{path}";{int(i % 4 == 0)};0;0;0;0;"";0;1;"OCS";\n')
     (folder / smoke.PREFERENCES_FILE).write_text(PREFERENCES, encoding='ascii')
-    (folder / 'repos.prefs').write_text(f'{ROOT_PATH}\n', encoding='ascii')
-    if not game_previews:
-        shutil.copyfile(fallback, folder / smoke.HISTORICAL_PREVIEW_NAME)
     (folder / 'UiLibrary').mkdir()
     for i in (1, 2, 3):
         drawer = folder / 'UiLibrary' / f'{i:04d}'
         drawer.mkdir()
         (drawer / 'Run.slave').touch()
+    (folder / f'UiLibrary/0001/{smoke.SCREENSHOT_FILE}').write_bytes(smoke.solid_ilbm(120, 72))
     (folder / f'UiLibrary/0002/{smoke.SCREENSHOT_FILE}').write_bytes(smoke.solid_ilbm(160, 96))
-    if game_previews:
-        (folder / f'UiLibrary/0001/{smoke.SCREENSHOT_FILE}').write_bytes(smoke.solid_ilbm(120, 72))
     shutil.copyfile(smoke.WORKBENCH_ICON, folder / 'UiLibrary/0003/Run.info')
 
 
@@ -229,9 +214,6 @@ def install_fixture(disk, folder, *, filename=CSV_LIST):
         'write', str(staged_library(folder, filename)), f'{guest}/{filename}', '+',
         'makedir', f'{guest}/UiLibrary',
     ]
-    fallback = folder / smoke.HISTORICAL_PREVIEW_NAME
-    if fallback.is_file():
-        commands.extend(('+', 'write', str(fallback), f'{guest}/{fallback.name}'))
     for drawer in sorted((folder / 'UiLibrary').iterdir()):
         guest_drawer = f'{guest}/UiLibrary/{drawer.name}'
         commands.extend(('+', 'makedir', guest_drawer))
@@ -240,7 +222,7 @@ def install_fixture(disk, folder, *, filename=CSV_LIST):
     smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
 
 
-def read_measurements(path, *, require_memory=False, startup_only=False, game_previews=False):
+def read_measurements(path, *, require_memory=False, startup_only=False):
     records = path.read_text(encoding='ascii').splitlines()
     if not records or not records[0].startswith('frequency '):
         raise ValueError('Missing UI timer frequency')
@@ -293,11 +275,8 @@ def read_measurements(path, *, require_memory=False, startup_only=False, game_pr
             raise ValueError(f'{stage} did not measure {minimum} list rebuilds')
     if stages['navigation']['phases']['move']['calls'] != 12:
         raise ValueError('Expected exactly 12 measured keyboard moves')
-    load = 'game-load' if game_previews else 'default-load'
-    if stages['first-preview']['phases'][load]['calls'] != 1:
+    if stages['first-preview']['phases']['game-load']['calls'] != 1:
         raise ValueError('The first selection did not load the expected preview exactly once')
-    if stages['navigation']['phases']['default-load']['calls']:
-        raise ValueError('Navigation reloaded the cached fallback')
     layout = stages['layout']['phases']
     if layout['layout-mode']['calls'] < 2:
         raise ValueError('The layout stage did not apply both layout changes')
@@ -351,7 +330,8 @@ def verify_startup(folder, expected, tool, *, filename=CSV_LIST, reference=None,
                                  staged_digest=staged_digest)
     if library in ('launch-csv', 'launch-present'):
         prefs = (folder / STARTUP_PREFS).read_bytes()
-        if save_on_exit is not None and prefs != smoke.launch_preferences(save_on_exit, real_library=True).encode('ascii'):
+        if save_on_exit is not None and prefs != smoke.launch_preferences(
+                save_on_exit, real_library=True, encoded=filename != CSV_LIST).encode('ascii'):
             raise RuntimeError('The staged launch UI preferences changed during the run')
         for moment in ('before', 'after'):
             if (folder / f'startup-prefs-{moment}').read_bytes() != prefs:
@@ -370,14 +350,10 @@ def verify_startup(folder, expected, tool, *, filename=CSV_LIST, reference=None,
 
 
 def verify_launch_ui(folder, expected, records, driver_log, *, filename=CSV_LIST):
-    game_previews = (folder / GAME_PREVIEWS).is_file()
-    marker = LAUNCH_UI_MARKER.replace('fallback', 'game preview') if game_previews else LAUNCH_UI_MARKER
-    if driver_log.count(marker) != 1:
+    if driver_log.count(LAUNCH_UI_MARKER) != 1:
         raise RuntimeError('Guest did not verify the real launch library interactions')
-    if game_previews and driver_log.count(RENDERED_GAME_PREVIEW_MARKER) != 1:
+    if driver_log.count(RENDERED_GAME_PREVIEW_MARKER) != 1:
         raise RuntimeError('Guest did not verify the rendered game preview')
-    if not game_previews and filename != CSV_LIST and driver_log.count(RENDERED_FALLBACK_MARKER) != 1:
-        raise RuntimeError('Guest did not verify the rendered launch fallback')
     favourites = attached_rows(row for row in records if visible_saved_row(row) and row[4])
     search = [row for row in expected if LAUNCH_SEARCH.encode('ascii') in row[1].lower()]
     evidence = {}
@@ -389,11 +365,9 @@ def verify_launch_ui(folder, expected, records, driver_log, *, filename=CSV_LIST
     evidence['quick_search']['query'] = LAUNCH_SEARCH
     target, title = f'{smoke.LAUNCH_DRAWER}/{smoke.LAUNCH_TARGETS["whdload"]}', smoke.REAL_LAUNCH_TITLE
     selection = folder / 'launch-ui-selection.path'
-    preview = 'game preview' if game_previews else 'fallback'
     if not selection.is_file() or selection.read_bytes() != target.encode('ascii'):
-        raise RuntimeError(f'Guest did not capture the dispatch path with a rendered {preview}')
-    evidence['selection'] = dict(path=target, title=title, index=0,
-                                 preview='game' if game_previews else 'fallback', rendered=True,
+        raise RuntimeError('Guest did not capture the dispatch path with a rendered game preview')
+    evidence['selection'] = dict(path=target, title=title, index=0, preview='game', rendered=True,
                                  capture=selection.name, capture_sha256=bench.sha256(selection))
     raw_hash_key = 'csv_sha256' if filename == CSV_LIST else 'raw_sha256'
     evidence['persisted'] = {
@@ -405,14 +379,10 @@ def verify_launch_ui(folder, expected, records, driver_log, *, filename=CSV_LIST
 
 
 def launch_ui_artifact_digests(folder):
-    artifacts = LAUNCH_UI_ARTIFACTS
-    if (folder / GAME_PREVIEWS).is_file():
-        artifacts = tuple(name for name in artifacts if name != smoke.HISTORICAL_PREVIEW_NAME)
-        artifacts += (GAME_PREVIEWS, LAUNCH_GAME_PREVIEW)
-    for name in artifacts:
+    for name in LAUNCH_UI_ARTIFACTS:
         if not (folder / name).is_file():
             raise ValueError(f'Paired launch UI is missing {name} in {folder}')
-    return {name: bench.sha256(folder / name) for name in artifacts}
+    return {name: bench.sha256(folder / name) for name in LAUNCH_UI_ARTIFACTS}
 
 
 def main():
@@ -426,7 +396,7 @@ def main():
     parser.add_argument('--driver', type=Path, help='prebuilt native-input')
     workloads = parser.add_mutually_exclusive_group(required=True)
     workloads.add_argument('--rows', type=int, choices=(1000, 3000),
-                           help='fixed warm fixture for historical probes that render a fallback IFF')
+                           help='measure browsing with a fixed warm fixture and per-game previews')
     workloads.add_argument('--startup-empty', action='store_true',
                            help='measure startup with no saved list or preferences')
     workloads.add_argument('--startup-csv', type=Path,
@@ -449,20 +419,14 @@ def main():
                         help='capture and verify the live list after --startup-library reaches ready')
     parser.add_argument('--warm-fixture', type=Path, help='candidate encoding of the selected --rows fixture')
     parser.add_argument('--record-tool', type=Path, help='host CSV library-records executable (built by default)')
-    parser.add_argument('--fallback', type=Path,
-                        help='fallback preview IFF, such as the baseline bytes for a layout-only comparison')
-    parser.add_argument('--game-previews', action='store_true',
-                        help='stage per-game artwork for current builds in the browse workloads')
     parser.add_argument('--check-raster', action='store_true', help='check rendered list states after timing')
     parser.add_argument('--timeout', type=int, default=300)
     parser.add_argument('--keep-artifacts', action='store_true',
                         help='keep the disposable guest disk after WinUAE exits')
     args = parser.parse_args()
     startup_only = args.rows is None
-    if startup_only and (args.fallback or args.check_raster):
-        parser.error('--fallback and --check-raster require --rows')
-    if args.game_previews and (args.fallback or (startup_only and not args.startup_launch_library)):
-        parser.error('--game-previews requires a browse workload and replaces --fallback')
+    if startup_only and args.check_raster:
+        parser.error('--check-raster requires --rows')
     filename = CSV_LIST
     if args.storage:
         try:
@@ -501,7 +465,7 @@ def main():
         binary_cpu = bench.check_binary_cpu(args.probe, args.machine)
     inputs = (args.profile, args.image, args.probe, args.driver, args.startup_csv, args.startup_library,
               args.startup_launch_library, control, args.storage_fixture, args.warm_fixture, args.record_tool,
-              args.fallback, Path(args.storage[1]) if args.storage else None)
+              Path(args.storage[1]) if args.storage else None)
     with smoke.retained_runs(inputs):
         run_benchmark(args, template_bytes, template, binary_cpu, filename, control)
 
@@ -514,8 +478,6 @@ def run_benchmark(args, template_bytes, template, binary_cpu, filename, control)
     print(f'UI benchmark artifacts: {output}', flush=True)
     shared = output / 'control'
     shared.mkdir()
-    if args.game_previews:
-        (shared / GAME_PREVIEWS).touch()
     probe = args.probe
     if args.startup_launch_library:
         probe = shared / smoke.PACKAGE_DRAWER
@@ -534,15 +496,14 @@ def run_benchmark(args, template_bytes, template, binary_cpu, filename, control)
             reference = dump_records(csv_tool, control) if args.expected_csv else control.read_bytes()
         expected = stage_startup(shared, startup_fixture, tool, filename=filename,
                                  launch_library=args.startup_launch_library, save_on_exit=args.save_stats_on_exit,
-                                 reference=reference, csv_tool=csv_tool, check_live_records=args.check_live_records,
-                                 game_previews=args.game_previews)
+                                 reference=reference, csv_tool=csv_tool, check_live_records=args.check_live_records)
         if args.storage and startup_fixture:
             reference = (shared / STARTUP_REFERENCE).read_bytes()
             staged_digest = bench.sha256(staged_library(shared, filename))
         rows = len(expected)
     else:
         rows = args.rows
-        write_fixture(shared, rows, args.fallback or DEFAULT_FALLBACK, game_previews=args.game_previews)
+        write_fixture(shared, rows)
         if args.warm_fixture:
             stage_warm_library(shared, args.warm_fixture, tool, csv_tool, filename=filename)
         mode = 'ui-perf-raster' if args.check_raster else 'ui-perf'
@@ -568,10 +529,7 @@ def run_benchmark(args, template_bytes, template, binary_cpu, filename, control)
                          expect_app=True, guest=guest, machine=args.machine)
     bench.verify_volumes(shared)
     assets = ('run', 'launch-app', 'native-input')
-    preview_asset = smoke.HISTORICAL_PREVIEW_NAME
-    if args.game_previews:
-        preview_asset = LAUNCH_GAME_PREVIEW if args.startup_launch_library else f'UiLibrary/0001/{smoke.SCREENSHOT_FILE}'
-        assets += (GAME_PREVIEWS,)
+    preview_asset = LAUNCH_GAME_PREVIEW if args.startup_launch_library else f'UiLibrary/0001/{smoke.SCREENSHOT_FILE}'
     if startup_only:
         details = verify_startup(shared, expected, tool, filename=filename, reference=reference,
                                  staged_digest=staged_digest, save_on_exit=args.save_stats_on_exit,
@@ -590,7 +548,7 @@ def run_benchmark(args, template_bytes, template, binary_cpu, filename, control)
                 'startup-csv' if args.startup_csv else 'startup-empty')
     else:
         details = verify_warm(shared, rows, args.check_raster, tool, filename=filename)
-        assets += (CSV_LIST, smoke.PREFERENCES_FILE, 'repos.prefs', preview_asset,
+        assets += (CSV_LIST, smoke.PREFERENCES_FILE, preview_asset,
                    f'UiLibrary/0002/{smoke.SCREENSHOT_FILE}', 'UiLibrary/0003/Run.info')
     staged = staged_library(shared, filename).name
     if (shared / staged).is_file() and staged not in assets:
@@ -604,7 +562,7 @@ def run_benchmark(args, template_bytes, template, binary_cpu, filename, control)
     if bench.sha256(tool) != tool_digest:
         raise RuntimeError('Record tool changed during the run')
     report = read_measurements(shared / 'ui-perf.txt', require_memory=not args.no_memory_sampling,
-                               startup_only=startup_only, game_previews=args.game_previews)
+                               startup_only=startup_only)
     if args.no_memory_sampling and any('memory_low_water' in stage for stage in report['stages'].values()):
         raise RuntimeError('The probe was built with memory sampling enabled')
     memory = report['stages']['startup']['memory']
@@ -632,9 +590,7 @@ def run_benchmark(args, template_bytes, template, binary_cpu, filename, control)
 
 
 def verify_warm(shared, rows, check_raster, tool, *, filename=CSV_LIST):
-    layout = 'resize' if (shared / GAME_PREVIEWS).is_file() else 'compact crossing'
-    expected = (f'UI_VERIFIED {rows} exact row IDs, empty selection after rebuilds, 12 timed moves, '
-                f'stable {layout}')
+    expected = f'UI_VERIFIED {rows} exact row IDs, empty selection after rebuilds, 12 timed moves, stable resize'
     driver_log = (shared / 'ui-driver.log').read_text(encoding='ascii').splitlines()
     if expected not in driver_log:
         raise RuntimeError('Guest did not verify the row and selection invariants')
@@ -645,7 +601,7 @@ def verify_warm(shared, rows, check_raster, tool, *, filename=CSV_LIST):
     hashes = verify_ui_snapshots(shared, tool, filename, 'Warm measurement')
     focus = [line.split()[1] for line in driver_log if line.startswith('UI_LAYOUT_FOCUS ')]
     if focus not in (['kept'], ['lost']):
-        raise RuntimeError('Guest did not report search focus after the compact crossing')
+        raise RuntimeError('Guest did not report search focus after the layout crossing')
     return dict(layout_search_focus=focus[0], **hashes)
 
 

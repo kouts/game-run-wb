@@ -19,4 +19,3 @@ def product_identity(config):
 
 APP_DISPLAY_NAME, APP_FILE_STEM = product_identity(ROOT / 'config/product.mk')
 APP_PREFERENCES_FILE = 'whd-launcher.prefs'
-APP_PREVIEW_FILE = f'{APP_FILE_STEM}.iff'

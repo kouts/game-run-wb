@@ -17,11 +17,13 @@ from benchmark_rows import (CSV_LIST, attached_rows, build_csv_record_tool, dump
 import smoke
 
 
-PREFERENCES = (
+PREFERENCES = 'hide_side_panel=0\nsave_stats_on_exit=0\n'
+# Encoded candidate builds predate the current settings and read these retired scan keys.
+STORAGE_PREFERENCES = (
     'hide_side_panel=0\nhide_screenshots=1\n'
     'save_stats_on_exit=0\ntitles_from_dirs=1\nno_smart_spaces=1\nlast_scan_setup=0\n'
 )
-REPOSITORIES = 'BENCH:Games\n'
+SCAN_LOCATION = 'BENCH:Games'
 DEFAULT_MACHINE = 'a1200-68020'
 PAL_ECLOCK = 709379
 PAL_VBLANK_HZ = 50
@@ -76,7 +78,7 @@ CD SYS:ScanBench
 SYS:ScanBench/launcher >LauncherTest:app.log
 Echo "$RC" >LauncherTest:app-rc.txt
 '''
-GUEST_SCRIPTS = {'run': RUN_SCRIPT, 'launch-app': LAUNCH_APP, 'repos.prefs': REPOSITORIES}
+GUEST_SCRIPTS = {'run': RUN_SCRIPT, 'launch-app': LAUNCH_APP}
 
 
 def scan_guest_scripts(rows, *, rescan, sample_memory, filename=CSV_LIST):
@@ -90,18 +92,19 @@ def scan_guest_scripts(rows, *, rescan, sample_memory, filename=CSV_LIST):
     run = RUN_SCRIPT.replace(f'SYS:ScanBench/{CSV_LIST}', f'SYS:ScanBench/{filename}').replace(driver, invocation)
     run = run.replace('LauncherTest:saved.csv', 'LauncherTest:' + snapshot_name('saved', filename))
     scripts = dict(GUEST_SCRIPTS, run=run)
+    if filename == CSV_LIST:
+        # The saved list's location header holds the scan location. A rescan starts with it resolved.
+        scripts['starting-locations'] = location_header(rescan)
+    else:
+        # Encoded candidate builds predate the location header and read the retired location file.
+        scripts['repos.prefs'] = SCAN_LOCATION + '\n'
     if rows is not None:
         scripts['scan-ready-mode'] = 'enabled\n'
     return scripts
 
 
 def location_header(resolved):
-    pairs = ''.join(f'P{path}\nD{path if resolved else ""}\n' for path in REPOSITORIES.splitlines())
-    return '@locations\n' + pairs + '@\n'
-
-
-def scan_preferences(smart_spaces=False):
-    return PREFERENCES.replace('no_smart_spaces=1', f'no_smart_spaces={int(not smart_spaces)}')
+    return f'@locations\nP{SCAN_LOCATION}\nD{SCAN_LOCATION if resolved else ""}\n@\n'
 
 
 def sha256(path):
@@ -259,7 +262,7 @@ def prepare_image(source, disk, binary, shared, startup, *, image_digest=None, f
     copy_image(source, disk, image_digest)
     install_startup(disk, startup)
     commands = ['makedir', 'ScanBench', '+', 'write', str(binary), 'ScanBench/launcher']
-    if not (shared / 'starting-locations').is_file():
+    if (shared / 'repos.prefs').is_file():
         commands += ['+', 'write', str(shared / 'repos.prefs'), 'ScanBench/repos.prefs']
     commands += ['+', 'write', str(shared / smoke.PREFERENCES_FILE), f'ScanBench/{smoke.PREFERENCES_FILE}',
                  '+', 'write', str(smoke.ROOT / 'assets/genres'), 'ScanBench/genres']
@@ -450,9 +453,13 @@ def verify_scan_snapshots(shared, expected_paths, tool, *, filename=CSV_LIST, ex
     digest = sha256(saved)
     if sha256(marker) != digest:
         raise ValueError('First shared access did not see the final saved list')
-    if filename == CSV_LIST and expected_csv_digest is not None and digest != expected_csv_digest:
-        raise ValueError('The first-access and final CSVs differ from --expected-csv')
     if filename == CSV_LIST:
+        header = location_header(True).encode('ascii')
+        contents = saved.read_bytes()
+        if not contents.startswith(header):
+            raise ValueError('The saved CSV does not start with the resolved scan location')
+        if expected_csv_digest is not None and hashlib.sha256(contents[len(header):]).hexdigest() != expected_csv_digest:
+            raise ValueError('The first-access and final CSVs differ from --expected-csv')
         verify_csv_framing(saved)
     rows, records_digest = normalized_snapshot(tool, saved)
     _, marker_records_digest = normalized_snapshot(tool, marker)
@@ -563,10 +570,6 @@ def run_guest(args, template, driver, binary, expected_paths, destination, prefe
         boot_guest(template, disk, shared, destination / 'bench.uae', args.timeout,
                    expect_app=True, guest=guest, machine=args.machine)
     verify_volumes(shared)
-    if 'starting-locations' in scripts:
-        final = shared / snapshot_name('saved', filename)
-        if not final.read_bytes().startswith(location_header(True).encode('ascii')):
-            raise RuntimeError('The saved snapshot is missing the expected location coverage')
     sample = read_scan_sample(shared, args.machine, expected_paths, ready=args.ready,
                               rescan=fixture is not None, sample_memory=not args.no_memory_sampling,
                               limits=limits, expected_csv_digest=expected_csv_digest,
@@ -642,7 +645,8 @@ def write_report(output, report):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog='The default times scan submission to the first readable saved list. With --ready, '
+        epilog='CSV builds need --ready. Encoded --storage builds can omit it to time scan submission '
+               'to the first readable saved list. With --ready, '
                'wait for a successful save before polling and verify native menu dispatch, '
                'the refreshed list, and empty selection. Memory sampling '
                'continues until the driver has observed both checkpoints. Rescan stages its input '
@@ -653,7 +657,8 @@ def main():
     parser.add_argument('--image', type=Path, required=True, help='RDB image with boot partition 0 and BENCH:Games')
     parser.add_argument('--expected-paths', type=Path, required=True, help='expected guest paths, one per line')
     parser.add_argument('--expected-csv', type=Path, metavar='CSV',
-                        help='require these decoded records for all builds and these exact bytes for CSV builds')
+                        help='require these decoded records for all builds and, for CSV builds, these exact rows '
+                             'after the location header')
     parser.add_argument('--build', action='append', type=parse_binary, required=True)
     add_machine_argument(parser)
     parser.add_argument('--probe', action='append', default=[], metavar='BUILD',
@@ -664,14 +669,10 @@ def main():
                         help='start with rows without a location header matching --expected-paths (implies --ready)')
     parser.add_argument('--no-memory-sampling', action='store_true',
                         help='disable timed memory sampling while retaining the pre-scan check (implies --ready)')
-    parser.add_argument('--smart-spaces', action='store_true',
-                        help='apply smart spaces to directory titles during scans')
     parser.add_argument('--same-csv', nargs=2, metavar=('BASELINE', 'CANDIDATE'),
                         help='require byte-identical CSVs between two named builds')
     parser.add_argument('--same-records', nargs=2, metavar=('BASELINE', 'CANDIDATE'),
                         help='require identical decoded records between two named builds')
-    parser.add_argument('--snapshot-locations', action='append', default=[], metavar='BUILD',
-                        help='stage and verify locations in the named build’s gameslist.csv header')
     parser.add_argument('--record-tool', type=Path, help='host CSV library-records executable (built by default)')
     parser.add_argument('--storage', action='append', nargs=3, default=[], metavar=('BUILD', 'FILENAME', 'TOOL'),
                         help='use this saved-list filename and host record tool for a candidate build')
@@ -704,11 +705,9 @@ def main():
         candidate_storage[name] = (filename, Path(tool))
     if args.same_csv and any(name in candidate_storage for name in args.same_csv):
         parser.error('--same-csv compares CSV builds')
-    snapshots = set(args.snapshot_locations)
-    if not snapshots <= builds.keys() or snapshots & candidate_storage.keys() or (snapshots and not args.ready):
-        parser.error('--snapshot-locations needs a named CSV build and --ready or --rescan-fixture')
-    if args.same_csv and len(snapshots.intersection(args.same_csv)) == 1:
-        parser.error('Builds with different location storage need --same-records')
+    if not args.ready and builds.keys() - candidate_storage.keys():
+        # Without the probe's save signal, the driver could read the staged location header as the result.
+        parser.error('CSV builds start from a saved location header and need --ready with current scan probes')
     matched_storage = bool(candidate_storage and builds.keys() - candidate_storage.keys())
     if candidate_storage and args.ready:
         if not args.expected_csv or not args.expected_csv.is_file():
@@ -764,6 +763,9 @@ def run_benchmark(args, builds, candidate_storage, candidate_fixtures, template,
     if args.expected_csv:
         expected_csv_digest = sha256(args.expected_csv)
         verify_csv_framing(args.expected_csv)
+        with args.expected_csv.open('rb') as reference:
+            if reference.readline().rstrip(b'\r\n') == b'@locations':
+                raise ValueError('--expected-csv requires a row-only CSV without a location header')
         reference = dump_records(csv_tool, args.expected_csv)
         verify_scan_rows(record_rows(reference), expected)
         expected_records_digest = hashlib.sha256(reference).hexdigest()
@@ -771,7 +773,7 @@ def run_benchmark(args, builds, candidate_storage, candidate_fixtures, template,
             raise ValueError('The expected CSV changed during validation')
     image_digest = sha256(args.image)
     limits = scan_memory_limits(template, args.machine)
-    preferences = scan_preferences(args.smart_spaces)
+    preferences = PREFERENCES
     storage = {name: candidate_storage.get(name, (CSV_LIST, csv_tool)) for name in builds}
     fixtures = {name: candidate_fixtures.get(name, args.rescan_fixture) for name in builds}
     fixture_digests = {name: sha256(candidate_fixtures[name]) if name in candidate_fixtures else control_fixture_digest
@@ -785,14 +787,12 @@ def run_benchmark(args, builds, candidate_storage, candidate_fixtures, template,
                                        rescan=args.rescan_fixture is not None,
                                        sample_memory=not args.no_memory_sampling, filename=filename)
                for name, (filename, _) in storage.items()}
-    snapshot_builds = set(args.snapshot_locations)
-    for name in snapshot_builds:
-        del scripts[name]['repos.prefs']
-        scripts[name]['starting-locations'] = location_header(args.rescan_fixture is not None)
     storage_inputs = {name: dict(filename=filename, record_tool_sha256=sha256(tool),
                                  start_fixture_sha256=fixture_digests[name],
                                  guest_scripts_sha256=guest_scripts_hash(scripts[name]))
                       for name, (filename, tool) in storage.items()}
+    for name in candidate_storage:
+        storage_inputs[name]['preferences'] = STORAGE_PREFERENCES.splitlines()
     inputs = {
         'profile_sha256': sha256(args.profile), 'image_sha256': image_digest,
         'expected_paths_sha256': sha256(args.expected_paths), 'emulator_sha256': emulator_hash(),
@@ -802,7 +802,7 @@ def run_benchmark(args, builds, candidate_storage, candidate_fixtures, template,
         'same_csv': args.same_csv, 'same_records': args.same_records,
         'record_tool_sha256': sha256(csv_tool), 'build_storage': storage_inputs,
     }
-    if not candidate_storage and not snapshot_builds:
+    if not candidate_storage:
         inputs['guest_scripts_sha256'] = guest_scripts_hash(scripts[next(iter(builds))])
     elif not args.ready:
         inputs['storage_qualification'] = 'diagnostic'
@@ -866,8 +866,9 @@ def run_benchmark(args, builds, candidate_storage, candidate_fixtures, template,
             write_report(output, report)
             filename, tool = storage[name]
             sample = run_guest(args, template, driver / 'native-input', builds[name], expected,
-                               destination, preferences, scripts[name], fixtures[name], fixture_digests[name],
-                               fixture_records_digest, None if name in snapshot_builds else expected_csv_digest,
+                               destination, preferences if name not in candidate_storage else STORAGE_PREFERENCES,
+                               scripts[name], fixtures[name], fixture_digests[name],
+                               fixture_records_digest, expected_csv_digest,
                                expected_records_digest, limits,
                                image_digest=image_digest, filename=filename, tool=tool)
             if name in args.probe and 'phases' not in sample:

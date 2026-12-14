@@ -2,25 +2,6 @@
 #include "ui-perf-wire-input.h"
 
 static struct UiPerfMessage uiPerfRequest;
-static BOOL uiGamePreviews;
-
-static void readUiPreviewMode(void)
-{
-	BPTR lock = Lock("LauncherTest:ui-game-previews", SHARED_LOCK);
-	uiGamePreviews = lock != 0;
-	if (lock)
-		UnLock(lock);
-}
-
-static ULONG uiFirstPicture(void)
-{
-	return uiGamePreviews ? UI_GAME_PICTURE : UI_DEFAULT_PICTURE;
-}
-
-static ULONG uiMissingPicture(void)
-{
-	return uiGamePreviews ? UI_NO_PICTURE : UI_DEFAULT_PICTURE;
-}
 
 static BOOL requestUiPerf(struct MsgPort *reply, ULONG command, ULONG stage)
 {
@@ -134,8 +115,8 @@ static BOOL exerciseUiMoves(struct IOStdReq *io, struct Screen *screen, struct M
 {
 	const UWORD sequence[] = { 2, 3, 4, 3, 2, 1 };
 	const ULONG pictures[] = {
-		UI_GAME_PICTURE, UI_ICON_PICTURE, uiMissingPicture(),
-		UI_ICON_PICTURE, UI_GAME_PICTURE, uiFirstPicture()
+		UI_GAME_PICTURE, UI_ICON_PICTURE, UI_NO_PICTURE,
+		UI_ICON_PICTURE, UI_GAME_PICTURE, UI_GAME_PICTURE
 	};
 	for (unsigned int i = 0; i < sizeof(sequence) / sizeof(sequence[0]); i++)
 	{
@@ -164,7 +145,7 @@ static BOOL selectUiFirstRow(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *window, struct MsgPort *reply, ULONG total)
 {
 	return clickUiFirstRow(io, screen, window, reply) &&
-		waitUiState(reply, "", GROUP_ALL, total, 1, uiFirstPicture());
+		waitUiState(reply, "", GROUP_ALL, total, 1, UI_GAME_PICTURE);
 }
 
 static struct UiPerfMessage uiLayoutBefore;
@@ -229,15 +210,12 @@ static BOOL waitUiPending(struct MsgPort *reply, const char *pending)
 	return FALSE;
 }
 
-/* Resize with search focus and a selection. Current builds also apply the two-letter query. */
+/* Resize with search focus, the two-letter query and a selection. */
 static BOOL exerciseUiLayout(struct IOStdReq *io, struct Screen *screen, const struct WindowState *window,
 	struct MsgPort *reply, ULONG total)
 {
-	if (!requestUiPerf(reply, UI_PERF_STATE, 0) || (!uiGamePreviews && uiPerfRequest.compact))
-	{
-		puts("FAIL: the layout stage must start in the wide layout");
+	if (!requestUiPerf(reply, UI_PERF_STATE, 0))
 		return FALSE;
-	}
 	const WORD wideW = uiPerfRequest.windowW, wideH = uiPerfRequest.windowH;
 	const UWORD wideMode = uiPerfRequest.compact;
 	if (!click(io, screen, uiPerfRequest.searchX, uiPerfRequest.searchY))
@@ -249,14 +227,14 @@ static BOOL exerciseUiLayout(struct IOStdReq *io, struct Screen *screen, const s
 		return FALSE;
 	}
 	Delay(10);
-	const char *query = uiGamePreviews ? "al" : "";
-	const ULONG rows = uiGamePreviews ? total / 2 : total;
-	if (uiGamePreviews && (!checkUiRows(reply, query, GROUP_ALL, rows) ||
+	const char *query = "al";
+	const ULONG rows = total / 2;
+	if (!checkUiRows(reply, query, GROUP_ALL, rows) ||
 	    !clickUiFirstRow(io, screen, window, reply) ||
-	    !waitUiState(reply, query, GROUP_ALL, rows, 1, uiFirstPicture()) ||
-	    !click(io, screen, uiPerfRequest.searchX, uiPerfRequest.searchY)))
+	    !waitUiState(reply, query, GROUP_ALL, rows, 1, UI_GAME_PICTURE) ||
+	    !click(io, screen, uiPerfRequest.searchX, uiPerfRequest.searchY))
 		return FALSE;
-	if (!waitUiState(reply, query, GROUP_ALL, rows, 1, uiFirstPicture()) ||
+	if (!waitUiState(reply, query, GROUP_ALL, rows, 1, UI_GAME_PICTURE) ||
 	    !requestUiPerf(reply, UI_PERF_ROWS, 0))
 		return FALSE;
 	uiLayoutBefore = uiPerfRequest;
@@ -277,8 +255,7 @@ static BOOL exerciseUiLayout(struct IOStdReq *io, struct Screen *screen, const s
 		if (!sendUiKey(io, 0x41) || !sendUiKey(io, 0x41) || !waitUiPending(reply, ""))
 			return FALSE;
 	}
-	return uiGamePreviews ? checkUiRows(reply, "", GROUP_ALL, total) :
-		waitUiState(reply, "", GROUP_ALL, total, 1, uiFirstPicture());
+	return checkUiRows(reply, "", GROUP_ALL, total);
 }
 
 #include "ui-list-raster-input.h"
@@ -303,7 +280,7 @@ static BOOL checkUiStartupFiles(const char *library, const char *filename)
 		"ENVARC:" APP_PREFERENCES_FILE ".pending", "ENVARC:" APP_PREFERENCES_FILE ".lock",
 		"SYS:ScanBench/" APP_PREFERENCES_FILE, "SYS:ScanBench/" APP_PREFERENCES_FILE ".previous",
 		"SYS:ScanBench/" APP_PREFERENCES_FILE ".pending", "SYS:ScanBench/" APP_PREFERENCES_FILE ".lock",
-		"SYS:ScanBench/repos.prefs", "SYS:ScanBench/.gameslist-save",
+		"SYS:ScanBench/.gameslist-save",
 	};
 	char path[SAVED_LIST_PATH_SIZE];
 	BOOL launchCsv = !strcmp(library, "launch-csv");
@@ -347,19 +324,18 @@ static BOOL exerciseUiLaunchLibrary(struct IOStdReq *io, struct Screen *screen,
 	    !captureUiLaunchRows(reply, "sta", GROUP_ALL, ~0UL, UI_CAPTURE_SEARCH))
 		return FALSE;
 	if (!uiPerfRequest.rowCount || !clickUiFirstRow(io, screen, window, reply) ||
-	    !expectTitle(screen, realLaunchWindowTitle) || !requestUiPerf(reply, UI_PERF_LAUNCH_PREVIEW, uiGamePreviews))
+	    !expectTitle(screen, realLaunchWindowTitle) || !requestUiPerf(reply, UI_PERF_LAUNCH_PREVIEW, 0))
 	{
 		puts("FAIL: selecting the dispatch row did not draw the expected preview");
 		return FALSE;
 	}
-	puts(uiGamePreviews ? "UI_LAUNCH_GAME_PREVIEW_RENDERED" : "UI_LAUNCH_FALLBACK_RENDERED");
+	puts("UI_LAUNCH_GAME_PREVIEW_RENDERED");
 	if (!requestUiPerf(reply, UI_PERF_STATE, 0) ||
 	    !typeSearchKeys(io, screen, uiPerfRequest.searchX, uiPerfRequest.searchY, clear, sizeof(clear) / sizeof(*clear)) ||
 	    !captureUiLaunchRows(reply, "", GROUP_ALL, total, UI_CAPTURE_RESTORED) ||
 	    !expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
-	printf("UI_LAUNCH_VERIFIED favourites, live search, %s and restored list\n",
-		uiGamePreviews ? "game preview" : "fallback");
+	puts("UI_LAUNCH_VERIFIED favourites, live search, game preview and restored list");
 	return TRUE;
 }
 
@@ -368,8 +344,6 @@ static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG 
 	struct WindowState window;
 	if (!waitForScanBenchWindow(screen, &window))
 		return FALSE;
-	if (launch)
-		readUiPreviewMode();
 	struct MsgPort *reply = CreateMsgPort();
 	if (!reply)
 		return FALSE;
@@ -397,12 +371,11 @@ static BOOL exerciseUiPerf(struct IOStdReq *io, struct Screen *screen, ULONG tot
 	struct WindowState window;
 	if ((total != 1000 && total != 3000) || !waitForScanBenchWindow(screen, &window))
 		return FALSE;
-	readUiPreviewMode();
 	struct MsgPort *reply = CreateMsgPort();
 	if (!reply)
 		return FALSE;
 	BOOL passed = FALSE;
-	/* The first selection loads the fallback that startup no longer loads. */
+	/* The first selection loads the first game's preview, which startup does not load. */
 	if (!checkUiRows(reply, "", GROUP_ALL, total) ||
 	    !requestUiPerf(reply, UI_PERF_BEGIN, UI_FIRST_PREVIEW) ||
 	    !selectUiFirstRow(io, screen, &window, reply, total) ||
@@ -434,8 +407,8 @@ static BOOL exerciseUiPerf(struct IOStdReq *io, struct Screen *screen, ULONG tot
 		puts("FAIL: list raster check");
 		goto done;
 	}
-	printf("UI_VERIFIED %lu exact row IDs, empty selection after rebuilds, 12 timed moves, stable %s\n",
-		total, uiGamePreviews ? "resize" : "compact crossing");
+	printf("UI_VERIFIED %lu exact row IDs, empty selection after rebuilds, 12 timed moves, stable resize\n",
+		total);
 	passed = exitWorkflow(io, screen);
 done:
 	DeleteMsgPort(reply);

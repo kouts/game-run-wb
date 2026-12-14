@@ -98,12 +98,11 @@ def instrument_preview(path):
     source = path.read_text()
     wrapper = '''static BOOL loadPicture(struct NativePreview *preview, struct Window *window, const char *path)
 {
-	BOOL fallback = FALSE;
 	ULONG started = uiPerfStamp();
 	BOOL loaded = loadMeasuredPicture(preview, window, path);
-	uiPerfRecord(fallback ? UI_DEFAULT_LOAD : UI_GAME_LOAD, started);
+	uiPerfRecord(UI_GAME_LOAD, started);
 	if (loaded)
-		uiPerfPicture = fallback ? UI_DEFAULT_PICTURE : UI_GAME_PICTURE;
+		uiPerfPicture = UI_GAME_PICTURE;
 	return loaded;
 }
 
@@ -130,7 +129,7 @@ static struct DiskObject *loadMeasuredIcon(const char *path)
         ('#include "strfuncs.h"', '#include "strfuncs.h"\n#include "ui-perf-phases.h"'),
         ('static void clearPreview(struct NativePreview *preview)\n{',
          'static void clearPreview(struct NativePreview *preview)\n{\n\tuiPerfPicture = UI_NO_PICTURE;'
-         '\n\tuiPerfFallbackDrawn = FALSE;\n\tuiPerfGamePreviewDrawn = FALSE;'),
+         '\n\tuiPerfGamePreviewDrawn = FALSE;'),
         ('\tif (preview->missingText)', '\tuiPerfHit(UI_RENDER);\n\tif (preview->missingText)'),
         (game_draw, game_draw.replace('\n\t\tBlt', '\n\t{\n\t\tBlt') +
          '\n\t\tif (!uiPerfActive && uiPerfPicture == UI_GAME_PICTURE)\n'

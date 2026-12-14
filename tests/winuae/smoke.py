@@ -23,8 +23,7 @@ from threading import current_thread, main_thread
 import time
 import zlib
 
-from product_identity import (APP_DISPLAY_NAME, APP_FILE_STEM, APP_PREFERENCES_FILE,
-                              APP_PREVIEW_FILE)
+from product_identity import APP_DISPLAY_NAME, APP_FILE_STEM, APP_PREFERENCES_FILE
 from scenarios import CHOICE_LOCALES, FIXTURE, ROW_FIXTURES, SEARCH_CHECKS, TESTS, plan_scenarios
 from benchmark_rows import (CSV_LIST, RECORD_TOOL_TIMEOUT, build_csv_record_tool, dump_records,
                             normalized_snapshot, record_rows, saved_list_name, snapshot_name, verify_csv_framing)
@@ -51,8 +50,6 @@ ARCHIVE_FILENAME = f'{PACKAGE_DRAWER}.lha'
 PREFERENCES_FILE = APP_PREFERENCES_FILE
 SCREENSHOT_FILE = 'preview.iff'
 SAVED_LIST_UPDATE_DRAWER = '.gameslist-save'
-HISTORICAL_PREVIEW_NAME = APP_PREVIEW_FILE
-HISTORICAL_PREVIEW = TESTS / 'fixtures/historical-preview.iff'
 DAMAGED_LIBRARY_WORKFLOWS = ('skipped-rows', 'rejected-snapshot')
 SAVED_LIST_TRACE_FAILURE = 'FAIL: could not record a saved-list attempt'
 METADATA_IMPORT_WORKFLOWS = ('metadata-import', 'metadata-import-one')
@@ -157,12 +154,13 @@ REAL_LAUNCH_WORKLOAD = 'real-203-plus-dispatch-v1'
 REAL_LAUNCH_ROWS = 203
 REAL_LAUNCH_TITLE = '! Stage 2 Launch Fixture'
 REAL_LAUNCH_SOURCE = 'launch-library.csv'
+REAL_LAUNCH_PREVIEW = f"{LAUNCH_DRAWER.split(':', 1)[1]}/{SCREENSHOT_FILE}"
 ENCODED_LAUNCH_FIXTURE = 'starting-gameslist.raw'
 LAUNCH_REFERENCE = 'launch-expected.records'
 LAUNCH_LIBRARY_NAME = 'launch-library-name'
 PAIRED_LAUNCH_UI = 'launch-ui-report.json'
 PAIRED_LAUNCH_CONTROL = 'launch-ui-control'
-LAUNCH_BENCH_ASSETS = ('genres', HISTORICAL_PREVIEW_NAME)
+LAUNCH_BENCH_ASSETS = ('genres',)
 LAUNCH_BENCH_FILES = ('gameslist.csv', 'launch.prefs', 'run', 'run-native-app', 'native-input', 'launch-fixture',
                       *LAUNCH_BENCH_ASSETS)
 LAUNCH_REVISION = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9._/+~-]*')
@@ -283,12 +281,21 @@ def stage_real_launch_csv(shared, library):
     (shared / REAL_LAUNCH_SOURCE).write_bytes(source)
 
 
-def launch_preferences(save_on_exit, *, real_library=False):
+def launch_preferences(save_on_exit, *, real_library=False, encoded=False):
     preferences = f'save_stats_on_exit={int(save_on_exit)}\n'
     if real_library:
-        preferences += ('filter_use_enter=0\nhide_screenshots=0\n'
-                        'hide_side_panel=0\nstart_with_favorites=0\n')
+        preferences += 'filter_use_enter=0\nhide_side_panel=0\nstart_with_favorites=0\n'
+        if encoded:
+            # Encoded candidate builds hide screenshots unless this retired key turns them on.
+            preferences += 'hide_screenshots=0\n'
     return preferences
+
+
+def stage_launch_preview(shared):
+    """Give the real-library dispatch game its own screenshot."""
+    preview = shared / REAL_LAUNCH_PREVIEW
+    preview.parent.mkdir(exist_ok=True)
+    preview.write_bytes(solid_ilbm(120, 72))
 
 
 def verify_launch_log(shared, case, save_on_exit, *, encoded=False, image_tooltype=False):
@@ -1426,20 +1433,24 @@ def stage_app_script(shared, fault, workbench_start=False, packaged=False, deskt
         f'{publish}', encoding='ascii')
 
 
-def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, timed=False, library=None):
+def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, timed=False, library=None,
+                 encoded=False):
     if library is None:
         (shared / 'gameslist.csv').write_bytes(launch_csv(case, total=total))
     else:
         stage_real_launch_csv(shared, library)
     drawer = shared / 'Launch Drawer'
     drawer.mkdir()
+    if library is not None and encoded:
+        # The paired encoded UI report certifies this screenshot, so the timed guest shows it too.
+        stage_launch_preview(shared)
     (drawer / 'Space Game.slave').touch()
     if case == 'whdload' and not timed:
         build_probe(shared, 'launch-fixture', launch_image_tooltype=True)
     else:
         build_probe(shared, 'launch-fixture')
     shutil.copyfile(shared / 'launch-fixture', drawer / 'Workbench Game')
-    preferences = launch_preferences(save_on_exit, real_library=library is not None)
+    preferences = launch_preferences(save_on_exit, real_library=library is not None, encoded=encoded)
     (shared / 'launch.prefs').write_text(preferences, encoding='ascii')
     fixture_mode = 'SETUP_KEEP_APP_ICON' if keep_app_icon else 'SETUP'
     stop_on_error = 'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
@@ -2222,8 +2233,7 @@ def title_storage_restart_commands():
 
 
 def stage_row_preferences(path, name):
-    path.write_text('save_stats_on_exit=0\nhide_screenshots=1\n'
-                    f'filter_use_enter={int(name != "live-search")}\n', encoding='ascii')
+    path.write_text(f'save_stats_on_exit=0\nfilter_use_enter={int(name != "live-search")}\n', encoding='ascii')
 
 
 def stage_smoke_library(shared, args):
@@ -2660,7 +2670,8 @@ def stage_test(shared, plan):
         setup = ''
         if args.launch:
             setup = stage_launch(shared, args.launch, args.save_stats_on_exit, packaged, args.launch_rows,
-                                 timed=args.time_launch, library=args.launch_library)
+                                 timed=args.time_launch, library=args.launch_library,
+                                 encoded=bool(args.storage))
             if args.time_launch and args.storage:
                 stage_encoded_launch(shared, args)
                 setup += (
@@ -2750,8 +2761,8 @@ def stage_test(shared, plan):
                 write_slave_header_title(slave, title)
             (shared / 'Bench/Empty').mkdir()
             (shared / 'Typed').mkdir()
-            (shared / 'repository.prefs').write_text(
-                'last_scan_setup=1\nhide_screenshots=1\n', encoding='ascii')
+            # Start from the default Settings.
+            (shared / 'repository.prefs').write_text('', encoding='ascii')
             setup = ('C:Assign BENCH: LauncherTest:Bench\n'
                      'C:Assign RTEST: LauncherTest:Typed\n'
                      f'C:Copy LauncherTest:repository.prefs ENVARC:{PREFERENCES_FILE}\nC:CD LauncherTest:\n')
@@ -2795,7 +2806,6 @@ def stage_test(shared, plan):
             (repository / 'Game.slave').touch()
             write_slave_header_title(repository / 'Game.slave', 'scanned fixture')
             (shared / 'skipped-rows.prefs').write_text(
-                'last_scan_setup=1\nhide_screenshots=1\n'
                 f'save_stats_on_exit={int(args.save_stats_on_exit)}\n', encoding='ascii')
             build_probe(shared, 'joystick-fixture')
             shutil.copyfile(shared / 'joystick-fixture', edits / 'extra')
@@ -2813,7 +2823,7 @@ def stage_test(shared, plan):
             write_slave_header_title(repository / 'Game.slave', 'scanned fixture')
             seed_saved_locations(shared / 'gameslist.csv', ['LauncherTest:Hidden Scan'])
             (shared / 'hidden-genres.prefs').write_text(
-                'hide_side_panel=1\nhide_screenshots=1\nlast_scan_setup=1\n', encoding='ascii')
+                'hide_side_panel=1\n', encoding='ascii')
             setup = f'C:Copy LauncherTest:hidden-genres.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow == 'desktop':
             (shared / 'edits').mkdir()
@@ -2835,8 +2845,7 @@ def stage_test(shared, plan):
             (shared / 'Preview Small' / SCREENSHOT_FILE).write_bytes(solid_ilbm(16, 24))
             shutil.copyfile(WORKBENCH_ICON, shared / 'Preview Icon/icon.info')
             (shared / 'preview.prefs').write_text(
-                'hide_screenshots=0\nscreenshot_width=80\nscreenshot_height=64\n'
-                'save_stats_on_exit=0\n', encoding='ascii')
+                'screenshot_width=80\nscreenshot_height=64\nsave_stats_on_exit=0\n', encoding='ascii')
             setup = f'C:Copy LauncherTest:preview.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow in ('joystick', 'joystick-autosense'):
             build_probe(shared, 'joystick-fixture')
@@ -3628,6 +3637,7 @@ def verify_paired_launch_ui(path, control, shared, inputs, args):
         **dict.fromkeys(('starting-gameslist.raw', 'startup-before.raw', 'saved.raw'), storage['fixture_sha256']),
         **dict.fromkeys((ui_bench.STARTUP_PREFS, 'startup-prefs-before', 'startup-prefs-after'), prefs_digest),
         **{name: inputs['fixtures_sha256'][name] for name in LAUNCH_BENCH_ASSETS},
+        REAL_LAUNCH_PREVIEW: sha256(shared / REAL_LAUNCH_PREVIEW),
     }
     for name, digest in expected_artifacts.items():
         if artifacts[name] != digest:
@@ -3676,7 +3686,8 @@ def verify_encoded_launch(shared, args, inputs, before, dispatch, after):
         raise RuntimeError('The dispatch bytes did not match the selected stats save mode')
     if sha256(after) == storage['fixture_sha256']:
         raise RuntimeError('The final save did not change the encoded library bytes')
-    prefs = launch_preferences(args.save_stats_on_exit, real_library=bool(args.launch_library)).encode('ascii')
+    prefs = launch_preferences(args.save_stats_on_exit, real_library=bool(args.launch_library),
+                               encoded=True).encode('ascii')
     for stage in ('before', 'after'):
         if (shared / f'launch-prefs-{stage}').read_bytes() != prefs:
             raise RuntimeError(f'Guest launch preferences did not match {stage} the run')
@@ -3866,7 +3877,6 @@ def prepare_launch_image(args, work, shared, disk):
         raise RuntimeError('Test workspace path contains spaces; adjust argument quoting first')
     config.write_bytes(profile.encode('cp1252'))
     shutil.copyfile(ROOT / 'assets/genres', shared / 'genres')
-    shutil.copyfile(HISTORICAL_PREVIEW, shared / HISTORICAL_PREVIEW_NAME)
     machine = machine_record(template, args.launch_machine)
     settings = profile_settings(template)
     machine['profile_settings'].update({key: settings[key][-1]
@@ -3890,6 +3900,7 @@ def prepare_launch_image(args, work, shared, disk):
             control.mkdir()
             shutil.copyfile(args.launch_ui_report, report)
             for name in LAUNCH_UI_ARTIFACTS:
+                (control / name).parent.mkdir(exist_ok=True)
                 shutil.copyfile(source / name, control / name)
             inputs['paired_ui_artifacts_sha256'] = verify_paired_launch_ui(report, control, shared, inputs, args)
             inputs['paired_ui_report_sha256'] = sha256(report)

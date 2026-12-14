@@ -40,8 +40,6 @@ class UIBenchmarkTests(unittest.TestCase):
                 self.assertFalse(any('alphx' in row[1].lower() for row in rows))
                 self.assertEqual([i for i, row in enumerate(rows, 1) if row[4] == '1'],
                                  list(range(4, size + 1, 4)))
-                self.assertEqual((work / smoke.HISTORICAL_PREVIEW_NAME).read_bytes(),
-                                 smoke.HISTORICAL_PREVIEW.read_bytes())
                 self.assertTrue((work / f'UiLibrary/0002/{smoke.SCREENSHOT_FILE}').is_file())
                 self.assertTrue((work / 'UiLibrary/0003/Run.info').is_file())
                 self.assertFalse((work / 'UiLibrary/0004').exists())
@@ -50,7 +48,7 @@ class UIBenchmarkTests(unittest.TestCase):
         counts = {('startup', 'csv-load'): 1, ('startup', 'window-open'): 1,
                   ('startup', 'startup-ready'): 1, ('search-1', 'list'): 6, ('search-2', 'list'): 6,
                   ('groups', 'list'): 4, ('navigation', 'move'): 12,
-                  ('first-preview', 'default-load'): 1, ('layout', 'layout-mode'): 2}
+                  ('first-preview', 'game-load'): 1, ('layout', 'layout-mode'): 2}
         lines = ['frequency 100']
         for stage in STAGES:
             lines.append(f'memory {stage} 101 99 1000 1003')
@@ -81,9 +79,8 @@ class UIBenchmarkTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Startup completed before its window'):
                 read_measurements(path)
             for before, after, message in (
-                    ('startup default-load 10 0', 'startup default-load 10 1', 'Startup ran default-load'),
-                    ('first-preview default-load 10 1', 'first-preview default-load 10 2', 'exactly once'),
-                    ('navigation default-load 10 0', 'navigation default-load 10 4', 'cached fallback'),
+                    ('startup game-load 10 0', 'startup game-load 10 1', 'Startup ran game-load'),
+                    ('first-preview game-load 10 1', 'first-preview game-load 10 2', 'exactly once'),
                     ('layout layout-mode 10 2', 'layout layout-mode 10 1', 'both layout changes'),
                     ('layout attach-sort 10 0', 'layout attach-sort 10 1', 'compact width ran attach-sort'),
                     ('layout icon-attempt 10 0', 'layout icon-attempt 10 1', 'compact width ran icon-attempt')):
@@ -92,21 +89,12 @@ class UIBenchmarkTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         read_measurements(path)
 
-    def test_fixture_uses_the_requested_fallback_bytes(self):
+    def test_fixture_mounts_the_first_game_artwork(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            fallback = work / 'baseline.iff'
-            fallback.write_bytes(smoke.solid_ilbm(160, 128))
-            write_fixture(work, 1000, fallback)
-            self.assertEqual((work / smoke.HISTORICAL_PREVIEW_NAME).read_bytes(), fallback.read_bytes())
-
-    def test_game_preview_fixture_mounts_the_first_game_artwork(self):
-        with tempfile.TemporaryDirectory() as directory:
-            work = Path(directory)
-            write_fixture(work, 1000, game_previews=True)
+            write_fixture(work, 1000)
             screenshot = work / f'UiLibrary/0001/{smoke.SCREENSHOT_FILE}'
             self.assertEqual(screenshot.read_bytes(), smoke.solid_ilbm(120, 72))
-            self.assertFalse((work / smoke.HISTORICAL_PREVIEW_NAME).exists())
             with patch('ui_bench.smoke.disk_tool') as tool:
                 install_fixture(work / 'disk.hdf', work)
             guest_screenshot = f'ScanBench/UiLibrary/0001/{smoke.SCREENSHOT_FILE}'
@@ -158,7 +146,6 @@ class UIBenchmarkTests(unittest.TestCase):
                     commands = tool.call_args.args
                     self.assertEqual('ScanBench/gameslist.csv' in commands, source is not None)
                     self.assertNotIn(f'ScanBench/{smoke.PREFERENCES_FILE}', commands)
-                    self.assertNotIn('ScanBench/repos.prefs', commands)
 
     def test_startup_csv_counts_native_visible_rows_up_to_the_probe_limit(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -304,7 +291,7 @@ class UIBenchmarkTests(unittest.TestCase):
 
     def test_host_and_guest_agree_on_saved_list_filenames(self):
         reserved = (
-            smoke.PACKAGE_DRAWER, smoke.HISTORICAL_PREVIEW_NAME, 'launcher', 'genres', 'UiLibrary',
+            smoke.PACKAGE_DRAWER, 'launcher', 'genres', 'UiLibrary',
             smoke.PREFERENCES_FILE, f'{smoke.PREFERENCES_FILE}.previous', f'{smoke.PREFERENCES_FILE}.pending',
             f'{smoke.PREFERENCES_FILE}.lock',
             'repos.prefs', 'repos.prefs.previous', 'repos.prefs.next', 'repos.prefs.lock',

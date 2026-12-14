@@ -9,7 +9,7 @@
 enum UiPerfPhase {
 	UI_LIST_TOTAL, UI_LIST_CLEAR, UI_LIST_VISIT, UI_LIST_ATTACH_SORT,
 	UI_LIST_SELECTION, UI_CHOICES, UI_ROW_ALLOC, UI_MOVE, UI_PREVIEW,
-	UI_DEFAULT_LOAD, UI_GAME_LOAD, UI_DEFAULT_DECODE, UI_GAME_DECODE,
+	UI_GAME_LOAD, UI_GAME_DECODE,
 	UI_ICON_ATTEMPT, UI_RENDER, UI_CSV_LOAD, UI_WINDOW_OPEN, UI_STARTUP_READY,
 	UI_PREVIEW_LAYOUT, UI_LAYOUT_MODE, UI_PHASES
 };
@@ -17,7 +17,6 @@ struct UiPerfCount { ULONG ticks, calls; };
 extern BOOL uiPerfActive;
 extern struct UiPerfCount uiPerfCounters[UI_PHASES];
 extern UWORD uiPerfPicture;
-extern BOOL uiPerfFallbackDrawn;
 extern BOOL uiPerfGamePreviewDrawn;
 #ifndef UI_PERF_NO_MEMORY_SAMPLING
 void uiPerfObserveMemory(void);

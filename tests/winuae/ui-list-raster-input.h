@@ -63,7 +63,7 @@ static BOOL checkUiListRaster(struct IOStdReq *io, struct Screen *screen, const 
 		return FALSE;
 	if (!selectUiFirstRow(io, screen, window, reply, total) ||
 	    !sendUiKey(io, 0x4e) ||
-	    !waitUiState(reply, "", GROUP_ALL, total, total / 2 + 1, uiMissingPicture()) ||
+	    !waitUiState(reply, "", GROUP_ALL, total, total / 2 + 1, UI_NO_PICTURE) ||
 	    !readUiListRaster(io, screen, window, reply, TRUE, &scrolled) ||
 	    !chooseUiGroup(io, screen, window, reply, GROUP_ALL, GROUP_FAVOURITES) ||
 	    !checkUiRows(reply, "", GROUP_FAVOURITES, total / 4) ||
