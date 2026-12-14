@@ -12,7 +12,7 @@
 #include "repository.h"
 #include "strfuncs.h"
 
-enum { GAME = 1, LOADER, INPUT, OUTPUT, DRAWER, NIL_INPUT };
+enum { GAME = 1, LOADER, INPUT, OUTPUT, DRAWER, NIL_INPUT, CALLER_DRAWER };
 static const char path[] = "Games:Fixture Drawer/Tool*\"name";
 static const char slavePath[] = "Games:Fixture Drawer/Agony Demo.slave";
 enum IconFixture { NO_MATCHING_ICON, MATCHING_ICON, INVALID_TOOLTYPE };
@@ -32,7 +32,7 @@ static STRPTR gameTools[] = { "SLAVE=agony demo.slave", "IM1=image", "IM2=image"
 static STRPTR invalidTools[] = { "SLAVE=Agony Demo.slave", "CUSTOM1=bad\nvalue", NULL };
 static struct DiskObject wrongIcon = { .do_ToolTypes = wrongTools }, gameIcon;
 struct Library { int marker; };
-static struct Library dos;
+static struct Library icon;
 struct Library *IconBase;
 
 static void record(char event)
@@ -105,33 +105,16 @@ BOOL Close(BPTR file)
 	return TRUE;
 }
 
-struct Library *OpenLibrary(const char *name, ULONG version)
-{
-	assert(!strcmp(name, "dos.library") && version == 47);
-	return &dos;
-}
-
-void CloseLibrary(struct Library *library) { assert(library == &dos); }
-
 LONG SystemTagList(const char *text, const struct TagItem *tags)
 {
 	assert(inputFixture != NO_INPUT);
 	assert(tags[0].ti_Tag == SYS_Input && tags[0].ti_Data == (nilOpen ? NIL_INPUT : INPUT));
 	assert(tags[1].ti_Tag == SYS_Output && tags[1].ti_Data == OUTPUT);
 	assert(tags[2].ti_Tag == TAG_DONE);
-	assert(haveLoader ? currentDrawer == 0 : currentDrawer == DRAWER);
+	assert(currentDrawer == (haveLoader ? CALLER_DRAWER : DRAWER));
 	assert(copyText(command, text, sizeof(command)) < (int)sizeof(command));
 	record('D');
 	return exitStatus;
-}
-
-BOOL Execute(const char *text, BPTR in, BPTR out)
-{
-	assert(0);
-	(void)text;
-	(void)in;
-	(void)out;
-	return FALSE;
 }
 
 BOOL isSlaveFile(const char *name)
@@ -232,6 +215,7 @@ static void checkLaunch(const char *gamePath, BOOL deferred, enum LaunchStatus s
 	const struct LaunchHooks hooks = { saveStats, setBusy, &game };
 	command[0] = events[0] = '\0';
 	eventCount = 0;
+	currentDrawer = CALLER_DRAWER;
 	const struct LaunchResult actual = dispatchGame(&game, deferred, &hooks);
 	BOOL dispatched = status == LAUNCH_SUCCEEDED || status == LAUNCH_FAILED;
 	assert(actual.status == status);
@@ -240,7 +224,7 @@ static void checkLaunch(const char *gamePath, BOOL deferred, enum LaunchStatus s
 	const int increment = dispatched && startingPlayCount < INT_MAX;
 	assert(game.playCount == startingPlayCount + increment);
 	assert(!strcmp(events, sequence) && !strcmp(command, expectedCommand));
-	assert(locks == 0 && currentDrawer == 0 && openIcons == 0 && !infoAllocated && !nilOpen);
+	assert(locks == 0 && currentDrawer == CALLER_DRAWER && openIcons == 0 && !infoAllocated && !nilOpen);
 }
 
 int main(void)
@@ -256,9 +240,14 @@ int main(void)
 	exitStatus = 10;
 	haveLoader = FALSE;
 	checkLaunch(path, TRUE, LAUNCH_FAILED, "BDC", "Run >NIL: \"Games:Fixture Drawer/Tool***\"name\"", INT_MAX);
+	/* Only WHDLoad treats cancellation and slave exit statuses as a successful launch. */
+	exitStatus = RETURN_WARN;
+	checkLaunch(path, TRUE, LAUNCH_FAILED, "BDC", "Run >NIL: \"Games:Fixture Drawer/Tool***\"name\"", 4);
+	exitStatus = 101;
+	checkLaunch(path, TRUE, LAUNCH_FAILED, "BDC", "Run >NIL: \"Games:Fixture Drawer/Tool***\"name\"", 4);
 	puts("PASS: missing launch, command quoting, stats timing and failed dispatch cleanup");
 
-	IconBase = &dos;
+	IconBase = &icon;
 	missing = TRUE;
 	checkLaunch(slavePath, FALSE, LAUNCH_MISSING, "", "", 4);
 	missing = FALSE;

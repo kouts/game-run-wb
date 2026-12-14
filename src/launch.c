@@ -208,30 +208,22 @@ static BOOL runLaunch(struct LaunchRequest *launch)
 	if (launch->drawer)
 		previous = CurrentDir(launch->drawer);
 
-	/* V47 reports the command's exit code. Older DOS versions retain the legacy dispatch. */
-	struct Library *modernDos = OpenLibrary("dos.library", 47);
-	BOOL success;
-	if (modernDos)
-	{
-		BPTR input = Input();
-		BOOL closeInput = !input;
-		if (!input)
-			input = Open("NIL:", MODE_OLDFILE);
-		struct TagItem tags[] = {
-			{ SYS_Input, input },
-			{ SYS_Output, Output() },
-			{ TAG_DONE, 0 },
-		};
-		LONG status = input ? SystemTagList(launch->command, tags) : -1;
-		if (input && closeInput)
-			Close(input);
-		/* WHDLoad Usage (https://whdload.de/docs/en/opt.html) defines cancellation
-		   as 5 and slave termination as 100+TDREASON. Other nonzero statuses fail. */
-		success = status == 0 || (launch->whdload && (status == RETURN_WARN || status > 100));
-		CloseLibrary(modernDos);
-	}
-	else
-		success = Execute(launch->command, 0, 0);
+	/* A Workbench start has no input stream, so the command reads from NIL:. */
+	BPTR input = Input();
+	BOOL closeInput = !input;
+	if (!input)
+		input = Open("NIL:", MODE_OLDFILE);
+	struct TagItem tags[] = {
+		{ SYS_Input, input },
+		{ SYS_Output, Output() },
+		{ TAG_DONE, 0 },
+	};
+	LONG status = input ? SystemTagList(launch->command, tags) : -1;
+	if (input && closeInput)
+		Close(input);
+	/* WHDLoad Usage (https://whdload.de/docs/en/opt.html) defines cancellation
+	   as 5 and slave termination as 100+TDREASON. Other nonzero statuses fail. */
+	BOOL success = status == 0 || (launch->whdload && (status == RETURN_WARN || status > 100));
 	if (launch->drawer)
 	{
 		CurrentDir(previous);
