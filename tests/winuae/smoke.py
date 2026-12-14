@@ -128,6 +128,8 @@ LAUNCH_BENCH_ROWS = (203, 3000)
 LAUNCH_BENCH_WORKLOAD = 'synthetic-whdload-padded-v1'
 REAL_LAUNCH_WORKLOAD = 'real-203-plus-dispatch-v1'
 REAL_LAUNCH_ROWS = 203
+# Every save starts with the location header, which is empty in the launch fixtures.
+EMPTY_LOCATIONS = b'@locations\n@\n'
 REAL_LAUNCH_TITLE = '! Stage 2 Launch Fixture'
 REAL_LAUNCH_SOURCE = 'launch-library.csv'
 REAL_LAUNCH_PREVIEW = f"{LAUNCH_DRAWER.split(':', 1)[1]}/{SCREENSHOT_FILE}"
@@ -300,6 +302,7 @@ def verify_timed_launch(shared, args):
         played_csv = launch_csv(args.launch, played=True, total=args.launch_rows)
     if before.read_bytes() != initial_csv:
         raise RuntimeError('The pre-launch IDE library did not match the staged fixture')
+    played_csv = EMPTY_LOCATIONS + played_csv
     if dispatch.read_bytes() != (initial_csv if args.save_stats_on_exit else played_csv):
         raise RuntimeError('The dispatch IDE library did not match the selected stats save mode')
     if after.read_bytes() != played_csv:
@@ -979,7 +982,8 @@ def verify_saved_list(shared, args):
     if args.workflow == 'hidden-genres':
         expected = rows_with_membership(original, -1)
         expected[0][2] = 'Strategy'
-        expected.append(['0', 'scanned fixture', 'Scanned Genre', 'LauncherTest:Hidden Scan/Game.slave',
+        # A drawer's only slave takes the drawer name.
+        expected.append(['0', 'scanned fixture', 'Unknown', 'LauncherTest:scanned fixture/Game.slave',
                          '0', '0', '0', '0', '0', '', '0', '0', ''])
         if saved_rows(saved) != expected:
             raise RuntimeError('The hidden-panel genre edit or scan saved unexpected records')
@@ -2680,11 +2684,10 @@ def stage_test(shared, plan):
             edits.mkdir()
             (edits / 'focus.slave').touch()
             (edits / 'old.slave').touch()
-            repository = shared / 'Hidden Scan'
+            repository = shared / 'scanned fixture'
             repository.mkdir()
             (repository / 'Game.slave').touch()
-            write_slave_header_title(repository / 'Game.slave', 'scanned fixture')
-            seed_saved_locations(shared / 'gameslist.csv', ['LauncherTest:Hidden Scan'])
+            seed_saved_locations(shared / 'gameslist.csv', ['LauncherTest:scanned fixture'])
             (shared / 'hidden-genres.prefs').write_text(
                 'hide_side_panel=1\n', encoding='ascii')
             setup = f'C:Copy LauncherTest:hidden-genres.prefs ENVARC:{PREFERENCES_FILE}\n'

@@ -118,8 +118,10 @@ class LaunchBenchmarkTests(unittest.TestCase):
     def stage_result(self, rows, plays, shared=None):
         shared = shared if shared is not None else self.shared
         (shared / 'launch-before.csv').write_bytes(smoke.launch_csv('whdload', total=rows))
-        (shared / 'launch-dispatch.csv').write_bytes(smoke.launch_csv('whdload', played=plays == 5, total=rows))
-        (shared / 'launch-after.csv').write_bytes(smoke.launch_csv('whdload', played=True, total=rows))
+        played = smoke.EMPTY_LOCATIONS + smoke.launch_csv('whdload', played=True, total=rows)
+        (shared / 'launch-dispatch.csv').write_bytes(
+            played if plays == 5 else smoke.launch_csv('whdload', total=rows))
+        (shared / 'launch-after.csv').write_bytes(played)
         (shared / 'launch.log').write_text(f'{smoke.LAUNCH_DRAWER}\nSpace Game.slave\n1\n10\nData Folder\n{plays}\n')
         (shared / 'probe.log').write_text('LAUNCH_CLOCK 1000 1 4294967290 2 4\n')
         inputs = shared / 'launch-inputs.json'
@@ -175,7 +177,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
                     before = (shared / 'gameslist.csv').read_bytes()
                     self.assertEqual(before.partition(b'\n')[2], original)
                     self.assertEqual(smoke.saved_rows(shared / 'gameslist.csv')[1:], records)
-                    after = before.replace(b';1;4;0;0;0;', b';1;5;1;0;0;', 1)
+                    after = smoke.EMPTY_LOCATIONS + before.replace(b';1;4;0;0;0;', b';1;5;1;0;0;', 1)
                     self.stage_result(args.launch_rows, 4 if deferred else 5, shared)
                     dispatch = before if deferred else after
                     snapshots = {'before': before, 'dispatch': dispatch, 'after': after}
@@ -276,7 +278,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
         args = smoke.parse_options(self.argv)
         for file, bad in (('launch-before.csv', b'wrong initial rows'),
                           ('launch-dispatch.csv', smoke.launch_csv('whdload', total=203)),
-                          ('launch-after.csv', smoke.launch_csv('whdload', played=True, total=203)[:-1]),
+                          ('launch-after.csv', smoke.launch_csv('whdload', played=True, total=203)),
                           ('launch.log', b'wrong arguments or count'),
                           ('probe.log', b'LAUNCH_CLOCK 1000 2 4 1 4294967290\n'),
                           ('probe.log', b'LAUNCH_CLOCK 1000 1 0 1 4\nLAUNCH_CLOCK 1000 1 5 1 8\n')):
