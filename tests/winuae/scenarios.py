@@ -29,7 +29,7 @@ FIXTURES = {
     'title-collision-real': 'native',
     'game-edit-title-instance': 'game-edit-instance',
     'hidden-genres': 'game-edit',
-    'skipped-rows': 'skipped-rows', 'rejected-snapshot': 'game-edit',
+    'skipped-rows': 'skipped-rows',
     'real-icon': 'real-icon', 'real-whdload': 'real-icon', 'preview': 'preview',
     'joystick': 'joystick', 'joystick-autosense': 'joystick',
     **ROW_FIXTURES, 'search-suite': 'search', **dict.fromkeys(CHOICE_LOCALES, 'choice-locales'),
@@ -54,8 +54,7 @@ class GuestPlan:
     fixture_from: int | None = None
 
     def with_fixture(self, fixture, records):
-        key = 'storage_fixture' if getattr(self.options, 'storage', None) else 'fixture'
-        return replace(self, options=Namespace(**{**vars(self.options), key: fixture, 'fixture_records': records}))
+        return replace(self, options=Namespace(**{**vars(self.options), 'fixture': fixture, 'fixture_records': records}))
 
 
 def plan_guest(options, **overrides):
@@ -76,9 +75,6 @@ def plan_guest(options, **overrides):
                 mode += ('fallback',)
             if args.workbench_start:
                 mode += ('workbench-start',)
-        if getattr(args, 'storage', None) and args.workflow in (
-                'game-edit', 'edit-reopen', 'real-repositories', 'skipped-rows', 'rejected-snapshot'):
-            mode += (args.storage[0],)
         if args.workflow == 'skipped-rows' and args.save_stats_on_exit:
             mode += ('save-on-exit',)
     elif args.packaged:
@@ -89,7 +85,7 @@ def plan_guest(options, **overrides):
             ('favourites', args.favourites), ('play-history', args.play_history), ('hidden', args.hidden),
         ) if enabled), ())
         if args.recover_save:
-            mode += (args.storage[0] if args.storage else 'gameslist.csv',)
+            mode += ('recover',)
 
     cpu = getattr(args, 'native_cpu', None) or '68020'
     target = 'release-native' if args.packaged else f'native-{cpu}'

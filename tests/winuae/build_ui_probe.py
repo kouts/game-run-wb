@@ -150,8 +150,7 @@ def instrument_sources(work, memory_sampling=True):
     for name in ('ui-perf-phases.h', 'ui-perf-capture.h', 'ui-perf-wire-input.h',
                  'benchmark-memory-input.h', 'benchmark-rows-capture.h'):
         shutil.copyfile(smoke.TESTS / name, work / 'src' / name)
-    for name in ('library-record-dump.h', 'library-record-view.h'):
-        shutil.copyfile(smoke.TESTS.parent / name, work / 'src' / name)
+    shutil.copyfile(smoke.TESTS.parent / 'library-record-view.h', work / 'src/library-record-view.h')
     if not memory_sampling:
         phases = work / 'src/ui-perf-phases.h'
         phases.write_text('#define UI_PERF_NO_MEMORY_SAMPLING\n' + phases.read_text())

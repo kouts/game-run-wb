@@ -2,7 +2,6 @@
 #include <exec/memory.h>
 #include "ui-perf-phases.h"
 #include "benchmark-rows-capture.h"
-#include "library-record-dump.h"
 #ifndef UI_PERF_NO_MEMORY_SAMPLING
 #include "benchmark-memory-input.h"
 #endif
@@ -175,17 +174,6 @@ static BOOL uiPerfCaptureRows(const struct NativeWindow *ui, struct UiPerfMessag
 			UI_STARTUP_MAX_ROWS, &request->rowCount);
 }
 
-static BOOL uiPerfDumpLiveRecords(void)
-{
-	if (uiPerfActive || !uiPerfSamples[UI_STARTUP].recorded)
-		return FALSE;
-	FILE *out = fopen("LauncherTest:startup-live.records", "wb");
-	if (!out)
-		return FALSE;
-	BOOL wrote = dumpLibraryRecords(out);
-	return fclose(out) == 0 && wrote;
-}
-
 static BOOL uiPerfCaptureLaunchPreview(const struct NativeWindow *ui)
 {
 	ULONG selected = ~0UL;
@@ -240,9 +228,6 @@ static void uiPerfCommands(const struct NativeWindow *ui)
 					break;
 				case UI_PERF_LAUNCH_PREVIEW:
 					request->ok = uiPerfCaptureLaunchPreview(ui);
-					break;
-				case UI_PERF_LIVE_RECORDS:
-					request->ok = uiPerfDumpLiveRecords();
 					break;
 				case UI_PERF_RESIZE:
 					request->ok = uiPerfResize(ui, request);

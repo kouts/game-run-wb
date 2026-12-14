@@ -29,36 +29,13 @@ static BOOL markLaunchEntry(void)
 	return marked;
 }
 
-static BOOL dispatchLibraryName(char name[SAVED_LIST_NAME_LIMIT + 2])
+static BOOL captureDispatchLibrary(void)
 {
-	BPTR config = Open("LauncherTest:launch-library-name", MODE_OLDFILE);
-	if (!config)
-	{
-		if (IoErr() != ERROR_OBJECT_NOT_FOUND)
-			return FALSE;
-		strcpy(name, CSV_LIST_NAME);
-		return TRUE;
-	}
-
-	LONG length = Read(config, name, SAVED_LIST_NAME_LIMIT + 2);
-	char extra;
-	BOOL complete = length > 0 && Read(config, &extra, 1) == 0;
-	if (!Close(config) || !complete || length < 2 || length > SAVED_LIST_NAME_LIMIT + 1 ||
-	    name[length - 1] != '\n' || memchr(name, '\0', length))
-		return FALSE;
-	name[length - 1] = '\0';
-	return savedListNameValid(name) && strcmp(name, CSV_LIST_NAME);
-}
-
-static BOOL captureDispatchLibrary(const char *name, BOOL encoded)
-{
-	char path[sizeof("LauncherApp:") + SAVED_LIST_NAME_LIMIT] = "LauncherApp:";
-	strcat(path, name);
-	FILE *source = fopen(path, "rb");
+	FILE *source = fopen("LauncherApp:" CSV_LIST_NAME, "rb");
 	if (!source)
 		return FALSE;
 
-	FILE *snapshot = fopen(encoded ? "LauncherTest:launch-dispatch.raw" : "LauncherTest:launch-dispatch.csv", "wb");
+	FILE *snapshot = fopen("LauncherTest:launch-dispatch.csv", "wb");
 	BOOL copied = FALSE;
 	if (snapshot)
 	{
@@ -138,7 +115,7 @@ static int setup(BOOL keepAppIcon)
 
 static int savedPlays(void)
 {
-	FILE *file = fopen("LauncherApp:gameslist.csv", "r");
+	FILE *file = fopen("LauncherApp:" CSV_LIST_NAME, "r");
 	if (!file)
 		return -1;
 
@@ -172,7 +149,7 @@ static int workbenchStart(void)
 	return fclose(file) || !written ? 10 : 0;
 }
 
-static int whdloadStart(BOOL encoded)
+static int whdloadStart(void)
 {
 	enum { SLAVE, PRELOAD, CUSTOM1, DATA,
 #ifdef SMOKE_LAUNCH_IMAGE_TOOLTYPE
@@ -204,7 +181,7 @@ static int whdloadStart(BOOL encoded)
 		if (fprintf(file, "%s\n", values[IMAGE] ? (const char *)values[IMAGE] : "") < 0)
 			failed = TRUE;
 #endif
-		if (!encoded && fprintf(file, "%d\n", savedPlays()) < 0)
+		if (fprintf(file, "%d\n", savedPlays()) < 0)
 			failed = TRUE;
 		if (fclose(file))
 			failed = TRUE;
@@ -215,16 +192,11 @@ static int whdloadStart(BOOL encoded)
 
 int main(int argc, char **argv)
 {
-	BOOL encoded = FALSE;
 	if (markLaunchEntry())
 	{
-		char name[SAVED_LIST_NAME_LIMIT + 2];
-		if (!dispatchLibraryName(name))
-			return dispatchFailure("Could not read the launch dispatch library configuration\n");
-		encoded = strcmp(name, CSV_LIST_NAME) != 0;
-		if (!captureDispatchLibrary(name, encoded))
+		if (!captureDispatchLibrary())
 			return dispatchFailure("Could not capture the launch dispatch library\n");
-		return whdloadStart(encoded);
+		return whdloadStart();
 	}
 	if (argc == 0)
 		return workbenchStart();
@@ -235,5 +207,5 @@ int main(int argc, char **argv)
 		if (!strcmp(argv[1], "SETUP_KEEP_APP_ICON"))
 			return setup(TRUE);
 	}
-	return whdloadStart(FALSE);
+	return whdloadStart();
 }

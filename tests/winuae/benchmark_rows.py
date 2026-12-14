@@ -6,36 +6,14 @@ import re
 import subprocess
 import sys
 
-from product_identity import APP_FILE_STEM, APP_PREFERENCES_FILE
-
 
 CSV_LIST = 'gameslist.csv'
 RECORD_TOOL_TIMEOUT = 30
-# Keep in sync with the guest guard in saved-list-input.h.
-RESERVED_NAMES = {
-    APP_FILE_STEM.lower(), 'launcher', 'genres', 'uilibrary',
-    APP_PREFERENCES_FILE, APP_PREFERENCES_FILE + '.previous', APP_PREFERENCES_FILE + '.pending',
-    APP_PREFERENCES_FILE + '.lock',
-    'repos.prefs', 'repos.prefs.previous', 'repos.prefs.next', 'repos.prefs.lock',
-}
 TEXT_FIELDS = (1, 2, 3, 9, 12, 13, 14)
 NUMBER_FIELDS = (0, 4, 5, 6, 7, 8, 10, 11, 15)
 DUMP_TEXT = re.compile(rb'(?:[ -\x5b\x5d-~]|\\x[0-9a-f]{2})*')
 DUMP_ESCAPE = re.compile(rb'\\x([0-9a-f]{2})')
 DUMP_NUMBER = re.compile(rb'0|-?[1-9][0-9]{0,9}')
-
-
-def saved_list_name(name):
-    folded = name.lower()
-    if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,29}', name)
-            or folded in RESERVED_NAMES
-            or (folded == CSV_LIST and name != CSV_LIST)):
-        raise ValueError(f'Invalid saved-list filename: {name!r}')
-    return name
-
-
-def snapshot_name(stage, filename):
-    return stage + ('.csv' if filename == CSV_LIST else '.raw')
 
 
 def build_csv_record_tool(output):

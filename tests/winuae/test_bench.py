@@ -218,7 +218,7 @@ class MachineTests(unittest.TestCase):
             profile = Path(directory) / 'a600.uae'
             profile.write_bytes(A600_PROFILE.encode('cp1252'))
             common = ['--profile', str(profile), '--image', 'image.hdf']
-            for runner, extra in ((bench, ['--expected-paths', 'paths', '--build', 'a=binary', '--ready']),
+            for runner, extra in ((bench, ['--expected-paths', 'paths', '--build', 'a=binary']),
                                   (ui_bench, ['--probe', 'probe', '--rows', '1000']),
                                   (calibrate_disk, [])):
                 with self.subTest(runner=runner.__name__), \
@@ -229,22 +229,6 @@ class MachineTests(unittest.TestCase):
                         runner.main()
                     mkdtemp.assert_not_called()
                     runner_lock.assert_not_called()
-
-    def test_csv_scan_requires_the_ready_probe_before_creating_artifacts(self):
-        with tempfile.TemporaryDirectory() as directory:
-            work = Path(directory)
-            (work / 'a600.uae').write_bytes(A600_PROFILE.encode('cp1252'))
-            argv = ['bench', '--profile', str(work / 'a600.uae'), '--image', str(work / 'image.hdf'),
-                    '--expected-paths', str(work / 'paths'), '--build', f'a={work / "binary"}',
-                    '--machine', 'a600-68000']
-            with mock.patch.object(sys, 'argv', argv), mock.patch.object(smoke, 'runner_lock') as runner_lock, \
-                    mock.patch.object(tempfile, 'mkdtemp') as mkdtemp, redirect_stderr(io.StringIO()) as stderr, \
-                    self.assertRaises(SystemExit):
-                bench.main()
-            self.assertIn('need --ready', stderr.getvalue())
-            mkdtemp.assert_not_called()
-            runner_lock.assert_not_called()
-
 
 class BenchmarkTests(unittest.TestCase):
     def test_record_dump_accepts_optional_escaped_publisher(self):
@@ -314,21 +298,10 @@ class BenchmarkTests(unittest.TestCase):
             render_profile(PROFILE.replace('cpu_speed=real', 'cpu_speed=max'), 'disk', 'control')
 
     def test_marker_decodes_eclock_low_word_wrap(self):
-        sample = scan_marker('SCAN_MARKER 709379 8 4294967293 9 12 3 100 200 80 150')
-        self.assertEqual(sample['ticks'], 15)
-        self.assertEqual(sample['fast_after'], 150)
-
-    def test_memory_marks_observed_low_water_and_accepts_chip_only(self):
-        marker = 'SCAN_MARKER 709379 8 4294967293 9 12 3 100 0 80 0\n'
-        sample = scan_marker(marker + 'SCAN_MEMORY 75 0 55 0 5', require_memory=True)
-        self.assertEqual(sample['memory_observed_until'], 'first-shared-access-to-saved-list')
-        self.assertEqual(sample['memory_low_water'],
-                         dict(chip_free_low=75, fast_free_low=0, largest_chip_low=55,
-                              largest_fast_low=0, samples=5))
-        with self.assertRaisesRegex(ValueError, 'memory record'):
-            scan_marker(marker, require_memory=True)
-        with self.assertRaisesRegex(ValueError, 'memory low-water'):
-            scan_marker(marker + 'SCAN_MEMORY 90 0 55 0 5')
+        log = ('SCAN_MARKER 709379 1 4294967290 2 70 3 100 200 0 0\nSCAN_STARTED 2 5\n'
+               'SCAN_SAVE_COMMITTED 2 60\nSCAN_READY 2 80 0 1\n')
+        sample = scan_marker(log, ready_rows=1, sample_memory=False)
+        self.assertEqual((sample['ticks'], sample['dispatch']['ticks'], sample['list_ready']['ticks']), (76, 11, 86))
 
     def test_resume_retains_the_selected_record_comparison(self):
         builds = {'pinned': 'old-binary', 'candidate': 'new-binary', 'third': 'other'}
@@ -395,29 +368,6 @@ class BenchmarkTests(unittest.TestCase):
                 (shared / name).write_bytes(header + row + b'\n')
             with self.assertRaisesRegex(ValueError, 'Blank record'):
                 verify_scan_snapshots(shared, {path}, RECORD_TOOL)
-
-    def test_encoded_scan_compares_stored_order_with_the_independent_final_control(self):
-        path1, path2 = ('BENCH:Games/' + name + '/Run.slave' for name in ('Demo', 'Second'))
-        with tempfile.TemporaryDirectory() as directory:
-            shared = Path(directory)
-            reference, reversed_csv = shared / 'expected.csv', shared / 'reversed.csv'
-            rows = [f'0;"Game";"Unknown";"{path}";0;0;0;0;0;\n' for path in (path1, path2)]
-            reference.write_text(''.join(rows))
-            reversed_csv.write_text(''.join(reversed(rows)))
-            expected = hashlib.sha256(bench.dump_records(RECORD_TOOL, reference)).hexdigest()
-            wrong = bench.dump_records(RECORD_TOOL, reversed_csv)
-            for name in ('saved.raw', 'at-marker.raw'):
-                (shared / name).write_bytes(b'\0\xffsame scan bytes')
-            with mock.patch('benchmark_rows.dump_records', return_value=wrong) as decode:
-                verify_scan_snapshots(shared, {path1, path2}, RECORD_TOOL, filename='Library.bin')
-                with self.assertRaisesRegex(ValueError, 'Decoded scan records differ from --expected-csv'):
-                    verify_scan_snapshots(shared, {path1, path2}, RECORD_TOOL, filename='Library.bin',
-                                          expected_records_digest=expected)
-                decode.return_value = b'count\t2\n'
-                with self.assertRaisesRegex(ValueError, r'saved\.raw: Invalid record-tool dump count'):
-                    verify_scan_snapshots(shared, {path1, path2}, RECORD_TOOL, filename='Library.bin',
-                                          expected_records_digest=expected)
-
 
 class ReadyScanTests(unittest.TestCase):
     PATH = 'BENCH:Games/Demo/Demo.slave'
@@ -521,7 +471,7 @@ class ReadyScanTests(unittest.TestCase):
             ready = 'SCAN_OBSERVED ready 2 204 0 0 0 0\n'
             base = self.FOCUS + self.STARTED + self.COMMITTED + self.READY + self.ROWS + 'SCAN_MEMORY 0 0 0 0 3\n'
             log.write_text(base + marker + before + saved + ready)
-            inputs = dict(ready=True, rescan=False, sample_memory=True, limits=(chip, fast), tool=RECORD_TOOL)
+            inputs = dict(rescan=False, sample_memory=True, limits=(chip, fast), tool=RECORD_TOOL)
             machine = 'a600-68000-constrained'
             sample = bench.read_scan_sample(shared, machine, {self.PATH}, **inputs)
             self.assertEqual(sample['memory_observations']['ready']['chip_free'], 0)
@@ -596,16 +546,14 @@ class ReadyScanTests(unittest.TestCase):
             fixture.write_text(self.ROW)
             with mock.patch.object(bench, 'install_startup'), mock.patch.object(smoke, 'disk_tool') as disk_tool:
                 bench.prepare_image(source, disk, binary, work, work / 'startup-sequence')
-            disk_tool.assert_called_with(disk, 'open', 'part=0', '+', 'write', str(fixture),
-                                         'ScanBench/gameslist.csv')
+            # Without a scan location header, the UI benchmark installs its own saved list.
+            self.assertNotIn('ScanBench/gameslist.csv', disk_tool.call_args.args)
             (work / 'starting-locations').write_text(SAVED_HEADER)
             with mock.patch.object(bench, 'install_startup'), mock.patch.object(smoke, 'disk_tool') as disk_tool:
                 bench.prepare_image(source, disk, binary, work, work / 'startup-sequence')
             staged = work / 'starting-snapshot.csv'
             self.assertEqual(staged.read_text(), SAVED_HEADER + self.ROW)
-            disk_tool.assert_called_with(disk, 'open', 'part=0', '+', 'write', str(staged),
-                                         'ScanBench/gameslist.csv')
-            self.assertNotIn('ScanBench/repos.prefs', disk_tool.call_args_list[0].args)
+            self.assertEqual(disk_tool.call_args.args[-2:], (str(staged), 'ScanBench/gameslist.csv'))
 
     def run_mock_benchmark(self, stack, machine, *, rescan, sample_memory):
         work = Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -623,7 +571,6 @@ class ReadyScanTests(unittest.TestCase):
             mode, arm = 'rescan' if rescan else 'ready', 'memory' if sample_memory else 'timing'
             self.assertIn(f'native-input scan-bench {mode} 1 {arm}', (shared / 'run').read_text())
             self.assertEqual((shared / 'starting-locations').read_text(), bench.location_header(rescan))
-            self.assertFalse((shared / 'repos.prefs').exists())
             staged = shared / 'starting-gameslist.csv'
             if rescan:
                 self.assertEqual(staged.read_bytes(), fixture.read_bytes())
@@ -648,7 +595,8 @@ class ReadyScanTests(unittest.TestCase):
         argv = ['bench', '--profile', str(work / 'profile'), '--image', str(work / 'image'),
                 '--expected-paths', str(work / 'paths'), '--build', f'a={work / "probe"}',
                 '--machine', machine, '--repeat', '1', '--expected-csv', str(fixture)]
-        argv += ['--rescan-fixture', str(fixture)] if rescan else ['--ready']
+        if rescan:
+            argv += ['--rescan-fixture', str(fixture)]
         if not sample_memory:
             argv.append('--no-memory-sampling')
         for target, key, options in (
@@ -686,8 +634,7 @@ class ReadyScanTests(unittest.TestCase):
                     self.assertEqual(report['memory_sampling'], memory)
                     self.assertEqual(report['start_fixture_sha256'], bench.sha256(work / 'fixture'))
                     self.assertEqual(report['start_fixture_records_sha256'],
-                                     bench.sha256(report_path.parent / sample['artifact_directory'] /
-                                                  'control/starting-gameslist.records'))
+                                     hashlib.sha256(bench.dump_records(RECORD_TOOL, work / 'fixture')).hexdigest())
                     self.assertEqual(sample['list_ready']['startup_rows'], 1)
                     saved = SAVED_HEADER.encode('ascii') + (work / 'fixture').read_bytes()
                     self.assertEqual(sample['csv_sha256'], hashlib.sha256(saved).hexdigest())
@@ -702,107 +649,6 @@ class ReadyScanTests(unittest.TestCase):
                     self.assertEqual(report['expected_csv_sha256'], bench.sha256(work / 'fixture'))
                     self.assertEqual(report['summary']['a']['median_list_ready_seconds'],
                                      sample['list_ready']['seconds'])
-
-    def test_rescan_compares_a_csv_build_and_an_opaque_candidate(self):
-        with ExitStack() as stack:
-            work, boot = self.run_mock_benchmark(stack, 'a1200-68020', rescan=True, sample_memory=False)
-            opaque = b'\x00\xffopaque fixture'
-            (work / 'encoded').write_bytes(opaque)
-            dump = bench.dump_records(RECORD_TOOL, work / 'fixture')
-            tool = work / 'candidate-tool'
-            tool.write_text(
-                '#!/usr/bin/env python3\nfrom pathlib import Path\nimport sys\n'
-                f'assert sys.argv[1] == "dump" and Path(sys.argv[2]).read_bytes() == {opaque!r}\n'
-                f'sys.stdout.buffer.write({dump!r})\n',
-                encoding='ascii',
-            )
-            tool.chmod(0o755)
-            args = [*sys.argv, '--build', f'candidate={work / "probe"}',
-                    '--storage', 'candidate', 'gameslist.bin', str(tool),
-                    '--storage-fixture', 'candidate', str(work / 'encoded'),
-                    '--same-records', 'a', 'candidate']
-
-            for option, message in (('--expected-csv', 'known final records'),
-                                    ('--same-records', 'one CSV and one encoded build')):
-                index = args.index(option)
-                end = index + (2 if option == '--expected-csv' else 3)
-                with mock.patch.object(sys, 'argv', args[:index] + args[end:]), \
-                        mock.patch.object(bench, 'boot_guest') as unqualified, \
-                        redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
-                    bench.main()
-                self.assertIn(message, error.getvalue())
-                unqualified.assert_not_called()
-
-            def boot_storage(template, disk, shared, *args, **kwargs):
-                run = shared / 'run'
-                script = run.read_text()
-                if 'gameslist.bin' not in script:
-                    return boot(template, disk, shared, *args, **kwargs)
-                self.assertIn('scan-bench rescan 1 timing gameslist.bin >', script)
-                self.assertIn('Copy SYS:ScanBench/gameslist.bin LauncherTest:saved.raw', script)
-                self.assertEqual((shared / 'starting-gameslist.raw').read_bytes(), opaque)
-                self.assertIn('ScanBench/gameslist.bin', smoke.disk_tool.call_args.args)
-                self.assertEqual((shared / smoke.PREFERENCES_FILE).read_text(), bench.STORAGE_PREFERENCES)
-                self.assertEqual((shared / 'repos.prefs').read_text(), 'BENCH:Games\n')
-                self.assertFalse((shared / 'starting-locations').exists())
-                (shared / 'scan.log').write_text(
-                    self.FOCUS + self.MARKER.replace('900 1900', '0 0') + self.STARTED + self.COMMITTED +
-                    self.READY.replace('2 200 0 1', '2 200 1 1') + self.ROWS
-                )
-                (shared / 'scan-rows.bin').write_bytes(self.CAPTURE)
-                (shared / 'scan-phases.txt').write_text('frequency 709379\nscan 30 1\nsave 20 1\n')
-                for name in ('saved.raw', 'at-marker.raw'):
-                    (shared / name).write_bytes(opaque)
-                (shared / 'versions.txt').write_text('Kickstart\n')
-                (shared / 'volumes.txt').write_text('Mounted BENCH\n')
-
-            with mock.patch.object(sys, 'argv', args), mock.patch.object(bench, 'boot_guest', side_effect=boot_storage):
-                bench.main()
-            report_path, = work.glob('scan-bench-*/report.json')
-            report = json.loads(report_path.read_text())
-            control, candidate = report['samples']
-            self.assertEqual(control['records_sha256'], candidate['records_sha256'])
-            self.assertNotEqual(control['csv_sha256'], candidate['saved_list_sha256'])
-            self.assertNotIn('csv_sha256', candidate)
-            self.assertEqual(report['build_storage']['candidate']['filename'], 'gameslist.bin')
-            self.assertEqual(report['build_storage']['candidate']['preferences'],
-                             bench.STORAGE_PREFERENCES.splitlines())
-            self.assertNotIn('preferences', report['build_storage']['a'])
-            artifacts = report_path.parent / candidate['artifact_directory'] / 'control'
-            for stage in ('starting-gameslist', 'at-marker', 'saved'):
-                self.assertEqual((artifacts / (stage + '.raw')).read_bytes(), opaque)
-                self.assertEqual((artifacts / (stage + '.records')).read_bytes(), dump)
-
-    def test_rescan_rejects_divergent_staged_records_before_preparing_the_image(self):
-        with ExitStack() as stack:
-            work, _ = self.run_mock_benchmark(stack, 'a1200-68020', rescan=True, sample_memory=False)
-            opaque = b'\x00\xffopaque fixture'
-            source = work / 'encoded'
-            source.write_bytes(opaque)
-            dump = bench.dump_records(RECORD_TOOL, work / 'fixture')
-            different = dump.replace(b'\tUnknown\t', b'\tAdventure\t')
-            self.assertNotEqual(different, dump)
-            tool = work / 'candidate-tool'
-            tool.write_text(
-                '#!/usr/bin/env python3\nfrom pathlib import Path\nimport sys\n'
-                'path = Path(sys.argv[2])\n'
-                f'assert sys.argv[1] == "dump" and path.read_bytes() == {opaque!r}\n'
-                f'sys.stdout.buffer.write({different!r} if path.name == "starting-gameslist.raw" else {dump!r})\n',
-                encoding='ascii',
-            )
-            tool.chmod(0o755)
-            args = sys.argv.copy()
-            args += ['--storage', 'a', 'gameslist.bin', str(tool), '--storage-fixture', 'a', str(source)]
-            with mock.patch.object(sys, 'argv', args), \
-                    mock.patch.object(bench, 'prepare_image') as prepare, \
-                    mock.patch.object(bench, 'boot_guest') as boot, \
-                    self.assertRaisesRegex(ValueError, 'staged rescan fixture.*CSV reference records'):
-                bench.main()
-            prepare.assert_not_called()
-            boot.assert_not_called()
-            records, = work.glob('scan-bench-*/1-a/control/starting-gameslist.records')
-            self.assertEqual(records.read_bytes(), different)
-            self.assertEqual(records.with_suffix('.raw').read_bytes(), opaque)
 
     def test_changed_image_copy_fails_before_staging_and_cannot_be_resumed_as_complete(self):
         with ExitStack() as stack:
@@ -831,6 +677,21 @@ class ReadyScanTests(unittest.TestCase):
             guest.assert_called_once()
             sample, = json.loads(report_path.read_text())['samples']
             self.assertEqual(sample['artifact_directory'], '1-a-retry2')
+
+    def test_resume_requires_phase_timings_in_every_completed_sample(self):
+        with ExitStack() as stack:
+            work, boot = self.run_mock_benchmark(stack, 'a1200-68020', rescan=False, sample_memory=False)
+            with mock.patch.object(bench, 'boot_guest', side_effect=boot):
+                bench.main()
+            report_path, = work.glob('scan-bench-*/report.json')
+            report = json.loads(report_path.read_text())
+            del report['samples'][0]['phases']
+            report_path.write_text(json.dumps(report))
+            with mock.patch.object(sys, 'argv', [*sys.argv, '--resume', str(report_path.parent)]), \
+                    mock.patch.object(bench, 'boot_guest') as guest, \
+                    self.assertRaisesRegex(ValueError, 'completed sample lacks phase timings'):
+                bench.main()
+            guest.assert_not_called()
 
     def test_ready_scan_requires_focus_actual_attached_titles_and_empty_selection(self):
         for fault, exception, error in (

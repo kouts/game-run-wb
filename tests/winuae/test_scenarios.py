@@ -95,7 +95,7 @@ class ScenarioTests(unittest.TestCase):
         snapshots.mkdir()
         library = (smoke.TESTS / 'fixtures/game-data-backup-gameslist.csv').read_bytes()
         for stage in ('before', 'backup-cancel', 'backup-refused'):
-            smoke.smoke_snapshot(self.shared, args, stage).write_bytes(library)
+            smoke.smoke_snapshot(self.shared, stage).write_bytes(library)
         (snapshots / 'saves.log').touch()
         (self.shared / smoke.CSV_LIST).write_bytes(library)
         rows = library.split(b'\n@\n', 1)[1]
@@ -115,7 +115,7 @@ class ScenarioTests(unittest.TestCase):
         snapshots.mkdir()
         library = (smoke.TESTS / 'fixtures/game-data-backup-empty-gameslist.csv').read_bytes()
         for stage in ('before', 'backup-cancel'):
-            smoke.smoke_snapshot(self.shared, args, stage).write_bytes(library)
+            smoke.smoke_snapshot(self.shared, stage).write_bytes(library)
         (snapshots / 'saves.log').touch()
         (self.shared / smoke.GAME_DATA_BACKUP_FILENAME).write_bytes(smoke.GAME_DATA_BACKUP_MARKER)
         failed = 'Could not write the game data backup.'
@@ -151,10 +151,10 @@ class ScenarioTests(unittest.TestCase):
         extra = restored.replace(b'"Unknown";"LauncherTest:A/Gamma_v1/G/G.slave";0;',
                                  b'"Racing";"LauncherTest:A/Gamma_v1/G/G.slave";1;')
         for stage in ('before', 'restore-cancel', 'restore-wrong', 'restore-broken'):
-            smoke.smoke_snapshot(self.shared, args, stage).write_bytes(library)
+            smoke.smoke_snapshot(self.shared, stage).write_bytes(library)
         for stage in ('restore-first', 'restore-repeat', 'restore-reopen'):
-            smoke.smoke_snapshot(self.shared, args, stage).write_bytes(restored)
-        smoke.smoke_snapshot(self.shared, args, 'restore-extra').write_bytes(extra)
+            smoke.smoke_snapshot(self.shared, stage).write_bytes(restored)
+        smoke.smoke_snapshot(self.shared, 'restore-extra').write_bytes(extra)
         (self.shared / smoke.CSV_LIST).write_bytes(extra)
         (snapshots / 'saves.log').write_bytes(b'SS')
         (self.shared / 'restore-first-app-result.txt').write_text('PASS\n', encoding='ascii')
@@ -167,7 +167,7 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'exactly once'):
             smoke.verify_game_data_restore(self.shared, args)
         (snapshots / 'saves.log').write_bytes(b'SS')
-        smoke.smoke_snapshot(self.shared, args, 'restore-reopen').write_bytes(library)
+        smoke.smoke_snapshot(self.shared, 'restore-reopen').write_bytes(library)
         with self.assertRaisesRegex(RuntimeError, 'restore-reopen'):
             smoke.verify_game_data_restore(self.shared, args)
 
@@ -263,81 +263,58 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(data[68:70], b'\x00\x28')
         self.assertEqual(data[72:], b'A Test Title\0')
 
-    def opaque_storage(self, dumps, fixture, filename='games.store'):
-        """Stand in for an external decoder by looking up known raw test bytes."""
-        tool = self.work / 'decoder'
-        tool.write_text('#!/usr/bin/env python3\nfrom pathlib import Path\nimport sys\n'
-                        f'dumps = {dumps!r}\n'
-                        'assert sys.argv[1] == "dump"\n'
-                        'dump = dumps.get(Path(sys.argv[2]).read_bytes())\n'
-                        'if dump is None:\n'
-                        '    sys.exit(f"Could not decode a complete library from {sys.argv[2]}")\n'
-                        'sys.stdout.buffer.write(dump)\n')
-        tool.chmod(0o755)
-        encoded = self.work / 'input.store'
-        encoded.write_bytes(fixture)
-        return ('--storage', filename, str(tool), '--storage-fixture', str(encoded))
-
-    def test_recovery_stages_the_selected_filenames_and_preserves_backup_bytes(self):
-        fixture = b'GLIB\x00\x01\x80\n'
+    def test_recovery_stages_each_interrupted_state_and_preserves_backup_bytes(self):
+        fixture = b'0;"Game";"Unknown";"SYS:Game";0;0;0;0;0;\n'
         states = {
             'drawer': set(),
-            'staged': {'write.lock', 'next'},
-            'backup': {'write.lock', 'next', 'previous'},
-            'promoted': {'write.lock', 'previous'},
+            'staged': {'write.lock', 'next.csv'},
+            'backup': {'write.lock', 'next.csv', 'previous.csv'},
+            'promoted': {'write.lock', 'previous.csv'},
         }
-        for extension in ('.csv', '.bin', '.tsv'):
-            for state, entries in states.items():
-                with self.subTest(extension=extension, state=state):
-                    shared = self.shared / (state + extension)
-                    shared.mkdir()
-                    filename = 'gameslist' + extension
-                    active = shared / filename
-                    active.write_bytes(fixture)
-                    smoke.stage_interrupted_save(shared, state, filename)
-                    drawer = shared / smoke.SAVED_LIST_UPDATE_DRAWER
-                    self.assertEqual({p.name for p in drawer.iterdir()},
-                                     {entry if entry == 'write.lock' else entry + extension for entry in entries})
-                    if state == 'backup':
-                        self.assertFalse(active.exists())
-                        self.assertEqual((drawer / ('previous' + extension)).read_bytes(), fixture)
-                    else:
-                        self.assertEqual(active.read_bytes(), fixture)
+        for state, entries in states.items():
+            with self.subTest(state=state):
+                shared = self.shared / state
+                shared.mkdir()
+                active = shared / 'gameslist.csv'
+                active.write_bytes(fixture)
+                smoke.stage_interrupted_save(shared, state)
+                drawer = shared / smoke.SAVED_LIST_UPDATE_DRAWER
+                self.assertEqual({p.name for p in drawer.iterdir()}, entries)
+                if state == 'backup':
+                    self.assertFalse(active.exists())
+                    self.assertEqual((drawer / 'previous.csv').read_bytes(), fixture)
+                else:
+                    self.assertEqual(active.read_bytes(), fixture)
 
     def test_recovery_verifies_pre_scan_bytes_and_all_post_scan_records(self):
-        tool = benchmark_rows.build_csv_record_tool(self.work / 'library-records')
-        canonical = benchmark_rows.dump_records(tool, smoke.FIXTURE)
-        original = b'GLIB\x00\x01\x80\n'
-        scanned = original + b'\xff\x00\x01'
-        added = (b'0\tFixture Game\tUnknown\t' + smoke.SCAN_GAME_PATH.encode()
-                 + b'\t0\t0\t0\t0\t0\t\t0\t0\t\n')
-        after = canonical.rsplit(b'count\t', 1)[0] + added + b'count\t6\n'
-        storage = self.opaque_storage({original: canonical, scanned: after}, original, 'gameslist.bin')
-        plan, = self.plans('--native', '--scan', '--recover-save', 'backup', *storage)
-        self.assertEqual(plan.driver, ('native-input', 'scan', 'gameslist.bin'))
+        plan, = self.plans('--native', '--scan', '--recover-save', 'backup')
+        self.assertEqual(plan.driver, ('native-input', 'scan', 'recover'))
         with mock.patch.object(smoke, 'stage_build', return_value=''), \
              mock.patch.object(smoke, 'build_probe'), contextlib.redirect_stdout(io.StringIO()):
             smoke.stage_test(self.shared, plan)
-        self.assertFalse((self.shared / 'repos.prefs').exists())
         self.assertTrue((self.shared / 'Wrong Scope.slave').is_file())
-        self.assertTrue((self.shared / smoke.LIBRARY_SNAPSHOTS).is_dir())
+        original = smoke.smoke_snapshot(self.shared, 'before').read_bytes()
         drawer = self.shared / smoke.SAVED_LIST_UPDATE_DRAWER
-        self.assertEqual((drawer / 'previous.bin').read_bytes(), original)
+        self.assertEqual((drawer / 'previous.csv').read_bytes(), original)
         self.assertFalse((self.shared / 'gameslist.csv').exists())
         shutil.rmtree(drawer)
-        startup = smoke.smoke_snapshot(self.shared, plan.options, 'startup')
+        scanned = original + (f'0;"{smoke.SCAN_GAME_TITLE}";"Unknown";"{smoke.SCAN_GAME_PATH}";'
+                              '0;0;0;0;0;"";0;0;"";\n').encode('ascii')
+        startup = smoke.smoke_snapshot(self.shared, 'startup')
         startup.write_bytes(original)
-        (startup.parent / 'scan-before-save.records').write_bytes(after)
-        smoke.smoke_snapshot(self.shared, plan.options, 'scan-save').write_bytes(scanned)
-        (self.shared / 'gameslist.bin').write_bytes(scanned)
+        scan_save = smoke.smoke_snapshot(self.shared, 'scan-save')
+        scan_save.write_bytes(scanned)
+        live = benchmark_rows.dump_records(smoke.smoke_record_tool(self.shared), scan_save)
+        (startup.parent / 'scan-before-save.records').write_bytes(live)
+        (self.shared / 'gameslist.csv').write_bytes(scanned)
         (startup.parent / 'saves.log').write_bytes(b'S')
         smoke.verify_saved_list(self.shared, plan.options)
         startup.write_bytes(scanned)
         with self.assertRaisesRegex(RuntimeError, 'modified the saved game list'):
             smoke.verify_saved_list(self.shared, plan.options)
         startup.write_bytes(original)
-        (self.shared / 'gameslist.bin').write_bytes(original)
-        smoke.smoke_snapshot(self.shared, plan.options, 'scan-save').write_bytes(original)
+        (self.shared / 'gameslist.csv').write_bytes(original)
+        scan_save.write_bytes(original)
         with self.assertRaisesRegex(RuntimeError, 'Saved scan after recovery, record 6'):
             smoke.verify_saved_list(self.shared, plan.options)
 
@@ -346,7 +323,7 @@ class ScenarioTests(unittest.TestCase):
         with mock.patch.object(smoke, 'stage_build', return_value=''), \
              mock.patch.object(smoke, 'build_probe'), contextlib.redirect_stdout(io.StringIO()):
             smoke.stage_test(self.shared, plan)
-        before = smoke.smoke_snapshot(self.shared, plan.options, 'before')
+        before = smoke.smoke_snapshot(self.shared, 'before')
         previous = self.shared / smoke.SAVED_LIST_UPDATE_DRAWER / 'previous.csv'
         self.assertEqual(previous.read_bytes(), before.read_bytes())
         self.assertEqual(smoke.saved_locations(before), [smoke.SCAN_REPOSITORY])
@@ -359,7 +336,6 @@ class ScenarioTests(unittest.TestCase):
         with mock.patch.object(smoke, 'stage_build', return_value=''), \
              mock.patch.object(smoke, 'build_probe'), contextlib.redirect_stdout(io.StringIO()):
             smoke.stage_test(self.shared, plan)
-        self.assertFalse((self.shared / 'repos.prefs').exists())
         self.assertTrue((self.shared / 'Wrong Scope.slave').is_file())
 
     def test_membership_staging_preserves_literal_quotes_and_publisher_bytes(self):
@@ -384,46 +360,13 @@ class ScenarioTests(unittest.TestCase):
         completion = repository.index('scanSaveAttempt = result.save')
         self.assertGreater(completion, save)
 
-    def test_rejected_snapshot_requires_expected_exit_and_empty_native_records(self):
-        tool = benchmark_rows.build_csv_record_tool(self.work / 'library-records')
-        canonical = benchmark_rows.dump_records(tool, smoke.TESTS / 'fixtures/game-edit-gameslist.csv')
-        original = b'GLIB\x00\x01\x00\x10records\x00\x01\x02\x03'
-        storage = self.opaque_storage({original: canonical}, original, 'gameslist.bin')
-        plan, = self.plans('--native', '--workflow', 'rejected-snapshot', '--damage', 'crc', *storage)
-        with mock.patch.object(smoke, 'stage_build', return_value=''), \
-             mock.patch.object(smoke, 'build_probe'), contextlib.redirect_stdout(io.StringIO()):
-            smoke.stage_test(self.shared, plan)
-        self.assertIn('native-input rejected-snapshot gameslist.bin', (self.shared / 'run').read_text())
-        self.assertEqual((self.shared / 'gameslist.bin').read_bytes(), original[:-1] + b'\x02')
-        (self.shared / 'result.txt').write_text('PASS\n')
-        app_result = self.shared / 'app-result.txt'
-        app_result.write_text('FAIL\n')
-        app_log = self.shared / 'app.log'
-        app_log.touch()
-        (self.shared / 'saved-list-warning.log').write_bytes(b'Could not read the saved game list.\n')
-        loaded = self.shared / smoke.LIBRARY_SNAPSHOTS / 'loaded.records'
-        loaded.write_bytes(b'count\t0\n')
-        guest = mock.Mock()
-        guest.wait.side_effect = lambda marker, *_args, **_options: marker()
-        self.assertEqual(smoke.wait_for_guest(plan, self.shared, guest), 'PASS')
-        smoke.verify_saved_list(self.shared, plan.options)
-        app_log.write_text('FAIL: could not record a saved-list attempt\n')
-        with self.assertRaisesRegex(RuntimeError, 'could not record a saved-list attempt'):
-            smoke.verify_saved_list(self.shared, plan.options)
-        app_log.write_text('')
-        loaded.write_bytes(canonical)
-        with self.assertRaisesRegex(RuntimeError, 'Native damaged-input load, record 1'):
-            smoke.verify_saved_list(self.shared, plan.options)
-        app_result.write_text('PASS\n')
-        self.assertEqual(smoke.wait_for_guest(plan, self.shared, guest), 'APP-FAIL')
-
     def test_skipped_rows_stages_the_same_location_snapshot_as_its_control(self):
         plan, = self.plans('--native', '--workflow', 'skipped-rows')
         with mock.patch.object(smoke, 'stage_build', return_value=''), \
              mock.patch.object(smoke, 'build_probe', side_effect=lambda folder, name, **_: (folder / name).touch()), \
              contextlib.redirect_stdout(io.StringIO()):
             smoke.stage_test(self.shared, plan)
-        before = smoke.smoke_snapshot(self.shared, plan.options, 'before')
+        before = smoke.smoke_snapshot(self.shared, 'before')
         expected = smoke.location_header(['LauncherTest:Protected Scan']) + plan.options.fixture.read_bytes()
         self.assertEqual(before.read_bytes(), expected)
         self.assertEqual((self.shared / 'gameslist.csv').read_bytes(), expected)
@@ -567,88 +510,15 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(changed.read_bytes(), original + b'changed\n')
         self.assertEqual((self.shared / 'enter-search/gameslist.csv').read_bytes(), original)
 
-    def test_candidate_search_stages_opaque_bytes_and_verifies_each_case(self):
-        csv_tool = smoke.smoke_record_tool(self.shared)
-        control = smoke.TESTS / 'fixtures/search-gameslist.csv'
-        raw = b'\x00\x01\xff\x00'
-        expected = smoke.dump_records(csv_tool, control)
-        storage = self.opaque_storage({raw: expected}, raw)
-        plan, = self.plans('--native', '--workflow', 'search-suite', '--fault', 'changed-fixture', *storage)
-        tool = plan.options.storage[1]
-        decoder = tool.read_text()
-        rows = expected.splitlines(keepends=True)
-        reversed_records = b''.join(rows[-2::-1] + rows[-1:])
-        tool.write_text(decoder.replace('sys.stdout.buffer.write',
-                                        f'if Path(sys.argv[2]).name == "original.raw":\n'
-                                        f'    sys.stdout.buffer.write({reversed_records!r})\n'
-                                        f'    sys.exit(0)\n'
-                                        'sys.stdout.buffer.write'))
-        rejected = self.work / 'rejected-search'
-        rejected.mkdir()
-        with self.assertRaisesRegex(RuntimeError, 'live-search input library, record 1'):
-            smoke.stage_search_suite(rejected, plan.options, '')
-        tool.write_text(decoder)
-        script = smoke.stage_search_suite(self.shared, plan.options, '')
-        for name in smoke.SEARCH_CHECKS:
-            prefix = f'LauncherTest:{name}/'
-            self.assertIn(f'C:Copy {prefix}original.raw LauncherTest:games.store', script)
-            self.assertIn(f'C:Copy LauncherTest:games.store {prefix}saved.raw', script)
-            self.assertIn(f'LauncherTest:native-input {name} games.store', script)
-            case = self.shared / name
-            self.assertEqual((case / 'original.raw').read_bytes(), raw)
-            (case / 'saved.raw').write_bytes(raw)
-            for status in ('result', 'app-result', 'probe-result'):
-                (case / f'{status}.txt').write_text('PASS\n')
-            (case / 'rows.tsv').write_text(''.join(
-                '\t'.join((stage, str(genre), str(chipset), str(len(titles)), *titles)) + '\n'
-                for stage, (genre, chipset, titles) in smoke.ROW_STEPS[name].items()))
-        self.assertIn('C:Echo changed >>LauncherTest:games.store',
-                      (self.shared / 'live-search/run-native-app').read_text())
-        with contextlib.redirect_stdout(io.StringIO()):
-            smoke.verify_search_suite(self.shared, True, plan.options)
-        self.assertEqual((self.shared / 'enter-search/saved.records').read_bytes(), expected)
-        tool.write_text(decoder.replace('sys.stdout.buffer.write',
-                                        f'if Path(sys.argv[2]).parent.name == "live-search":\n'
-                                        f'    sys.stdout.buffer.write({reversed_records!r})\n'
-                                        f'    sys.exit(0)\n'
-                                        'sys.stdout.buffer.write'))
-        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(RuntimeError, 'live-search saved library, record 1'):
-            smoke.verify_search_suite(self.shared, True, plan.options)
-        self.assertEqual(json.loads((self.shared / 'enter-search/result.json').read_text())['outcome'], 'PASS')
-        tool.write_text(decoder)
-        (self.shared / 'live-search/saved.raw').write_bytes(raw + b'changed')
-        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(RuntimeError, 'live-search: Launcher modified'):
-            smoke.verify_search_suite(self.shared, True, plan.options)
-
-    def test_storage_rejects_collisions_and_incompatible_workflows(self):
-        storage = self.opaque_storage({}, b'\x00')
-        for filename in ('../games.store', 'gameslist.csv', smoke.PREFERENCES_FILE.upper(), 'NATIVE-GEOMETRY.TXT',
-                         'live-search', smoke.ARCHIVE_FILENAME, 'NATIVE-INPUT', 'library-snapshots',
-                         'product-identity.h'):
-            with self.subTest(filename=filename), contextlib.redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit):
-                    self.plans('--native', '--workflow', 'search-suite', '--storage', filename, *storage[2:])
-        for argv in (('--native', '--launch', 'whdload'), ('--native', '--packaged'),
-                     ('--native', '--workflow', 'skipped-rows'), ('--native', '--workflow', 'real-repositories')):
-            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit):
-                    self.plans(*argv, *storage)
-
-    def test_candidate_search_rejects_valid_records_from_the_wrong_fixture(self):
-        raw = b'\x00\x02\xff\x00'
-        storage = self.opaque_storage({raw: b'count\t0\n'}, raw)
-        plan, = self.plans('--native', '--workflow', 'search-suite', *storage)
-        with self.assertRaisesRegex(RuntimeError, 'Starting smoke library, record 1'):
-            smoke.stage_search_suite(self.shared, plan.options, '')
-
     def test_decoder_timeout_reports_the_snapshot(self):
-        raw = b'\x00'
-        storage = self.opaque_storage({}, raw)
-        tool = Path(storage[2])
+        tool = self.work / 'decoder'
         tool.write_text('#!/usr/bin/env python3\nimport time\ntime.sleep(10)\n')
+        tool.chmod(0o755)
+        snapshot = self.work / 'input.csv'
+        snapshot.write_bytes(b'\x00')
         with mock.patch.object(benchmark_rows, 'RECORD_TOOL_TIMEOUT', 0.1):
-            with self.assertRaisesRegex(ValueError, 'input.store: record tool timed out after 0.1 seconds'):
-                smoke.dump_records(tool, Path(storage[-1]))
+            with self.assertRaisesRegex(ValueError, r'input\.csv: record tool timed out after 0\.1 seconds'):
+                smoke.dump_records(tool, snapshot)
 
     def test_smoke_verifies_only_after_guest_shutdown(self):
         plan, = self.plans('--native', '--workflow', 'search-suite')
@@ -847,7 +717,7 @@ class ScenarioTests(unittest.TestCase):
 
         rows = [f'0;"Game";"Unknown";"{path}";0;0;0;0;0;\n' for path in paths]
         (self.shared / smoke.LIBRARY_SNAPSHOTS / 'saves.log').write_bytes(b'S')
-        captured = smoke.smoke_snapshot(self.shared, plan.options, 'scan-save')
+        captured = smoke.smoke_snapshot(self.shared, 'scan-save')
         ordered = captured.with_name('scan-before-save.records')
         saved.write_text(''.join(rows))
         shutil.copyfile(saved, captured)
@@ -858,44 +728,6 @@ class ScenarioTests(unittest.TestCase):
         shutil.copyfile(saved, captured)
         ordered.write_bytes(smoke.dump_records(smoke.smoke_record_tool(self.shared), saved))
         with self.assertRaisesRegex(RuntimeError, '1 missing'):
-            smoke.verify_saved_list(self.shared, plan.options)
-
-    def test_candidate_repositories_compare_every_field_with_the_csv_control(self):
-        reference = self.work / 'reference.csv'
-        paths = [b'LauncherTest:First Repository/A/A.slave', b'LauncherTest:Second Repository/B/B.slave']
-        reference.write_bytes(b''.join(b'0;"Game";"Unknown";"%s";0;0;0;0;0;"";0;0;"";\n' % path
-                                       for path in paths))
-        csv_tool = smoke.smoke_record_tool(self.shared)
-        control = smoke.dump_records(csv_tool, reference)
-        lines = control.splitlines(keepends=True)
-        scan_order = b''.join(lines[-2::-1] + lines[-1:])
-        empty, result, changed, reordered = b'\x00\x01', b'\x00\x02', b'\x00\x03', b'\x00\x04'
-        storage = self.opaque_storage({empty: b'count\t0\n', result: scan_order, reordered: control,
-                                       changed: scan_order.replace(b'\tGame\t', b'\tWrong\t', 1)}, empty)
-        plan, = self.plans('--native', '--workflow', 'real-repositories', '--expected-csv', str(reference), *storage)
-        self.assertEqual(plan.driver, ('native-input', 'real-repositories', 'games.store'))
-        smoke.stage_smoke_library(self.shared, plan.options)
-        (self.shared / 'expected-slaves.txt').write_bytes(b'\n'.join(paths) + b'\n')
-        (self.shared / smoke.LIBRARY_SNAPSHOTS / 'saves.log').write_bytes(b'S')
-        capture = smoke.smoke_snapshot(self.shared, plan.options, 'scan-save')
-        pre_save = capture.with_name('scan-before-save.records')
-        pre_save.write_bytes(scan_order)
-        saved = self.shared / 'games.store'
-        saved.write_bytes(result)
-        capture.write_bytes(result)
-        with contextlib.redirect_stdout(io.StringIO()):
-            smoke.verify_saved_list(self.shared, plan.options)
-        saved.write_bytes(changed)
-        capture.write_bytes(changed)
-        with self.assertRaisesRegex(RuntimeError, 'Saved repository library, record 1'):
-            smoke.verify_saved_list(self.shared, plan.options)
-        pre_save.write_bytes(scan_order.replace(b'\tGame\t', b'\tWrong\t', 1))
-        with self.assertRaisesRegex(RuntimeError, 'Scanned repository library, record 2'):
-            smoke.verify_saved_list(self.shared, plan.options)
-        pre_save.write_bytes(scan_order)
-        saved.write_bytes(reordered)
-        capture.write_bytes(reordered)
-        with self.assertRaisesRegex(RuntimeError, 'Saved repository library, record 1'):
             smoke.verify_saved_list(self.shared, plan.options)
 
     def test_exact_archive_staging_and_report(self):
@@ -1000,11 +832,10 @@ class ScenarioTests(unittest.TestCase):
             shared.mkdir()
             smoke.stage_test(shared, plan)
             args = plan.options
-            self.assertEqual(smoke.smoke_library_name(args), 'gameslist.csv')
             self.assertIn(f'native-input {plan.name}', (shared / 'run').read_text())
             self.assertEqual((shared / 'genres').read_text(encoding='latin-1').splitlines(),
                              ['Keine Angabe', 'Non précisé', 'Unspecified'])
-            before = smoke.smoke_snapshot(shared, args, 'before')
+            before = smoke.smoke_snapshot(shared, 'before')
             current = shared / 'gameslist.csv'
             self.assertEqual(current.read_bytes(), before.read_bytes())
             if plan.fixture_from is None:
@@ -1012,17 +843,17 @@ class ScenarioTests(unittest.TestCase):
                 self.assertIn(b'0;"Blank";"";', source)
                 stages = smoke.choice_locale_expected_snapshots(source, smoke.CHOICE_LOCALES[plan.name][0])
                 for stage, data in stages.items():
-                    smoke.smoke_snapshot(shared, args, stage).write_bytes(data)
+                    smoke.smoke_snapshot(shared, stage).write_bytes(data)
                 (before.parent / 'saves.log').write_bytes(b'SSSS')
                 current.write_bytes(stages['add-unset'])
                 self.assertEqual([row[2] for row in smoke.smoke_csv_records(shared, current)][:5],
                                  [b'Unknown', b'Unknown', b'Non pr\xe9cis\xe9', b'Keine Angabe', b'Unspecified'])
-                checkpoint = smoke.smoke_snapshot(shared, args, 'info-cancel')
+                checkpoint = smoke.smoke_snapshot(shared, 'info-cancel')
                 checkpoint.write_bytes(source.replace(b'0;"Blank";"";', b'0;"Blank";"Unknown";'))
                 with self.assertRaisesRegex(RuntimeError, 'info-cancel: saved CSV bytes'):
                     smoke.verify_saved_list(shared, args)
                 checkpoint.write_bytes(source)
-                checkpoint = smoke.smoke_snapshot(shared, args, 'add-unset')
+                checkpoint = smoke.smoke_snapshot(shared, 'add-unset')
                 checkpoint.write_bytes(stages['add-unset'].replace(b';"English Literal";"Unspecified";',
                                                                   b';"English Literal";"Unknown";'))
                 with self.assertRaisesRegex(RuntimeError, 'add-unset: saved CSV bytes'):
@@ -1045,7 +876,7 @@ class ScenarioTests(unittest.TestCase):
         with mock.patch.object(smoke, 'stage_build', return_value=''),              mock.patch.object(smoke, 'build_probe'), mock.patch.object(smoke, 'verify_choice_locale_trace'),              mock.patch.object(smoke, 'run_guest', side_effect=stage_member), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(smoke.run_plans(plans), outputs)
 
-        final = smoke.smoke_snapshot(outputs[0], plans[0].options, 'after-exit')
+        final = smoke.smoke_snapshot(outputs[0], 'after-exit')
         records = final.with_suffix('.records')
         records.write_bytes(records.read_bytes() + b'\n')
         damaged = plans[1].with_fixture(final, records)
@@ -1099,7 +930,7 @@ class ScenarioTests(unittest.TestCase):
         outputs = [self.work / name for name in ('edited', 'reopened')]
         with mock.patch.object(smoke, 'run_guest', side_effect=outputs) as run:
             smoke.run_plans((edit, reopen))
-        staged = smoke.smoke_snapshot(outputs[0], edit.options, 'after-exit')
+        staged = smoke.smoke_snapshot(outputs[0], 'after-exit')
         self.assertEqual([call.args[0].options.fixture for call in run.call_args_list], [edit.options.fixture, staged])
         self.assertEqual(run.call_args_list[1].args[0].options.fixture_records, staged.with_suffix('.records'))
 
@@ -1164,101 +995,6 @@ class ScenarioTests(unittest.TestCase):
         saved.write_bytes(persisted)
         with self.assertRaisesRegex(RuntimeError, 'custom Title'):
             smoke.verify_saved_list(shared, options)
-
-    def test_candidate_game_edit_checks_each_snapshot_and_reopens_the_saved_bytes(self):
-        original = (smoke.TESTS / 'fixtures/game-edit-gameslist.csv').read_bytes()
-        info = original.replace(b'"Arcade"', b'"Tabletop / Mahjong"', 1).replace(
-            b';0;4;0;0;0;"";1992;13;"CD32";"Fixture Publisher"',
-            b';1;4;0;1;0;"edited";1995;3;"AGA";"Updated Studio";"Fixture Developer"')
-        properties = info.replace(b'LauncherTest:edits/old.slave', b'LauncherTest:edits/new.slave')
-        added = properties + b'0;"added";"Adventure";"LauncherTest:edits/extra";0;0;0;0;-1;"";0;0;"";\n'
-        played = added.replace(b'LauncherTest:edits/extra";0;0;0;0;-1;',
-                               b'LauncherTest:edits/extra";0;1;1;0;-1;')
-        renamed = played.replace(b';0;7;0;0;0;"";', b';0;7;0;0;0;"renamed";')
-        cleared_bytes = b'\x00\x06\xff'
-        cleared_csv = renamed.replace(
-            b'0;"alpha";"Tabletop / Mahjong";"LauncherTest:edits/focus.slave";1;4;0;1;0;"edited";1995;3;"AGA";"Updated Studio";"Fixture Developer"',
-            b'0;"alpha";"Unknown";"LauncherTest:edits/focus.slave";1;4;0;1;0;"";0;0;"";"";"";127')
-        control = self.work / 'control.csv'
-        csv_tool = smoke.smoke_record_tool(self.shared)
-        dumps = {}
-        for number, csv in enumerate((original, info, properties, added, played, renamed)):
-            control.write_bytes(csv)
-            dumps[bytes((0, number, 255))] = smoke.dump_records(csv_tool, control)
-        control.write_bytes(cleared_csv)
-        dumps[cleared_bytes] = smoke.dump_records(csv_tool, control)
-        storage = self.opaque_storage(dumps, b'\x00\x00\xff')
-        edit, reopen = self.plans('--native', '--workflow', 'game-edit', *storage)
-        self.assertEqual(edit.driver, ('native-input', 'game-edit', 'games.store'))
-        self.assertEqual(reopen.driver, ('native-input', 'edit-reopen', 'games.store'))
-        smoke.stage_smoke_library(self.shared, edit.options)
-        self.stage_game_info_genre_capture(self.shared, 144, 'Arcade')
-        stages = ('info-cancel', 'info-save', 'properties-cancel', 'properties-save', 'add-cancel',
-                  'add-save', 'properties-collision', 'standalone-launch', 'rename-save')
-        for stage, number in zip(stages, (0, 1, 1, 2, 2, 3, 3, 4, 5)):
-            smoke.smoke_snapshot(self.shared, edit.options, stage).write_bytes(bytes((0, number, 255)))
-        (self.shared / smoke.LIBRARY_SNAPSHOTS / 'saves.log').write_bytes(b'SSSSS')
-        saved = self.shared / 'games.store'
-        final_bytes = b'\x00\x05\xff'
-        saved.write_bytes(final_bytes)
-        smoke.verify_saved_list(self.shared, edit.options)
-        self.assertEqual((self.shared / smoke.LIBRARY_SNAPSHOTS / 'after-exit.records').read_bytes(), dumps[final_bytes])
-
-        intermediate = smoke.smoke_snapshot(self.shared, edit.options, 'properties-save')
-        intermediate.write_bytes(b'\x00\x04\xff')
-        with self.assertRaisesRegex(RuntimeError, 'properties-save, record 3'):
-            smoke.verify_saved_list(self.shared, edit.options)
-        intermediate.write_bytes(b'\x00\x02\xff')
-        cancelled = smoke.smoke_snapshot(self.shared, edit.options, 'info-cancel')
-        cancelled.write_bytes(b'\x00\x01\xff')
-        with self.assertRaisesRegex(RuntimeError, 'info-cancel: Cancel changed the saved library bytes'):
-            smoke.verify_saved_list(self.shared, edit.options)
-        cancelled.write_bytes(b'\x00\x00\xff')
-
-        reopened = self.work / 'reopened'
-        reopened.mkdir()
-        self.stage_game_info_genre_capture(reopened, 143)
-        def run_member(plan, members):
-            if plan.fixture_from is None:
-                smoke.verify_saved_list(self.shared, plan.options)
-                return self.shared
-            self.assertEqual(plan.options.storage_fixture, smoke.smoke_snapshot(self.shared, edit.options, 'after-exit'))
-            smoke.stage_smoke_library(reopened, plan.options)
-            self.assertEqual((reopened / 'games.store').read_bytes(), final_bytes)
-            smoke.smoke_snapshot(reopened, plan.options, 'clear-save').write_bytes(cleared_bytes)
-            smoke.smoke_snapshot(reopened, plan.options, 'after-exit').write_bytes(cleared_bytes)
-            (reopened / smoke.LIBRARY_SNAPSHOTS / 'saves.log').write_bytes(b'S')
-            (reopened / 'games.store').write_bytes(cleared_bytes)
-            smoke.verify_saved_list(reopened, plan.options)
-            return reopened
-
-        with mock.patch.object(smoke, 'run_guest', side_effect=run_member):
-            self.assertEqual(smoke.run_plans((edit, reopen)), [self.shared, reopened])
-
-        tool = reopen.options.storage[1]
-        decoder = tool.read_text()
-        altered = dumps[cleared_bytes].replace(b'\t1\t4\t', b'\t1\t5\t', 1)
-        self.assertNotEqual(altered, dumps[cleared_bytes])
-        tool.write_text(decoder.replace(repr(dumps[cleared_bytes]), repr(altered)))
-        with self.assertRaisesRegex(RuntimeError, 'Cleared information fields, record 1'):
-            smoke.verify_saved_list(reopened, reopen.options)
-        altered_final = dumps[final_bytes].replace(b'\t1\t4\t', b'\t1\t5\t', 1)
-        tool.write_text(decoder.replace(repr(dumps[final_bytes]), repr(altered_final)))
-        saved_snapshot = smoke.smoke_snapshot(self.shared, edit.options, 'after-exit')
-        reopen = reopen.with_fixture(saved_snapshot, saved_snapshot.with_suffix('.records'))
-        rejected = self.work / 'rejected-reopen'
-        rejected.mkdir()
-        with self.assertRaisesRegex(RuntimeError, 'Reopen input library, record 1'):
-            smoke.stage_smoke_library(rejected, reopen.options)
-        staged = self.work / 'rejected-active'
-        staged.mkdir()
-        tool.write_text(decoder.replace('sys.stdout.buffer.write',
-                                        f'if Path(sys.argv[2]).name == "games.store":\n'
-                                        f'    sys.stdout.buffer.write({altered_final!r})\n'
-                                        f'    sys.exit(0)\n'
-                                        'sys.stdout.buffer.write'))
-        with self.assertRaisesRegex(RuntimeError, 'Staged reopen library, record 1'):
-            smoke.stage_smoke_library(staged, reopen.options)
 
     def test_scenario_failure_reports_passing_guest_members(self):
         args = smoke.parse_options(['--native', '--workflow', 'game-edit'])

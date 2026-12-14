@@ -229,17 +229,11 @@ static void reportScanMemory(const char *point, const struct ScanMemoryObservati
 		memory->largestChip, memory->largestFast);
 }
 
-static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, BOOL rescan, BOOL sampleMemory,
-	const char *path, const char *snapshotPath)
+static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, BOOL rescan, BOOL sampleMemory)
 {
+	static const char path[] = SCAN_BENCH_LIST;
 	struct WindowState state;
-	if (rows && !waitForScanBenchStartup(rescan ? rows : 0))
-		return FALSE;
-	if (!waitForScanBenchWindow(screen, &state))
-		return FALSE;
-	if (!rows)
-		Delay(50); /* The legacy window can appear before its startup requester. */
-	if (!waitForScanBenchWindow(screen, &state) ||
+	if (!waitForScanBenchStartup(rescan ? rows : 0) || !waitForScanBenchWindow(screen, &state) ||
 	    !click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 	{
 		puts("FAIL: could not focus the launcher window");
@@ -247,19 +241,8 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 	}
 
 	LONG originalKey = 0;
-	if (!scanBenchInitialFile(path, rescan, &originalKey))
-		return FALSE;
-	if (rows)
-	{
-		if (!confirmScanBenchFocus())
-			return FALSE;
-	}
-	else
-		Delay(5);
-
-	/* Encoded candidates have an older menu and scan directly from the shortcut. */
-	BOOL dialog = scanMenuReady(screen);
-	if (dialog && (!pressMenuKey(io, KEY_SCAN) || !waitForScanDialog(screen)))
+	if (!scanBenchInitialFile(path, rescan, &originalKey) || !confirmScanBenchFocus() ||
+	    !pressMenuKey(io, KEY_SCAN) || !waitForScanDialog(screen))
 		return FALSE;
 	/* Measure free memory at submission, after the location dialog is ready. */
 	struct BenchMemory lowest = {0};
@@ -275,7 +258,7 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 	}
 	struct EClockVal start, now, savedAt = {0};
 	const ULONG frequency = ReadEClock(&start);
-	if (!frequency || !(dialog ? pressScanDefault(io) : pressMenuKey(io, KEY_SCAN)))
+	if (!frequency || !pressScanDefault(io))
 	{
 		puts("FAIL: could not submit the native scan shortcut");
 		return FALSE;
@@ -288,7 +271,7 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 	{
 		Delay(SCAN_POLL_VBLANKS);
 		ReadEClock(&now);
-		if (rows && !ready)
+		if (!ready)
 		{
 			status = scanBenchStatus();
 			if (status.state == SCAN_BENCH_ARMED && now.ev_lo - start.ev_lo < frequency * SCAN_DISPATCH_SECONDS)
@@ -327,7 +310,7 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 			}
 		}
 		/* Extended runs may only lock the saved list once save and backup cleanup succeeded. */
-		if (!saved && (!rows || status.state == SCAN_BENCH_SAVE_COMMITTED || status.state == SCAN_BENCH_READY))
+		if (!saved && (status.state == SCAN_BENCH_SAVE_COMMITTED || status.state == SCAN_BENCH_READY))
 		{
 			saved = Lock(path, SHARED_LOCK);
 			if (saved)
@@ -337,13 +320,13 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 					observeScanMemory(&afterSave, &lowest);
 			}
 		}
-		if (saved && (!rows || ready))
+		if (saved && ready)
 			break;
 		if (sampleMemory)
 			sampleBenchMemory(&lowest, NULL, NULL);
 		ReadEClock(&now);
 	} while (now.ev_lo - start.ev_lo < frequency * SCAN_DEADLINE_SECONDS);
-	if (!saved || (rows && !ready))
+	if (!saved || !ready)
 	{
 		puts(saved ? "FAIL: scan timed out waiting for list refresh" :
 			"FAIL: scan timed out waiting for the first readable saved list");
@@ -353,18 +336,15 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 	printf("SCAN_MARKER %lu %lu %lu %lu %lu %u %lu %lu %lu %lu\n", frequency, start.ev_hi,
 		start.ev_lo, savedAt.ev_hi, savedAt.ev_lo, SCAN_POLL_VBLANKS, before.memory.chip,
 		before.memory.fast, afterSave.memory.chip, afterSave.memory.fast);
-	if (rows)
+	printf("SCAN_STARTED %lu %lu\n", status.started.ev_hi, status.started.ev_lo);
+	printf("SCAN_SAVE_COMMITTED %lu %lu\n", status.committed.ev_hi, status.committed.ev_lo);
+	printf("SCAN_READY %lu %lu %lu %lu\n", status.finished.ev_hi, status.finished.ev_lo,
+		status.startupRows, status.rows);
+	if (sampleMemory)
 	{
-		printf("SCAN_STARTED %lu %lu\n", status.started.ev_hi, status.started.ev_lo);
-		printf("SCAN_SAVE_COMMITTED %lu %lu\n", status.committed.ev_hi, status.committed.ev_lo);
-		printf("SCAN_READY %lu %lu %lu %lu\n", status.finished.ev_hi, status.finished.ev_lo,
-			status.startupRows, status.rows);
-		if (sampleMemory)
-		{
-			reportScanMemory("before", &before);
-			reportScanMemory("saved", &afterSave);
-			reportScanMemory("ready", &afterReady);
-		}
+		reportScanMemory("before", &before);
+		reportScanMemory("saved", &afterSave);
+		reportScanMemory("ready", &afterReady);
 	}
 	if (sampleMemory)
 		printf("SCAN_MEMORY %lu %lu %lu %lu %lu\n", lowest.chip, lowest.fast,
@@ -373,24 +353,21 @@ static BOOL measureScan(struct IOStdReq *io, struct Screen *screen, ULONG rows, 
 		printf("SCAN_RESCAN_FILE %ld %ld\n", originalKey, scanBenchFileKey(saved));
 	fflush(stdout);
 
-	if (!captureScanBenchList(saved, snapshotPath))
+	if (!captureScanBenchList(saved, "LauncherTest:at-marker.csv"))
 	{
 		puts("FAIL: could not copy the saved list locked at first shared access");
 		return FALSE;
 	}
 	/* The EasyRequest blocks the app's runWindow loop used by row capture.
 	 * Timing and saved-list evidence are already recorded above. */
-	if (dialog && !dismissScanSuccess(io, screen, FALSE, 20))
-		return FALSE;
-	if (rows && !captureScanBenchRows())
+	if (!dismissScanSuccess(io, screen, FALSE, 20) || !captureScanBenchRows())
 		return FALSE;
 
 	for (int attempt = 0; attempt < 60; attempt++)
 	{
 		if (!snapshot(screen, &state))
 			return TRUE;
-		/* The legacy list may still be refreshing when the save completes. */
-		if ((!rows || !attempt) && !pressMenuKey(io, KEY_QUIT))
+		if (!attempt && !pressMenuKey(io, KEY_QUIT))
 			return FALSE;
 		Delay(50);
 	}
@@ -406,39 +383,21 @@ failed:
 static BOOL exerciseScanBench(struct MsgPort *port, struct IOStdReq *input, struct Screen *screen,
 	int argc, char **argv)
 {
-	ULONG rows = 0;
-	BOOL rescan = FALSE, sampleMemory = TRUE;
-	const char *filename = CSV_LIST_NAME;
-	if (argc == 3)
-		filename = argv[2];
-	if (argc > 3)
-	{
-		if ((argc != 5 && argc != 6) || (strcmp(argv[2], "ready") && strcmp(argv[2], "rescan")) ||
-		    (strcmp(argv[4], "memory") && strcmp(argv[4], "timing")))
-			return FALSE;
-		char *end;
-		rows = strtoul(argv[3], &end, 10);
-		if (*argv[3] < '1' || *argv[3] > '9' || !rows || *end)
-			return FALSE;
-		rescan = !strcmp(argv[2], "rescan");
-		sampleMemory = !strcmp(argv[4], "memory");
-		if (argc == 6)
-			filename = argv[5];
-	}
-	char path[SAVED_LIST_PATH_SIZE];
-	if (!savedListPath(path, filename))
-	{
-		puts("FAIL: invalid saved-list filename");
+	if (argc != 5 || (strcmp(argv[2], "ready") && strcmp(argv[2], "rescan")) ||
+	    (strcmp(argv[4], "memory") && strcmp(argv[4], "timing")))
 		return FALSE;
-	}
-	const char *snapshotPath = !strcmp(filename, CSV_LIST_NAME) ?
-		"LauncherTest:at-marker.csv" : "LauncherTest:at-marker.raw";
+	char *end;
+	ULONG rows = strtoul(argv[3], &end, 10);
+	if (*argv[3] < '1' || *argv[3] > '9' || !rows || *end)
+		return FALSE;
+	BOOL rescan = !strcmp(argv[2], "rescan");
+	BOOL sampleMemory = !strcmp(argv[4], "memory");
 	struct timerequest *timer = (struct timerequest *)CreateIORequest(port, sizeof(*timer));
 	BOOL success = FALSE;
 	if (timer && !OpenDevice(TIMERNAME, UNIT_ECLOCK, (struct IORequest *)timer, 0))
 	{
 		TimerBase = timer->tr_node.io_Device;
-		success = measureScan(input, screen, rows, rescan, sampleMemory, path, snapshotPath);
+		success = measureScan(input, screen, rows, rescan, sampleMemory);
 		CloseDevice((struct IORequest *)timer);
 	}
 	if (timer)

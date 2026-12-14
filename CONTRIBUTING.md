@@ -250,7 +250,7 @@ python3 tests/winuae/bench.py --profile bench.uae --image library.hdf \
   --expected-paths expected-slaves.txt \
   --build baseline=/path/to/baseline-scan-probe \
   --build candidate=/path/to/candidate-scan-probe \
-  --same-records baseline candidate --ready
+  --same-records baseline candidate
 ```
 
 The expected-paths file lists one `BENCH:Games/...` guest path per line.
@@ -263,9 +263,9 @@ empty-start scan from shortcut submission to first shared access to the
 saved CSV. It checks the complete path set and records observed memory
 lows through that checkpoint. Each build gets five samples by default.
 
-CSV builds need `--ready` and current scan probes, because the staged
-location header makes the saved list readable before the scan saves.
-`--ready` also measures the native list refresh. The driver focuses GameRunWB and waits for its event loop to
+Each build must be a current scan probe, because the staged location
+header makes the saved list readable before the scan saves. The runner also
+measures the native list refresh. The driver focuses GameRunWB and waits for its event loop to
 acknowledge an active window, a clear requester, and an enabled scan menu.
 It submits Right-Amiga+R once. The probe must acknowledge the native menu
 dispatch within five guest seconds. The app publishes save commitment after
@@ -278,8 +278,8 @@ that capture against the expected displayed rows in title order.
 Use `--rescan-fixture CSV` to stage an existing visible library on the boot
 partition and time first shared access after the rescan. The reference CSV
 contains only game rows and must match the expected path set. The harness
-adds the location header with the location already resolved. Rescan implies
-`--ready` and uses OFS/FFS file identity to record whether the rescan
+adds the location header with the location already resolved. Rescan uses
+OFS/FFS file identity to record whether the rescan
 replaced the starting CSV. Pass `--expected-csv CSV` in either workload to
 compare each capture with a row-only reference. The runner compares decoded
 records with the reference, and the saved rows after the location header
@@ -310,8 +310,7 @@ including when there are zero locations. Game rows follow in their existing
 order. The ninth field records membership, with `0` for scanned games and
 `-1` for standalone games. Removed games are omitted. Hidden is the
 independent eighth field. Snapshot promotion publishes locations and game
-rows together. A row-only file opens without locations. The pre-release
-`repos.prefs` file is retired.
+rows together. A row-only file opens without locations.
 
 A game data backup from Library → Back Up My Game Data… starts with the line
 `GameRunWB game data`. One native game record per active game follows,
@@ -335,26 +334,20 @@ committed drawer continues to cover games. A separately saved root that
 was removed stops covering rows even if it matches the proposed target.
 Rows verified by another saved location stay active.
 
-An encoded `--ready` run requires `--expected-csv KNOWN_GOOD.csv` for the
-final output of the selected workload and preferences. A mixed CSV and
-encoded run also requires `--same-records csv candidate`, using the
-corresponding build names. For a rescan, pass the starting CSV separately
-with `--rescan-fixture`. Encoded runs without `--ready` are diagnostic.
-
 Extended memory sampling begins before shortcut submission and continues
 during the wait for native dispatch. The report includes the sample count
 and each checkpoint's E-clock, signed offset from its timing marker, free
 Chip and Fast bytes, and largest free blocks. Each offset is bounded to one
 guest second. The timing metric uses the app's list-ready timestamp.
 Use `--no-memory-sampling` to repeat the same workload with only the
-pre-scan free-memory check. This implies `--ready`. Compare the two arms
+pre-scan free-memory check. Compare the two arms
 on the same CPU and image to estimate sampling overhead.
 
 ```sh
 python3 tests/winuae/bench.py --profile a600.uae --machine a600-68000 \
   --image real-203.hdf --expected-paths expected-203.txt \
   --expected-csv known-good-203.csv --build baseline=/path/to/scan-probe \
-  --ready --repeat 1
+  --repeat 1
 ```
 
 For a rescan add `--rescan-fixture known-good-203.csv`. Both modes retain
@@ -378,9 +371,9 @@ python3 tests/winuae/build_scan_probe.py --cpu 68000 --source-rev REV /path/to/s
 ```
 
 Build the probe again with `--timer-only` to estimate the overhead of the
-detailed probe. Run probes apart from the release binaries, and add
-`--probe BUILD` to require phase records from each probe build. Detailed
-probes report directory calls one by one.
+detailed probe. Run probes apart from the release binaries. The runner
+requires phase records from every build. Detailed probes report directory
+calls one by one.
 WinUAE timings describe the saved profile and the host they ran on.
 Hardware figures need the same workload on the same physical machine.
 
@@ -524,35 +517,6 @@ different fixture cannot qualify this sample, even with the same row count.
 Record the actual staged workload and its CSV hash in the baseline evidence.
 The real-library case requires the actual 203-game records and matching UI
 evidence.
-
-For Stage 3.2 encoded startup, pass `--startup-library ENCODED`,
-`--storage FILENAME DECODER` and either `--expected-csv CONTROL.csv` or
-`--expected-records CONTROL.records`. Use a control prepared independently
-of the encoded fixture. The host checks all fields in stored order before
-boot, then compares the mounted pre-startup and exit copies with that
-control and with the staged bytes.
-Add `--check-live-records` to request a full native list dump after the
-startup timing span closes. The host compares `startup-live.records`
-against the same independent control, including hidden and deleted records,
-and records its SHA-256. Use a mixed-visibility fixture to exercise fields
-outside the attached list. The startup checks without this flag cover
-the saved library and visible UI.
-
-For an encoded real-library launch pair, keep the 203-row CSV in
-`--startup-launch-library` and `--launch-library`. Pass the same
-`--storage FILENAME DECODER --storage-fixture ENCODED` to both commands.
-The encoded fixture must include the dispatch row followed by the 203
-source records in stored order. Use the exact same UI probe executable for
-`--probe` and `--launch-binary`, the same profile, image and save mode,
-and pass the startup run's `report.json` as `--launch-ui-report` to the
-timed command. Keep the sibling `control/` directory with the report.
-The timed run verifies the captured rows, selection, rendered game preview
-marker, successful completion markers, preferences and fixtures before
-boot. It retains the report and checked files with their SHA-256 hashes.
-The WHDLoad stand-in records the entry timestamp
-before copying the active library. The host verifies the three raw
-snapshots, all decoded fields, WHDLoad arguments and the ENVARC readbacks.
-The separate encoded sample uses `encoded-local-fixture` in the report.
 
 ## Historical attribution
 

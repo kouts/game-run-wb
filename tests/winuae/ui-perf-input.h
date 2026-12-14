@@ -273,7 +273,7 @@ static BOOL checkUiStartupPath(const char *path, BOOL expected)
 	return FALSE;
 }
 
-static BOOL checkUiStartupFiles(const char *library, const char *filename)
+static BOOL checkUiStartupFiles(const char *library)
 {
 	static const char *const absent[] = {
 		"ENVARC:" APP_PREFERENCES_FILE ".previous",
@@ -282,19 +282,16 @@ static BOOL checkUiStartupFiles(const char *library, const char *filename)
 		"SYS:ScanBench/" APP_PREFERENCES_FILE ".pending", "SYS:ScanBench/" APP_PREFERENCES_FILE ".lock",
 		"SYS:ScanBench/.gameslist-save",
 	};
-	char path[SAVED_LIST_PATH_SIZE];
-	BOOL launchCsv = !strcmp(library, "launch-csv");
-	BOOL launch = launchCsv || !strcmp(library, "launch-present");
-	BOOL present = launch || !strcmp(library, "csv") || !strcmp(library, "present");
-	if ((!present && strcmp(library, "empty")) || !savedListPath(path, filename) ||
-	    (launch && (launchCsv != !strcmp(filename, CSV_LIST_NAME))))
+	BOOL launch = !strcmp(library, "launch-csv");
+	BOOL present = launch || !strcmp(library, "csv");
+	if (!present && strcmp(library, "empty"))
 		return FALSE;
 	if (!checkUiStartupPath("ENVARC:" APP_PREFERENCES_FILE, launch))
 		return FALSE;
 	for (unsigned int i = 0; i < sizeof(absent) / sizeof(absent[0]); i++)
 		if (!checkUiStartupPath(absent[i], FALSE))
 			return FALSE;
-	if (!checkUiStartupPath(path, present))
+	if (!checkUiStartupPath(SCAN_BENCH_LIST, present))
 		return FALSE;
 	printf("UI_STARTUP_FILES_VERIFIED %s\n", library);
 	return TRUE;
@@ -339,7 +336,7 @@ static BOOL exerciseUiLaunchLibrary(struct IOStdReq *io, struct Screen *screen,
 	return TRUE;
 }
 
-static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG total, BOOL launch, BOOL records)
+static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG total, BOOL launch)
 {
 	struct WindowState window;
 	if (!waitForScanBenchWindow(screen, &window))
@@ -352,11 +349,6 @@ static BOOL exerciseUiStartup(struct IOStdReq *io, struct Screen *screen, ULONG 
 	if (passed)
 	{
 		printf("UI_STARTUP_VERIFIED %lu rows, empty selection\n", total);
-		if (records)
-		{
-			passed = requestUiPerf(reply, UI_PERF_LIVE_RECORDS, 0);
-			puts(passed ? "UI_STARTUP_RECORDS_CAPTURED" : "FAIL: could not dump live startup records");
-		}
 		if (launch)
 			passed = exerciseUiLaunchLibrary(io, screen, &window, reply, total);
 	}

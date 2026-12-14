@@ -21,12 +21,11 @@ import sys
 import tempfile
 from threading import current_thread, main_thread
 import time
-import zlib
 
 from product_identity import APP_DISPLAY_NAME, APP_FILE_STEM, APP_PREFERENCES_FILE
 from scenarios import CHOICE_LOCALES, FIXTURE, ROW_FIXTURES, SEARCH_CHECKS, TESTS, plan_scenarios
-from benchmark_rows import (CSV_LIST, RECORD_TOOL_TIMEOUT, build_csv_record_tool, dump_records,
-                            normalized_snapshot, record_rows, saved_list_name, snapshot_name, verify_csv_framing)
+from benchmark_rows import (CSV_LIST, RECORD_TOOL_TIMEOUT, build_csv_record_tool, dump_records, normalized_snapshot,
+                            record_rows, verify_csv_framing)
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = Path(os.environ.get('AMITOOLS_DIR', Path.home() / '.local/share/amiga-test-tools/amitools'))
@@ -50,7 +49,6 @@ ARCHIVE_FILENAME = f'{PACKAGE_DRAWER}.lha'
 PREFERENCES_FILE = APP_PREFERENCES_FILE
 SCREENSHOT_FILE = 'preview.iff'
 SAVED_LIST_UPDATE_DRAWER = '.gameslist-save'
-DAMAGED_LIBRARY_WORKFLOWS = ('skipped-rows', 'rejected-snapshot')
 SAVED_LIST_TRACE_FAILURE = 'FAIL: could not record a saved-list attempt'
 METADATA_IMPORT_WORKFLOWS = ('metadata-import', 'metadata-import-one')
 GAME_DATA_BACKUP_WORKFLOWS = ('game-data-backup', 'game-data-backup-empty')
@@ -62,30 +60,8 @@ GAME_DATA_RESTORE_RESULTS = 'game-data-restore-results.txt'
 GAME_DATA_RESTORE_FILES = {'Restore.csv': 'backup', 'Wrong.csv': 'wrong', 'Broken.csv': 'broken', 'Extra.csv': 'extra'}
 LOCATION_REMOVAL = 'location-removal'
 LOCATION_REMOVAL_GAMES = (('Gone/GoneGame', 'Gone Game'), ('Keep/KeptGame', 'Kept Game'))
-SMOKE_STORAGE_WORKFLOWS = ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS, 'search-suite', 'real-repositories',
-                           *DAMAGED_LIBRARY_WORKFLOWS)
 LIBRARY_SNAPSHOTS = 'library-snapshots'
 GEOMETRY_OBSERVER_LOG = 'geometry-observer.log'
-SMOKE_LIBRARY_RESERVED = {
-    LIBRARY_SNAPSHOTS, ARCHIVE_FILENAME.lower(), 'run', 'run-native-app', 'fail-after-app',
-    'a.csv', 'metadata-import-results.txt', 'backup.csv', GAME_DATA_BACKUP_FILENAME.lower(),
-    'missing', GAME_DATA_BACKUP_RESULTS,
-    *(name.lower() for name in GAME_DATA_RESTORE_FILES), GAME_DATA_RESTORE_RESULTS,
-    'native-input', 'native-input.c', 'product-identity.h',
-    'choice-request.txt', 'choice-response.txt', 'choice-states.tsv',
-    'before-scan.csv', 'scan-reordered.csv', 'scan-updated.csv',
-    'launch-clock.h', 'snapshot-frame', 'snapshot-frame.c', 'asl-picker.ppm', 'asl-picker.log',
-    'add-game-picker.ppm', 'add-game-picker.log',
-    'add-game-form.ppm', 'add-game-form.log', 'game-information.ppm', 'game-information.log',
-    'game-edit-values.txt', 'genre-picker.txt',
-    'launch-options-tooltypes.ppm', 'launch-options-tooltypes.log',
-    'game-edit-fixture', 'game-edit-fixture.c', 'edits', 'screenshots', 'expected-slaves.txt', 'rows.prefs',
-    'game-edit-controls.txt', 'game-edit-setup.log', 'native-geometry.txt', GEOMETRY_OBSERVER_LOG, 'rows.tsv',
-    'probe.log',
-    'app.log', 'app-result.txt', 'app-result.tmp', 'result.txt', 'version.txt', 'source.sha256', 'guest-tools.txt',
-    'capture.log', 'launcher-window.ppm', *SEARCH_CHECKS,
-    *(path.name.casefold() for path in TESTS.glob('*-input.h')),
-}
 PACKAGE_CATALOGS = {
     'french': 'français', 'german': 'deutsch', 'greek': 'greek',
     'italiano': 'italiano', 'portuguese': 'português', 'turkish': 'türkçe',
@@ -155,11 +131,6 @@ REAL_LAUNCH_ROWS = 203
 REAL_LAUNCH_TITLE = '! Stage 2 Launch Fixture'
 REAL_LAUNCH_SOURCE = 'launch-library.csv'
 REAL_LAUNCH_PREVIEW = f"{LAUNCH_DRAWER.split(':', 1)[1]}/{SCREENSHOT_FILE}"
-ENCODED_LAUNCH_FIXTURE = 'starting-gameslist.raw'
-LAUNCH_REFERENCE = 'launch-expected.records'
-LAUNCH_LIBRARY_NAME = 'launch-library-name'
-PAIRED_LAUNCH_UI = 'launch-ui-report.json'
-PAIRED_LAUNCH_CONTROL = 'launch-ui-control'
 LAUNCH_BENCH_ASSETS = ('genres',)
 LAUNCH_BENCH_FILES = ('gameslist.csv', 'launch.prefs', 'run', 'run-native-app', 'native-input', 'launch-fixture',
                       *LAUNCH_BENCH_ASSETS)
@@ -281,13 +252,10 @@ def stage_real_launch_csv(shared, library):
     (shared / REAL_LAUNCH_SOURCE).write_bytes(source)
 
 
-def launch_preferences(save_on_exit, *, real_library=False, encoded=False):
+def launch_preferences(save_on_exit, *, real_library=False):
     preferences = f'save_stats_on_exit={int(save_on_exit)}\n'
     if real_library:
         preferences += 'filter_use_enter=0\nhide_side_panel=0\nstart_with_favorites=0\n'
-        if encoded:
-            # Encoded candidate builds hide screenshots unless this retired key turns them on.
-            preferences += 'hide_screenshots=0\n'
     return preferences
 
 
@@ -298,7 +266,7 @@ def stage_launch_preview(shared):
     preview.write_bytes(solid_ilbm(120, 72))
 
 
-def verify_launch_log(shared, case, save_on_exit, *, encoded=False, image_tooltype=False):
+def verify_launch_log(shared, case, save_on_exit, *, image_tooltype=False):
     log = shared / 'launch.log'
     expected = {
         'whdload': f'{LAUNCH_DRAWER}\nSpace Game.slave\n1\n10\nData Folder\n',
@@ -306,8 +274,7 @@ def verify_launch_log(shared, case, save_on_exit, *, encoded=False, image_toolty
     }[case]
     if image_tooltype:
         expected += 'foo\n'
-    if not encoded:
-        expected += '4\n' if save_on_exit else '5\n'
+    expected += '4\n' if save_on_exit else '5\n'
     if not log.is_file() or log.read_text(encoding='ascii') != expected:
         raise RuntimeError('Launcher arguments or play count at dispatch did not match')
 
@@ -322,34 +289,26 @@ def verify_launch(shared, saved, case, save_on_exit, total=2, *, image_tooltype=
 def verify_timed_launch(shared, args):
     from bench import sha256
 
-    filename = smoke_library_name(args)
-    before, dispatch, after = (shared / snapshot_name(f'launch-{stage}', filename)
-                               for stage in ('before', 'dispatch', 'after'))
-    input_path = shared / 'launch-inputs.json'
-    record_hashes = {}
-    if filename != CSV_LIST:
-        inputs = read_launch_inputs(input_path, args)
-        record_hashes = verify_encoded_launch(shared, args, inputs, before, dispatch, after)
+    before, dispatch, after = (shared / f'launch-{stage}.csv' for stage in ('before', 'dispatch', 'after'))
+    inputs = json.loads((shared / 'launch-inputs.json').read_text(encoding='ascii'))
+    if args.launch_library:
+        source = (shared / REAL_LAUNCH_SOURCE).read_bytes()
+        initial_csv = real_launch_csv(source)
+        played_csv = real_launch_csv(source, played=True)
     else:
-        inputs = json.loads(input_path.read_text(encoding='ascii'))
-        if args.launch_library:
-            source = (shared / REAL_LAUNCH_SOURCE).read_bytes()
-            initial_csv = real_launch_csv(source)
-            played_csv = real_launch_csv(source, played=True)
-        else:
-            initial_csv = launch_csv(args.launch, total=args.launch_rows)
-            played_csv = launch_csv(args.launch, played=True, total=args.launch_rows)
-        if before.read_bytes() != initial_csv:
-            raise RuntimeError('The pre-launch IDE library did not match the staged fixture')
-        if dispatch.read_bytes() != (initial_csv if args.save_stats_on_exit else played_csv):
-            raise RuntimeError('The dispatch IDE library did not match the selected stats save mode')
-        if after.read_bytes() != played_csv:
-            raise RuntimeError('The saved launch CSV bytes did not match the expected stats update')
-        if args.launch_library:
-            verify_launch_log(shared, args.launch, args.save_stats_on_exit)
-            print(f'PASS: {APP_DISPLAY_NAME} arguments and complete CSV bytes match', flush=True)
-        else:
-            verify_launch(shared, after, args.launch, args.save_stats_on_exit, args.launch_rows)
+        initial_csv = launch_csv(args.launch, total=args.launch_rows)
+        played_csv = launch_csv(args.launch, played=True, total=args.launch_rows)
+    if before.read_bytes() != initial_csv:
+        raise RuntimeError('The pre-launch IDE library did not match the staged fixture')
+    if dispatch.read_bytes() != (initial_csv if args.save_stats_on_exit else played_csv):
+        raise RuntimeError('The dispatch IDE library did not match the selected stats save mode')
+    if after.read_bytes() != played_csv:
+        raise RuntimeError('The saved launch CSV bytes did not match the expected stats update')
+    if args.launch_library:
+        verify_launch_log(shared, args.launch, args.save_stats_on_exit)
+        print(f'PASS: {APP_DISPLAY_NAME} arguments and complete CSV bytes match', flush=True)
+    else:
+        verify_launch(shared, after, args.launch, args.save_stats_on_exit, args.launch_rows)
 
     clock = re.findall(r'^LAUNCH_CLOCK (\d+) (\d+) (\d+) (\d+) (\d+)$',
                        (shared / 'probe.log').read_text(encoding='ascii'), re.MULTILINE)
@@ -368,8 +327,7 @@ def verify_timed_launch(shared, args):
               'save_stats_on_exit': args.save_stats_on_exit,
               'frequency_hz': frequency, 'start': start, 'entry': end, 'ticks': end - start,
               'milliseconds': (end - start) * 1000 / frequency,
-              'before_sha256': sha256(before), 'dispatch_sha256': sha256(dispatch), 'after_sha256': sha256(after),
-              **record_hashes}
+              'before_sha256': sha256(before), 'dispatch_sha256': sha256(dispatch), 'after_sha256': sha256(after)}
     write_json_record(shared / 'launch-timing.json', timing)
 
 
@@ -514,31 +472,18 @@ def verify_package(shared, args):
     return drawer
 
 
-def smoke_saved_list_name(name):
-    if saved_list_name(name).lower() in SMOKE_LIBRARY_RESERVED:
-        raise ValueError(f'Invalid saved-list filename: {name!r}')
-    return name
-
-
-def smoke_library_name(args):
-    return args.storage[0] if args and getattr(args, 'storage', None) else CSV_LIST
-
-
-def smoke_record_tool(shared, args=None, *, csv_control=False):
-    if not csv_control and args and getattr(args, 'storage', None):
-        return args.storage[1]
+def smoke_record_tool(shared):
     tool = shared.parent / 'library-records'
     return tool if tool.is_file() else build_csv_record_tool(tool)
 
 
-def smoke_snapshot(shared, args, stage):
-    return shared / LIBRARY_SNAPSHOTS / snapshot_name(stage, smoke_library_name(args))
+def smoke_snapshot(shared, stage):
+    return shared / LIBRARY_SNAPSHOTS / f'{stage}.csv'
 
 
-def decode_smoke_snapshot(tool, path, filename):
+def decode_smoke_snapshot(tool, path):
     try:
-        if filename == CSV_LIST:
-            verify_csv_framing(path, complete=path.stat().st_size != 0)
+        verify_csv_framing(path, complete=path.stat().st_size != 0)
         return normalized_snapshot(tool, path)[0]
     except ValueError as exc:
         raise RuntimeError(f'{path.name}: {exc}') from exc
@@ -571,7 +516,7 @@ def read_smoke_records(path):
 
 
 def smoke_csv_records(shared, path):
-    tool = smoke_record_tool(shared, csv_control=True)
+    tool = smoke_record_tool(shared)
     try:
         return record_rows(dump_records(tool, path))
     except ValueError as exc:
@@ -587,11 +532,10 @@ def verify_repository_paths(shared, rows):
 
 
 def verify_smoke_library(shared, args):
-    name = smoke_library_name(args)
-    tool = smoke_record_tool(shared, args)
-    before = smoke_snapshot(shared, args, 'before')
-    final = smoke_snapshot(shared, args, 'after-exit')
-    shutil.copyfile(shared / name, final)
+    tool = smoke_record_tool(shared)
+    before = smoke_snapshot(shared, 'before')
+    final = smoke_snapshot(shared, 'after-exit')
+    shutil.copyfile(shared / CSV_LIST, final)
     if args.workflow in METADATA_IMPORT_WORKFLOWS:
         expected = [normalize_metadata_record(row) for row in read_smoke_records(before.with_suffix('.records'))]
         count = 1 if args.workflow == 'metadata-import-one' else 3
@@ -611,10 +555,10 @@ def verify_smoke_library(shared, args):
         expected_lines = [f'{updated}\t{status}', f'No games updated.\t{status}']
         if result_lines != expected_lines:
             raise RuntimeError(f'Unexpected metadata import requesters: {result_lines!r}')
-        verify_unchanged_saved_list(before, smoke_snapshot(shared, args, 'metadata-cancel'))
-        first = smoke_snapshot(shared, args, 'metadata-first')
+        verify_unchanged_saved_list(before, smoke_snapshot(shared, 'metadata-cancel'))
+        first = smoke_snapshot(shared, 'metadata-first')
         verify_unchanged_saved_list(first, final)
-        expect_smoke_records(decode_smoke_snapshot(tool, final, name), expected, 'Imported metadata after restart')
+        expect_smoke_records(decode_smoke_snapshot(tool, final), expected, 'Imported metadata after restart')
         if (shared / SAVED_LIST_UPDATE_DRAWER).exists():
             raise RuntimeError('Metadata import left the saved-list staging drawer behind')
         return
@@ -629,10 +573,10 @@ def verify_smoke_library(shared, args):
         expected[0][9], expected[0][2], expected[0][10:13] = b'', b'Unknown', [0, 0, b'']
         expected[0][13:15] = [b'', b'']
         expected[0][15] = 0x7f
-        cleared = smoke_snapshot(shared, args, 'clear-save')
+        cleared = smoke_snapshot(shared, 'clear-save')
         verify_unchanged_saved_list(cleared, final)
-        expect_smoke_records(decode_smoke_snapshot(tool, cleared, name), expected, 'Cleared information fields')
-        expect_smoke_records(decode_smoke_snapshot(tool, final, name), expected, 'Reopened cleared library')
+        expect_smoke_records(decode_smoke_snapshot(tool, cleared), expected, 'Cleared information fields')
+        expect_smoke_records(decode_smoke_snapshot(tool, final), expected, 'Reopened cleared library')
         return
 
     expected = [normalize_metadata_record(row) for row in read_smoke_records(before.with_suffix('.records'))]
@@ -644,7 +588,7 @@ def verify_smoke_library(shared, args):
 
     if args.workflow == 'real-repositories':
         expect_smoke_records(expected, [], 'Starting repository library')
-        snapshot = smoke_snapshot(shared, args, 'scan-save')
+        snapshot = smoke_snapshot(shared, 'scan-save')
         verify_unchanged_saved_list(snapshot, final)
         ordered = read_smoke_records(shared / LIBRARY_SNAPSHOTS / 'scan-before-save.records')
         verify_repository_paths(shared, ordered)
@@ -652,15 +596,15 @@ def verify_smoke_library(shared, args):
             control = read_smoke_records(shared / LIBRARY_SNAPSHOTS / 'expected.records')
             expect_smoke_records(sorted(ordered, key=lambda row: row[3]), sorted(control, key=lambda row: row[3]),
                                  'Scanned repository library')
-        expect_smoke_records(decode_smoke_snapshot(tool, snapshot, name), ordered, 'Saved repository library')
-        expect_smoke_records(decode_smoke_snapshot(tool, final, name), ordered, 'Repository library after exit')
+        expect_smoke_records(decode_smoke_snapshot(tool, snapshot), ordered, 'Saved repository library')
+        expect_smoke_records(decode_smoke_snapshot(tool, final), ordered, 'Repository library after exit')
         print(f'PASS: saved all {len(ordered)} slave paths across both repositories in scan order')
         return
 
     previous = before
     for stage in ('info-cancel', 'info-save', 'properties-cancel', 'properties-save',
                   'add-cancel', 'add-save', 'properties-collision', 'standalone-launch', 'rename-save'):
-        snapshot = smoke_snapshot(shared, args, stage)
+        snapshot = smoke_snapshot(shared, stage)
         if stage.endswith('-cancel'):
             if previous.read_bytes() != snapshot.read_bytes():
                 raise RuntimeError(f'{stage}: Cancel changed the saved library bytes')
@@ -674,23 +618,23 @@ def verify_smoke_library(shared, args):
             expected.append([0, b'added', b'Adventure', b'LauncherTest:edits/extra',
                              0, 0, 0, 0, -1, b'', 0, 0, b''])
         elif stage == 'properties-collision':
-            if snapshot.read_bytes() != smoke_snapshot(shared, args, 'add-save').read_bytes():
+            if snapshot.read_bytes() != smoke_snapshot(shared, 'add-save').read_bytes():
                 raise RuntimeError('The launch path collision changed the saved library bytes')
         elif stage == 'standalone-launch':
             expected[-1][5] = 1
             expected[-1][6] = 1
         elif stage == 'rename-save':
             expected[1][9] = b'renamed'
-        expect_smoke_records(decode_smoke_snapshot(tool, snapshot, name), expected, stage)
+        expect_smoke_records(decode_smoke_snapshot(tool, snapshot), expected, stage)
         previous = snapshot
     verify_unchanged_saved_list(previous, final)
-    expect_smoke_records(decode_smoke_snapshot(tool, final, name), expected, 'Edited library after exit')
+    expect_smoke_records(decode_smoke_snapshot(tool, final), expected, 'Edited library after exit')
     verify_game_info_chooser(shared, 'Arcade', 144)
 
 
 def verify_game_data_backup(shared, args):
-    before = smoke_snapshot(shared, args, 'before')
-    verify_unchanged_saved_list(before, smoke_snapshot(shared, args, 'backup-cancel'))
+    before = smoke_snapshot(shared, 'before')
+    verify_unchanged_saved_list(before, smoke_snapshot(shared, 'backup-cancel'))
     if (shared / LIBRARY_SNAPSHOTS / 'saves.log').read_bytes() != b'':
         raise RuntimeError('Backing up game data should not save the library')
     rows = before.read_bytes().split(b'\n@\n', 1)[1]
@@ -707,9 +651,9 @@ def verify_game_data_backup(shared, args):
             raise RuntimeError('A backup created the absent saved game list')
     else:
         expected = [counted, failed, failed, failed]
-        final = smoke_snapshot(shared, args, 'after-exit')
+        final = smoke_snapshot(shared, 'after-exit')
         shutil.copyfile(shared / CSV_LIST, final)
-        verify_unchanged_saved_list(before, smoke_snapshot(shared, args, 'backup-refused'))
+        verify_unchanged_saved_list(before, smoke_snapshot(shared, 'backup-refused'))
         verify_unchanged_saved_list(before, final)
     results = (shared / GAME_DATA_BACKUP_RESULTS).read_text(encoding='ascii').splitlines()
     if results != expected:
@@ -721,19 +665,19 @@ def verify_game_data_backup(shared, args):
 
 def verify_game_data_restore(shared, args):
     fixtures = TESTS / 'fixtures'
-    before = smoke_snapshot(shared, args, 'before')
+    before = smoke_snapshot(shared, 'before')
     for stage in ('restore-cancel', 'restore-wrong', 'restore-broken'):
-        verify_unchanged_saved_list(before, smoke_snapshot(shared, args, stage))
+        verify_unchanged_saved_list(before, smoke_snapshot(shared, stage))
     restored = (fixtures / f'{GAME_DATA_RESTORE}-expected.csv').read_bytes()
     for stage in ('restore-first', 'restore-repeat', 'restore-reopen'):
-        if smoke_snapshot(shared, args, stage).read_bytes() != restored:
+        if smoke_snapshot(shared, stage).read_bytes() != restored:
             raise RuntimeError(f'Unexpected saved library after {stage}: '
-                               f'{smoke_snapshot(shared, args, stage).read_bytes()!r}')
+                               f'{smoke_snapshot(shared, stage).read_bytes()!r}')
     # The later restore changes one game, so the reopened rows were written back in order.
     unchanged = b'0;"Gamma";"Unknown";"LauncherTest:A/Gamma_v1/G/G.slave";0;0;0;0;0;"";0;0;"";\n'
     extra = restored.replace(unchanged, b'0;"Gamma";"Racing";"LauncherTest:A/Gamma_v1/G/G.slave";1;0;0;0;0;"";0;0;"";\n')
-    final = shared / smoke_library_name(args)
-    for path in (smoke_snapshot(shared, args, 'restore-extra'), final):
+    final = shared / CSV_LIST
+    for path in (smoke_snapshot(shared, 'restore-extra'), final):
         if restored.count(unchanged) != 1 or path.read_bytes() != extra:
             raise RuntimeError(f'Unexpected saved library after the restart restore: {path.read_bytes()!r}')
     if (shared / LIBRARY_SNAPSHOTS / 'saves.log').read_bytes() != b'SS':
@@ -875,11 +819,11 @@ def choice_locale_expected_snapshots(before, language):
 
 def verify_choice_locale_library(shared, args):
     language, reopen = CHOICE_LOCALES[args.workflow]
-    before = smoke_snapshot(shared, args, 'before')
-    final = smoke_snapshot(shared, args, 'after-exit')
-    tool = smoke_record_tool(shared, args)
+    before = smoke_snapshot(shared, 'before')
+    final = smoke_snapshot(shared, 'after-exit')
+    tool = smoke_record_tool(shared)
     shutil.copyfile(shared / CSV_LIST, final)
-    records = {'before': decode_smoke_snapshot(tool, before, CSV_LIST)}
+    records = {'before': decode_smoke_snapshot(tool, before)}
     if (shared / SAVED_LIST_UPDATE_DRAWER).exists():
         raise RuntimeError('Choice locale run left its saved-list staging drawer')
     if reopen:
@@ -889,13 +833,13 @@ def verify_choice_locale_library(shared, args):
         if (before.parent / 'saves.log').read_bytes() != b'SSSS':
             raise RuntimeError('Expected exactly four successful locale editor saves')
         for stage, wanted in choice_locale_expected_snapshots(before.read_bytes(), language).items():
-            snapshot = smoke_snapshot(shared, args, stage)
+            snapshot = smoke_snapshot(shared, stage)
             if snapshot.read_bytes() != wanted:
                 raise RuntimeError(f'{stage}: saved CSV bytes differ from the locale edit fixture')
-            records[stage] = decode_smoke_snapshot(tool, snapshot, CSV_LIST)
+            records[stage] = decode_smoke_snapshot(tool, snapshot)
         verify_unchanged_saved_list(snapshot, final)
         expected = records['add-unset']
-    expect_smoke_records(decode_smoke_snapshot(tool, final, CSV_LIST), expected, f'{language} locale library')
+    expect_smoke_records(decode_smoke_snapshot(tool, final), expected, f'{language} locale library')
     verify_choice_locale_trace(shared, language, reopen, records)
     write_json_record(final.with_suffix('.json'), choice_locale_hashes(final, final.with_suffix('.records')))
 
@@ -999,7 +943,7 @@ def verify_saved_list(shared, args):
     if args.recover_save:
         verify_recovered_library(shared, args)
         return
-    if args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
+    if args.workflow == 'skipped-rows':
         verify_damaged_library(shared, args)
         return
     if args.workflow in CHOICE_LOCALES:
@@ -1140,7 +1084,7 @@ def verify_chipset_library(shared, original, saved):
     by_path = {row[3]: row for row in expected}
 
     def check(path, stage):
-        expect_smoke_records(decode_smoke_snapshot(tool, path, CSV_LIST),
+        expect_smoke_records(decode_smoke_snapshot(tool, path),
                              expected, stage)
 
     by_path[b'Games:Chipset/SkyChase.slave'][9] = b'Dune Arcade'
@@ -1160,30 +1104,28 @@ def verify_unchanged_saved_list(original, saved):
         raise RuntimeError('Launcher modified the saved game list')
 
 
-def stage_interrupted_save(shared, state, filename=CSV_LIST):
+def stage_interrupted_save(shared, state):
     drawer = shared / SAVED_LIST_UPDATE_DRAWER
-    extension = Path(filename).suffix
     drawer.mkdir()
     if state == 'drawer':
         return
 
     (drawer / 'write.lock').touch()
     if state in ('staged', 'backup'):
-        (drawer / f'next{extension}').write_bytes(b'Incomplete replacement\n')
+        (drawer / 'next.csv').write_bytes(b'Incomplete replacement\n')
     if state == 'backup':
-        (shared / filename).rename(drawer / f'previous{extension}')
+        (shared / CSV_LIST).rename(drawer / 'previous.csv')
     elif state == 'promoted':
-        (drawer / f'previous{extension}').write_bytes(b'Obsolete copy\n')
+        (drawer / 'previous.csv').write_bytes(b'Obsolete copy\n')
 
 
 def verify_recovered_library(shared, args):
-    filename = smoke_library_name(args)
-    tool = smoke_record_tool(shared, args)
-    before = smoke_snapshot(shared, args, 'before')
-    startup = smoke_snapshot(shared, args, 'startup')
+    tool = smoke_record_tool(shared)
+    before = smoke_snapshot(shared, 'before')
+    startup = smoke_snapshot(shared, 'startup')
     verify_unchanged_saved_list(before, startup)
     expected = read_smoke_records(before.with_suffix('.records'))
-    expect_smoke_records(decode_smoke_snapshot(tool, startup, filename), expected, 'Recovered startup library')
+    expect_smoke_records(decode_smoke_snapshot(tool, startup), expected, 'Recovered startup library')
     if (shared / LIBRARY_SNAPSHOTS / 'saves.log').read_bytes() != b'S':
         raise RuntimeError('Expected exactly one successful native scan save after recovery')
     if (shared / SAVED_LIST_UPDATE_DRAWER).exists():
@@ -1192,10 +1134,10 @@ def verify_recovered_library(shared, args):
                      0, 0, 0, 0, 0, b'', 0, 0, b''])
     expect_smoke_records(read_smoke_records(shared / LIBRARY_SNAPSHOTS / 'scan-before-save.records'),
                          expected, 'Live recovered scan before promotion')
-    final = smoke_snapshot(shared, args, 'after-exit')
-    shutil.copyfile(shared / filename, final)
-    verify_unchanged_saved_list(smoke_snapshot(shared, args, 'scan-save'), final)
-    expect_smoke_records(decode_smoke_snapshot(tool, final, filename), expected, 'Saved scan after recovery')
+    final = smoke_snapshot(shared, 'after-exit')
+    shutil.copyfile(shared / CSV_LIST, final)
+    verify_unchanged_saved_list(smoke_snapshot(shared, 'scan-save'), final)
+    expect_smoke_records(decode_smoke_snapshot(tool, final), expected, 'Saved scan after recovery')
 
 
 def run(*args, **kwargs):
@@ -1372,9 +1314,7 @@ def probe_identity_header():
     return (
         f'#define APP_DISPLAY_NAME {json.dumps(APP_DISPLAY_NAME)}\n'
         f'#define APP_FILE_STEM {json.dumps(PACKAGE_DRAWER)}\n'
-        f'#define APP_FILE_STEM_LOWER {json.dumps(PACKAGE_DRAWER.lower())}\n'
         f'#define APP_PREFERENCES_FILE {json.dumps(PREFERENCES_FILE)}\n'
-        f'#define SMOKE_PACKAGE_ARCHIVE {json.dumps(ARCHIVE_FILENAME.lower())}\n'
     )
 
 
@@ -1400,7 +1340,7 @@ def build_probe(shared, source, *, wait_for_window=False, launch_image_tooltype=
 
 
 def stage_app_script(shared, fault, workbench_start=False, packaged=False, desktop_start=False, *, case=None,
-                     library=CSV_LIST, package_cpu=None):
+                     package_cpu=None):
     directory = shared if case is None else shared / case
     output = 'LauncherTest:' if case is None else f'LauncherTest:{case}/'
     status = output + ('app-result.txt' if case is None else 'app-result.tmp')
@@ -1417,7 +1357,7 @@ def stage_app_script(shared, fault, workbench_start=False, packaged=False, deskt
                                                  encoding='ascii')
         launch = f'Execute {output}fail-after-app'
     elif fault == 'changed-fixture':
-        on_success = f'  C:Echo changed >>LauncherTest:{library}\n'
+        on_success = f'  C:Echo changed >>LauncherTest:{CSV_LIST}\n'
 
     publish = '' if case is None else f'C:Rename {status} {output}app-result.txt\n'
     (directory / 'run-native-app').write_text(
@@ -1432,24 +1372,20 @@ def stage_app_script(shared, fault, workbench_start=False, packaged=False, deskt
         f'{publish}', encoding='ascii')
 
 
-def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, timed=False, library=None,
-                 encoded=False):
+def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, timed=False, library=None):
     if library is None:
         (shared / 'gameslist.csv').write_bytes(launch_csv(case, total=total))
     else:
         stage_real_launch_csv(shared, library)
     drawer = shared / 'Launch Drawer'
     drawer.mkdir()
-    if library is not None and encoded:
-        # The paired encoded UI report certifies this screenshot, so the timed guest shows it too.
-        stage_launch_preview(shared)
     (drawer / 'Space Game.slave').touch()
     if case == 'whdload' and not timed:
         build_probe(shared, 'launch-fixture', launch_image_tooltype=True)
     else:
         build_probe(shared, 'launch-fixture')
     shutil.copyfile(shared / 'launch-fixture', drawer / 'Workbench Game')
-    preferences = launch_preferences(save_on_exit, real_library=library is not None, encoded=encoded)
+    preferences = launch_preferences(save_on_exit, real_library=library is not None)
     (shared / 'launch.prefs').write_text(preferences, encoding='ascii')
     fixture_mode = 'SETUP_KEEP_APP_ICON' if keep_app_icon else 'SETUP'
     stop_on_error = 'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
@@ -1461,27 +1397,16 @@ def stage_launch(shared, case, save_on_exit, keep_app_icon=False, total=2, *, ti
     )
 
 
-def stage_timed_launch(shared, filename=CSV_LIST):
-    library = f'{LAUNCH_BENCH_DRAWER}/{filename}'
-    before, after = (snapshot_name(f'launch-{stage}', filename) for stage in ('before', 'after'))
-    prefs_after = ''
-    if filename != CSV_LIST:
-        prefs_after = (
-            f'    C:Copy ENVARC:{PREFERENCES_FILE} LauncherTest:launch-prefs-after\n'
-            '    IF WARN\n'
-            '      C:Echo FAIL >LauncherTest:app-result.txt\n'
-            '      Quit 10\n'
-            '    ENDIF\n'
-        )
+def stage_timed_launch(shared):
+    library = f'{LAUNCH_BENCH_DRAWER}/{CSV_LIST}'
     (shared / 'run-native-app').write_text(
         'FailAt 21\n'
         'Stack 65536\n'
         f'CD {LAUNCH_BENCH_DRAWER}\n'
         f'{LAUNCH_BENCH_DRAWER}/{PACKAGE_DRAWER} >LauncherTest:app.log\n'
         'IF NOT WARN\n'
-        f'  C:Copy {library} LauncherTest:{after}\n'
+        f'  C:Copy {library} LauncherTest:launch-after.csv\n'
         '  IF NOT WARN\n'
-        + prefs_after +
         '    C:Echo PASS >LauncherTest:app-result.txt\n'
         '    Quit\n'
         '  ENDIF\n'
@@ -1489,7 +1414,7 @@ def stage_timed_launch(shared, filename=CSV_LIST):
         'C:Echo FAIL >LauncherTest:app-result.txt\n', encoding='ascii')
     return (
         f'C:Assign LauncherApp: {LAUNCH_BENCH_DRAWER}\n'
-        f'C:Copy {library} LauncherTest:{before}\n'
+        f'C:Copy {library} LauncherTest:launch-before.csv\n'
         'IF WARN\n'
         '  C:Echo FAIL >LauncherTest:result.txt\n'
         '  Quit 10\n'
@@ -2187,7 +2112,7 @@ def solid_ilbm(width, height):
 def stages_snapshot_frame(args):
     """Report whether a run stages snapshot-frame. Workflows that require a frame stage it by default."""
     return bool(args.capture) or args.workflow in (
-        'game-edit', 'game-information', 'game-edit-title-instance', LOCATION_REMOVAL, *DAMAGED_LIBRARY_WORKFLOWS)
+        'game-edit', 'game-information', 'game-edit-title-instance', LOCATION_REMOVAL, 'skipped-rows')
 
 
 def app_input_commands(input_mode, capture, app_script='LauncherTest:run-native-app',
@@ -2236,11 +2161,10 @@ def stage_row_preferences(path, name):
 
 
 def stage_smoke_library(shared, args):
-    filename = smoke_library_name(args)
-    tool = smoke_record_tool(shared, args)
+    tool = smoke_record_tool(shared)
     snapshots = shared / LIBRARY_SNAPSHOTS
     snapshots.mkdir()
-    before = smoke_snapshot(shared, args, 'before')
+    before = smoke_snapshot(shared, 'before')
     choice_reopen = CHOICE_LOCALES.get(args.workflow, (None, False))[1]
     if choice_reopen:
         producer = json.loads(args.fixture.with_suffix('.json').read_text(encoding='ascii'))
@@ -2248,130 +2172,79 @@ def stage_smoke_library(shared, args):
             raise RuntimeError('Locale producer snapshot does not match its verified hashes')
         shutil.copyfile(args.fixture, before)
         verify_unchanged_saved_list(args.fixture, before)
-    elif args.storage_fixture:
-        shutil.copyfile(args.storage_fixture, before)
     elif args.workflow == 'real-repositories':
         before.touch()
     else:
         shutil.copyfile(args.fixture or FIXTURE, before)
-        if args.recover_save and filename == CSV_LIST:
+        if args.recover_save:
             set_library_membership(before, -1)
             seed_saved_locations(before, [SCAN_REPOSITORY])
-    records = decode_smoke_snapshot(tool, before, filename)
+    records = decode_smoke_snapshot(tool, before)
     if args.workflow == 'real-repositories':
         expect_smoke_records(records, [], 'Starting repository library')
         if args.expected_csv:
             reference = snapshots / 'expected.csv'
             shutil.copyfile(args.expected_csv, reference)
-            decode_smoke_snapshot(smoke_record_tool(shared, csv_control=True), reference, CSV_LIST)
+            decode_smoke_snapshot(tool, reference)
     elif args.workflow == 'edit-reopen' or choice_reopen:
         reference = snapshots / 'expected.records'
         shutil.copyfile(args.fixture_records, reference)
         expected = read_smoke_records(reference)
         expect_smoke_records(records, expected, 'Reopen input library')
-    elif args.storage_fixture:
-        expect_smoke_records(records, smoke_csv_records(shared, args.fixture), 'Starting smoke library')
     if args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', 'real-repositories', *METADATA_IMPORT_WORKFLOWS,
                                               *GAME_DATA_BACKUP_WORKFLOWS, GAME_DATA_RESTORE) or (
             args.workflow in CHOICE_LOCALES and not choice_reopen):
         (snapshots / 'saves.log').touch()
     if args.workflow != 'search-suite':
-        shutil.copyfile(before, shared / filename)
+        shutil.copyfile(before, shared / CSV_LIST)
     if args.workflow == 'edit-reopen' or choice_reopen:
-        expect_smoke_records(record_rows(dump_records(tool, shared / filename)), expected, 'Staged reopen library')
+        expect_smoke_records(record_rows(dump_records(tool, shared / CSV_LIST)), expected, 'Staged reopen library')
     return before
 
 
-def damage_snapshot(data, damage):
-    if damage == 'crc':
-        return data[:-1] + bytes([data[-1] ^ 1])
-    if damage == 'version':
-        payload = data[:4] + b'\x00\x02' + data[6:-4]
-        return payload + struct.pack('>I', zlib.crc32(payload))
-    if damage == 'truncation':
-        return data[:-5]
-    raise ValueError(f'Unknown snapshot damage: {damage}')
-
-
 def stage_damaged_library(shared, args):
-    directory = shared / LIBRARY_SNAPSHOTS
-    directory.mkdir()
-    filename = smoke_library_name(args)
-    tool = smoke_record_tool(shared, args)
-    clean_csv = TESTS / 'fixtures/game-edit-gameslist.csv'
-    expected = smoke_csv_records(shared, clean_csv)
-    if args.storage:
-        clean = smoke_snapshot(shared, args, 'good')
-        shutil.copyfile(args.storage_fixture, clean)
-        expect_smoke_records(decode_smoke_snapshot(tool, clean, filename), expected, 'Undamaged input library')
-        data = clean.read_bytes()
-        if args.workflow == 'rejected-snapshot':
-            damaged = damage_snapshot(data, args.damage)
-        else:
-            # Keep two good rows, then a complete row with an invalid escape and a valid suffix row.
-            _, first, _ = data.split(b'\n', 2)
-            fields = first.split(b'\t')
-            fields[1], fields[3] = b'unread', b'LauncherTest:edits/unread.slave'
-            suffix = b'\t'.join(fields) + b'\n'
-            fields[1] = br'bad\q'
-            damaged = data + b'\t'.join(fields) + b'\n' + suffix
-    else:
-        damaged = args.fixture.read_bytes()
-    before = smoke_snapshot(shared, args, 'before')
-    before.write_bytes(damaged)
-    if filename == CSV_LIST and args.workflow == 'skipped-rows':
-        seed_saved_locations(before, ['LauncherTest:Protected Scan'])
-    check = subprocess.run([str(tool.resolve()), 'dump', str(before.resolve())],
+    (shared / LIBRARY_SNAPSHOTS).mkdir()
+    before = smoke_snapshot(shared, 'before')
+    shutil.copyfile(args.fixture, before)
+    seed_saved_locations(before, ['LauncherTest:Protected Scan'])
+    check = subprocess.run([str(smoke_record_tool(shared).resolve()), 'dump', str(before.resolve())],
                            capture_output=True, timeout=RECORD_TOOL_TIMEOUT)
     diagnostic = f'Could not decode a complete library from {before.resolve()}\n'.encode()
     if check.returncode != 1 or check.stdout or check.stderr != diagnostic:
         raise RuntimeError('Expected the strict host decoder to reject the damaged snapshot without records')
-    shutil.copyfile(before, shared / filename)
+    shutil.copyfile(before, shared / CSV_LIST)
 
 
 def verify_damaged_library(shared, args):
     if SAVED_LIST_TRACE_FAILURE.encode('ascii') in (shared / 'app.log').read_bytes().splitlines():
         raise RuntimeError(SAVED_LIST_TRACE_FAILURE)
-    filename = smoke_library_name(args)
-    before = smoke_snapshot(shared, args, 'before')
-    verify_unchanged_saved_list(before, shared / filename)
+    verify_unchanged_saved_list(smoke_snapshot(shared, 'before'), shared / CSV_LIST)
     if (shared / SAVED_LIST_UPDATE_DRAWER).exists() or (shared / 'saved-list-update.log').exists():
         raise RuntimeError('A damaged library acquired or left behind the staging drawer')
-    rejected = args.workflow == 'rejected-snapshot'
-    if rejected:
-        expected, warning, status = [], 'Could not read the saved game list.', 'FAIL'
-        if (shared / 'saved-list-attempts.log').exists():
-            raise RuntimeError(f'{APP_DISPLAY_NAME} attempted to save after rejecting the snapshot')
-    else:
-        expected = smoke_csv_records(shared, TESTS / 'fixtures/game-edit-gameslist.csv')
-        warning = 'Some entries could not be read. Saved game list unchanged.'
-        status = 'PASS'
-        if (shared / 'saved-list-attempts.log').read_bytes() != b'P\n' * 5:
-            raise RuntimeError('Expected exactly five protected native save attempts, including Edit Information')
+    if (shared / 'saved-list-attempts.log').read_bytes() != b'P\n' * 5:
+        raise RuntimeError('Expected exactly five protected native save attempts, including Edit Information')
     expect_smoke_records(read_smoke_records(shared / LIBRARY_SNAPSHOTS / 'loaded.records'),
-                         expected, 'Native damaged-input load')
+                         smoke_csv_records(shared, TESTS / 'fixtures/game-edit-gameslist.csv'), 'Native damaged-input load')
+    warning = 'Some entries could not be read. Saved game list unchanged.'
     if (shared / 'saved-list-warning.log').read_bytes() != warning.encode('ascii') + b'\n':
         raise RuntimeError(f'Expected exactly one saved-list requester with the message {warning!r}')
-    if read_guest_status(shared / 'app-result.txt') != status:
-        raise RuntimeError(f'Expected {APP_DISPLAY_NAME} to exit with {status} after the damaged library')
+    if read_guest_status(shared / 'app-result.txt') != 'PASS':
+        raise RuntimeError(f'Expected {APP_DISPLAY_NAME} to exit with PASS after the damaged library')
 
 
 def stage_search_suite(shared, args, capture):
-    filename = smoke_library_name(args)
-    original_name = snapshot_name('original', filename)
-    saved_name = CSV_LIST if filename == CSV_LIST else 'saved.raw'
     before = stage_smoke_library(shared, args)
     expected = read_smoke_records(before.with_suffix('.records'))
-    tool = smoke_record_tool(shared, args)
+    tool = smoke_record_tool(shared)
     commands = []
     for index, check in enumerate(SEARCH_CHECKS):
         directory = shared / check
         directory.mkdir()
-        original = directory / original_name
+        original = directory / 'original.csv'
         shutil.copyfile(before, original)
-        expect_smoke_records(decode_smoke_snapshot(tool, original, filename), expected, f'{check} input library')
+        expect_smoke_records(decode_smoke_snapshot(tool, original), expected, f'{check} input library')
         stage_row_preferences(directory / 'rows.prefs', check)
-        stage_app_script(shared, args.fault if index == 0 else None, case=check, library=filename)
+        stage_app_script(shared, args.fault if index == 0 else None, case=check)
 
         output = f'LauncherTest:{check}/'
         fail_case = (f'C:Echo FAIL >{output}result.txt\n'
@@ -2382,16 +2255,15 @@ def stage_search_suite(shared, args, capture):
                      f'C:Rename LauncherTest:rows.tsv {output}rows.tsv\n' + stop_on_error +
                      'ENDIF\n')
         # The app wrapper publishes its exit marker after closing the log and saved list.
-        driver = f'native-input {check}' + (f' {filename}' if filename != CSV_LIST else '')
         commands.append(
             f'C:Echo RUNNING >{output}result.txt\n'
-            f'C:Copy {output}{original_name} LauncherTest:{filename}\n' + stop_on_error +
+            f'C:Copy {output}original.csv LauncherTest:{CSV_LIST}\n' + stop_on_error +
             f'C:Copy {output}rows.prefs ENVARC:{PREFERENCES_FILE}\n' + stop_on_error +
             # A geometrically identical previous window must not satisfy the next startup wait.
             'IF EXISTS LauncherTest:native-geometry.txt\n'
             '  C:Delete LauncherTest:native-geometry.txt\n' + stop_on_error +
             'ENDIF\n' +
-            app_input_commands(driver, capture if index == 0 else '',
+            app_input_commands(f'native-input {check}', capture if index == 0 else '',
                                output + 'run-native-app', f'>{output}probe.log') +
             'IF WARN\n'
             f'  C:Echo FAIL >{output}probe-result.txt\n'
@@ -2404,7 +2276,7 @@ def stage_search_suite(shared, args, capture):
             f'  Skip wait{index} BACK\n'
             'ENDIF\n'
             f'Lab collect{index}\n' + move_rows +
-            f'C:Copy LauncherTest:{filename} {output}{saved_name}\n' + stop_on_error +
+            f'C:Copy LauncherTest:{CSV_LIST} {output}{CSV_LIST}\n' + stop_on_error +
             f'IF NOT EXISTS {output}app-result.txt\n' + fail_case + 'ENDIF\n'
             f'C:Echo PASS >{output}result.txt\n' + stop_on_error)
     return ''.join(commands)
@@ -2580,7 +2452,7 @@ def stage_build(build, shared, plan):
                                                                  'edit-reopen', 'real-repositories'):
         instrument_smoke_saves(build, capture_scan=args.workflow == 'real-repositories' or args.recover_save,
                                capture_import=args.workflow in (*METADATA_IMPORT_WORKFLOWS, GAME_DATA_RESTORE))
-    if args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
+    if args.workflow == 'skipped-rows':
         instrument_damaged_library(build)
     if args.workflow == 'title-storage':
         instrument_title_storage(build)
@@ -2658,25 +2530,17 @@ def stage_test(shared, plan):
     args = plan.options
     if plan.verification != 'probe':
         packaged = args.packaged
-        filename = smoke_library_name(args)
         if args.recover_save or args.workflow in ('game-edit', 'game-edit-title-instance', *METADATA_IMPORT_WORKFLOWS,
                                                   *GAME_DATA_BACKUP_WORKFLOWS, GAME_DATA_RESTORE, 'edit-reopen',
                                                   'real-repositories', *CHOICE_LOCALES):
             stage_smoke_library(shared, args)
-        elif args.workflow in DAMAGED_LIBRARY_WORKFLOWS:
+        elif args.workflow == 'skipped-rows':
             stage_damaged_library(shared, args)
         extract = stage_build(shared.parent / 'build', shared, plan)
         setup = ''
         if args.launch:
             setup = stage_launch(shared, args.launch, args.save_stats_on_exit, packaged, args.launch_rows,
-                                 timed=args.time_launch, library=args.launch_library,
-                                 encoded=bool(args.storage))
-            if args.time_launch and args.storage:
-                stage_encoded_launch(shared, args)
-                setup += (
-                    f'C:Copy ENVARC:{PREFERENCES_FILE} LauncherTest:launch-prefs-before\n'
-                    'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n'
-                )
+                                 timed=args.time_launch, library=args.launch_library)
         elif args.workflow == 'real-repositories':
             stage_real_repositories(shared)
             if args.expected_csv:
@@ -2691,7 +2555,7 @@ def stage_test(shared, plan):
         elif args.workflow in ('title-storage', 'scan-outcomes', 'title-collision-real'):
             (shared / 'gameslist.csv').touch()
         elif (not packaged and not args.recover_save and plan.verification != 'search-suite'
-              and args.workflow not in ('game-edit', 'game-edit-title-instance', 'edit-reopen', *DAMAGED_LIBRARY_WORKFLOWS, *CHOICE_LOCALES)):
+              and args.workflow not in ('game-edit', 'game-edit-title-instance', 'edit-reopen', 'skipped-rows', *CHOICE_LOCALES)):
             shutil.copyfile(args.fixture or FIXTURE, shared / 'gameslist.csv')
         if args.workflow == 'title-collision-real':
             stage_real_title_collision(shared)
@@ -2703,10 +2567,10 @@ def stage_test(shared, plan):
             for drawer, title in LOCATION_REMOVAL_GAMES:
                 (shared / drawer).mkdir(parents=True)
                 write_slave_header_title(shared / drawer / 'Run.slave', title)
-        saved = shared / filename
+        saved = shared / CSV_LIST
         if saved.exists():
             fingerprint = hashlib.sha256(saved.read_bytes()).hexdigest()
-            print(f'Staged {filename} SHA-256: {fingerprint}', flush=True)
+            print(f'Staged {CSV_LIST} SHA-256: {fingerprint}', flush=True)
         if plan.name in ROW_STEPS or plan.name in ('real-repositories', *CHOICE_LOCALES):
             if plan.name == 'genre':
                 shutil.copyfile(TESTS / 'fixtures/genre-names.txt', shared / 'genres')
@@ -2851,14 +2715,14 @@ def stage_test(shared, plan):
             shutil.copyfile(shared / 'joystick-fixture', shared / 'Joystick Game')
             shutil.copyfile(WORKBENCH_ICON, shared / 'Joystick Game.info')
         preserve_fixture_rows = (
-            (args.scan and not args.recover_save and not args.storage) or
+            (args.scan and not args.recover_save) or
             args.workflow in ('repositories', 'scan-repositories', 'hidden-genres', 'chipset')
         )
         if preserve_fixture_rows and (shared / 'gameslist.csv').is_file():
             keep_paths = (SCAN_GAME_PATH, CHOICE_REORDER_PATH) if args.workflow == 'chipset' else ()
             set_library_membership(shared / 'gameslist.csv', -1, keep_paths=keep_paths)
         if args.recover_save:
-            stage_interrupted_save(shared, args.recover_save, filename)
+            stage_interrupted_save(shared, args.recover_save)
         if packaged:
             build_probe(shared, 'package-probe')
             language = {'locale': ' FRENCH', 'locale-de': ' GERMAN'}.get(args.workflow, '')
@@ -2870,13 +2734,13 @@ def stage_test(shared, plan):
                      'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n' +
                      setup)
         elif args.time_launch:
-            setup = stage_timed_launch(shared, filename) + setup
+            setup = stage_timed_launch(shared) + setup
         elif args.launch:
             setup = 'C:Assign LauncherApp: LauncherTest:\n' + setup
         capture = ''
         if stages_snapshot_frame(args):
             build_probe(shared, 'snapshot-frame')
-        if args.capture and args.workflow != 'rejected-snapshot':
+        if args.capture:
             capture = ('LauncherTest:snapshot-frame >LauncherTest:capture.log\n'
                        'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n')
         driver, *parameters = plan.driver
@@ -2900,7 +2764,7 @@ def stage_test(shared, plan):
         else:
             if not args.time_launch:
                 stage_app_script(shared, args.fault, args.workbench_start, packaged, desktop_start,
-                                 library=filename, package_cpu=getattr(args, 'native_cpu', None))
+                                 package_cpu=getattr(args, 'native_cpu', None))
             if plan.verification == 'core-suite':
                 command = setup + core_suite_commands(capture)
             else:
@@ -3160,8 +3024,7 @@ def read_guest_status(path):
     return path.read_text(errors='replace').strip() if path.is_file() else ''
 
 
-def verify_search_suite(shared, completed, args=None):
-    filename = smoke_library_name(args)
+def verify_search_suite(shared, completed):
     failures = []
     for name in SEARCH_CHECKS:
         case = shared / name
@@ -3177,13 +3040,13 @@ def verify_search_suite(shared, completed, args=None):
                     raise RuntimeError('Amiga guest did not complete the case')
                 if read_guest_status(case / 'app-result.txt') != 'PASS':
                     raise RuntimeError('Launcher command returned a failure status')
-                original = case / snapshot_name('original', filename)
-                saved = case / (CSV_LIST if filename == CSV_LIST else 'saved.raw')
-                before = smoke_snapshot(shared, args, 'before')
+                original = case / 'original.csv'
+                saved = case / CSV_LIST
+                before = smoke_snapshot(shared, 'before')
                 verify_unchanged_saved_list(before, original)
                 verify_unchanged_saved_list(original, saved)
-                tool = smoke_record_tool(shared, args)
-                expect_smoke_records(decode_smoke_snapshot(tool, saved, filename),
+                tool = smoke_record_tool(shared)
+                expect_smoke_records(decode_smoke_snapshot(tool, saved),
                                      read_smoke_records(before.with_suffix('.records')), f'{name} saved library')
                 verify_rows(case, name)
                 outcome = 'PASS'
@@ -3213,8 +3076,6 @@ def parse_options(argv):
     parser.add_argument('--launch-profile', type=Path, help='trusted local timed launch IDE profile template')
     parser.add_argument('--launch-image', type=Path, help='timed launch IDE image')
     parser.add_argument('--launch-binary', type=Path, help=f'timed launch CPU-specific {APP_DISPLAY_NAME} executable')
-    parser.add_argument('--launch-ui-report', type=Path,
-                        help='passing UI report with its sibling control directory for the matching encoded real library')
     parser.add_argument('--launch-machine', choices=('a1200-68020', 'a600-68000', 'a600-68000-constrained'),
                         help='timed launch machine (default: a1200-68020)')
     parser.add_argument('--save-stats-on-exit', action='store_true',
@@ -3222,9 +3083,6 @@ def parse_options(argv):
     parser.add_argument('--workbench-start', action='store_true',
                         help=f'start the {APP_DISPLAY_NAME} from its Workbench tool icon')
     parser.add_argument('--fixture', type=Path, help='override the native gameslist.csv fixture')
-    parser.add_argument('--storage', nargs=2, metavar=('FILENAME', 'TOOL'),
-                        help='candidate saved-library filename and host record decoder')
-    parser.add_argument('--storage-fixture', type=Path, help='pre-encoded starting library for --storage')
     parser.add_argument('--expected-csv', type=Path, help='CSV control for the completed real repository scan')
     parser.add_argument('--packaged', action='store_true',
                         help='install the native archive in a disposable guest with MUI disabled')
@@ -3248,7 +3106,7 @@ def parse_options(argv):
                                                  'repositories', 'scan-outcomes', 'keyboard',
                                                  'game-edit', *METADATA_IMPORT_WORKFLOWS, *GAME_DATA_BACKUP_WORKFLOWS,
                                                  GAME_DATA_RESTORE, LOCATION_REMOVAL,
-                                                 *DAMAGED_LIBRARY_WORKFLOWS, 'hidden-genres', 'preview',
+                                                 'skipped-rows', 'hidden-genres', 'preview',
                                                  'joystick', 'joystick-autosense', 'locale', 'locale-de',
                                                  'scan-repositories', 'title-storage', 'title-collision-real', 'desktop',
                                                  'game-information', 'real-repositories',
@@ -3259,44 +3117,7 @@ def parse_options(argv):
                         help='deliberately trip a native smoke test assertion')
     parser.add_argument('--recover-save', choices=['drawer', 'staged', 'backup', 'promoted'],
                         help='stage an interrupted save before a scan')
-    parser.add_argument('--damage', choices=('crc', 'version', 'truncation'),
-                        help='damage a valid binary fixture for --workflow rejected-snapshot')
     args = parser.parse_args(argv)
-    if args.storage:
-        if (not args.native or args.packaged or args.fixture
-                or not (args.workflow in SMOKE_STORAGE_WORKFLOWS or args.time_launch or args.recover_save)):
-            parser.error('--storage requires an unpackaged native storage workflow or timed launch')
-        try:
-            filename = smoke_saved_list_name(args.storage[0])
-            if filename == CSV_LIST:
-                raise ValueError(f'Invalid smoke saved-list filename: {filename!r}')
-        except ValueError as exc:
-            parser.error(str(exc))
-        tool = Path(args.storage[1]).resolve()
-        if not tool.is_file() or not os.access(tool, os.X_OK):
-            parser.error('--storage requires an executable host decoder')
-        if not args.storage_fixture or not args.storage_fixture.is_file():
-            parser.error('--storage requires an existing --storage-fixture file')
-        if args.workflow == 'real-repositories' and not args.expected_csv:
-            parser.error('--storage with real-repositories requires --expected-csv')
-        args.storage = (filename, tool)
-    elif args.storage_fixture:
-        parser.error('--storage-fixture requires --storage')
-    if args.workflow == 'rejected-snapshot':
-        if not args.damage or smoke_library_name(args) != 'gameslist.bin':
-            parser.error('rejected-snapshot requires --storage gameslist.bin TOOL and --damage')
-        if args.fault == 'app-exit':
-            parser.error('rejected-snapshot checks the application exit status and cannot inject an exit failure')
-    elif args.damage:
-        parser.error('--damage requires --workflow rejected-snapshot')
-    if args.workflow == 'skipped-rows' and args.storage and smoke_library_name(args) != 'gameslist.tsv':
-        parser.error('skipped-rows supports the CSV control or --storage gameslist.tsv TOOL')
-    if bool(args.launch_ui_report) != bool(args.time_launch and args.storage and args.launch_library):
-        parser.error('An encoded timed --launch-library run requires --launch-ui-report')
-    if args.launch_ui_report and not args.launch_ui_report.is_file():
-        parser.error('--launch-ui-report must be an existing report.json')
-    if args.launch_ui_report and not args.launch_ui_report.with_name('control').is_dir():
-        parser.error('--launch-ui-report requires its sibling control directory')
     if args.expected_csv and (args.workflow != 'real-repositories' or not args.expected_csv.is_file()):
         parser.error('--expected-csv requires real-repositories and an existing CSV file')
     if args.archive and not (args.packaged and args.native):
@@ -3327,9 +3148,8 @@ def parse_options(argv):
         parser.error('--launch, --sort, --favourites and --play-history use their own fixtures')
     if args.fixture and args.workflow in (*ROW_FIXTURES, 'search-suite', 'real-repositories', 'choice-locales'):
         parser.error(f'--workflow {args.workflow} uses its own fixture')
-    if args.recover_save and not (args.native and args.scan and
-                                  Path(smoke_library_name(args)).suffix):
-        parser.error('--recover-save requires --native --scan and a saved-list filename with an extension')
+    if args.recover_save and not (args.native and args.scan):
+        parser.error('--recover-save requires --native --scan')
     if args.save_stats_on_exit and not (args.launch or args.workflow == 'skipped-rows'):
         parser.error('--save-stats-on-exit requires a launch scenario')
     if args.workbench_start and not (args.launch or args.packaged):
@@ -3385,8 +3205,7 @@ def main():
             raise RuntimeError(f'Missing prerequisite: {path}; see CONTRIBUTING.md#winuae-tests')
     check_guest_tools(plans, args.launch_image if args.time_launch else baseline_inputs[0])
     inputs = (args.fixture, args.baseline, args.archive, args.launch_image, args.launch_profile, args.launch_binary,
-              args.launch_library, args.launch_ui_report, args.storage_fixture, args.expected_csv,
-              args.storage[1] if args.storage else None)
+              args.launch_library, args.expected_csv)
     with retained_runs(inputs, minimum_runs=len(plans) if args.workflow == 'choice-locales' else 0):
         run_scenarios(args, plans)
 
@@ -3395,7 +3214,7 @@ def run_plans(plans, members=None):
     outputs = []
     for plan in plans:
         if plan.fixture_from is not None:
-            fixture = smoke_snapshot(outputs[plan.fixture_from], plan.options, 'after-exit')
+            fixture = smoke_snapshot(outputs[plan.fixture_from], 'after-exit')
             plan = plan.with_fixture(fixture, fixture.with_suffix('.records'))
         outputs.append(run_guest(plan, members))
     return outputs
@@ -3410,8 +3229,7 @@ def run_scenarios(args, plans):
     failure = None
     try:
         run_plans(plans, members)
-        label = 'CSV' if smoke_library_name(args) == CSV_LIST else 'library'
-        print(f'PASS: {APP_DISPLAY_NAME} reopened the edited {label} without changing its bytes')
+        print(f'PASS: {APP_DISPLAY_NAME} reopened the edited CSV without changing its bytes')
     except BaseException as exc:
         failure = exc
         raise
@@ -3511,15 +3329,10 @@ def report_run(plan, work, shared, checkout, source_dirty, failure, cleanup_erro
             if errors:
                 metadata_failure = RuntimeError('Incomplete timed launch metadata: ' + ', '.join(errors))
             else:
-                report['launch_timing']['qualification'] = (
-                    'local-fixture' if smoke_library_name(plan.options) == CSV_LIST else 'encoded-local-fixture')
+                report['launch_timing']['qualification'] = 'local-fixture'
     try:
-        if plan.options.recover_save or plan.name in (*SMOKE_STORAGE_WORKFLOWS, 'edit-reopen', *CHOICE_LOCALES):
-            report['saved_list_filename'] = smoke_library_name(plan.options)
         if plan.options.recover_save:
             report['recover_save'] = plan.options.recover_save
-        if plan.options.damage:
-            report['damage'] = plan.options.damage
         if plan.verification == 'search-suite':
             report['cases'] = {}
             for name in SEARCH_CHECKS:
@@ -3586,117 +3399,8 @@ def launch_workload(args, shared):
             'fixture_rows': 2, 'padding_rows': args.launch_rows - 2}
 
 
-def stage_encoded_launch(shared, args):
-    reference = dump_records(smoke_record_tool(shared, csv_control=True), shared / CSV_LIST)
-    staged = shared / ENCODED_LAUNCH_FIXTURE
-    shutil.copyfile(args.storage_fixture, staged)
-    expect_smoke_records(normalized_snapshot(args.storage[1], staged)[0], record_rows(reference),
-                         'Encoded launch fixture')
-    (shared / LAUNCH_REFERENCE).write_bytes(reference)
-    (shared / LAUNCH_LIBRARY_NAME).write_text(args.storage[0] + '\n', encoding='ascii')
-
-
-def encoded_launch_inputs(shared, args):
-    from bench import sha256
-
-    filename, tool = args.storage
-    if (shared / LAUNCH_LIBRARY_NAME).read_bytes() != filename.encode('ascii') + b'\n':
-        raise ValueError('The dispatch fixture must use the active saved-list filename')
-    return dict(filename=filename, decoder_sha256=sha256(tool),
-                fixture_sha256=sha256(shared / ENCODED_LAUNCH_FIXTURE),
-                records_sha256=sha256(shared / LAUNCH_REFERENCE))
-
-
-def verify_paired_launch_ui(path, control, shared, inputs, args):
-    from bench import sha256
-    import ui_bench
-
-    report = json.loads(path.read_bytes())
-    require_launch_fields(report, machine=dict, ui_correctness=dict, launch_workload=dict, save_stats_on_exit=bool,
-                          fixture_sha256=dict, ui_artifact_sha256=dict, rows=int)
-    binary, storage = (inputs[key] for key in ('binary', 'storage'))
-    prefs_digest = inputs['fixtures_sha256']['launch.prefs']
-    expected = {
-        'app_revision': binary['revision'], 'binary_sha256': binary['sha256'], 'binary_cpu': binary['cpu'],
-        'source_profile_sha256': inputs['profile_sha256'], 'image_sha256': inputs['image_sha256'],
-        'emulator_sha256': inputs['emulator_sha256'], 'launch_workload': inputs['workload'],
-        'save_stats_on_exit': args.save_stats_on_exit, 'saved_list_filename': storage['filename'],
-        'record_tool_sha256': storage['decoder_sha256'], 'records_sha256': storage['records_sha256'],
-        'startup_before_sha256': storage['fixture_sha256'], 'saved_list_sha256': storage['fixture_sha256'],
-    }
-    for key, value in expected.items():
-        if report.get(key) != value:
-            raise ValueError(f'Paired launch UI has different or missing {key}')
-    if report['machine'].get('name') != inputs['machine']['name']:
-        raise ValueError('Paired launch UI has a different machine')
-    artifacts = ui_bench.launch_ui_artifact_digests(control)
-    expected_artifacts = {
-        PACKAGE_DRAWER: binary['sha256'], CSV_LIST: inputs['fixtures_sha256'][CSV_LIST],
-        ui_bench.STARTUP_REFERENCE: storage['records_sha256'],
-        **dict.fromkeys(('starting-gameslist.raw', 'startup-before.raw', 'saved.raw'), storage['fixture_sha256']),
-        **dict.fromkeys((ui_bench.STARTUP_PREFS, 'startup-prefs-before', 'startup-prefs-after'), prefs_digest),
-        **{name: inputs['fixtures_sha256'][name] for name in LAUNCH_BENCH_ASSETS},
-        REAL_LAUNCH_PREVIEW: sha256(shared / REAL_LAUNCH_PREVIEW),
-    }
-    for name, digest in expected_artifacts.items():
-        if artifacts[name] != digest:
-            raise ValueError(f'Paired launch UI has different {name} bytes')
-        if name in LAUNCH_BENCH_ASSETS and sha256(shared / name) != digest:
-            raise ValueError(f'The timed launch asset {name} changed')
-    for name in (*LAUNCH_BENCH_ASSETS, ui_bench.STARTUP_PREFS, ui_bench.STARTUP_REFERENCE, 'starting-gameslist.raw'):
-        if report['fixture_sha256'].get(name) != artifacts[name]:
-            raise ValueError(f'Paired launch UI report has a different fixture hash for {name}')
-    for name, status in (('result.txt', 'PASS'), ('app-rc.txt', '0')):
-        if (control / name).read_text(encoding='ascii').strip() != status:
-            raise RuntimeError(f'Paired launch UI did not complete successfully ({name})')
-    records = read_smoke_records(shared / LAUNCH_REFERENCE)
-    rows = ui_bench.expected_startup_rows(control / 'starting-gameslist.raw', None, reference=records)
-    if report['rows'] != len(rows):
-        raise ValueError('Paired launch UI has a different row count')
-    log = ui_bench.verify_startup_markers(control, len(rows), 'launch-present')
-    evidence = ui_bench.verify_launch_ui(control, rows, records, log, filename=storage['filename'])
-    if report['ui_correctness'] != evidence:
-        raise ValueError('Paired launch UI report observations differ from the checked captures')
-    if report['ui_artifact_sha256'] != artifacts:
-        raise ValueError('Paired launch UI report hashes differ from the checked artifacts')
-    return artifacts
-
-
-def verify_encoded_launch(shared, args, inputs, before, dispatch, after):
-    from bench import sha256
-
-    storage = encoded_launch_inputs(shared, args)
-    if inputs['storage'] != storage:
-        raise RuntimeError('The encoded launch fixture, reference or decoder changed during the run')
-    if sha256(before) != storage['fixture_sha256']:
-        raise RuntimeError('The pre-launch IDE library did not match the staged encoded bytes')
-    initial = read_smoke_records(shared / LAUNCH_REFERENCE)
-    played = [initial[0].copy(), *initial[1:]]
-    played[0][5:7] = [5, 1]
-    dispatch_records = initial if args.save_stats_on_exit else played
-    hashes = {}
-    for stage, path, reference in (('before', before, initial), ('dispatch', dispatch, dispatch_records),
-                                   ('after', after, played)):
-        records, digest = normalized_snapshot(args.storage[1], path)
-        expect_smoke_records(records, reference, path.name)
-        hashes[f'{stage}_records_sha256'] = digest
-    unchanged = before if args.save_stats_on_exit else after
-    if sha256(dispatch) != sha256(unchanged):
-        raise RuntimeError('The dispatch bytes did not match the selected stats save mode')
-    if sha256(after) == storage['fixture_sha256']:
-        raise RuntimeError('The final save did not change the encoded library bytes')
-    prefs = launch_preferences(args.save_stats_on_exit, real_library=bool(args.launch_library),
-                               encoded=True).encode('ascii')
-    for stage in ('before', 'after'):
-        if (shared / f'launch-prefs-{stage}').read_bytes() != prefs:
-            raise RuntimeError(f'Guest launch preferences did not match {stage} the run')
-    verify_launch_log(shared, args.launch, args.save_stats_on_exit, encoded=True)
-    print(f'PASS: {APP_DISPLAY_NAME} arguments and complete encoded launch records match', flush=True)
-    return hashes
-
-
 def read_launch_inputs(path, args):
-    from bench import MACHINES, RECORDED_SETTINGS, sha256
+    from bench import MACHINES, RECORDED_SETTINGS
 
     inputs = json.loads(path.read_text(encoding='ascii'))
     require_launch_fields(inputs, machine=dict, binary=dict, workload=dict, fixtures_sha256=dict,
@@ -3720,18 +3424,6 @@ def read_launch_inputs(path, args):
     if args.launch_library and inputs['fixtures_sha256']['gameslist.csv'] != hashlib.sha256(
             path.with_name('gameslist.csv').read_bytes()).hexdigest():
         raise ValueError('CSV metadata must match the staged real launch fixture')
-    if smoke_library_name(args) != CSV_LIST:
-        if inputs.get('storage') != encoded_launch_inputs(path.parent, args):
-            raise ValueError('Encoded metadata must match the staged fixture and decoder')
-        if binary['sha256'] != sha256(path.with_name(PACKAGE_DRAWER)):
-            raise ValueError('The staged launch binary changed during the run')
-        if args.launch_library:
-            report = path.with_name(PAIRED_LAUNCH_UI)
-            if inputs.get('paired_ui_report_sha256') != sha256(report):
-                raise ValueError('The paired launch UI report changed during the run')
-            artifacts = verify_paired_launch_ui(report, path.with_name(PAIRED_LAUNCH_CONTROL), path.parent, inputs, args)
-            if inputs.get('paired_ui_artifacts_sha256') != artifacts:
-                raise ValueError('The paired launch UI artifacts changed during the run')
     return inputs
 
 
@@ -3740,9 +3432,6 @@ def read_launch_timing(path, args):
     require_launch_fields(timing, rows=int, save_stats_on_exit=bool,
                           frequency_hz=int, start=int, entry=int, ticks=int, milliseconds=float,
                           before_sha256=SHA256_HEX, dispatch_sha256=SHA256_HEX, after_sha256=SHA256_HEX)
-    if smoke_library_name(args) != CSV_LIST:
-        require_launch_fields(timing, **dict.fromkeys(
-            ('before_records_sha256', 'dispatch_records_sha256', 'after_records_sha256'), SHA256_HEX))
     if timing['rows'] != args.launch_rows or timing['save_stats_on_exit'] != args.save_stats_on_exit:
         raise ValueError('timing metadata must match the timed launch workload and save mode')
     if (not 0 < timing['frequency_hz'] < 2**32 or not 0 <= timing['start'] < timing['entry'] < 2**64 or
@@ -3885,33 +3574,13 @@ def prepare_launch_image(args, work, shared, disk):
               'profile_sha256': hashlib.sha256(template_bytes).hexdigest(), 'emulator_sha256': emulator_hash(),
               'workload': launch_workload(args, shared),
               'fixtures_sha256': {name: sha256(shared / name) for name in LAUNCH_BENCH_FILES}}
-    filename = smoke_library_name(args)
-    staged = CSV_LIST
-    if filename != CSV_LIST:
-        staged = ENCODED_LAUNCH_FIXTURE
-        inputs['storage'] = encoded_launch_inputs(shared, args)
-        if args.launch_ui_report:
-            from ui_bench import LAUNCH_UI_ARTIFACTS
-
-            report = shared / PAIRED_LAUNCH_UI
-            source = args.launch_ui_report.with_name('control')
-            control = shared / PAIRED_LAUNCH_CONTROL
-            control.mkdir()
-            shutil.copyfile(args.launch_ui_report, report)
-            for name in LAUNCH_UI_ARTIFACTS:
-                (control / name).parent.mkdir(exist_ok=True)
-                shutil.copyfile(source / name, control / name)
-            inputs['paired_ui_artifacts_sha256'] = verify_paired_launch_ui(report, control, shared, inputs, args)
-            inputs['paired_ui_report_sha256'] = sha256(report)
 
     copy_image(args.launch_image, disk, inputs['image_sha256'])
     install_startup(disk, work / 'startup-sequence')
     directory = LAUNCH_BENCH_DRAWER.split(':', 1)[1]
     commands = ['open', 'part=0', '+', 'makedir', directory]
-    payload = [(PACKAGE_DRAWER, PACKAGE_DRAWER), (staged, filename)]
-    payload.extend((name, name) for name in LAUNCH_BENCH_ASSETS)
-    for source, name in payload:
-        commands.extend(('+', 'write', str(shared / source), f'{directory}/{name}'))
+    for name in (PACKAGE_DRAWER, CSV_LIST, *LAUNCH_BENCH_ASSETS):
+        commands.extend(('+', 'write', str(shared / name), f'{directory}/{name}'))
     disk_tool(disk, *commands)
     install_launch_fixture(disk, shared)
     write_json_record(shared / 'launch-inputs.json', inputs)
@@ -4064,7 +3733,6 @@ def wait_for_guest(plan, shared, guest):
     args = plan.options
     result = shared / 'result.txt'
     app_result = shared / 'app-result.txt'
-    expected_status = 'FAIL' if args.workflow == 'rejected-snapshot' else 'PASS'
 
     def marker_ready():
         if args.time_launch:
@@ -4074,13 +3742,10 @@ def wait_for_guest(plan, shared, guest):
         value = read_guest_status(result)
         if value == 'FAIL':
             return value
-        if plan.verification == 'app' and (value == 'PASS' or (args.time_launch and args.storage)):
+        if plan.verification == 'app' and value == 'PASS':
             status = read_guest_status(app_result)
             if status in ('PASS', 'FAIL'):
-                if status != expected_status:
-                    return 'APP-FAIL'
-                if value == 'PASS':
-                    return 'PASS'
+                return 'PASS' if status == 'PASS' else 'APP-FAIL'
         return value if value == 'PASS' and plan.verification != 'app' else None
 
     timeout = 240 if args.time_launch or args.workflow in CHOICE_LOCALES else 120
@@ -4094,12 +3759,10 @@ def wait_for_guest(plan, shared, guest):
 def verify_guest_result(plan, shared, result):
     args = plan.options
     if plan.verification == 'search-suite':
-        verify_search_suite(shared, completed=result == 'PASS', args=args)
+        verify_search_suite(shared, completed=result == 'PASS')
     if result == 'FAIL':
         raise RuntimeError('Amiga guest test failed')
     if result == 'APP-FAIL':
-        if args.workflow == 'rejected-snapshot':
-            raise RuntimeError('Launcher unexpectedly exited successfully with a rejected snapshot')
         raise RuntimeError('Launcher command returned a failure status')
     if args.base_32:
         version = (shared / 'version.txt').read_text().strip()

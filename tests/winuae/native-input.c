@@ -2981,22 +2981,14 @@ int main(int argc, char **argv)
 {
 	const char *mode = argc >= 2 ? argv[1] : "";
 	if (!strcmp(mode, "ui-startup-files"))
-		return (argc == 3 || argc == 4) &&
-			checkUiStartupFiles(argv[2], argc == 4 ? argv[3] : CSV_LIST_NAME) ? 0 : 10;
-	char smokeLibrary[SMOKE_LIST_PATH_SIZE];
-	BOOL rejected = !strcmp(mode, "rejected-snapshot");
+		return argc == 3 && checkUiStartupFiles(argv[2]) ? 0 : 10;
+	static const char smokeLibrary[] = SMOKE_LIST_PATH;
 	BOOL skipped = !strcmp(mode, "skipped-rows");
-	BOOL saveOnExit = skipped && argc >= 3 && !strcmp(argv[argc - 1], "save-on-exit");
-	if (rejected || skipped)
-	{
-		int arguments = argc - saveOnExit;
-		if ((rejected && arguments != 3) || arguments > 3 ||
-		    !smokeListPath(smokeLibrary, arguments == 3 ? argv[2] : CSV_LIST_NAME) ||
-		    !smokeListPresent(smokeLibrary))
-			return 10;
-	}
+	BOOL saveOnExit = skipped && argc == 3 && !strcmp(argv[2], "save-on-exit");
+	if (skipped && (argc != 2 + saveOnExit || !smokeListPresent(smokeLibrary)))
+		return 10;
 	BOOL recovering = !strcmp(mode, "scan") && argc >= 3;
-	if (recovering && (argc != 3 || !smokeListPath(smokeLibrary, argv[2])))
+	if (recovering && (argc != 3 || strcmp(argv[2], "recover")))
 		return 10;
 	if (!strcmp(mode, "game-edit") || !strcmp(mode, "game-edit-title-instance") ||
 	    !strcmp(mode, "metadata-import") || !strcmp(mode, "metadata-import-one") ||
@@ -3004,8 +2996,7 @@ int main(int argc, char **argv)
 	    !strcmp(mode, "game-data-restore") || !strcmp(mode, "game-data-restore-reopen") ||
 	    !strcmp(mode, "edit-reopen") || !strcmp(mode, "real-repositories") ||
 	    !strcmp(mode, "live-search") || !strcmp(mode, "enter-search"))
-		if (argc > 3 || !smokeListPath(smokeLibrary, argc == 3 ? argv[2] : CSV_LIST_NAME) ||
-		    !smokeListPresent(smokeLibrary))
+		if (argc != 2 || !smokeListPresent(smokeLibrary))
 			return 10;
 	IntuitionBase = (struct IntuitionBase *)OpenLibrary("intuition.library", 47);
 	if (!IntuitionBase)
@@ -3025,9 +3016,6 @@ int main(int argc, char **argv)
 	if (screen && io && OpenDevice("input.device", 0, (struct IORequest *)io, 0) == 0)
 	{
 		BOOL passed = FALSE;
-		if (rejected)
-			passed = exerciseRejectedSnapshot(io, screen, smokeLibrary);
-		else
 #ifdef SMOKE_WAIT_FOR_WINDOW
 		if (!waitForSmokeWindow(screen))
 			puts("FAIL: the 68000 native smoke window did not become ready");
@@ -3089,14 +3077,12 @@ int main(int argc, char **argv)
 			passed = exerciseRealRepositories(io, screen, smokeLibrary);
 		else if (!strcmp(mode, "scan-bench"))
 			passed = exerciseScanBench(port, io, screen, argc, argv);
-		else if (argc == 3 && (!strcmp(mode, "ui-startup") || !strcmp(mode, "ui-startup-launch") ||
-		                      !strcmp(mode, "ui-startup-records")))
+		else if (argc == 3 && (!strcmp(mode, "ui-startup") || !strcmp(mode, "ui-startup-launch")))
 		{
 			char *end;
 			ULONG rows = strtoul(argv[2], &end, 10);
 			passed = end != argv[2] && !*end && rows <= UI_STARTUP_MAX_ROWS &&
-				exerciseUiStartup(io, screen, rows, !strcmp(mode, "ui-startup-launch"),
-				                  !strcmp(mode, "ui-startup-records"));
+				exerciseUiStartup(io, screen, rows, !strcmp(mode, "ui-startup-launch"));
 		}
 		else if (argc == 3 && (!strcmp(mode, "ui-perf") || !strcmp(mode, "ui-perf-raster")))
 			passed = exerciseUiPerf(io, screen, strtoul(argv[2], NULL, 10), !strcmp(mode, "ui-perf-raster"));

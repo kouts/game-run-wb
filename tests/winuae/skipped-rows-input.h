@@ -2,10 +2,7 @@
 
 static BOOL protectedBytesMatch(const char *path)
 {
-	const char *before = !strcmp(path, SMOKE_LIST_DRAWER CSV_LIST_NAME) ? "before.csv" : "before.raw";
-	char originalPath[64];
-	snprintf(originalPath, sizeof(originalPath), SMOKE_LIST_SNAPSHOTS "%s", before);
-	FILE *original = fopen(originalPath, "rb");
+	FILE *original = fopen(SMOKE_LIST_SNAPSHOTS "before.csv", "rb");
 	FILE *current = fopen(path, "rb");
 	BOOL equal = FALSE;
 	if (original && current)
@@ -178,26 +175,6 @@ static BOOL dismissSavedListWarning(struct IOStdReq *io, struct Screen *screen)
 	return FALSE;
 }
 
-static BOOL exerciseRejectedSnapshot(struct IOStdReq *io, struct Screen *screen, const char *path)
-{
-	struct WindowState state;
-	if (!dismissSavedListWarning(io, screen) ||
-	    !expectDamagedLibraryStatus(SMOKE_LIST_DRAWER "app-result.txt", "FAIL\n"))
-		return FALSE;
-	if (snapshot(screen, &state) || !smokeStagingAbsent())
-	{
-		puts("FAIL: rejecting the snapshot left a window or staging");
-		return FALSE;
-	}
-	if (!protectedBytesMatch(path))
-	{
-		puts("FAIL: the rejected snapshot could not be read back byte-for-byte");
-		return FALSE;
-	}
-	puts("PASS: startup showed the error requester, then exited and preserved the rejected snapshot");
-	return TRUE;
-}
-
 static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, const char *path, BOOL saveOnExit)
 {
 	struct WindowState main;
@@ -212,19 +189,15 @@ static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, cons
 	    !checkProtectedSave("scan", path, 1))
 		return FALSE;
 	Delay(10);
-	BOOL legacyStorage = strcmp(path, SMOKE_LIST_DRAWER CSV_LIST_NAME) != 0;
-	const char *lastTitle = legacyStorage ? APP_DISPLAY_NAME " - scanned fixture" : APP_DISPLAY_NAME " - beta";
 	if (!gameEditKey(io, 0x4d, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - alpha") ||
 	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - beta") ||
-	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, lastTitle))
+	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - beta"))
 	{
 		puts("FAIL: Down did not visit the expected rows after the protected scan");
 		return FALSE;
 	}
-	puts(legacyStorage ? "PASS: the protected scan added a selectable row in memory" :
-		"PASS: the protected scan kept just the two loaded rows selectable");
-	if ((legacyStorage && (!gameEditKey(io, 0x4c, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - beta"))) ||
-	    !gameEditKey(io, 0x4c, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - alpha"))
+	puts("PASS: the protected scan kept just the two loaded rows selectable");
+	if (!gameEditKey(io, 0x4c, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - alpha"))
 	{
 		puts("FAIL: Up did not return to alpha for Item Information");
 		return FALSE;
