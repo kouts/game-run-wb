@@ -2751,7 +2751,9 @@ def stage_test(shared, plan):
             if getattr(args, 'test_catalog', None) == 'french-editor' else ''
         if args.workflow == 'scan-outcomes':
             extra_cflags = '-DSMOKE_SCAN_OUTCOMES'
-        if getattr(args, 'native_cpu', None) == '68000' and not packaged:
+        # The window accepts input briefly before the startup load blocks it. Packaged and timed
+        # builds do not record the geometry that marks the end of that load.
+        if not packaged and not args.time_launch:
             if extra_cflags:
                 build_probe(shared, driver, wait_for_window=True, extra_cflags=extra_cflags)
             else:

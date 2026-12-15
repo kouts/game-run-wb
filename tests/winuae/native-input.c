@@ -3018,7 +3018,7 @@ int main(int argc, char **argv)
 		BOOL passed = FALSE;
 #ifdef SMOKE_WAIT_FOR_WINDOW
 		if (!waitForSmokeWindow(screen))
-			puts("FAIL: the 68000 native smoke window did not become ready");
+			puts("FAIL: the native smoke window did not become ready");
 		else
 #endif
 		if (argc >= 3 && (!strcmp(mode, "native-launch") || !strcmp(mode, "packaged-launch") ||

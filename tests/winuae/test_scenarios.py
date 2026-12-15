@@ -446,7 +446,7 @@ class ScenarioTests(unittest.TestCase):
              mock.patch.object(smoke, 'build_probe') as probe:
             smoke.stage_test(self.shared, plan)
         build.assert_called_once_with(self.work / 'build', self.shared, plan)
-        probe.assert_called_once_with(self.shared, 'native-input')
+        probe.assert_called_once_with(self.shared, 'native-input', wait_for_window=True)
 
         script = (self.shared / 'run').read_text()
         steps = []
