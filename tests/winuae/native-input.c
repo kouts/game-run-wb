@@ -2170,7 +2170,7 @@ struct FirstMenuTarget
 };
 
 static BOOL findMenuTargetAt(struct Screen *screen, const char *menuTitle, ULONG itemIndex,
-	const char *itemLabel, char shortcut, struct FirstMenuTarget *target)
+	const char *itemLabel, char shortcut, BOOL enabled, struct FirstMenuTarget *target)
 {
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
@@ -2185,7 +2185,7 @@ static BOOL findMenuTargetAt(struct Screen *screen, const char *menuTitle, ULONG
 			const struct MenuItem *first = menu->FirstItem;
 			for (ULONG index = 0; first && index < itemIndex; index++)
 				first = first->NextItem;
-			UWORD expectedFlags = ITEMENABLED | ITEMTEXT | (shortcut ? COMMSEQ : 0);
+			UWORD expectedFlags = ITEMTEXT | (enabled ? ITEMENABLED : 0) | (shortcut ? COMMSEQ : 0);
 			if ((menu->Flags & MENUENABLED) && first && first->ItemFill &&
 			    (first->Flags & (ITEMENABLED | ITEMTEXT | COMMSEQ)) == expectedFlags &&
 			    (!shortcut || toupper((unsigned char)first->Command) == shortcut) &&
@@ -2205,36 +2205,17 @@ static BOOL findMenuTargetAt(struct Screen *screen, const char *menuTitle, ULONG
 	return target->item != NULL;
 }
 
-static BOOL findFirstMenuTarget(struct Screen *screen, const char *menuTitle,
-	const char *itemLabel, char shortcut, struct FirstMenuTarget *target)
-{
-	return findMenuTargetAt(screen, menuTitle, 0, itemLabel, shortcut, target);
-}
-
-static BOOL waitForFirstMenuTarget(struct Screen *screen, const char *menuTitle,
-	const char *itemLabel, char shortcut, struct FirstMenuTarget *target)
-{
-	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
-	{
-		if (findFirstMenuTarget(screen, menuTitle, itemLabel, shortcut, target))
-			return TRUE;
-		Delay(GAME_EDIT_POLL_TICKS);
-	}
-	printf("FAIL: menu '%s' did not become ready with '%s'\n", menuTitle, itemLabel);
-	return FALSE;
-}
-
 static BOOL waitForMenuTargetAt(struct Screen *screen, const char *menuTitle, ULONG itemIndex,
-	const char *itemLabel, char shortcut, struct FirstMenuTarget *target)
+	const char *itemLabel, char shortcut, BOOL enabled, struct FirstMenuTarget *target)
 {
 	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
 	{
-		if (findMenuTargetAt(screen, menuTitle, itemIndex, itemLabel, shortcut, target))
+		if (findMenuTargetAt(screen, menuTitle, itemIndex, itemLabel, shortcut, enabled, target))
 			return TRUE;
 		Delay(GAME_EDIT_POLL_TICKS);
 	}
-	printf("FAIL: menu '%s' item %lu did not become ready with '%s'\n",
-		menuTitle, (unsigned long)itemIndex, itemLabel);
+	printf("FAIL: menu '%s' item %lu did not become %s with '%s'\n",
+		menuTitle, (unsigned long)itemIndex, enabled ? "ready" : "disabled", itemLabel);
 	return FALSE;
 }
 
@@ -2257,7 +2238,7 @@ static BOOL pickFirstMenuItem(struct IOStdReq *io, struct Screen *screen,
 	const char *menuTitle, const char *itemLabel, char shortcut)
 {
 	struct FirstMenuTarget target;
-	if (!waitForMenuTargetAt(screen, menuTitle, 0, itemLabel, shortcut, &target))
+	if (!waitForMenuTargetAt(screen, menuTitle, 0, itemLabel, shortcut, TRUE, &target))
 		return FALSE;
 	if (!movePointer(io, screen, target.menuX, screen->BarHeight / 2) ||
 	    !press(io, IECLASS_RAWMOUSE, IECODE_RBUTTON, FALSE))
@@ -2279,7 +2260,7 @@ static BOOL pickMenuItemAt(struct IOStdReq *io, struct Screen *screen, const cha
 	ULONG itemIndex, const char *itemLabel, char shortcut)
 {
 	struct FirstMenuTarget target;
-	if (!waitForMenuTargetAt(screen, menuTitle, itemIndex, itemLabel, shortcut, &target))
+	if (!waitForMenuTargetAt(screen, menuTitle, itemIndex, itemLabel, shortcut, TRUE, &target))
 		return FALSE;
 	if (!movePointer(io, screen, target.menuX, screen->BarHeight / 2) ||
 	    !press(io, IECLASS_RAWMOUSE, IECODE_RBUTTON, FALSE))
@@ -2846,37 +2827,15 @@ static BOOL exerciseGameDataRestore(struct IOStdReq *io, struct Screen *screen, 
 
 struct LocaleFixture
 {
-	const char *alert;
 	const char *menu;
 	const char *play;
 };
 
 static const struct LocaleFixture localeFixtures[] = {
-	{ APP_DISPLAY_NAME " Error", "Game", "Play" },
-	{ "Erreur " APP_DISPLAY_NAME, "Jeu", "Lancer le jeu s\351lectionn\351" },
-	{ APP_DISPLAY_NAME "-Fehler", "Spiel", "Gew\344hltes Spiel starten" },
+	{ "Game", "Play" },
+	{ "Jeu", "Lancer le jeu s\351lectionn\351" },
+	{ "Spiel", "Gew\344hltes Spiel starten" },
 };
-
-static BOOL dismissSelectionAlert(struct IOStdReq *io, struct Screen *screen, const char *title)
-{
-	struct WindowState state;
-	for (int attempt = 0; !snapshotWindow(screen, &state, title); attempt++)
-	{
-		if (attempt == 50)
-		{
-			printf("FAIL: the missing-selection requester did not appear as '%s'\n", title);
-			ULONG lock = LockIBase(0);
-			for (struct Window *window = screen->FirstWindow; window; window = window->NextWindow)
-				if (window->Title)
-					printf("  %s (active %d)\n", window->Title, window == IntuitionBase->ActiveWindow);
-			UnlockIBase(lock);
-			return FALSE;
-		}
-		Delay(4);
-	}
-	return click(io, screen, state.left + state.width / 2,
-	       state.top + state.height - state.borderBottom - 8) && waitForGameEditClose(screen, title);
-}
 
 static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen,
 	const struct LocaleFixture *fixture, BOOL workbenchStart)
@@ -2886,17 +2845,11 @@ static BOOL exerciseLocale(struct IOStdReq *io, struct Screen *screen,
 	    !checkLaunchMode(screen, &state, workbenchStart) ||
 	    !click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 		return FALSE;
-	if (!pickFirstMenuItem(io, screen, fixture->menu, fixture->play, 0) ||
-	    !dismissSelectionAlert(io, screen, fixture->alert))
-		return FALSE;
-	printf("PASS: Play menu pick opened '%s'\n", fixture->alert);
+	/* The library starts with no selection, so the app disables its game commands. */
 	struct FirstMenuTarget target;
-	if (!waitForGameEditMain(screen, &state, APP_DISPLAY_NAME) ||
-	    !waitForFirstMenuTarget(screen, fixture->menu, fixture->play, 0, &target) ||
-	    !pressWindowMenuKey(io, screen, &state, GL_KEY_EDIT_INFO) ||
-	    !dismissSelectionAlert(io, screen, fixture->alert))
+	if (!waitForMenuTargetAt(screen, fixture->menu, 0, fixture->play, 0, FALSE, &target))
 		return FALSE;
-	printf("PASS: Game Information shortcut opened '%s'\n", fixture->alert);
+	printf("PASS: '%s' is translated and disabled with no game selected\n", fixture->play);
 	return exitWorkflow(io, screen);
 }
 
