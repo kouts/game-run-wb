@@ -1,9 +1,9 @@
 /* Drive the protected list through the same Intuition controls as an ordinary list. */
 
-static BOOL protectedBytesMatch(const char *path)
+static BOOL protectedBytesMatch(void)
 {
 	FILE *original = fopen(SMOKE_LIST_SNAPSHOTS "before.csv", "rb");
-	FILE *current = fopen(path, "rb");
+	FILE *current = fopen(SMOKE_LIST_PATH, "rb");
 	BOOL equal = FALSE;
 	if (original && current)
 	{
@@ -46,7 +46,7 @@ static BOOL expectDamagedLibraryStatus(const char *path, const char *status)
 	return FALSE;
 }
 
-static BOOL checkProtectedSave(const char *action, const char *path, int attempts)
+static BOOL checkProtectedSave(const char *action, int attempts)
 {
 	for (int retry = 0; retry < 75; retry++)
 	{
@@ -64,7 +64,7 @@ static BOOL checkProtectedSave(const char *action, const char *path, int attempt
 		}
 		if (count == attempts)
 		{
-			if (smokeStagingAbsent() && protectedBytesMatch(path))
+			if (smokeStagingAbsent() && protectedBytesMatch())
 			{
 				printf("PASS: %s kept the original bytes with %d protected save attempts\n", action, count);
 				return TRUE;
@@ -175,18 +175,18 @@ static BOOL dismissSavedListWarning(struct IOStdReq *io, struct Screen *screen)
 	return FALSE;
 }
 
-static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, const char *path, BOOL saveOnExit)
+static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, BOOL saveOnExit)
 {
 	struct WindowState main;
 	if (!waitForNativeList(screen, &main) || !expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
-	if (!protectedBytesMatch(path))
+	if (!protectedBytesMatch())
 	{
 		puts("FAIL: the protected list could not be read back byte-for-byte before the scan");
 		return FALSE;
 	}
 	if (!scanRepositories(io, screen, &main) || !dismissSavedListWarning(io, screen) ||
-	    !checkProtectedSave("scan", path, 1))
+	    !checkProtectedSave("scan", 1))
 		return FALSE;
 	Delay(10);
 	if (!gameEditKey(io, 0x4d, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - alpha") ||
@@ -204,18 +204,18 @@ static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, cons
 	}
 	if (!editInfoFixture(io, screen, TRUE, TRUE) || !expectTitle(screen, APP_DISPLAY_NAME " - alpha") ||
 	    !gameEditKey(io, 0x4d, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - beta") ||
-	    !checkProtectedSave("Item Information", path, 2))
+	    !checkProtectedSave("Item Information", 2))
 	{
 		puts("FAIL: protected Item Information save changed alpha or failed to leave beta selectable");
 		return FALSE;
 	}
-	if (!editPropertiesFixture(io, screen, TRUE) || !checkProtectedSave("Properties", path, 3))
+	if (!editPropertiesFixture(io, screen, TRUE) || !checkProtectedSave("Properties", 3))
 	{
 		puts("FAIL: Properties did not apply the change to beta");
 		return FALSE;
 	}
 	if (!addGameEditFixture(io, screen, TRUE) || !expectTitle(screen, APP_DISPLAY_NAME " - added") ||
-	    !checkProtectedSave("Add a Game", path, 4))
+	    !checkProtectedSave("Add a Game", 4))
 	{
 		puts("FAIL: Add a Game did not select the new executable");
 		return FALSE;
@@ -224,9 +224,9 @@ static BOOL exerciseSkippedRows(struct IOStdReq *io, struct Screen *screen, cons
 	if (!waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - added") ||
 	    !pickMenuItemAt(io, screen, "Game", 0, "Play", 0) ||
 	    !expectDamagedLibraryStatus("LauncherTest:joystick-launch.txt", "PASS\n") ||
-	    !checkProtectedSave("launch", path, saveOnExit ? 4 : 5) ||
+	    !checkProtectedSave("launch", saveOnExit ? 4 : 5) ||
 	    !snapshot(screen, &main) || !pressWindowMenuKey(io, screen, &main, KEY_QUIT) ||
 	    !expectDamagedLibraryStatus("LauncherTest:app-result.txt", "PASS\n"))
 		return FALSE;
-	return checkProtectedSave("Quit", path, 5);
+	return checkProtectedSave("Quit", 5);
 }

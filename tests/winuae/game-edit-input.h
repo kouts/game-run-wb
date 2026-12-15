@@ -747,7 +747,7 @@ static BOOL launchCollisionAliasMatches(const char *alias)
 	return matches;
 }
 
-static BOOL checkLaunchPathCollision(struct IOStdReq *io, struct Screen *screen, const char *library)
+static BOOL checkLaunchPathCollision(struct IOStdReq *io, struct Screen *screen)
 {
 	static const char assign[] = "GameEditCollision";
 	static const char alias[] = "GameEditCollision:new.slave";
@@ -779,7 +779,7 @@ static BOOL checkLaunchPathCollision(struct IOStdReq *io, struct Screen *screen,
 	    !expectGameEditRecord(expected) ||
 	    !clickGameEditControl(io, screen, positions, GE_CANCEL) ||
 	    !waitForGameEditClose(screen, editPropertiesTitle) ||
-	    !captureSmokeList(library, "properties-collision", 3))
+	    !captureSmokeList("properties-collision", 3))
 	{
 		puts("FAIL: could not verify the retained standalone launch path after a rejected save");
 		return FALSE;
@@ -872,7 +872,7 @@ static BOOL exerciseHiddenGenres(struct IOStdReq *io, struct Screen *screen)
 static BOOL chooseGenre(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *window, ULONG previous, ULONG next);
 
-static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, const char *library)
+static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState main;
 	/* Adventure replaces the last Arcade record. Other follows Adventure. */
@@ -888,7 +888,7 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, con
 	    !clickGameEditControl(io, screen, infoPositions, GE_INFO_SAVE) ||
 	    !waitForGameEditClose(screen, editInfoTitle))
 		return FALSE;
-	if (!captureSmokeList(library, "rename-save", 5))
+	if (!captureSmokeList("rename-save", 5))
 		return FALSE;
 	if (!waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - renamed"))
 	{
@@ -902,20 +902,20 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen, con
 	return TRUE;
 }
 
-static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const char *library)
+static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState main;
 	if (!waitForNativeList(screen, &main) || !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME) ||
 	    !selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - alpha"))
 		return FALSE;
 	if (!editInfoFixture(io, screen, FALSE, FALSE) || !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - alpha") ||
-	    !captureSmokeList(library, "info-cancel", 0))
+	    !captureSmokeList("info-cancel", 0))
 	{
 		puts("FAIL: cancelling Game Information changed the title or saved list");
 		return FALSE;
 	}
 	/* The save marker precedes the list rebuild. Hiding alpha clears the title after reattachment. */
-	if (!editInfoFixture(io, screen, TRUE, FALSE) || !captureSmokeList(library, "info-save", 1) ||
+	if (!editInfoFixture(io, screen, TRUE, FALSE) || !captureSmokeList("info-save", 1) ||
 	    !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME) ||
 	    !selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - beta"))
 	{
@@ -923,35 +923,35 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const c
 		return FALSE;
 	}
 	puts("PASS: Game Information Cancel preserves the entry and Save updates it");
-	if (!editPropertiesFixture(io, screen, FALSE) || !captureSmokeList(library, "properties-cancel", 1))
+	if (!editPropertiesFixture(io, screen, FALSE) || !captureSmokeList("properties-cancel", 1))
 	{
 		puts("FAIL: cancelling Game Launch Options changed the saved list");
 		return FALSE;
 	}
-	if (!editPropertiesFixture(io, screen, TRUE) || !captureSmokeList(library, "properties-save", 2))
+	if (!editPropertiesFixture(io, screen, TRUE) || !captureSmokeList("properties-save", 2))
 	{
 		puts("FAIL: saving Game Launch Options didn't update the file path");
 		return FALSE;
 	}
 	puts("PASS: Game Launch Options opens ASL and saves the new path on confirmation");
-	if (!addGameEditFixture(io, screen, FALSE) || !captureSmokeList(library, "add-cancel", 2))
+	if (!addGameEditFixture(io, screen, FALSE) || !captureSmokeList("add-cancel", 2))
 	{
 		puts("FAIL: cancelling Add Standalone Game changed the saved list");
 		return FALSE;
 	}
-	if (!addGameEditFixture(io, screen, TRUE) || !captureSmokeList(library, "add-save", 3) ||
+	if (!addGameEditFixture(io, screen, TRUE) || !captureSmokeList("add-save", 3) ||
 	    !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - added"))
 	{
 		puts("FAIL: Add Standalone Game didn't save the executable and list the new title");
 		return FALSE;
 	}
-	if (!checkLaunchPathCollision(io, screen, library) || !launchAddedExecutable(io, screen))
+	if (!checkLaunchPathCollision(io, screen) || !launchAddedExecutable(io, screen))
 		return FALSE;
-	if (!captureSmokeList(library, "standalone-launch", 4))
+	if (!captureSmokeList("standalone-launch", 4))
 		return FALSE;
 	puts("PASS: playing the manually added executable ran its program and returned to the library");
 	puts("PASS: Add Standalone Game opens ASL and saves the title, executable and genre");
-	if (!verifyEditedGameView(io, screen, library))
+	if (!verifyEditedGameView(io, screen))
 		return FALSE;
 	if (!waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - renamed") ||
 	    !click(io, screen, main.left + 5, main.top + main.borderTop / 2))
@@ -959,7 +959,7 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen, const c
 	return waitForGameEditClose(screen, NULL);
 }
 
-static BOOL exerciseGameEditInstanceTitle(struct IOStdReq *io, struct Screen *screen, const char *library)
+static BOOL exerciseGameEditInstanceTitle(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState main;
 	int positions[GE_INFO_COUNT][2];
@@ -976,7 +976,7 @@ static BOOL exerciseGameEditInstanceTitle(struct IOStdReq *io, struct Screen *sc
 	    !chooseNestedGenre(io, screen, positions, GE_INFO_GENRE, 144, TRUE) ||
 	    !clickGameEditControl(io, screen, positions, GE_INFO_SAVE) ||
 	    !waitForGameEditClose(screen, editInfoTitle) ||
-	    !captureSmokeList(library, "instance-title-save", 1) ||
+	    !captureSmokeList("instance-title-save", 1) ||
 	    !expectTitle(screen, APP_DISPLAY_NAME " - alpha [2]"))
 		return FALSE;
 	puts("PASS: saving the displayed alpha [2] title left custom Title empty");

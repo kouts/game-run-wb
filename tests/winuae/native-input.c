@@ -43,10 +43,9 @@ struct NativeGeometry
 	int width;
 	int listLeft, listTop, listWidth, listHeight;
 	int searchLeft, searchTop, searchWidth, searchHeight;
-	int compact, groupX, groupTop, groupHeight, genreX, genreTop, genreHeight, chipsetX, chipsetY;
-	int launchX, launchY;
+	int groupX, groupTop, groupHeight, genreX, genreTop, genreHeight, chipsetX, chipsetY;
 	int yearWidth, playersWidth;
-	int detailsX, detailsY, detailsShown;
+	int detailsShown;
 	int paneLeft, paneTop, paneWidth, paneHeight;
 	BOOL paneObserved;
 };
@@ -60,21 +59,18 @@ static BOOL readNativeGeometry(const struct WindowState *state, struct NativeGeo
 		&geometry->width, &geometry->listLeft, &geometry->listTop,
 		&geometry->listWidth, &geometry->listHeight, &geometry->searchLeft,
 		&geometry->searchTop, &geometry->searchWidth, &geometry->searchHeight);
-	fields += fscanf(file, "%d %d %d %d %d %d %d %d %d",
-		&geometry->compact, &geometry->groupX, &geometry->groupTop, &geometry->groupHeight,
+	fields += fscanf(file, "%d %d %d %d %d %d %d %d",
+		&geometry->groupX, &geometry->groupTop, &geometry->groupHeight,
 		&geometry->genreX, &geometry->genreTop, &geometry->genreHeight,
 		&geometry->chipsetX, &geometry->chipsetY);
-	geometry->launchX = geometry->launchY = 0;
-	fscanf(file, "%d %d", &geometry->launchX, &geometry->launchY);
 	geometry->yearWidth = geometry->playersWidth = 0;
 	fscanf(file, "%d %d", &geometry->yearWidth, &geometry->playersWidth);
-	geometry->detailsX = geometry->detailsY = 0;
 	geometry->detailsShown = -1;
-	fscanf(file, "%d %d %d", &geometry->detailsX, &geometry->detailsY, &geometry->detailsShown);
+	fscanf(file, "%d", &geometry->detailsShown);
 	geometry->paneObserved = fscanf(file, "%d %d %d %d", &geometry->paneLeft,
 		&geometry->paneTop, &geometry->paneWidth, &geometry->paneHeight) == 4;
 	fclose(file);
-	return fields == 18 && geometry->width == state->width &&
+	return fields == 17 && geometry->width == state->width &&
 		geometry->listWidth > 0 && geometry->listHeight > 0 &&
 		geometry->searchWidth > 0 && geometry->searchHeight > 0;
 }
@@ -706,16 +702,7 @@ static BOOL exerciseLaunch(struct IOStdReq *io, struct Screen *screen, const cha
 	}
 	else if (!strcmp(scenario, "workbench"))
 	{
-		WORD x = nativeGameX(&main);
-		WORD y = nativeFirstRowY(&main);
-		struct NativeGeometry geometry;
-		if (readNativeGeometry(&main, &geometry) && geometry.launchX > 0)
-		{
-			if (!click(io, screen, x, y) || !expectTitle(screen, APP_DISPLAY_NAME " - Launch Fixture") ||
-			    !click(io, screen, main.left + geometry.launchX, main.top + geometry.launchY))
-				return FALSE;
-		}
-		else if (!doubleClick(io, screen, x, y))
+		if (!doubleClick(io, screen, nativeGameX(&main), nativeFirstRowY(&main)))
 			return FALSE;
 	}
 	else if (!(packagedWHDLoad ? pressPackagedLaunchDown(io, screen, &main) :
@@ -849,14 +836,9 @@ static BOOL chooseGroup(struct IOStdReq *io, struct Screen *screen,
 {
 	struct NativeGeometry geometry;
 	if (readNativeGeometry(state, &geometry))
-	{
-		WORD x = state->left + geometry.groupX;
-		WORD y = state->top + geometry.groupTop;
-		if (geometry.compact)
-			return choosePopup(io, screen, x, y + geometry.groupHeight / 2,
-				state->fontHeight + 3, previous, next);
-		return click(io, screen, x, y + 2 * state->fontHeight + 5 + next * nativeRowHeight(state));
-	}
+		return choosePopup(io, screen, state->left + geometry.groupX,
+			state->top + geometry.groupTop + geometry.groupHeight / 2,
+			state->fontHeight + 3, previous, next);
 	return choosePopup(io, screen, state->left + state->width / 4,
 		nativeChooserY(state), state->fontHeight + 3, previous, next);
 }
@@ -1325,8 +1307,7 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 	return matches;
 }
 
-static BOOL waitForDetailsState(struct Screen *screen, const struct WindowState *window,
-	int shown, struct NativeGeometry *geometry)
+static BOOL waitForDetailsState(struct Screen *screen, int shown, struct NativeGeometry *geometry)
 {
 	for (int retry = 0; retry < 50; retry++)
 	{
@@ -1337,8 +1318,7 @@ static BOOL waitForDetailsState(struct Screen *screen, const struct WindowState 
 			return TRUE;
 		Delay(2);
 	}
-	printf("FAIL: details toggle at %d,%d did not set pane state to %d (observed %d)\n",
-		window->left + geometry->detailsX, window->top + geometry->detailsY, shown, geometry->detailsShown);
+	printf("FAIL: the details toggle did not set pane state to %d (observed %d)\n", shown, geometry->detailsShown);
 	return FALSE;
 }
 
@@ -1384,68 +1364,33 @@ static int detailsMenuChecked(struct Screen *screen)
 	return checked;
 }
 
-static BOOL exerciseFooterDetails(struct IOStdReq *io, struct Screen *screen,
-	const struct WindowState *window, const struct NativeGeometry *opened)
+static BOOL exerciseDetailsMenu(struct IOStdReq *io, struct Screen *screen, const struct NativeGeometry *opened)
 {
-	if (opened->detailsX == 0)
-	{
-		struct NativeGeometry current = *opened;
-		for (int i = 0; i < 2; i++)
-		{
-			WORD listHeight = current.listHeight;
-			/* Like a real menu drag, the pointer moves to the item with the right button held. */
-			if (!pickMenuItemAt(io, screen, "View", 0, "Show Details", 0))
-				return FALSE;
-			if (!waitForDetailsState(screen, window, !current.detailsShown, &current))
-			{
-				printf("Details diagnostic: toggle %d, menu checkmark %d\n", i, detailsMenuChecked(screen));
-				return FALSE;
-			}
-			if (!expectMainMenus(screen, &current, FALSE))
-				return FALSE;
-			if (current.detailsShown ? current.listHeight >= listHeight : current.listHeight <= listHeight)
-			{
-				puts("FAIL: toggling Details did not reflow the game list");
-				return FALSE;
-			}
-		}
-		puts("PASS: View > Show Details reflowed the game list");
-		return TRUE;
-	}
-	if (opened->detailsShown < 0 || opened->detailsX <= 0 || opened->detailsX >= opened->launchX ||
-	    abs(opened->detailsY - opened->launchY) > 1)
-	{
-		puts("FAIL: the details toggle was not immediately left of Play in the footer");
-		return FALSE;
-	}
-	WORD x = window->left + opened->detailsX;
-	WORD y = window->top + opened->detailsY;
 	struct NativeGeometry current = *opened;
 	for (int i = 0; i < 2; i++)
 	{
-		const struct NativeGeometry before = current;
-		if (!movePointer(io, screen, x, y))
+		WORD listHeight = current.listHeight;
+		/* Like a real menu drag, the pointer moves to the item with the right button held. */
+		if (!pickMenuItemAt(io, screen, "View", 0, "Show Details", 0))
 			return FALSE;
-		Delay(2);
-		if (!press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, FALSE))
-			return FALSE;
-		Delay(2);
-		if (!press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, TRUE) ||
-		    !waitForDetailsState(screen, window, !before.detailsShown, &current))
-			return FALSE;
-		if (current.detailsX != opened->detailsX || current.detailsY != opened->detailsY ||
-		    (current.detailsShown ? current.listHeight >= before.listHeight :
-		     current.listHeight <= before.listHeight))
+		if (!waitForDetailsState(screen, !current.detailsShown, &current))
 		{
-			puts("FAIL: toggling details moved the footer or did not give space to the game list");
+			printf("Details diagnostic: toggle %d, menu checkmark %d\n", i, detailsMenuChecked(screen));
+			return FALSE;
+		}
+		if (!expectMainMenus(screen, &current, FALSE))
+			return FALSE;
+		if (current.detailsShown ? current.listHeight >= listHeight : current.listHeight <= listHeight)
+		{
+			puts("FAIL: toggling Details did not reflow the game list");
 			return FALSE;
 		}
 	}
-	puts("PASS: footer toggle hid and reopened details without moving or losing game list space");
+	puts("PASS: View > Show Details reflowed the game list");
 	return TRUE;
 }
 
-static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const char *mode, const char *recoveryPath)
+static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const char *mode, BOOL recovering)
 {
 	struct WindowState state;
 	BOOL visible = FALSE;
@@ -1508,7 +1453,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 	/* The new window can become visible before the observer reaches the playable list. */
 	if (!waitForNativeList(screen, &state))
 		return FALSE;
-	if (recoveryPath && (!smokeStagingAbsent() || !captureSmokeList(recoveryPath, "startup", 0)))
+	if (recovering && (!smokeStagingAbsent() || !captureSmokeList("startup", 0)))
 	{
 		puts("FAIL: startup did not recover the library and remove staging before input");
 		return FALSE;
@@ -1597,7 +1542,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 
 	if (!strcmp(mode, "scan"))
 	{
-		if (!recoveryPath)
+		if (!recovering)
 		{
 			if (!scanFixtureRepository(io, screen, SCAN_CANCEL) ||
 			    !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune [1]") ||
@@ -1606,9 +1551,9 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 				return FALSE;
 			puts("PASS: cancelling the requester left the saved list unchanged");
 		}
-		for (int scans = 0; scans < (recoveryPath ? 1 : 2); scans++)
+		for (int scans = 0; scans < (recovering ? 1 : 2); scans++)
 		{
-			BOOL started = recoveryPath ? scanRepositoriesExpectSuccess(io, screen, &state) :
+			BOOL started = recovering ? scanRepositoriesExpectSuccess(io, screen, &state) :
 				scanFixtureRepository(io, screen, scans ? SCAN_REPEAT : SCAN_ADD);
 			if (!started || !expectTitle(screen, APP_DISPLAY_NAME) ||
 			    !click(io, screen, x, firstRow + 4 * rowHeight) ||
@@ -1617,10 +1562,10 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 			    !expectTitle(screen, APP_DISPLAY_NAME " - Fixture Game"))
 				return FALSE;
 		}
-		puts(recoveryPath ? "PASS: scanned the configured games drawer once with no duplicate or .info row" :
+		puts(recovering ? "PASS: scanned the configured games drawer once with no duplicate or .info row" :
 		     "PASS: selected and scanned the games drawer twice with no duplicate or .info row");
-		if (recoveryPath)
-			return captureSmokeList(recoveryPath, "scan-save", 1) && exitWorkflow(io, screen);
+		if (recovering)
+			return captureSmokeList("scan-save", 1) && exitWorkflow(io, screen);
 	}
 
 	if (!searchForDune(io, screen, nativeSearchX(&state), searchY) ||
@@ -1670,7 +1615,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 	struct NativeGeometry compact;
 	if (!mode[0] && !captureLayout("LauncherTest:launcher-compact.ppm"))
 		return FALSE;
-	if (!settledNativeGeometry(screen, &resized, &compact) || !compact.compact ||
+	if (!settledNativeGeometry(screen, &resized, &compact) ||
 	    compact.searchWidth < compact.listWidth / 2 ||
 	    compact.searchTop + compact.searchHeight > compact.groupTop ||
 	    compact.groupTop + compact.groupHeight > compact.listTop)
@@ -1694,7 +1639,7 @@ static BOOL exerciseWindow(struct IOStdReq *io, struct Screen *screen, const cha
 			return FALSE;
 		}
 		puts("PASS: typing and submitting the pending query worked after the real size-gadget drag");
-		if (!exerciseFooterDetails(io, screen, &resized, &compact) ||
+		if (!exerciseDetailsMenu(io, screen, &compact) ||
 		    !expectStableTitle(screen, APP_DISPLAY_NAME " - Dune II"))
 			return FALSE;
 	}
@@ -1794,7 +1739,7 @@ static BOOL exerciseEditedList(struct IOStdReq *io, struct Screen *screen)
 	    !chooseGameInfoOption(io, screen, positions, GE_INFO_CHIPSET, 3, 0) ||
 	    !clickGameEditControl(io, screen, positions, GE_INFO_SAVE) ||
 	    !waitForGameEditClose(screen, editInfoTitle) ||
-	    !captureSmokeList(SMOKE_LIST_DRAWER CSV_LIST_NAME, "clear-save", 1) ||
+	    !captureSmokeList("clear-save", 1) ||
 	    !waitForGameEditMain(screen, &state, APP_DISPLAY_NAME " - alpha"))
 		return FALSE;
 	puts("PASS: clearing all editable fields restored the discovered title and removed optional values");
@@ -1810,7 +1755,7 @@ static BOOL exerciseHiddenView(struct IOStdReq *io, struct Screen *screen)
 	if (!click(io, screen, state.left + state.width / 2, state.top + state.borderTop / 2))
 		return FALSE;
 	struct NativeGeometry geometry;
-	BOOL viewMenu = readNativeGeometry(&state, &geometry) && geometry.detailsX == 0;
+	BOOL viewMenu = readNativeGeometry(&state, &geometry);
 	const char *stages[] = { "hidden", "restored" };
 	for (unsigned i = 0; i < sizeof(stages) / sizeof(stages[0]); i++)
 	{
@@ -1944,7 +1889,7 @@ static BOOL showFixtureDetails(struct IOStdReq *io, struct Screen *screen,
 	}
 	return geometry->detailsShown ||
 		(pickFirstMenuItem(io, screen, "View", "Show Details", 0) &&
-		 waitForDetailsState(screen, main, TRUE, geometry));
+		 waitForDetailsState(screen, TRUE, geometry));
 }
 
 static BOOL expectDetailsCenterInactive(struct IOStdReq *io, struct Screen *screen)
@@ -1972,7 +1917,7 @@ static BOOL scanFirstLibrary(struct IOStdReq *io, struct Screen *screen)
 	if (!expectDetailsCenterInactive(io, screen) || !waitForNativeList(screen, &main) ||
 	    !captureLayout("LauncherTest:empty-library-details.ppm") ||
 	    !pickFirstMenuItem(io, screen, "View", "Show Details", 0) ||
-	    !waitForDetailsState(screen, &main, FALSE, &geometry) ||
+	    !waitForDetailsState(screen, FALSE, &geometry) ||
 	    !pickFirstMenuItem(io, screen, "Library", scanDialogMenuLabel, GL_SHORTCUT_SCAN[0]) ||
 	    !waitForScanDialog(screen) || !pressScanDefault(io) ||
 	    !dismissOfflineRepositoryWarning(io, screen))
@@ -2074,14 +2019,14 @@ static BOOL exerciseFirstStandaloneAdd(struct IOStdReq *io, struct Screen *scree
 	return exitWorkflow(io, screen);
 }
 
-static BOOL exerciseRealRepositories(struct IOStdReq *io, struct Screen *screen, const char *library)
+static BOOL exerciseRealRepositories(struct IOStdReq *io, struct Screen *screen)
 {
 	struct WindowState state;
 	if (!waitForNativeList(screen, &state) || !expectTitle(screen, APP_DISPLAY_NAME))
 		return FALSE;
 	/* The matched A600 first scan already takes about 27 guest seconds. */
 	if (!scanRepositoriesExpectSuccess(io, screen, &state) ||
-	    !captureSmokeListWithin(library, "scan-save", 1, 60))
+	    !captureSmokeListWithin("scan-save", 1, 60))
 	{
 		puts("FAIL: real scan did not save games from both repositories");
 		return FALSE;
@@ -2508,8 +2453,7 @@ static BOOL expectCommandMessages(const char *path, const char *const *expected,
 
 static const char metadataResults[] = "LauncherTest:metadata-import-results.txt";
 
-static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen,
-	const char *mode, const char *library)
+static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen, const char *mode)
 {
 	const BOOL one = !strcmp(mode, "metadata-import-one");
 	const char *messages[2] = {
@@ -2523,7 +2467,7 @@ static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen,
 	    !finishCommandPicker(io, screen, metadataPickerTitle, NULL, NULL) ||
 	    !waitForImportList(screen, &main) ||
 	    !expectCommandMessages(metadataResults, NULL, 0) ||
-	    !captureSmokeList(library, "metadata-cancel", 0))
+	    !captureSmokeList("metadata-cancel", 0))
 		return FALSE;
 	if (!one && (!click(io, screen, nativeSearchX(&main), nativeSearchY(&main)) ||
 	    !typeGameEditText(io, "zznomatch") || !gameEditKey(io, 0x44, 0)))
@@ -2533,7 +2477,7 @@ static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen,
 	    !waitForCommandWindow(screen, &requester, metadataTitle, FALSE) ||
 	    !expectCommandMessages(metadataResults, messages, 1) ||
 	    !pressRequesterDefault(io) || !waitForImportList(screen, &main) ||
-	    !captureSmokeList(library, "metadata-first", 1))
+	    !captureSmokeList("metadata-first", 1))
 		return FALSE;
 	puts("PASS: import picker Cancel is silent and the renamed CSV reports the updated count");
 	if (!openMetadataRequester(io, screen, &requester) ||
@@ -2601,8 +2545,7 @@ static BOOL backUpThroughLink(struct IOStdReq *io, struct Screen *screen, const 
  * link to it is refused, a soft link to an unrelated existing file writes that
  * file and a gameslist.csv elsewhere is allowed. Typed names avoid hyphens.
  */
-static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen,
-	const char *mode, const char *library)
+static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen, const char *mode)
 {
 	static const char failed[] = "Could not write the game data backup.";
 	static const char alert[] = APP_DISPLAY_NAME " Error";
@@ -2619,7 +2562,7 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen,
 	remove(backupResults);
 	if (!waitForImportList(screen, &main) || !backUpThroughMenu(io, screen, NULL, NULL) ||
 	    !waitForImportList(screen, &main) || !expectCommandMessages(backupResults, NULL, 0) ||
-	    !captureSmokeList(library, "backup-cancel", 0))
+	    !captureSmokeList("backup-cancel", 0))
 		return FALSE;
 	if (!fileAbsent(backupDefaultPath))
 	{
@@ -2638,23 +2581,23 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen,
 		    !waitForImportList(screen, &main) || !expectCommandMessages(backupResults, messages, 2))
 			return FALSE;
 		puts("PASS: choosing the saved game list through an equivalent path is refused");
-		if (!backUpThroughLink(io, screen, "RAM:libraryalias.csv", library, alert) ||
-		    !expectCommandMessages(backupResults, messages, 3) || !captureSmokeList(library, "backup-refused", 0))
+		if (!backUpThroughLink(io, screen, "RAM:libraryalias.csv", SMOKE_LIST_PATH, alert) ||
+		    !expectCommandMessages(backupResults, messages, 3) || !captureSmokeList("backup-refused", 0))
 			return FALSE;
 		puts("PASS: choosing the saved game list through a differently named soft link is refused");
 	}
 	else
 	{
-		if (!DeleteFile((STRPTR)library) ||
+		if (!DeleteFile((STRPTR)SMOKE_LIST_PATH) ||
 		    !backUpThroughMenu(io, screen, "PROGDIR:GamesList.csv", alert) || !waitForImportList(screen, &main) ||
-		    !expectCommandMessages(backupResults, messages, 2) || !fileAbsent(library))
+		    !expectCommandMessages(backupResults, messages, 2) || !fileAbsent(SMOKE_LIST_PATH))
 		{
 			puts("FAIL: the absent saved game list was not reserved");
 			return FALSE;
 		}
 		puts("PASS: the saved game list name stays reserved in the program drawer before the file exists");
-		if (!backUpThroughLink(io, screen, "RAM:alias.csv", library, alert) ||
-		    !expectCommandMessages(backupResults, messages, 3) || !fileAbsent(library))
+		if (!backUpThroughLink(io, screen, "RAM:alias.csv", SMOKE_LIST_PATH, alert) ||
+		    !expectCommandMessages(backupResults, messages, 3) || !fileAbsent(SMOKE_LIST_PATH))
 		{
 			puts("FAIL: a dangling soft link reached the absent saved game list");
 			return FALSE;
@@ -2664,7 +2607,7 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen,
 		if (!earlier || fputs("An earlier, longer backup that the new one replaces.\n", earlier) < 0 || fclose(earlier) ||
 		    !backUpThroughLink(io, screen, "RAM:linked.csv", unrelated, backupTitle) ||
 		    !expectCommandMessages(backupResults, messages, 4) || !fileHolds(unrelated, marker) ||
-		    !DeleteFile((STRPTR)unrelated) || !fileAbsent(library))
+		    !DeleteFile((STRPTR)unrelated) || !fileAbsent(SMOKE_LIST_PATH))
 		{
 			puts("FAIL: a soft link to an unrelated existing file did not receive the backup");
 			return FALSE;
@@ -2834,14 +2777,14 @@ static const char restorePickerTitle[] = "Select " APP_DISPLAY_NAME " Backup";
 static const char restoreResults[] = "LauncherTest:game-data-restore-results.txt";
 
 static BOOL restoreThroughMenu(struct IOStdReq *io, struct Screen *screen, const char *file, const char *result,
-	const char *const *messages, size_t count, const char *stage, const char *library, int saves)
+	const char *const *messages, size_t count, const char *stage, int saves)
 {
 	struct WindowState window, main;
 	return pickMenuItemAt(io, screen, "Library", 7, "Restore My Game Data...", 0) &&
 		finishCommandPicker(io, screen, restorePickerTitle, file, "") &&
 		(!file || (waitForCommandWindow(screen, &window, result, FALSE) && pressRequesterDefault(io))) &&
 		waitForImportList(screen, &main) &&
-		expectCommandMessages(restoreResults, messages, count) && captureSmokeList(library, stage, saves);
+		expectCommandMessages(restoreResults, messages, count) && captureSmokeList(stage, saves);
 }
 
 /*
@@ -2862,8 +2805,7 @@ static BOOL expectFirstGame(struct IOStdReq *io, struct Screen *screen, const st
 	return TRUE;
 }
 
-static BOOL exerciseGameDataRestore(struct IOStdReq *io, struct Screen *screen,
-	const char *mode, const char *library)
+static BOOL exerciseGameDataRestore(struct IOStdReq *io, struct Screen *screen, const char *mode)
 {
 	static const char failed[] = "Could not read the game data backup.";
 	static const char alert[] = APP_DISPLAY_NAME " Error";
@@ -2875,28 +2817,28 @@ static BOOL exerciseGameDataRestore(struct IOStdReq *io, struct Screen *screen,
 	if (!strcmp(mode, "game-data-restore-reopen"))
 	{
 		if (!expectFirstGame(io, screen, &main, "Ace") ||
-		    !restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 5, "restore-reopen", library, 1))
+		    !restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 5, "restore-reopen", 1))
 			return FALSE;
 		puts("PASS: after restart the same restore reports no updates and writes nothing");
-		if (!restoreThroughMenu(io, screen, "Extra.csv", restoreTitle, messages, 6, "restore-extra", library, 2))
+		if (!restoreThroughMenu(io, screen, "Extra.csv", restoreTitle, messages, 6, "restore-extra", 2))
 			return FALSE;
 		puts("PASS: the reopened library saves a later restore");
 		return exitWorkflow(io, screen);
 	}
 	remove(restoreResults);
 	if (!expectFirstGame(io, screen, &main, "Ace [2]") ||
-	    !restoreThroughMenu(io, screen, NULL, NULL, NULL, 0, "restore-cancel", library, 0))
+	    !restoreThroughMenu(io, screen, NULL, NULL, NULL, 0, "restore-cancel", 0))
 		return FALSE;
 	puts("PASS: restore picker Cancel changes nothing and shows no requester");
-	if (!restoreThroughMenu(io, screen, "Wrong.csv", alert, messages, 1, "restore-wrong", library, 0) ||
-	    !restoreThroughMenu(io, screen, "Broken.csv", alert, messages, 2, "restore-broken", library, 0))
+	if (!restoreThroughMenu(io, screen, "Wrong.csv", alert, messages, 1, "restore-wrong", 0) ||
+	    !restoreThroughMenu(io, screen, "Broken.csv", alert, messages, 2, "restore-broken", 0))
 		return FALSE;
 	puts("PASS: a file without the backup marker and a backup with a malformed row change nothing");
-	if (!restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 3, "restore-first", library, 1) ||
+	if (!restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 3, "restore-first", 1) ||
 	    !expectFirstGame(io, screen, &main, "Ace"))
 		return FALSE;
 	puts("PASS: Library > Restore My Game Data... saves once and reports each changed game");
-	if (!restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 4, "restore-repeat", library, 1))
+	if (!restoreThroughMenu(io, screen, "Restore.csv", restoreTitle, messages, 4, "restore-repeat", 1))
 		return FALSE;
 	puts("PASS: repeating the restore reports no updates and writes nothing");
 	return exitWorkflow(io, screen);
@@ -2982,10 +2924,9 @@ int main(int argc, char **argv)
 	const char *mode = argc >= 2 ? argv[1] : "";
 	if (!strcmp(mode, "ui-startup-files"))
 		return argc == 3 && checkUiStartupFiles(argv[2]) ? 0 : 10;
-	static const char smokeLibrary[] = SMOKE_LIST_PATH;
 	BOOL skipped = !strcmp(mode, "skipped-rows");
 	BOOL saveOnExit = skipped && argc == 3 && !strcmp(argv[2], "save-on-exit");
-	if (skipped && (argc != 2 + saveOnExit || !smokeListPresent(smokeLibrary)))
+	if (skipped && (argc != 2 + saveOnExit || !smokeListPresent()))
 		return 10;
 	BOOL recovering = !strcmp(mode, "scan") && argc >= 3;
 	if (recovering && (argc != 3 || strcmp(argv[2], "recover")))
@@ -2996,7 +2937,7 @@ int main(int argc, char **argv)
 	    !strcmp(mode, "game-data-restore") || !strcmp(mode, "game-data-restore-reopen") ||
 	    !strcmp(mode, "edit-reopen") || !strcmp(mode, "real-repositories") ||
 	    !strcmp(mode, "live-search") || !strcmp(mode, "enter-search"))
-		if (argc != 2 || !smokeListPresent(smokeLibrary))
+		if (argc != 2 || !smokeListPresent())
 			return 10;
 	IntuitionBase = (struct IntuitionBase *)OpenLibrary("intuition.library", 47);
 	if (!IntuitionBase)
@@ -3038,15 +2979,15 @@ int main(int argc, char **argv)
 			passed = exerciseScanOutcomes(io, screen);
 #endif
 		else if (!strcmp(mode, "game-edit"))
-			passed = exerciseGameEdit(io, screen, smokeLibrary);
+			passed = exerciseGameEdit(io, screen);
 		else if (!strcmp(mode, "game-edit-title-instance"))
-			passed = exerciseGameEditInstanceTitle(io, screen, smokeLibrary);
+			passed = exerciseGameEditInstanceTitle(io, screen);
 		else if (!strcmp(mode, "metadata-import") || !strcmp(mode, "metadata-import-one"))
-			passed = exerciseMetadataImport(io, screen, mode, smokeLibrary);
+			passed = exerciseMetadataImport(io, screen, mode);
 		else if (!strcmp(mode, "game-data-backup") || !strcmp(mode, "game-data-backup-empty"))
-			passed = exerciseGameDataBackup(io, screen, mode, smokeLibrary);
+			passed = exerciseGameDataBackup(io, screen, mode);
 		else if (!strcmp(mode, "game-data-restore") || !strcmp(mode, "game-data-restore-reopen"))
-			passed = exerciseGameDataRestore(io, screen, mode, smokeLibrary);
+			passed = exerciseGameDataRestore(io, screen, mode);
 		else if (!strcmp(mode, "location-removal"))
 			passed = exerciseLocationRemoval(io, screen);
 		else if (!strcmp(mode, "location-removal-reopen"))
@@ -3054,9 +2995,9 @@ int main(int argc, char **argv)
 		else if (!strcmp(mode, "hidden-genres"))
 			passed = exerciseHiddenGenres(io, screen);
 		else if (skipped)
-			passed = exerciseSkippedRows(io, screen, smokeLibrary, saveOnExit);
+			passed = exerciseSkippedRows(io, screen, saveOnExit);
 		else if (!strcmp(mode, "game-information"))
-			passed = exerciseGameEdit(io, screen, smokeLibrary);
+			passed = exerciseGameEdit(io, screen);
 		else if (!strcmp(mode, "real-icon"))
 			passed = exerciseRealIcon(io, screen);
 		else if (!strcmp(mode, "real-whdload"))
@@ -3074,7 +3015,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(mode, "first-standalone-add"))
 			passed = exerciseFirstStandaloneAdd(io, screen);
 		else if (!strcmp(mode, "real-repositories"))
-			passed = exerciseRealRepositories(io, screen, smokeLibrary);
+			passed = exerciseRealRepositories(io, screen);
 		else if (!strcmp(mode, "scan-bench"))
 			passed = exerciseScanBench(port, io, screen, argc, argv);
 		else if (argc == 3 && (!strcmp(mode, "ui-startup") || !strcmp(mode, "ui-startup-launch")))
@@ -3110,7 +3051,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(mode, "choices-empty") || !strcmp(mode, "choices-assigned"))
 			passed = exerciseLibraryChoices(io, screen, !strcmp(mode, "choices-assigned"));
 		else
-			passed = exerciseWindow(io, screen, mode, recovering ? smokeLibrary : NULL);
+			passed = exerciseWindow(io, screen, mode, recovering);
 		if (passed)
 			result = 0;
 		CloseDevice((struct IORequest *)io);

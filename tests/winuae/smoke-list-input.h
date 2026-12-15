@@ -3,11 +3,11 @@
 #define SMOKE_LIST_SAVES SMOKE_LIST_SNAPSHOTS "saves.log"
 #define SMOKE_LIST_PATH SMOKE_LIST_DRAWER CSV_LIST_NAME
 
-static BOOL smokeListPresent(const char *path)
+static BOOL smokeListPresent(void)
 {
-	BPTR lock = Lock(path, ACCESS_READ);
+	BPTR lock = Lock(SMOKE_LIST_PATH, ACCESS_READ);
 	if (!lock)
-		printf("FAIL: could not find smoke library %s\n", path);
+		puts("FAIL: could not find smoke library " SMOKE_LIST_PATH);
 	else
 		UnLock(lock);
 	return lock != 0;
@@ -40,7 +40,7 @@ static int smokeListSaves(void)
 	return closed == 0 && complete ? count : SMOKE_SAVE_UNREADABLE;
 }
 
-static BOOL captureSmokeListWithin(const char *path, const char *stage, int saves, int seconds)
+static BOOL captureSmokeListWithin(const char *stage, int saves, int seconds)
 {
 	int actual;
 	for (int retry = 0; ; retry++)
@@ -62,7 +62,7 @@ static BOOL captureSmokeListWithin(const char *path, const char *stage, int save
 	}
 	char destination[80];
 	snprintf(destination, sizeof(destination), SMOKE_LIST_SNAPSHOTS "%s.csv", stage);
-	FILE *input = fopen(path, "rb");
+	FILE *input = fopen(SMOKE_LIST_PATH, "rb");
 	if (!input)
 		return FALSE;
 	FILE *output = fopen(destination, "wb");
@@ -89,7 +89,7 @@ static BOOL captureSmokeListWithin(const char *path, const char *stage, int save
 	return fclose(input) == 0;
 }
 
-static BOOL captureSmokeList(const char *path, const char *stage, int saves)
+static BOOL captureSmokeList(const char *stage, int saves)
 {
-	return captureSmokeListWithin(path, stage, saves, 10);
+	return captureSmokeListWithin(stage, saves, 10);
 }

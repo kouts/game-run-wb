@@ -2318,19 +2318,16 @@ def instrument_native_geometry(build):
 		fprintf(file, "%d %d %d %d %d %d %d %d %d\\n", ui->window->Width,
 			games->LeftEdge, games->TopEdge, games->Width, games->Height,
 			search->LeftEdge, search->TopEdge, search->Width, search->Height);
-		fprintf(file, "%d %d %d %d %d %d %d %d %d\\n", TRUE,
+		fprintf(file, "%d %d %d %d %d %d %d %d\\n",
 			group ? group->LeftEdge + group->Width / 2 : 0,
 			group ? group->TopEdge : 0, group ? group->Height : 0,
 			genre ? genre->LeftEdge + genre->Width / 2 : 0,
 			genre ? genre->TopEdge : 0, genre ? genre->Height : 0,
 			chipset->LeftEdge + chipset->Width / 2, chipset->TopEdge + chipset->Height / 2);
-		fprintf(file, "%d %d\\n", 0,
-			0);
 		fprintf(file, "%d %d\\n",
 			ui->list.columns[1].ci_Flags & CIF_FIXED ? ui->list.columns[1].ci_Width : 0,
 			ui->list.columns[2].ci_Flags & CIF_FIXED ? ui->list.columns[2].ci_Width : 0);
-		fprintf(file, "%d %d %d", 0,
-			0, ui->detailsShown);
+		fprintf(file, "%d", ui->detailsShown);
 		const struct Gadget *pane = (const struct Gadget *)ui->detailsPage;
 		fprintf(file, " %d %d %d %d\\n",
 			pane ? pane->LeftEdge : 0, pane ? pane->TopEdge : 0,

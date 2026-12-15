@@ -35,14 +35,10 @@ static BOOL chooseGenre(struct IOStdReq *io, struct Screen *screen,
 	const struct WindowState *window, ULONG previous, ULONG next)
 {
 	struct NativeGeometry geometry;
-	if (!readNativeGeometry(window, &geometry))
-		return FALSE;
-	WORD x = window->left + geometry.genreX;
-	WORD y = window->top + geometry.genreTop;
-	if (geometry.compact)
-		return choosePopup(io, screen, x, y + geometry.genreHeight / 2,
+	return readNativeGeometry(window, &geometry) &&
+		choosePopup(io, screen, window->left + geometry.genreX,
+			window->top + geometry.genreTop + geometry.genreHeight / 2,
 			window->fontHeight + 3, previous, next);
-	return click(io, screen, x, y + 2 * window->fontHeight + 4 + next * nativeRowHeight(window));
 }
 
 static BOOL chooseChipset(struct IOStdReq *io, struct Screen *screen,
@@ -391,7 +387,6 @@ static BOOL addLocalizedChoice(struct IOStdReq *io, struct Screen *screen,
 static BOOL exerciseLocalizedEdits(struct IOStdReq *io, struct Screen *screen, struct WindowState *window,
 	struct ChoiceState *state, BOOL french)
 {
-	static const char library[] = SMOKE_LIST_DRAWER CSV_LIST_NAME;
 	const char *info = french ? "Informations sur le jeu" : "Spielinformationen";
 	const char *add = french ? "Ajouter un jeu" : "Spiel hinzuf\374gen";
 	const char *edit = french ? "Games:Genres/EditFrench.slave" : "Games:Genres/EditGerman.slave";
@@ -399,24 +394,24 @@ static BOOL exerciseLocalizedEdits(struct IOStdReq *io, struct Screen *screen, s
 	ULONG literal = french ? LOCALE_FRENCH : LOCALE_GERMAN;
 	return observeLocaleGenre(io, screen, window, state, literal, "locale-edit-filter", edit, "locale-edit-target") &&
 		editLocalizedChoice(io, screen, info, 0, FALSE) &&
-		captureSmokeList(library, "info-cancel", 0) &&
+		captureSmokeList("info-cancel", 0) &&
 		expectTitle(screen, selected) &&
 		editLocalizedChoice(io, screen, info, 0, TRUE) &&
 		captureChoices("locale-info-unset", state->serial + 1, state) &&
-		captureSmokeList(library, "info-unset-save", 1) &&
+		captureSmokeList("info-unset-save", 1) &&
 		observeLocaleGenre(io, screen, window, state, LOCALE_UNSET, "locale-reedit-filter",
 			"Games:Genres/EditUnset.slave", "locale-reedit-target") &&
 		editLocalizedChoice(io, screen, info, literal, TRUE) &&
 		captureChoices("locale-info-literal", state->serial + 1, state) &&
-		captureSmokeList(library, "info-literal-save", 2) &&
+		captureSmokeList("info-literal-save", 2) &&
 		chooseGenre(io, screen, window, state->genre, LOCALE_ALL) &&
 		captureChoices("locale-add-start", state->serial + 1, state) &&
 		addLocalizedChoice(io, screen, add, literal, FALSE, FALSE) &&
-		captureSmokeList(library, "add-cancel", 2) &&
+		captureSmokeList("add-cancel", 2) &&
 		addLocalizedChoice(io, screen, add, literal, FALSE, TRUE) &&
-		captureSmokeList(library, "add-literal", 3) &&
+		captureSmokeList("add-literal", 3) &&
 		addLocalizedChoice(io, screen, add, literal, TRUE, TRUE) &&
-		captureSmokeList(library, "add-unset", 4);
+		captureSmokeList("add-unset", 4);
 }
 
 static BOOL exerciseLocalizedChoices(struct IOStdReq *io, struct Screen *screen, const char *mode)
