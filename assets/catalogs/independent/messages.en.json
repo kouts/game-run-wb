@@ -1,0 +1,1031 @@
+{
+  "catalog_version": 100,
+  "messages": {
+    "about.cpu_label": {
+      "id": 10000,
+      "text": "CPU target:",
+      "printf": [],
+      "context": "Label in About next to the CPU target supplied by the build."
+    },
+    "about.license_notice": {
+      "id": 10001,
+      "text": "See LICENSE for licensing terms.",
+      "printf": [],
+      "context": "Standalone line in the assembled About body. Keep the shipped filename LICENSE. Required attribution is a separate release dependency."
+    },
+    "about.source_revision_label": {
+      "id": 10002,
+      "text": "Source revision",
+      "printf": [],
+      "context": "Label in About next to the build's source revision string. The caller inserts the value and punctuation."
+    },
+    "about.title": {
+      "id": 10003,
+      "text": "About {app_name}",
+      "printf": [],
+      "context": "Title of the About requester. Kept separate from its menu command."
+    },
+    "acknowledge.ok": {
+      "id": 10004,
+      "text": "OK",
+      "printf": [],
+      "context": "Main error and About requesters, game-editor alerts, and Settings alerts. One Intuition dismissal gadget.",
+      "requester_button": true
+    },
+    "add_game.add": {
+      "id": 10005,
+      "text": "Add",
+      "printf": [],
+      "context": "Commit the title, genre and existing game file to the in-memory library. The caller handles list saving."
+    },
+    "add_game.cancel": {
+      "id": 10006,
+      "text": "Cancel",
+      "printf": [],
+      "context": "Close the standalone-game editor and discard the draft."
+    },
+    "add_game.error.duplicate": {
+      "id": 10157,
+      "text": "This file is already in your library.",
+      "printf": [],
+      "context": "An active entry owns the file chosen in Add Standalone Game, or another entry owns the file chosen in Launch Options."
+    },
+    "add_game.error.title": {
+      "id": 10007,
+      "text": "Enter a title for the game.",
+      "printf": [],
+      "context": "Required nonempty title in the manual add form."
+    },
+    "add_game.file": {
+      "id": 10008,
+      "text": "Game File:",
+      "printf": [],
+      "context": "Editable path to the game file in Add Game and Game Launch Options."
+    },
+    "add_game.game_title": {
+      "id": 10009,
+      "text": "Game Title:",
+      "printf": [],
+      "context": "Required title field on the standalone-game form."
+    },
+    "add_game.genre": {
+      "id": 10010,
+      "text": "Genre:",
+      "printf": [],
+      "context": "Editable genre on the standalone-game form, with a chooser."
+    },
+    "add_game.title": {
+      "id": 10011,
+      "text": "Add Game",
+      "printf": [],
+      "context": "Title of the manual add editor. The menu command has its own label."
+    },
+    "alert.resource_unavailable": {
+      "id": 10012,
+      "text": "Could not get the resources needed for this operation.",
+      "printf": [],
+      "context": "Shared requester and Shell text. Some sites know allocation failed. Others only know a gadget, layout or window operation failed."
+    },
+    "alert.selection_required": {
+      "id": 10013,
+      "text": "Choose a game in the list first.",
+      "printf": [],
+      "context": "Requester for a selected-game command with no current selection."
+    },
+    "alert.title": {
+      "id": 10014,
+      "text": "{app_name} Error",
+      "printf": [],
+      "context": "Title of the main window's error requester, including the missing-selection locale smoke path."
+    },
+    "details.empty": {
+      "id": 10019,
+      "text": "Select a game to see its details.",
+      "printf": [],
+      "context": "Empty-selection text in the details pane. Also supplies the initial detail-title gadget text."
+    },
+    "details.preview_unavailable": {
+      "id": 10140,
+      "text": "No preview",
+      "printf": [],
+      "context": "Centred inside the preview frame when there is no usable screenshot or icon. Use a short label."
+    },
+    "details.players": {
+      "id": 10022,
+      "text": "Players: %ld",
+      "printf": [
+        {
+          "name": "players",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Compact details line. The caller passes the positive player count cast to signed long."
+    },
+    "details.show": {
+      "id": 10023,
+      "text": "Show Details",
+      "printf": [],
+      "context": "Checkable View menu command. Checked while the current window shows the details pane."
+    },
+    "details.year": {
+      "id": 10024,
+      "text": "Year: %ld",
+      "printf": [
+        {
+          "name": "year",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Compact details line. The caller passes the positive release year cast to signed long."
+    },
+    "game.chipset": {
+      "id": 10025,
+      "text": "Chipset:",
+      "printf": [],
+      "context": "Chipset chooser field label in Game Information. Also the caption before the value in the details strip."
+    },
+    "game.genre.unspecified": {
+      "id": 10026,
+      "text": "Unspecified",
+      "printf": [],
+      "context": "Caption for an unset value in the genre filter and game editors. Also the clear choice for chipset and players in Edit Game Details."
+    },
+    "game_drawer.error.open": {
+      "id": 10027,
+      "text": "Could not open the game drawer in Workbench.",
+      "printf": [],
+      "context": "Opening the selected game's containing drawer failed. Workbench services can also be unavailable."
+    },
+    "game_edit.cancel": {
+      "id": 10028,
+      "text": "Cancel",
+      "printf": [],
+      "context": "Discard edits and close either game information or launch options."
+    },
+    "game_edit.error.title_or_genre": {
+      "id": 10029,
+      "text": "Remove line breaks.",
+      "printf": [],
+      "context": "A game editor field contains a line break."
+    },
+    "game_edit.game_title": {
+      "id": 10030,
+      "text": "Game Title:",
+      "printf": [],
+      "context": "Read-only title field in Launch Options."
+    },
+    "game_edit.save": {
+      "id": 10031,
+      "text": "Save",
+      "printf": [],
+      "context": "Accept game information edits or commit launch path and icon tooltype edits, depending on the dialog."
+    },
+    "game_file.browse": {
+      "id": 10143,
+      "text": "Browse...",
+      "printf": [],
+      "context": "Open the file picker from the Game File row in Add Game and Game Launch Options."
+    },
+    "game_file.error.access": {
+      "id": 10032,
+      "text": "Could not access the game file.",
+      "printf": [],
+      "context": "Used when launching cannot lock the saved path. Applies to both standalone and WHDLoad titles."
+    },
+    "game_file.error.choose": {
+      "id": 10033,
+      "text": "Choose a valid game file.",
+      "printf": [],
+      "context": "The file picker could not form a usable selection, or the entered path is empty or cannot be stored."
+    },
+    "game_file.error.validate": {
+      "id": 10034,
+      "text": "Choose a game file that exists and can be opened.",
+      "printf": [],
+      "context": "Game-editor validation could not resolve an accessible regular file or store its resolved path."
+    },
+    "game_file.picker.title": {
+      "id": 10035,
+      "text": "Choose a Game File",
+      "printf": [],
+      "context": "ASL file picker for standalone executables or WHDLoad slave files, shared by Add Game and Launch Options."
+    },
+    "game_info.error.number": {
+      "id": 10144,
+      "text": "Enter a year or leave it blank.",
+      "printf": [],
+      "context": "Validation for Year in Edit Game Details. Blank or zero means unspecified."
+    },
+    "game_info.genre": {
+      "id": 10037,
+      "text": "Genre:",
+      "printf": [],
+      "context": "Editable genre in Game Information, with a chooser. Also the caption before the value in the details strip."
+    },
+    "game_info.play_count": {
+      "id": 10039,
+      "text": "Play Count:",
+      "printf": [],
+      "context": "Read-only recorded launch-attempt count in Game Information."
+    },
+    "game_info.players": {
+      "id": 10040,
+      "text": "Players:",
+      "printf": [],
+      "context": "Editable number of people who can play the game. Blank means unspecified."
+    },
+    "game_info.publisher": {
+      "id": 10041,
+      "text": "Publisher:",
+      "printf": [],
+      "context": "Editable name of the company or group that released the game. Also the caption before the value in the details strip."
+    },
+    "game_info.title": {
+      "id": 10042,
+      "text": "Game Information",
+      "printf": [],
+      "context": "Title of the editor for the selected game's information."
+    },
+    "game_info.title_label": {
+      "id": 10145,
+      "text": "Title:",
+      "printf": [],
+      "context": "Editable title field in Game Information."
+    },
+    "game_info.year": {
+      "id": 10043,
+      "text": "Year:",
+      "printf": [],
+      "context": "Editable release year. Blank means unspecified."
+    },
+    "guide.error.open": {
+      "id": 10044,
+      "text": "Could not open the {app_name} guide.",
+      "printf": [],
+      "context": "AmigaGuide failed to open. The cause may be the guide file or the AmigaGuide library."
+    },
+    "launch.error.start": {
+      "id": 10046,
+      "text": "Could not start this game.",
+      "printf": [],
+      "context": "Failure during launch preparation or dispatch. Applies to both WHDLoad and standalone programs."
+    },
+    "launch_options.error.save_tooltypes": {
+      "id": 10047,
+      "text": "Could not write the tooltypes to the game icon.",
+      "printf": [],
+      "context": "Persisting accepted tooltypes with PutIconTags failed."
+    },
+    "launch_options.reserved_tooltype": {
+      "id": 10049,
+      "text": "Remove reserved image tooltypes from your edits.",
+      "printf": [],
+      "context": "The editor rejects a line recognized as reserved NewIcons image data."
+    },
+    "launch_options.title": {
+      "id": 10050,
+      "text": "Game Launch Options",
+      "printf": [],
+      "context": "Title of the editor for launch path and icon tooltypes."
+    },
+    "launch_options.tooltypes": {
+      "id": 10051,
+      "text": "Icon Tooltypes:",
+      "printf": [],
+      "context": "Label above the editor for Workbench icon tooltypes. Use familiar Amiga terminology."
+    },
+    "launch_options.tooltypes_reloaded": {
+      "id": 10052,
+      "text": "The launch file changed. Check the tooltypes before saving again.",
+      "printf": [],
+      "context": "The path changed while the tooltypes were edited, and the editor reloaded the tooltypes for the new path."
+    },
+    "library.chipset.any": {
+      "id": 10053,
+      "text": "Chipset",
+      "printf": [],
+      "context": "Closed caption of the Chipset chooser and its first entry, which clears the chipset criterion. Keep it short."
+    },
+    "library.clear_filters": {
+      "id": 10183,
+      "text": "Clear All",
+      "printf": [],
+      "context": "Button at the right end of the filter row. Reset Search and all three filters: it empties Search and selects the first View, Genre and Chipset entries. Keep it short: the button is sized for this text."
+    },
+    "library.column.players": {
+      "id": 10054,
+      "text": "Players",
+      "printf": [],
+      "context": "Sortable game list heading. Keep the label short. Its translated width affects the numeric column."
+    },
+    "library.column.title": {
+      "id": 10055,
+      "text": "Title",
+      "printf": [],
+      "context": "Sortable heading for the displayed game name."
+    },
+    "library.column.year": {
+      "id": 10056,
+      "text": "Year",
+      "printf": [],
+      "context": "Sortable game list heading for release year. Its translated width affects the numeric column."
+    },
+    "library.error.protected": {
+      "id": 10057,
+      "text": "Some entries could not be read. Saved game list unchanged.",
+      "printf": [],
+      "context": "One-time warning on the first save attempt after skipped rows. Changes in memory are not written back to the protected list. Keep the warning to 70 characters on one line for 8-pixel Topaz on a 640-pixel screen."
+    },
+    "library.error.read": {
+      "id": 10058,
+      "text": "Could not read the saved game list.",
+      "printf": [],
+      "context": "Startup failed to open or read the list. A normally absent list is a separate case."
+    },
+    "library.error.recovery": {
+      "id": 10059,
+      "text": "Could not recover the saved game list.",
+      "printf": [],
+      "context": "Startup detected a list recovery or recovery inspection failure. The program stops opening the library."
+    },
+    "library.error.save": {
+      "id": 10060,
+      "text": "Could not save the game list.",
+      "printf": [],
+      "context": "The save failed before the new game list was committed."
+    },
+    "library.error.save_cleanup": {
+      "id": 10146,
+      "text": "Game list saved. Could not clear temporary files.",
+      "printf": [],
+      "context": "The game list was committed. Its backup or temporary file could not be removed."
+    },
+    "library.genre.any": {
+      "id": 10061,
+      "text": "Genre",
+      "printf": [],
+      "context": "Closed caption of the Genre chooser and its first entry, which clears the genre criterion. Keep it short."
+    },
+    "library.genre.heading": {
+      "id": 10062,
+      "text": "Genre",
+      "printf": [],
+      "context": "Wide sidebar heading. Its rendered width also contributes to sidebar sizing."
+    },
+    "library.search.label": {
+      "id": 10064,
+      "text": "Search:",
+      "printf": [],
+      "context": "Label for the title search entry in both main-window layouts."
+    },
+    "library.search.live_hint": {
+      "id": 10065,
+      "text": "Type one more character to search.",
+      "printf": [],
+      "context": "Status shown for a one-character query in live search mode. The threshold comes from MIN_TITLE_FILTER_CHARS."
+    },
+    "library.status.empty": {
+      "id": 10066,
+      "text": "No games yet. Choose Library > Scan for Games.",
+      "printf": [],
+      "context": "Empty library status, including when Details is hidden. Match the names of the local Library menu and its scan command."
+    },
+    "library.status.loading": {
+      "id": 10067,
+      "text": "Loading games...",
+      "printf": [],
+      "context": "Initial status line while loading the library."
+    },
+    "library.status.no_matches": {
+      "id": 10068,
+      "text": "No games in this view.",
+      "printf": [],
+      "context": "Zero visible rows while games exist. Related causes include search, filters, and the selected view."
+    },
+    "library.status.pending_search": {
+      "id": 10184,
+      "text": "Press Return to search",
+      "printf": [],
+      "context": "Status while Search text differs from the applied search and Settings applies search only on Return."
+    },
+    "library.status.play_count": {
+      "id": 10185,
+      "text": "Games shown: %ld - Return to play",
+      "printf": [
+        {
+          "name": "visible_count",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Positive visible row count, passed as long, while the row chosen with Up or Down from Search would start on Return. Match the wording of library.status.visible_count."
+    },
+    "library.status.saving": {
+      "id": 10069,
+      "text": "Saving game data...",
+      "printf": [],
+      "context": "Scan status shown just before attempting to save the game list."
+    },
+    "library.status.select_count": {
+      "id": 10186,
+      "text": "Games shown: %ld - Down to select",
+      "printf": [
+        {
+          "name": "visible_count",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Positive visible row count, passed as long, after a search when no row has been chosen from Search yet. Down chooses the first match. Match the wording of library.status.visible_count."
+    },
+    "library.status.visible_count": {
+      "id": 10070,
+      "text": "Games shown: %ld",
+      "printf": [
+        {
+          "name": "visible_count",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Positive visible row count after filters and search, passed as long. A count label works for one row and many."
+    },
+    "library.view.all": {
+      "id": 10071,
+      "text": "View",
+      "printf": [],
+      "context": "Closed caption of the View chooser and its first entry, which shows every game that is not hidden. Search, Genre and Chipset still apply. Keep it short: the chooser is sized for the widest view."
+    },
+    "library.view.favourites": {
+      "id": 10072,
+      "text": "Favourites",
+      "printf": [],
+      "context": "Library choice showing games marked as favourites."
+    },
+    "library.view.last_played": {
+      "id": 10073,
+      "text": "Recently Played",
+      "printf": [],
+      "context": "Library choice listing the last 10 distinct games played, newest first. Hidden games stay out of the list. Avoid claiming a fixed time window."
+    },
+    "library.view.never_played": {
+      "id": 10075,
+      "text": "Unplayed",
+      "printf": [],
+      "context": "Library choice for games whose play count is zero or lower."
+    },
+    "library.view.hidden": {
+      "id": 10187,
+      "text": "Hidden Games",
+      "printf": [],
+      "context": "Library choice and checkable View menu command showing only games hidden with Hide Game. Every other view leaves hidden games out. Right Amiga + H switches between this view and All Games."
+    },
+    "menu.manage_library.add_game": {
+      "id": 10076,
+      "text": "Add Standalone Game...",
+      "printf": [],
+      "context": "Opens the manual add form for a standalone executable. Existing shortcut is right Amiga + A."
+    },
+    "menu.manage_library.edit_info": {
+      "id": 10077,
+      "text": "Edit Game Details...",
+      "printf": [],
+      "context": "Opens the selected game's editable information. Existing shortcut is right Amiga + I."
+    },
+    "menu.manage_library.remove_game": {
+      "id": 10155,
+      "text": "Remove Standalone Game...",
+      "printf": [],
+      "context": "Library menu after Add Standalone Game. Enabled for a selected manual entry."
+    },
+    "menu.manage_library.scan": {
+      "id": 10079,
+      "text": "Scan for Games...",
+      "printf": [],
+      "context": "Menu command to open the Scan for Games dialog. Right Amiga + R."
+    },
+    "menu.manage_library.title": {
+      "id": 10081,
+      "text": "Library",
+      "printf": [],
+      "context": "Menu heading for changing what is in the game library and how it is viewed."
+    },
+    "menu.play.add_favourite": {
+      "id": 10188,
+      "text": "Add to Favourites",
+      "printf": [],
+      "context": "Game menu command that marks the selected game as a favourite and saves at once. Replaced in place by Remove from Favourites while the game is a favourite. Right Amiga + F."
+    },
+    "menu.play.hide": {
+      "id": 10190,
+      "text": "Hide Game",
+      "printf": [],
+      "context": "Game menu command that hides the selected game from every view but Hidden Games and saves at once. Favourite and play history stay. Replaced in place by Unhide Game while the game is hidden. Right Amiga + U."
+    },
+    "menu.play.launch_options": {
+      "id": 10082,
+      "text": "Launch Options...",
+      "printf": [],
+      "context": "Opens the selected game's launch path and icon tooltype editor. Existing shortcut is right Amiga + P."
+    },
+    "menu.play.open_drawer": {
+      "id": 10083,
+      "text": "Open Drawer",
+      "printf": [],
+      "context": "Opens the selected game's containing drawer in Workbench. Existing shortcut is right Amiga + D."
+    },
+    "menu.play.remove_favourite": {
+      "id": 10189,
+      "text": "Remove from Favourites",
+      "printf": [],
+      "context": "Game menu command shown instead of Add to Favourites while the selected game is a favourite. Saves at once. Right Amiga + F."
+    },
+    "menu.play.start": {
+      "id": 10084,
+      "text": "Play",
+      "printf": [],
+      "context": "Starts the selected game from the Game menu. The same launch action is available from the button, row double-click, keyboard and joystick."
+    },
+    "menu.play.title": {
+      "id": 10085,
+      "text": "Game",
+      "printf": [],
+      "context": "Menu heading for actions on the selected game. Translate as a noun."
+    },
+    "menu.play.unhide": {
+      "id": 10191,
+      "text": "Unhide Game",
+      "printf": [],
+      "context": "Game menu command shown instead of Hide Game while the selected game is hidden. Returns it to the other views and saves at once. Right Amiga + U."
+    },
+    "menu.settings.open": {
+      "id": 10086,
+      "text": "Settings...",
+      "printf": [],
+      "context": "Item in the application menu that opens the settings dialog. Existing shortcut is right Amiga + T."
+    },
+    "menu.view.title": {
+      "id": 10137,
+      "text": "View",
+      "printf": [],
+      "context": "Main window menu for session-only details visibility and the hidden-games view."
+    },
+    "menu.workbench.about": {
+      "id": 10088,
+      "text": "About...",
+      "printf": [],
+      "context": "Opens the About requester. Existing shortcut is right Amiga + ?."
+    },
+    "menu.workbench.guide": {
+      "id": 10089,
+      "text": "Open Guide",
+      "printf": [],
+      "context": "Open the supplied AmigaGuide on the current screen. Help also opens it while the game list is active."
+    },
+    "menu.workbench.quit": {
+      "id": 10090,
+      "text": "Quit",
+      "printf": [],
+      "context": "Exit the application. Existing shortcut is right Amiga + Q."
+    },
+    "scan.error.code": {
+      "id": 10091,
+      "text": "The scan did not finish (DOS error %ld).",
+      "printf": [
+        {
+          "name": "error_code",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Fallback requester when DOS Fault cannot render the scan error. The LONG error is explicitly cast to signed long."
+    },
+    "scan.error.prefix": {
+      "id": 10092,
+      "text": "Unable to finish scan",
+      "printf": [],
+      "context": "Prefix passed to AmigaDOS Fault. DOS supplies its separator and error detail. No printf arguments."
+    },
+    "scan.status.added_many": {
+      "id": 10149,
+      "text": "Scan complete. %ld new games added.",
+      "printf": [
+        {
+          "name": "added_count",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Completion requester after a successful scan that added or restored two or more games."
+    },
+    "scan.status.added_none": {
+      "id": 10147,
+      "text": "Scan complete. No new games found.",
+      "printf": [],
+      "context": "Completion requester after a successful scan that added or restored no games."
+    },
+    "scan.status.added_one": {
+      "id": 10148,
+      "text": "Scan complete. 1 new game added.",
+      "printf": [],
+      "context": "Completion requester after a successful scan that added or restored one game."
+    },
+    "scan.status.drawer": {
+      "id": 10094,
+      "text": "Scanning %s...",
+      "printf": [
+        {
+          "name": "drawer_name",
+          "conversion": "%s",
+          "c_type": "const char *"
+        }
+      ],
+      "context": "Progress line for the drawer being scanned. The value may be a full path, volume, or assign when its file part is empty."
+    },
+    "scan.status.incomplete": {
+      "id": 10095,
+      "text": "The scan did not finish.",
+      "printf": [],
+      "context": "Status after a scan that reported an error. Some results may still have been added."
+    },
+    "scan.status.save_failed": {
+      "id": 10150,
+      "text": "Could not save the scanned library.",
+      "printf": [],
+      "context": "Final status when a scan succeeded but saving the updated library reported an error."
+    },
+    "scan_drawers.acknowledge": {
+      "id": 10097,
+      "text": "OK",
+      "printf": [],
+      "context": "Dismiss a scan location alert. This button is the gadget text of an Intuition requester.",
+      "requester_button": true
+    },
+    "scan_drawers.add.browse": {
+      "id": 10098,
+      "text": "Add Location...",
+      "printf": [],
+      "context": "Open the ASL requester to browse or type a drawer, volume, or assign."
+    },
+    "scan_drawers.empty_hint": {
+      "id": 10153,
+      "text": "Add a drawer or volume to scan",
+      "printf": [],
+      "context": "Prompt displayed separately from the rows when the location list is empty."
+    },
+    "scan_drawers.error.operation": {
+      "id": 10102,
+      "text": "The scan location list could not be opened or changed.",
+      "printf": [],
+      "context": "Fallback when the OS supplies no usable error text for opening the location list or adding an entry."
+    },
+    "scan_drawers.locations": {
+      "id": 10152,
+      "text": "Locations to scan (including subdrawers)",
+      "printf": [],
+      "context": "Label over the scan location list."
+    },
+    "scan_drawers.picker.title": {
+      "id": 10105,
+      "text": "Choose a Scan Location",
+      "printf": [],
+      "context": "Title of the ASL requester for choosing a drawer or volume to add to the current list."
+    },
+    "scan_drawers.remove": {
+      "id": 10106,
+      "text": "Remove",
+      "printf": [],
+      "context": "Remove the selected location from the current list. Its contents stay on disk.",
+      "requester_button": true
+    },
+    "scan_drawers.remove_prompt.title": {
+      "id": 10173,
+      "text": "Remove scan location?",
+      "printf": [],
+      "context": "Title of the requester shown when Remove is chosen in the Scan for Games dialog."
+    },
+    "scan_drawers.remove_prompt.leave": {
+      "id": 10174,
+      "text": "After Save & Scan, games found only here will leave your library.",
+      "printf": [],
+      "context": "First line of the removal requester. Save & Scan is the dialog button that applies the change."
+    },
+    "scan_drawers.remove_prompt.lose": {
+      "id": 10175,
+      "text": "You'll lose their favourites, play counts and edits.",
+      "printf": [],
+      "context": "Second line of the removal requester, about the per-game data of those games."
+    },
+    "scan_drawers.remove_prompt.files": {
+      "id": 10176,
+      "text": "The game files stay on disk.",
+      "printf": [],
+      "context": "Third line of the removal requester. Removing a location never deletes files."
+    },
+    "scan_drawers.remove_prompt.question": {
+      "id": 10177,
+      "text": "Back up your game data first?",
+      "printf": [],
+      "context": "Question after a blank line in the removal requester, answered by its buttons."
+    },
+    "scan_drawers.remove_prompt.back_up": {
+      "id": 10178,
+      "text": "Back up...",
+      "printf": [],
+      "context": "Removal requester button: open the Save GameRunWB Backup file picker, then remove the location from the list only after a successful backup.",
+      "requester_button": true
+    },
+    "scan_drawers.remove_prompt.without_backup": {
+      "id": 10179,
+      "text": "Remove without backup",
+      "printf": [],
+      "context": "Removal requester button: take the location off the list now. Save & Scan applies the change.",
+      "requester_button": true
+    },
+    "scan_drawers.save": {
+      "id": 10141,
+      "text": "Save Locations",
+      "printf": [],
+      "context": "Save the empty list and close after the last saved location has been removed."
+    },
+    "scan_drawers.save_scan": {
+      "id": 10151,
+      "text": "Save & Scan",
+      "printf": [],
+      "context": "Remember the shown list, close the dialog and scan all listed locations."
+    },
+    "scan_drawers.title": {
+      "id": 10107,
+      "text": "Scan for Games",
+      "printf": [],
+      "context": "Title of the dialog for editing locations and starting a scan, and of its alerts. Match the Scan for Games menu wording without the ellipsis."
+    },
+    "settings.error.checkbox": {
+      "id": 10109,
+      "text": "Could not open checkbox.gadget.",
+      "printf": [],
+      "context": "The Settings dialog could not load the required check box gadget. Preserve the component name."
+    },
+    "settings.error.preview_dimensions": {
+      "id": 10110,
+      "text": "Both preview dimensions must be greater than zero.",
+      "printf": [],
+      "context": "Settings Save rejected a custom size that has a nonpositive width or height."
+    },
+    "settings.error.save": {
+      "id": 10111,
+      "text": "Could not save your settings.",
+      "printf": [],
+      "context": "Settings Save failed. Use the same plain-language wording as the English message."
+    },
+    "settings.group.behaviour": {
+      "id": 10112,
+      "text": "Library",
+      "printf": [],
+      "context": "Settings group for search, play history and the starting library view."
+    },
+    "settings.group.previews": {
+      "id": 10113,
+      "text": "Details",
+      "printf": [],
+      "context": "Settings group for details visibility and preview sizing."
+    },
+    "settings.history.save_on_quit": {
+      "id": 10115,
+      "text": "Save play history on exit",
+      "printf": [],
+      "context": "Checkbox that defers writes of launch statistics until exit."
+    },
+    "settings.preview.height": {
+      "id": 10116,
+      "text": "Height:",
+      "printf": [],
+      "context": "Custom preview height in pixels."
+    },
+    "settings.preview.size": {
+      "id": 10118,
+      "text": "Preview Size:",
+      "printf": [],
+      "context": "Label for the choice of maximum artwork dimensions in Settings."
+    },
+    "settings.preview.size.custom": {
+      "id": 10119,
+      "text": "Custom",
+      "printf": [],
+      "context": "Preview choice at index 3. Enables width and height fields."
+    },
+    "settings.preview.size.large": {
+      "id": 10120,
+      "text": "Large (200 x 160)",
+      "printf": [],
+      "context": "Preview preset at chooser index 2, with width and height in pixels."
+    },
+    "settings.preview.size.medium": {
+      "id": 10154,
+      "text": "Medium (160 x 128)",
+      "printf": [],
+      "context": "Preview preset at chooser index 1, with width and height in pixels."
+    },
+    "settings.preview.size.small": {
+      "id": 10121,
+      "text": "Small (120 x 96)",
+      "printf": [],
+      "context": "Preview preset at chooser index 0, with width and height in pixels."
+    },
+    "settings.preview.width": {
+      "id": 10122,
+      "text": "Width:",
+      "printf": [],
+      "context": "Custom preview width in pixels."
+    },
+    "settings.search.press_return": {
+      "id": 10123,
+      "text": "Search as you type",
+      "printf": [],
+      "context": "Checkbox for automatic title filtering while typing. Unchecked applies Search on Return."
+    },
+    "settings.startup.favourites": {
+      "id": 10124,
+      "text": "Start in Favourites",
+      "printf": [],
+      "context": "Choose the Favourites library view at startup."
+    },
+    "settings.startup.show_details": {
+      "id": 10125,
+      "text": "Show Details",
+      "printf": [],
+      "context": "Checkbox set from the current pane visibility. Save applies this visibility and remembers it for startup."
+    },
+    "settings.title": {
+      "id": 10126,
+      "text": "{app_name} Settings",
+      "printf": [],
+      "context": "Settings dialog title. Also used on Settings alerts."
+    },
+    "settings_and_drawers.cancel": {
+      "id": 10132,
+      "text": "Cancel",
+      "printf": [],
+      "context": "Discard unsaved changes in Settings or the Scan for Games dialog.",
+      "requester_button": true
+    },
+    "settings_and_drawers.save": {
+      "id": 10133,
+      "text": "Save",
+      "printf": [],
+      "context": "Apply and persist Settings."
+    },
+    "standalone.remove.confirm": {
+      "id": 10156,
+      "text": "Remove '%s' from your library?",
+      "printf": [
+        {
+          "name": "title",
+          "conversion": "%s",
+          "c_type": "const char *"
+        }
+      ],
+      "context": "Confirmation before removing only the saved entry of a standalone game."
+    },
+    "startup.error.library_required": {
+      "id": 10134,
+      "text": "{app_name} needs %s version 47 or later.",
+      "printf": [
+        {
+          "name": "component_name",
+          "conversion": "%s",
+          "c_type": "const char *"
+        }
+      ],
+      "context": "Shell diagnostic emitted before locale setup for a required system component. The source draft omits the output line terminator."
+    },
+    "startup.error.window": {
+      "id": 10135,
+      "text": "Could not open the main window.",
+      "printf": [],
+      "context": "Shell diagnostic when creating or opening the native main window fails. Caller supplies program prefix."
+    },
+    "game_info.developer": {
+      "id": 10158,
+      "text": "Developer:",
+      "printf": [],
+      "context": "Text field for the game developer in Edit Information. Also the caption before the value in the details strip."
+    },
+    "menu.manage_library.import_metadata": {
+      "id": 10159,
+      "text": "Import WHDLoad Database...",
+      "printf": [],
+      "context": "Library command to choose and import a local WHDLoad Database CSV."
+    },
+    "metadata.import.title": {
+      "id": 10160,
+      "text": "Import WHDLoad Database",
+      "printf": [],
+      "context": "Title of the WHDLoad Database import completion requester."
+    },
+    "metadata.import.none": {
+      "id": 10161,
+      "text": "No games updated.",
+      "printf": [],
+      "context": "Completion after an import with no new values."
+    },
+    "metadata.import.one": {
+      "id": 10162,
+      "text": "Updated 1 game.",
+      "printf": [],
+      "context": "Completion after importing metadata for one game."
+    },
+    "metadata.import.many": {
+      "id": 10163,
+      "text": "Updated %ld games.",
+      "printf": [
+        {
+          "name": "updated_count",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Completion after importing metadata for two or more games."
+    },
+    "metadata.import.error_read": {
+      "id": 10164,
+      "text": "Could not read the WHDLoad Database CSV.",
+      "printf": [],
+      "context": "Error when the chosen import file is unreadable or has no supported rows."
+    },
+    "menu.manage_library.back_up": {
+      "id": 10165,
+      "text": "Back Up Game Data...",
+      "printf": [],
+      "context": "Library command to save every game's data to a GameRunWB CSV chosen in a file picker."
+    },
+    "backup.title": {
+      "id": 10166,
+      "text": "Back Up My Game Data",
+      "printf": [],
+      "context": "Title of the backup completion requester."
+    },
+    "backup.one": {
+      "id": 10167,
+      "text": "Backed up 1 game.",
+      "printf": [],
+      "context": "Completion after writing a backup that contains one game."
+    },
+    "backup.many": {
+      "id": 10168,
+      "text": "Backed up %ld games.",
+      "printf": [
+        {
+          "name": "game_count",
+          "conversion": "%ld",
+          "c_type": "long"
+        }
+      ],
+      "context": "Completion after writing a backup that contains zero or two or more games."
+    },
+    "backup.error_write": {
+      "id": 10169,
+      "text": "Could not write the game data backup.",
+      "printf": [],
+      "context": "Error when the chosen backup file cannot be created, written or closed, including when it is the saved game list."
+    },
+    "menu.manage_library.restore": {
+      "id": 10170,
+      "text": "Restore Game Data...",
+      "printf": [],
+      "context": "Library command to choose a GameRunWB game data backup and fill gaps in matching games."
+    },
+    "restore.title": {
+      "id": 10171,
+      "text": "Restore My Game Data",
+      "printf": [],
+      "context": "Title of the restore completion requester. The completion reuses the import result messages."
+    },
+    "restore.error_read": {
+      "id": 10172,
+      "text": "Could not read the game data backup.",
+      "printf": [],
+      "context": "Error when the chosen restore file is unreadable, is not a GameRunWB game data backup, or has a malformed row."
+    },
+    "metadata.import.picker_title": {
+      "id": 10180,
+      "text": "Select WHDLoad_Database.csv",
+      "printf": [],
+      "context": "Title of the import file picker. Keep the published CSV filename as written. Renamed copies of the CSV also work."
+    },
+    "backup.picker_title": {
+      "id": 10181,
+      "text": "Save {app_name} Backup",
+      "printf": [],
+      "context": "Title of the file picker for saving a game data backup."
+    },
+    "restore.picker_title": {
+      "id": 10182,
+      "text": "Select {app_name} Backup",
+      "printf": [],
+      "context": "Title of the file picker for opening a game data backup to restore."
+    }
+  }
+}

@@ -1,0 +1,14 @@
+GameRunWB library 1
+PLauncherTest:Games
+DLauncherTest:Games
+PRAM:Entered";Games
+DRAM:Resolved";Games
+@
+"";"Unknown";"";"";0;0;"";"Ace";"LauncherTest:Games/Ace_v1/Ace/Ace.slave";2;0;0;0;0;0;0
+"";"Unknown";"";"";0;0;"";"Alpha";"LauncherTest:Games/Alpha_v1/Alpha/Alpha.slave";0;0;0;1;1;0;0
+"";"Unknown";"";"";0;0;"";"Beta";"LauncherTest:New/Beta_v1/Beta/Beta.slave";2;0;0;0;0;0;0
+"";"Unknown";"";"";0;0;"";"Gamma";"LauncherTest:A/Gamma_v1/G/G.slave";0;0;0;0;0;0;0
+"";"Unknown";"";"";0;0;"";"Gamma";"LauncherTest:B/Gamma_v1/G/G.slave";0;0;0;0;0;0;0
+"Mine";"Puzzle";"";"";0;0;"";"Short";"Short.slave";0;0;0;0;5;0;16
+"";"Unknown";"";"";0;0;"";"Tool, Solo";"LauncherTest:Tools/Tool";0;-1;0;0;1;0;0
+"";"Unknown";"";"";0;0;"";"Moved Solo";"LauncherTest:New/Solo";0;-1;0;0;0;0;0

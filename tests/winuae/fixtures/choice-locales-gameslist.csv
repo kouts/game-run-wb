@@ -1,0 +1,10 @@
+GameRunWB library 1
+@
+"";"";"";"";0;0;"";"Blank";"Games:Genres/Blank.slave";0;0;0;0;0;0;0
+"";"Unknown";"";"";0;0;"";"Legacy";"Games:Genres/Legacy.slave";0;0;0;0;0;0;0
+"";"Non précisé";"";"";0;0;"";"French Literal";"Games:Genres/French.slave";0;0;0;0;0;0;0
+"";"Keine Angabe";"";"";0;0;"";"German Literal";"Games:Genres/German.slave";0;0;0;0;0;0;0
+"";"Unspecified";"";"";0;0;"";"English Literal";"Games:Genres/English.slave";0;0;0;0;0;0;0
+"";"Non précisé";"";"";0;0;"";"Edit French";"Games:Genres/EditFrench.slave";0;0;0;0;0;0;0
+"";"Keine Angabe";"";"";0;0;"";"Edit German";"Games:Genres/EditGerman.slave";0;0;0;0;0;0;0
+"";"Unknown";"";"";0;0;"";"Edit Unset";"Games:Genres/EditUnset.slave";0;0;0;0;0;0;0

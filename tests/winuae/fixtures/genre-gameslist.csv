@@ -1,0 +1,12 @@
+GameRunWB library 1
+@
+"Dune II";"Strategy";"";"";1992;10;"AGA";"Internal Dune II";"Games:Genre/Dune2.slave";0;0;1;0;0;0;0
+"";"Strategy";"";"";1992;4;"AGA";"Dune Trade";"Games:Genre/DuneTrade.slave";0;0;0;0;0;0;0
+"";"Strategy";"";"";1992;2;"ECS";"Dune";"Games:Genre/Dune.slave";1;0;1;0;0;0;0
+"";"";"";"";1992;3;"AGA";"Dune Unknown";"Games:Genre/DuneUnknown.slave";0;0;1;0;0;0;0
+"";"Unknown";"";"";1992;6;"AGA";"Dune Legacy";"Games:Genre/DuneLegacy.slave";0;0;1;0;0;0;0
+"";"Unknown / Custom";"";"";1992;7;"AGA";"Dune Custom";"Games:Genre/DuneCustom.slave";0;0;1;0;0;0;0
+"";"Arcade";"";"";1981;1;"OCS";"Asteroids";"Games:Genre/Asteroids.slave";0;0;1;0;0;0;0
+"";"strategy";"";"";1998;5;"AGA";"Dune Tactics";"Games:Genre/DuneTactics.slave";0;0;1;0;0;0;0
+"";"Strategy";"";"";0;0;"";"Dune Hidden";"Games:Genre/DuneHidden.slave";0;0;1;1;0;0;0
+"";"Strategy";"";"";0;0;"";"Dune Deleted";"Games:Genre/DuneDeleted.slave";0;1;1;0;0;0;0

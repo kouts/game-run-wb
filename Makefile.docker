@@ -1,0 +1,151 @@
+# Native 68020 and 68000 builds inside the pinned GCC container.
+CC = m68k-amigaos-gcc
+LINK = $(CC)
+RELEASE_DATE ?= $(shell date +%F)
+SOURCE_REVISION ?= unrecorded
+VERS_FLAGS = -DRELEASE_DATE=$(RELEASE_DATE) -DSOURCE_REVISION=$(SOURCE_REVISION)
+
+include config/product.mk
+override APP_FILE_STEM := $(strip $(APP_FILE_STEM))
+export APP_DISPLAY_NAME APP_FILE_STEM
+
+.PHONY: all native-68020 native-68000 release-native ndk-headers FORCE
+all: native-68020 native-68000
+native-68020: build/$(APP_FILE_STEM)
+native-68000: build/$(APP_FILE_STEM).000
+
+# AmigaDOS enters at the beginning of the first code hunk. Keep startup first.
+# Placing the larger library operations before the shared helpers keeps
+# more calls within short or word displacement range on both CPUs.
+native_modules = nativeStartup repository metadataImport libraryCsv launch gameList \
+	fileReplacementDos nativeMemory nativeRuntime fileReplacement fileStream textSearch sessionChoices textUtilities \
+	nativeGameEdit nativeListView nativeSettings formatText nativeLocale libraryGames nativeControls savedListFile \
+	nativeSettingsDialog nativeMain nativeRepositories repositoryDraft nativePreview
+native_cpus = 68020 68000
+native_objects = $(foreach cpu,$(native_cpus),$(addprefix build/obj/$(cpu)/,$(1)))
+NDK_INCLUDE := /opt/m68k-amigaos/m68k-amigaos/ndk-include
+# A4-relative small data. Link-time optimization works across all modules.
+# The stack-argument varargs keep ReAction tag lists in the caller's frame.
+# The two CPUs use measured size options.
+# An explicit NATIVE_CFLAGS replaces the default flags for both CPUs.
+ifeq ($(origin NATIVE_CFLAGS),undefined)
+NATIVE_CFLAGS = -Os -flto -noixemul -fbaserel -fomit-frame-pointer $(if $(GCC_CALLS_PLUGIN),-fplugin=$(GCC_CALLS_PLUGIN)) -mregparm=4 -flto-partition=one -fno-function-cse -DNO_INLINE_STDARG -Ibuild
+NATIVE_CFLAGS += -fno-caller-saves -fno-tree-forwprop -fno-forward-propagate
+NATIVE_CFLAGS += -fno-ipa-sra -fno-ira-hoist-pressure -fno-tree-phiprop -fno-tree-tail-merge
+# On these builds GCC's default cost model expands several small functions
+# and fixed-size loops. Keep shared bodies and loops when they cost less.
+NATIVE_CFLAGS += --param=uninlined-function-insns=1 --param=max-completely-peel-times=1
+NATIVE_CFLAGS += -fno-reorder-blocks -fno-move-loop-invariants -fno-tree-dominator-opts
+NATIVE_CFLAGS += -fno-ipa-modref
+size_flags_68020 := -fno-tree-bit-ccp
+size_flags_68000 := -fno-guess-branch-probability
+endif
+# GameRunWB supplies its own entry. The compiler runtime still supplies its C library routines.
+NATIVE_LDFLAGS ?= -s -lamiga
+
+# Recheck effective inputs, advancing timestamps only when the values change.
+quote = '$(subst ','"'"',$(1))'
+define track-inputs
+	@mkdir -p $(dir $@)
+	@value=$$(mktemp "$@.XXXXXX"); \
+	trap 'rm -f -- "$$value"' EXIT; \
+	printf '%s\n' $(1) > "$$value" && \
+	{ cmp -s "$$value" "$@" || mv -f -- "$$value" "$@"; }
+endef
+
+# Rebuild when scripts/run-toolchain.sh runs a different pinned GCC image.
+build/.gcc-image: FORCE
+	$(call track-inputs,$(call quote,$(GCC_IMAGE_STAMP)))
+
+build/.gcc-compile: FORCE
+	$(call track-inputs,$(call quote,$(CC)) $(call quote,$(NATIVE_CFLAGS)) $(call quote,$(size_flags_68020)) $(call quote,$(size_flags_68000)))
+
+build/.gcc-link: FORCE
+	$(call track-inputs,$(call quote,$(LINK)) $(call quote,$(NATIVE_CFLAGS)) $(call quote,$(size_flags_68020)) $(call quote,$(size_flags_68000)) $(call quote,$(NATIVE_LDFLAGS)) $(call quote,$(native_modules)))
+
+build/.gcc-date: build/productIdentity.h FORCE
+	$(call track-inputs,$(call quote,$(RELEASE_DATE)) $(call quote,$(SOURCE_REVISION)) $(call quote,$(APP_DISPLAY_NAME)) $(call quote,$(APP_FILE_STEM)))
+
+build/productIdentity.h: scripts/build-catalog.py FORCE
+	python3 scripts/build-catalog.py identity --header "$@"
+
+# Copy the pinned NDK headers for host checks and the clangd database.
+ndk-headers:
+	@test -n "$(NDK_DESTINATION)" || { echo 'Set NDK_DESTINATION' >&2; exit 1; }
+	cp -R $(NDK_INCLUDE)/. "$(NDK_DESTINATION)"
+
+define native_variant
+build/$(1): $(addprefix build/obj/$(2)/,$(addsuffix .o,$(native_modules))) build/.gcc-link scripts/shorten-relocations.py
+	$$(LINK) -nostartfiles -m$(2) $$(NATIVE_CFLAGS) $$(size_flags_$(2)) $$(filter %.o,$$^) -o $$@ $$(NATIVE_LDFLAGS)
+	python3 scripts/shorten-relocations.py $$@
+
+build/obj/$(2)/%.o: src/%.c build/.gcc-image build/.gcc-compile src/nativeRuntime.h
+	mkdir -p $$(dir $$@)
+	$$(CC) -m$(2) $$(NATIVE_CFLAGS) $$(size_flags_$(2)) $$(VERSION_FLAGS) -include src/nativeRuntime.h -c $$< -o $$@
+endef
+
+$(eval $(call native_variant,$(APP_FILE_STEM),68020))
+$(eval $(call native_variant,$(APP_FILE_STEM).000,68000))
+
+catalog_dir := assets/catalogs/independent
+catalog_builder := scripts/build-catalog.py
+catalog_inputs := $(catalog_builder) $(catalog_dir)/messages.en.json $(catalog_dir)/languages.json
+translation_dir := $(catalog_dir)/translations
+catalogs := $(patsubst $(translation_dir)/%.json,build/catalogs/%/$(APP_FILE_STEM).catalog,$(wildcard $(translation_dir)/*.json))
+message_data := build/catalogMessageData.h
+
+$(call native_objects,nativeMain.o nativeControls.o nativeGameEdit.o nativeRepositories.o nativeSettingsDialog.o nativePreview.o nativeListView.o): src/nativeControls.h src/nativeTextLine.h src/nativeTags.h
+$(call native_objects,nativeControls.o): src/libraryVectors.h
+$(call native_objects,nativeMain.o nativeLocale.o nativeGameEdit.o nativeStartup.o): build/productIdentity.h
+# The entry can report a wrong CPU before executing any 68020 instructions.
+$(call native_objects,nativeStartup.o): private VERSION_FLAGS = -m68000 -fno-lto -DAPP_REQUIRES_68020=$(if $(filter 68020,$(notdir $(@D))),1,0)
+$(call native_objects,nativeLocale.o nativeControls.o): src/nativeLocale.h $(message_data)
+$(call native_objects,nativeMain.o): private VERSION_FLAGS = $(VERS_FLAGS) -DAPP_TARGET_CPU=$(notdir $(@D))
+$(call native_objects,nativeMain.o): build/.gcc-date src/nativeLocale.h $(message_data) src/shortcuts.h src/textUtilities.h src/repository.h src/savedListFile.h src/launch.h src/version.h \
+	src/nativeSettings.h src/nativeRepositories.h src/repositoryDraft.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h src/sessionChoices.h src/metadataImport.h
+$(call native_objects,libraryCsv.o): src/libraryCodec.h src/repositoryDraft.h src/textUtilities.h
+$(call native_objects,metadataImport.o): src/metadataImport.h src/libraryCodec.h src/savedListFile.h src/textUtilities.h
+$(call native_objects,nativeControls.o): src/textUtilities.h src/libraryGames.h
+$(call native_objects,sessionChoices.o): src/sessionChoices.h
+$(call native_objects,textUtilities.o): src/textUtilities.h
+$(call native_objects,libraryGames.o): private VERSION_FLAGS = -DNATIVE_RECORD_POOL
+$(call native_objects,libraryGames.o): src/textUtilities.h
+$(call native_objects,repository.o): src/repository.h src/repositoryDraft.h src/savedListFile.h src/textUtilities.h
+$(call native_objects,savedListFile.o): src/fileReplacement.h src/savedListFile.h src/libraryCodec.h src/repositoryDraft.h
+$(call native_objects,launch.o): src/launch.c src/launch.h src/repository.h src/nativeSettings.h src/textUtilities.h
+$(call native_objects,nativeSettings.o): src/nativeSettings.h src/fileReplacement.h
+$(call native_objects,nativeSettingsDialog.o): src/nativeSettings.h src/nativeLocale.h $(message_data)
+$(call native_objects,nativeRepositories.o): src/nativeRepositories.h src/repositoryDraft.h src/savedListFile.h src/nativeLocale.h $(message_data)
+$(call native_objects,repositoryDraft.o): src/repositoryDraft.h src/fileReplacement.h src/textUtilities.h
+$(call native_objects,nativeGameEdit.o): src/nativeGameEdit.h src/nativeLocale.h $(message_data) src/textUtilities.h \
+	src/sessionChoices.h src/repository.h src/nativeSettings.h src/gameList.h src/libraryCodec.h src/savedListFile.h
+$(call native_objects,nativePreview.o): src/nativePreview.h src/nativePreviewFiles.h src/nativeSettings.h src/nativeLocale.h $(message_data) src/textUtilities.h
+$(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h src/nativeLocale.h $(message_data) \
+	src/sessionChoices.h src/textUtilities.h
+
+$(call native_objects,gameList.o): src/gameList.h src/textUtilities.h src/sessionChoices.h
+$(call native_objects,nativeMain.o nativeMemory.o libraryGames.o libraryCsv.o sessionChoices.o repository.o \
+	launch.o nativeRepositories.o repositoryDraft.o nativeGameEdit.o nativePreview.o \
+	nativeListView.o gameList.o savedListFile.o metadataImport.o): src/libraryGames.h
+$(call native_objects,textSearch.o): src/textUtilities.h
+$(call native_objects,fileReplacement.o fileReplacementDos.o): src/fileReplacement.h
+$(call native_objects,fileStream.o fileReplacement.o formatText.o libraryCsv.o savedListFile.o nativeSettings.o \
+	repositoryDraft.o sessionChoices.o metadataImport.o): src/fileStream.h
+$(call native_objects,nativeRuntime.o textUtilities.o textSearch.o launch.o libraryCsv.o nativeSettings.o nativeListView.o \
+	sessionChoices.o metadataImport.o): src/asciiText.h
+$(call native_objects,nativeMain.o nativeStartup.o nativeMemory.o): src/nativeStartup.h
+
+$(message_data): build/productIdentity.h $(catalog_inputs)
+	python3 $(catalog_builder) header "$@"
+
+build/catalogs/%/$(APP_FILE_STEM).catalog: $(translation_dir)/%.json build/productIdentity.h $(catalog_inputs) build/.gcc-image
+	python3 $(catalog_builder) catalog --reviewed "$<" "$@"
+
+# A removed translation must invalidate an already-built archive too.
+build/.shipped-catalogs: FORCE
+	$(call track-inputs,$(call quote,$(catalogs)))
+
+release-native: build/$(APP_FILE_STEM).lha build/$(APP_FILE_STEM).lha.manifest.json
+
+build/$(APP_FILE_STEM).lha build/$(APP_FILE_STEM).lha.manifest.json &: build/productIdentity.h build/$(APP_FILE_STEM) build/$(APP_FILE_STEM).000 $(catalogs) build/.shipped-catalogs $(catalog_inputs) scripts/package-release.sh assets/launcher.guide assets/launcher-020.info assets/launcher-000.info assets/genre-suggestions.txt LICENSE config/product.mk
+	sh scripts/package-release.sh $(catalogs)
