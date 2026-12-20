@@ -197,6 +197,8 @@ static void checkInvalidMetadata(void)
 	assert(fputs("\"\";\"Unknown\";\"\";\"\";0;0;\"\";\"Title\";\"Games:A.slave\";-;0;0;0;0;0;0\n", file) >= 0);
 	assert(fputs("\"\";\"Unknown\";\"\";\"\";0;0;\"\";\"Title\";", file) >= 0 && fputc(0, file) == 0 &&
 		fputs("\"Games:A.slave\";0;0;0;0;0;0;0\n", file) >= 0);
+	/* A NUL after a valid clear mask must not hide trailing bytes or lose the next row. */
+	assert(fprintf(file, "\"\";\"Unknown\";\"\";\"\";0;0;\"\";\"Bad\";\"Games:B.slave\";0;0;0;0;0;0;0%cx\n", 0) > 0);
 	invalidRow(file, "\"\"", "\"\"", "0");
 	rewind(file);
 	BOOL skipped = FALSE;

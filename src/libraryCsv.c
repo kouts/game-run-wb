@@ -88,7 +88,7 @@ static BOOL parseRowNumber(const char *text, int *number)
  * Split a row in place into its fields, without the quotes or the doubling of a text field.
  * A semicolon inside quotes is part of the text. FALSE unless the row has exactly every field.
  */
-static BOOL splitRow(char *in, char **fields)
+static BOOL splitRow(char *in, const char *afterRow, char **fields)
 {
 	for (unsigned column = 0; column < ROW_FIELDS; column++)
 	{
@@ -111,7 +111,8 @@ static BOOL splitRow(char *in, char **fields)
 		if (end != (column == COL_CLEARED ? '\0' : ';'))
 			return FALSE;
 	}
-	return TRUE;
+	/* Reject an embedded NUL that ended the last field early. */
+	return in == afterRow;
 }
 
 static char *csvNumber(char *out, int value);
@@ -225,8 +226,6 @@ static int readRows(struct FileStream *file, BOOL *skippedRows, struct Repositor
 				goto skip;
 			}
 		}
-		if (memchr(line, '\0', length))
-			goto skip;
 		size_t size = length;
 		if (take)
 			memcpy(original, line, size);
@@ -244,7 +243,7 @@ static int readRows(struct FileStream *file, BOOL *skippedRows, struct Repositor
 
 		char *fields[ROW_FIELDS];
 		int cleared = 0;
-		if (!splitRow(line, fields) || !parseRowNumber(fields[COL_CLEARED], &cleared) ||
+		if (!splitRow(line, line + length + 1, fields) || !parseRowNumber(fields[COL_CLEARED], &cleared) ||
 			(unsigned int)cleared > GAME_CLEAR_ALL || strlen(fields[COL_PUBLISHER]) >= GAME_PUBLISHER_CAPACITY ||
 			strlen(fields[COL_DEVELOPER]) >= GAME_DEVELOPER_CAPACITY)
 			goto skip;
