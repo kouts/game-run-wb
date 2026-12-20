@@ -98,7 +98,7 @@ class ScenarioTests(unittest.TestCase):
         for stage in ('before', 'backup-cancel', 'backup-refused'):
             smoke.smoke_snapshot(self.shared, stage).write_bytes(library)
         (snapshots / 'saves.log').touch()
-        (self.shared / smoke.CSV_LIST).write_bytes(library)
+        (self.shared / smoke.SNAPSHOT_FILE).write_bytes(library)
         rows = library.split(b'\n@\n', 1)[1]
         backup = self.shared / smoke.GAME_DATA_BACKUP_FILENAME
         backup.write_bytes(smoke.GAME_DATA_BACKUP_MARKER + rows)
@@ -124,7 +124,7 @@ class ScenarioTests(unittest.TestCase):
             f'Backed up 0 games.\n{failed}\n{failed}\nBacked up 0 games.\nBacked up 0 games.\n{failed}\n',
             encoding='ascii')
         smoke.verify_game_data_backup(self.shared, args)
-        (self.shared / 'Games_Data.CSV').write_bytes(smoke.GAME_DATA_BACKUP_MARKER)
+        (self.shared / 'Games_Data.SNAPSHOT').write_bytes(smoke.GAME_DATA_BACKUP_MARKER)
         with self.assertRaisesRegex(RuntimeError, 'absent saved game list'):
             smoke.verify_game_data_backup(self.shared, args)
 
@@ -156,7 +156,7 @@ class ScenarioTests(unittest.TestCase):
         for stage in ('restore-first', 'restore-repeat', 'restore-reopen'):
             smoke.smoke_snapshot(self.shared, stage).write_bytes(restored)
         smoke.smoke_snapshot(self.shared, 'restore-extra').write_bytes(extra)
-        (self.shared / smoke.CSV_LIST).write_bytes(extra)
+        (self.shared / smoke.SNAPSHOT_FILE).write_bytes(extra)
         (snapshots / 'saves.log').write_bytes(b'SS')
         (self.shared / 'restore-first-app-result.txt').write_text('PASS\n', encoding='ascii')
         failed = 'Could not read the game data backup.'
@@ -193,7 +193,7 @@ class ScenarioTests(unittest.TestCase):
         (self.shared / smoke.GAME_DATA_BACKUP_RESULTS).write_text(
             'Could not write the game data backup.\nBacked up 2 games.\n', encoding='ascii')
         expected = (fixtures / 'location-removal-expected.csv').read_bytes()
-        (self.shared / smoke.CSV_LIST).write_bytes(expected)
+        (self.shared / smoke.SNAPSHOT_FILE).write_bytes(expected)
         (self.shared / 'location-removal-committed.csv').write_bytes(expected)
         (self.shared / 'location-removal-first-app-result.txt').write_text('PASS\n', encoding='ascii')
         (self.shared / 'probe.log').write_text(
@@ -233,7 +233,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(plans[0].driver, ('native-input', 'title-storage'))
         commands = smoke.title_storage_restart_commands()
         self.assertIn('native-input title-storage-reopen', commands)
-        self.assertIn(f'C:Copy LauncherTest:{smoke.CSV_LIST} LauncherTest:scanned-before-reopen.csv', commands)
+        self.assertIn(f'C:Copy LauncherTest:{smoke.SNAPSHOT_FILE} LauncherTest:scanned-before-reopen.csv', commands)
 
     def test_real_title_collision_plan_stages_a_native_scan(self):
         plan, = self.plans('--native', '--workflow', 'title-collision-real')
@@ -268,22 +268,22 @@ class ScenarioTests(unittest.TestCase):
         fixture = b'0;"Game";"Unknown";"SYS:Game";0;0;0;0;0;\n'
         states = {
             'drawer': set(),
-            'staged': {'write.lock', 'next.csv'},
-            'backup': {'write.lock', 'next.csv', 'previous.csv'},
-            'promoted': {'write.lock', 'previous.csv'},
+            'staged': {'write.lock', smoke.STAGED},
+            'backup': {'write.lock', smoke.STAGED, smoke.PREVIOUS},
+            'promoted': {'write.lock', smoke.PREVIOUS},
         }
         for state, entries in states.items():
             with self.subTest(state=state):
                 shared = self.shared / state
                 shared.mkdir()
-                active = shared / smoke.CSV_LIST
+                active = shared / smoke.SNAPSHOT_FILE
                 active.write_bytes(fixture)
                 smoke.stage_interrupted_save(shared, state)
                 drawer = shared / smoke.SAVED_LIST_UPDATE_DRAWER
                 self.assertEqual({p.name for p in drawer.iterdir()}, entries)
                 if state == 'backup':
                     self.assertFalse(active.exists())
-                    self.assertEqual((drawer / 'previous.csv').read_bytes(), fixture)
+                    self.assertEqual((drawer / smoke.PREVIOUS).read_bytes(), fixture)
                 else:
                     self.assertEqual(active.read_bytes(), fixture)
 
@@ -296,25 +296,26 @@ class ScenarioTests(unittest.TestCase):
         self.assertTrue((self.shared / 'Wrong Scope.slave').is_file())
         original = smoke.smoke_snapshot(self.shared, 'before').read_bytes()
         drawer = self.shared / smoke.SAVED_LIST_UPDATE_DRAWER
-        self.assertEqual((drawer / 'previous.csv').read_bytes(), original)
-        self.assertFalse((self.shared / smoke.CSV_LIST).exists())
+        self.assertEqual((drawer / smoke.PREVIOUS).read_bytes(), original)
+        self.assertFalse((self.shared / smoke.SNAPSHOT_FILE).exists())
         shutil.rmtree(drawer)
-        scanned = original + (f'"";"Unknown";"";"";0;0;"";"{smoke.SCAN_GAME_TITLE}";"{smoke.SCAN_GAME_PATH}";'
+        scanned_csv = smoke.decode_snapshot(original) + (f'"";"Unknown";"";"";0;0;"";"{smoke.SCAN_GAME_TITLE}";"{smoke.SCAN_GAME_PATH}";'
                               '0;0;0;0;0;0;0\n').encode('ascii')
+        scanned = smoke.encode_snapshot(scanned_csv)
         startup = smoke.smoke_snapshot(self.shared, 'startup')
         startup.write_bytes(original)
         scan_save = smoke.smoke_snapshot(self.shared, 'scan-save')
         scan_save.write_bytes(scanned)
         live = benchmark_rows.dump_records(smoke.smoke_record_tool(self.shared), scan_save)
         (startup.parent / 'scan-before-save.records').write_bytes(live)
-        (self.shared / smoke.CSV_LIST).write_bytes(scanned)
+        (self.shared / smoke.SNAPSHOT_FILE).write_bytes(scanned)
         (startup.parent / 'saves.log').write_bytes(b'S')
         smoke.verify_saved_list(self.shared, plan.options)
         startup.write_bytes(scanned)
         with self.assertRaisesRegex(RuntimeError, 'modified the saved game list'):
             smoke.verify_saved_list(self.shared, plan.options)
         startup.write_bytes(original)
-        (self.shared / smoke.CSV_LIST).write_bytes(original)
+        (self.shared / smoke.SNAPSHOT_FILE).write_bytes(original)
         scan_save.write_bytes(original)
         with self.assertRaisesRegex(RuntimeError, 'Saved scan after recovery, record 6'):
             smoke.verify_saved_list(self.shared, plan.options)
@@ -325,7 +326,7 @@ class ScenarioTests(unittest.TestCase):
              mock.patch.object(smoke, 'build_probe'), contextlib.redirect_stdout(io.StringIO()):
             smoke.stage_test(self.shared, plan)
         before = smoke.smoke_snapshot(self.shared, 'before')
-        previous = self.shared / smoke.SAVED_LIST_UPDATE_DRAWER / 'previous.csv'
+        previous = self.shared / smoke.SAVED_LIST_UPDATE_DRAWER / smoke.PREVIOUS
         self.assertEqual(previous.read_bytes(), before.read_bytes())
         self.assertEqual(smoke.saved_locations(before), [smoke.SCAN_REPOSITORY])
         self.assertTrue(smoke.saved_rows(before))
@@ -371,9 +372,11 @@ class ScenarioTests(unittest.TestCase):
             smoke.stage_test(self.shared, plan)
         before = smoke.smoke_snapshot(self.shared, 'before')
         fixture = plan.options.fixture.read_bytes()
-        expected = smoke.location_header(['LauncherTest:Protected Scan']) + fixture[len(smoke.EMPTY_LIBRARY):]
+        expected = smoke.encode_snapshot(
+            smoke.location_header(['LauncherTest:Protected Scan']) + fixture[len(smoke.EMPTY_LIBRARY):],
+            damaged_rows=True)
         self.assertEqual(before.read_bytes(), expected)
-        self.assertEqual((self.shared / smoke.CSV_LIST).read_bytes(), expected)
+        self.assertEqual((self.shared / smoke.SNAPSHOT_FILE).read_bytes(), expected)
         self.assertEqual((self.shared / 'genre-suggestions.txt').read_bytes(), (smoke.ROOT / 'assets/genre-suggestions.txt').read_bytes())
 
     def test_native_baseline_selects_both_cpu_targets(self):
@@ -411,14 +414,16 @@ class ScenarioTests(unittest.TestCase):
                      mock.patch.object(smoke, 'build_probe'), contextlib.redirect_stdout(io.StringIO()):
                     smoke.stage_test(shared, plan)
                 if name == 'chipset':
-                    self.assertEqual(smoke.saved_locations(shared / smoke.CSV_LIST),
+                    self.assertEqual(smoke.saved_locations(shared / smoke.SNAPSHOT_FILE),
                                      [smoke.SCAN_REPOSITORY])
                     expected_rows = smoke.rows_with_membership(
                         plan.options.fixture, -1,
                         keep_paths=(smoke.SCAN_GAME_PATH, smoke.CHOICE_REORDER_PATH))
                 else:
                     expected_rows = smoke.saved_rows(plan.options.fixture)
-                self.assertEqual(smoke.saved_rows(shared / smoke.CSV_LIST), expected_rows)
+                    for row in expected_rows:
+                        row[2] = row[2] or 'Unknown'
+                self.assertEqual(smoke.saved_rows(shared / smoke.SNAPSHOT_FILE), expected_rows)
                 self.assertEqual((shared / 'rows.prefs').read_text(),
                                  'save_stats_on_exit=0\n'
                                  f'filter_use_enter={int(name != "live-search")}\n')
@@ -437,7 +442,7 @@ class ScenarioTests(unittest.TestCase):
                     self.assertFalse((reorder / 'game-metadata.txt').exists())
                     self.assertEqual((shared / 'genre-suggestions.txt').read_text(), 'Arcade\nFile Solo\n')
                     self.assertTrue((shared / 'Wrong Scope.slave').is_file())
-                    self.assertEqual(smoke.saved_locations(shared / smoke.CSV_LIST),
+                    self.assertEqual(smoke.saved_locations(shared / smoke.SNAPSHOT_FILE),
                                      [smoke.SCAN_REPOSITORY])
                     self.assertTrue((shared / smoke.SCAN_DRAWER / 'Chipset').is_dir())
                     self.assertIn(f'C:Assign Games: "LauncherTest:{smoke.SCAN_DRAWER}"',
@@ -456,7 +461,7 @@ class ScenarioTests(unittest.TestCase):
         steps = []
         for name, enter in (('live-search', 0), ('enter-search', 1)):
             case = self.shared / name
-            self.assertEqual((case / 'original.csv').read_bytes(), plan.options.fixture.read_bytes())
+            self.assertEqual((case / 'original.csv').read_bytes(), smoke.encode_snapshot(plan.options.fixture.read_bytes()))
             self.assertEqual((case / 'rows.prefs').read_text(),
                              'save_stats_on_exit=0\n'
                              f'filter_use_enter={enter}\n')
@@ -465,7 +470,7 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual('C:Echo changed' in app, name == 'live-search')
             self.assertIn(f'C:Rename {prefix}app-result.tmp {prefix}app-result.txt', app)
             steps.extend((
-                f'C:Copy {prefix}original.csv LauncherTest:{smoke.CSV_LIST}',
+                f'C:Copy {prefix}original.csv LauncherTest:{smoke.SNAPSHOT_FILE}',
                 f'C:Copy {prefix}rows.prefs ENVARC:{smoke.PREFERENCES_FILE}',
                 'IF EXISTS LauncherTest:native-geometry.txt',
                 'C:Delete LauncherTest:native-geometry.txt',
@@ -473,7 +478,7 @@ class ScenarioTests(unittest.TestCase):
                 f'LauncherTest:native-input {name} >{prefix}probe.log',
                 f'IF NOT EXISTS {prefix}app-result.txt',
                 f'C:Rename LauncherTest:rows.tsv {prefix}rows.tsv',
-                f'C:Copy LauncherTest:{smoke.CSV_LIST} {prefix}{smoke.CSV_LIST}',
+                f'C:Copy LauncherTest:{smoke.SNAPSHOT_FILE} {prefix}{smoke.SNAPSHOT_FILE}',
             ))
         offset = 0
         for command in steps:
@@ -483,11 +488,11 @@ class ScenarioTests(unittest.TestCase):
 
     def test_search_suite_reports_changed_first_snapshot_after_second_case_passes(self):
         plan, = self.plans('--native', '--workflow', 'search-suite', '--fault', 'changed-fixture')
-        original = plan.options.fixture.read_bytes()
+        original = smoke.encode_snapshot(plan.options.fixture.read_bytes())
         smoke.stage_search_suite(self.shared, plan.options, '')
         for name in ('live-search', 'enter-search'):
             case = self.shared / name
-            (case / smoke.CSV_LIST).write_bytes(original)
+            (case / smoke.SNAPSHOT_FILE).write_bytes(original)
             for filename in ('result.txt', 'probe-result.txt', 'app-result.txt'):
                 (case / filename).write_text('PASS\n')
             (case / 'rows.tsv').write_text(''.join(
@@ -496,7 +501,7 @@ class ScenarioTests(unittest.TestCase):
         (self.shared / 'result.txt').write_text('PASS\n')
         guest = mock.Mock()
         guest.wait.side_effect = lambda ready, *_args, **_kwargs: ready()
-        changed = self.shared / 'live-search' / smoke.CSV_LIST
+        changed = self.shared / 'live-search' / smoke.SNAPSHOT_FILE
         with contextlib.redirect_stdout(io.StringIO()) as output:
             result = smoke.wait_for_guest(plan, self.shared, guest)
             smoke.verify_guest_result(plan, self.shared, result)
@@ -512,7 +517,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(report['cases']['live-search']['outcome'], 'FAIL')
         self.assertEqual(report['cases']['enter-search']['outcome'], 'PASS')
         self.assertEqual(changed.read_bytes(), original + b'changed\n')
-        self.assertEqual((self.shared / 'enter-search' / smoke.CSV_LIST).read_bytes(), original)
+        self.assertEqual((self.shared / 'enter-search' / smoke.SNAPSHOT_FILE).read_bytes(), original)
 
     def test_decoder_timeout_reports_the_snapshot(self):
         tool = self.work / 'decoder'
@@ -556,7 +561,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_native_rows_and_saved_list_required_before_guest_passes(self):
         plan, = self.plans('--native', '--workflow', 'hidden-view')
-        saved = self.shared / smoke.CSV_LIST
+        saved = self.shared / smoke.SNAPSHOT_FILE
         original = plan.options.fixture.read_bytes()
         saved.write_bytes(original)
         (self.shared / 'result.txt').write_text('PASS\n')
@@ -641,7 +646,7 @@ class ScenarioTests(unittest.TestCase):
         before = self.shared / 'before-scan.csv'
         reordered = self.shared / 'scan-reordered.csv'
         updated = self.shared / 'scan-updated.csv'
-        saved = self.shared / smoke.CSV_LIST
+        saved = self.shared / smoke.SNAPSHOT_FILE
         renamed = original.replace(
             b'"";"Arcade";"";"";1994;6;"AGA";"Sky Chase";',
             b'"Dune Arcade";"Arcade";"";"";1994;6;"AGA";"Sky Chase";')
@@ -716,8 +721,8 @@ class ScenarioTests(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()):
             smoke.stage_test(self.shared, plan)
         stage.assert_called_once_with(self.shared)
-        saved = self.shared / smoke.CSV_LIST
-        self.assertEqual(saved.read_bytes(), smoke.EMPTY_LIBRARY)
+        saved = self.shared / smoke.SNAPSHOT_FILE
+        self.assertEqual(saved.read_bytes(), smoke.encode_snapshot(smoke.EMPTY_LIBRARY))
         self.assertIn(f'C:Copy LauncherTest:rows.prefs ENVARC:{smoke.PREFERENCES_FILE}', (self.shared / 'run').read_text())
 
         rows = [f'"";"Unknown";"";"";0;0;"";"Game";"{path}";0;0;0;0;0;0;0\n' for path in paths]
@@ -792,7 +797,7 @@ class ScenarioTests(unittest.TestCase):
         (self.shared / 'launch-fixture').touch()
         with mock.patch.object(smoke, 'build_probe'):
             smoke.stage_launch(self.shared, 'whdload', False, search='live')
-        rows = smoke.saved_rows(self.shared / smoke.CSV_LIST)
+        rows = smoke.saved_rows(self.shared / smoke.SNAPSHOT_FILE)
         self.assertEqual(rows, smoke.search_launch_rows())
         # Every row is visible under its own title, with only Launch Fixture runnable.
         self.assertEqual(sorted(row[1] for row in rows), smoke.SEARCH_LAUNCH_TITLES)
@@ -808,7 +813,7 @@ class ScenarioTests(unittest.TestCase):
             self.assertLessEqual(step[2], len(step[1]))
 
     def test_search_launch_verifies_exact_saved_bytes(self):
-        saved = self.shared / smoke.CSV_LIST
+        saved = self.shared / smoke.SNAPSHOT_FILE
         log = self.shared / 'launch.log'
         record = f'{smoke.LAUNCH_DRAWER}\nSpace Game.slave\n1\n10\nData Folder\nfoo\n'
         played = smoke.EMPTY_LIBRARY + smoke.encode_launch_rows(smoke.search_launch_rows(played=True))
@@ -1206,12 +1211,12 @@ class ScenarioTests(unittest.TestCase):
             smoke.stage_test(self.shared, plan)
         build_probe.assert_any_call(self.shared, 'launch-fixture', launch_image_tooltype=True)
         script = (self.shared / 'run').read_text()
-        copy = f'C:Copy LauncherTest:{smoke.CSV_LIST} LauncherTest:{stem}/{smoke.CSV_LIST}\n'
+        copy = f'C:Copy LauncherTest:{smoke.SNAPSHOT_FILE} LauncherTest:{stem}/{smoke.SNAPSHOT_FILE}\n'
         self.assertLess(script.index('C:LhA x'), script.index(copy))
         self.assertLess(script.index(copy), script.index('C:Run'))
 
         drawer = self.shared / smoke.PACKAGE_DRAWER
-        for name in (*names, smoke.CSV_LIST):
+        for name in (*names, smoke.SNAPSHOT_FILE):
             member = drawer / name
             member.parent.mkdir(parents=True, exist_ok=True)
             member.touch()
@@ -1255,12 +1260,13 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual((shared / 'genre-suggestions.txt').read_text(encoding='latin-1').splitlines(),
                              ['Keine Angabe', 'Non précisé', 'Unspecified'])
             before = smoke.smoke_snapshot(shared, 'before')
-            current = shared / smoke.CSV_LIST
+            current = shared / smoke.SNAPSHOT_FILE
             self.assertEqual(current.read_bytes(), before.read_bytes())
             if plan.fixture_from is None:
-                source = before.read_bytes()
-                self.assertIn(b'"";"";"";"";0;0;"";"Blank";', source)
-                stages = smoke.choice_locale_expected_snapshots(source, smoke.CHOICE_LOCALES[plan.name][0])
+                source = smoke.decode_snapshot(before.read_bytes())
+                self.assertIn(b'"";"Unknown";"";"";0;0;"";"Blank";', source)
+                stages = {name: smoke.encode_snapshot(content) for name, content in
+                          smoke.choice_locale_expected_snapshots(source, smoke.CHOICE_LOCALES[plan.name][0]).items()}
                 for stage, data in stages.items():
                     smoke.smoke_snapshot(shared, stage).write_bytes(data)
                 (before.parent / 'saves.log').write_bytes(b'SSSS')
@@ -1268,14 +1274,16 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual([row[2] for row in smoke.smoke_csv_records(shared, current)][:5],
                                  [b'Unknown', b'Unknown', b'Non pr\xe9cis\xe9', b'Keine Angabe', b'Unspecified'])
                 checkpoint = smoke.smoke_snapshot(shared, 'info-cancel')
-                checkpoint.write_bytes(source.replace(b'"";"";"";"";0;0;"";"Blank";', b'"";"Unknown";"";"";0;0;"";"Blank";'))
-                with self.assertRaisesRegex(RuntimeError, 'info-cancel: saved CSV bytes'):
+                checkpoint.write_bytes(smoke.encode_snapshot(source.replace(
+                    b'"";"Unknown";"";"";0;0;"";"Blank";', b'"";"Different";"";"";0;0;"";"Blank";')))
+                with self.assertRaisesRegex(RuntimeError, 'info-cancel: saved snapshot bytes'):
                     smoke.verify_saved_list(shared, args)
-                checkpoint.write_bytes(source)
+                checkpoint.write_bytes(before.read_bytes())
                 checkpoint = smoke.smoke_snapshot(shared, 'add-unset')
-                checkpoint.write_bytes(stages['add-unset'].replace(b'"Unspecified";"";"";0;0;"";"English Literal";',
-                                                                  b'"Unknown";"";"";0;0;"";"English Literal";'))
-                with self.assertRaisesRegex(RuntimeError, 'add-unset: saved CSV bytes'):
+                checkpoint.write_bytes(smoke.encode_snapshot(smoke.decode_snapshot(stages['add-unset']).replace(
+                    b'"Unspecified";"";"";0;0;"";"English Literal";',
+                    b'"Unknown";"";"";0;0;"";"English Literal";')))
+                with self.assertRaisesRegex(RuntimeError, 'add-unset: saved snapshot bytes'):
                     smoke.verify_saved_list(shared, args)
                 checkpoint.write_bytes(stages['add-unset'])
             else:
@@ -1283,7 +1291,7 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual(before.read_bytes(), producer.read_bytes())
                 self.assertEqual((before.parent / 'expected.records').read_bytes(),
                                  producer.with_suffix('.records').read_bytes())
-                current.write_bytes(before.read_bytes().replace(b'\n', b'\r\n'))
+                current.write_bytes(before.read_bytes() + b'changed')
                 with self.assertRaisesRegex(RuntimeError, 'modified the saved game list'):
                     smoke.verify_saved_list(shared, args)
                 current.write_bytes(before.read_bytes())
@@ -1403,7 +1411,7 @@ class ScenarioTests(unittest.TestCase):
         snapshots = shared / smoke.LIBRARY_SNAPSHOTS
         snapshots.mkdir(parents=True)
         fixture = smoke.TESTS / 'fixtures/game-edit-instance-gameslist.csv'
-        saved = shared / smoke.CSV_LIST
+        saved = shared / smoke.SNAPSHOT_FILE
         shutil.copyfile(fixture, saved)
         (snapshots / 'saves.log').write_bytes(b'S')
         self.stage_game_info_genre_capture(shared, 144, 'Arcade', picker_selection=143)

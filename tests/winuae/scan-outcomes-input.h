@@ -94,12 +94,12 @@ static BOOL acknowledgeScanOutcome(struct IOStdReq *io, struct Screen *screen,
 	       expectScanOutcomeRequesterCount(total, "Left Amiga+B dismissal");
 }
 
-static BOOL readScanOutcomeCsv(char *bytes, size_t capacity, size_t *size)
+static BOOL readScanOutcomeSnapshot(char *bytes, size_t capacity, size_t *size)
 {
 	FILE *file = fopen(SMOKE_LIST_PATH, "rb");
 	if (!file)
 	{
-		puts("FAIL: could not read the scan outcomes CSV");
+		puts("FAIL: could not read the scan outcomes snapshot");
 		return FALSE;
 	}
 	*size = fread(bytes, 1, capacity, file);
@@ -107,56 +107,73 @@ static BOOL readScanOutcomeCsv(char *bytes, size_t capacity, size_t *size)
 	fclose(file);
 	if (!complete)
 	{
-		puts("FAIL: could not read the complete scan outcomes CSV");
+		puts("FAIL: could not read the complete scan outcomes snapshot");
 		return FALSE;
 	}
 	bytes[*size] = '\0';
 	return TRUE;
 }
 
-static BOOL expectScanOutcomeCsv(const char *expected, size_t expectedSize, const char *stage)
+static BOOL expectScanOutcomeSnapshot(const char *expected, size_t expectedSize, const char *stage)
 {
 	char actual[2048];
 	size_t size;
-	if (readScanOutcomeCsv(actual, sizeof(actual), &size) &&
+	if (readScanOutcomeSnapshot(actual, sizeof(actual), &size) &&
 	    size == expectedSize && !memcmp(actual, expected, size))
 		return TRUE;
-	printf("FAIL: saved CSV changed after %s\n", stage);
+	printf("FAIL: saved snapshot changed after %s\n", stage);
 	return FALSE;
 }
 
-static const char *scanOutcomeCsvBody(const char *bytes)
+static BOOL expectScanOutcomeRecords(int expected, const char *lastPath, const char *absent, const char *stage)
 {
-	if (strncmp(bytes, CSV_LIBRARY_MARKER, sizeof(CSV_LIBRARY_MARKER) - 1))
-		return NULL;
-	if (!strncmp(bytes, CSV_EMPTY_LIBRARY, sizeof(CSV_EMPTY_LIBRARY) - 1))
-		return bytes + sizeof(CSV_EMPTY_LIBRARY) - 1;
-	const char *marker = strstr(bytes + sizeof(CSV_LIBRARY_MARKER) - 1, "\n@\n");
-	return marker ? marker + 3 : NULL;
-}
-
-static BOOL expectScanOutcomeRecords(int expected, const char *last, const char *absent, const char *stage)
-{
-	char csv[2048];
-	size_t size;
-	if (!readScanOutcomeCsv(csv, sizeof(csv), &size))
+	FILE *file = fopen(SMOKE_LIST_PATH, "rb");
+	if (!file)
 		return FALSE;
-	const char *body = scanOutcomeCsvBody(csv);
-	const char *lastRecord = body;
-	int records = 0;
-	for (const char *at = body; at && *at; at++)
-		if (*at == '\n')
-		{
-			records++;
-			if (at[1])
-				lastRecord = at + 1;
-		}
-	if (!body || records != expected || (absent && strstr(body, absent)) || (last && strcmp(lastRecord, last)))
+	struct SnapshotRow row;
+	int records = 0, status = skipSnapshotLocations(file) ? readSnapshotRow(file, &row) : -1;
+	BOOL matches = TRUE, freshLast = FALSE;
+	while (status == 1)
+	{
+		records++;
+		if (absent && strstr(row.path, absent))
+			matches = FALSE;
+		freshLast = lastPath && !strcmp(row.path, lastPath) && !strcmp(row.title, "Game One") && !row.fields;
+		status = readSnapshotRow(file, &row);
+	}
+	fclose(file);
+	if (status || !matches || records != expected || (lastPath && !freshLast))
 	{
 		printf("FAIL: saved scan records differ after %s\n", stage);
 		return FALSE;
 	}
 	return TRUE;
+}
+
+static BOOL expectOverlapScanRecords(void)
+{
+	static const char *const paths[] = {
+		SCAN_OUTCOMES_FIRST "/GameOne/Run.slave", SCAN_OUTCOMES_OVERLAP "/Run.slave",
+		SCAN_OUTCOMES_MORE "/GameThree/Run.slave"
+	};
+	FILE *file = fopen(SMOKE_LIST_PATH, "rb");
+	if (!file)
+		return FALSE;
+	struct SnapshotRow row;
+	unsigned int seen = 0;
+	int status = skipSnapshotLocations(file) ? readSnapshotRow(file, &row) : -1;
+	while (status == 1)
+	{
+		unsigned int i = 0;
+		while (i < 3 && strcmp(row.path, paths[i]))
+			i++;
+		if (i == 3 || (seen & (1u << i)))
+			break;
+		seen |= 1u << i;
+		status = readSnapshotRow(file, &row);
+	}
+	fclose(file);
+	return status == 0 && seen == 7;
 }
 
 /* The dedicated hint line lies between the ListBrowser and Add Location.
@@ -253,7 +270,7 @@ static BOOL retryFirstScanOutcome(struct IOStdReq *io, struct Screen *screen,
 	struct RepositoryState *state)
 {
 	static const char rows[] = SCAN_OUTCOMES_FIRST "\n";
-	static const char lock[] = SMOKE_LIST_DRAWER CSV_SAVE_DRAWER_NAME;
+	static const char lock[] = SMOKE_LIST_DRAWER SNAPSHOT_SAVE_DRAWER;
 	if (!typeRepositoryPath(io, screen, state, SCAN_OUTCOMES_FIRST) ||
 	    !expectRepositoryState(screen, state, rows, -1, TRUE, "first location draft") ||
 	    !expectRepositoryPrimaryState(state, FALSE, "first location draft") ||
@@ -266,7 +283,7 @@ static BOOL retryFirstScanOutcome(struct IOStdReq *io, struct Screen *screen,
 		waitForScanOutcomeStatus("Could not save the scanned library.\n") &&
 		expectScanOutcomeRequesterCount(0, "failed atomic scan save") &&
 		expectRepositoriesFile("", "failed atomic scan save") &&
-		expectScanOutcomeCsv(CSV_EMPTY_LIBRARY, sizeof(CSV_EMPTY_LIBRARY) - 1, "failed atomic scan save");
+		expectScanOutcomeSnapshot(EMPTY_SNAPSHOT_BYTES, sizeof(EMPTY_SNAPSHOT_BYTES) - 1, "failed atomic scan save");
 	if (!DeleteFile(lock))
 	{
 		puts("FAIL: could not remove the repository save blocker");
@@ -287,8 +304,8 @@ static BOOL retryFirstScanOutcome(struct IOStdReq *io, struct Screen *screen,
 static BOOL exerciseFailedScanOutcomeSave(struct IOStdReq *io, struct Screen *screen,
 	const char *csv, size_t size)
 {
-	static const char drawer[] = SMOKE_LIST_DRAWER CSV_SAVE_DRAWER_NAME;
-	static const char lock[] = SMOKE_LIST_DRAWER CSV_SAVE_DRAWER_NAME "/write.lock";
+	static const char drawer[] = SMOKE_LIST_DRAWER SNAPSHOT_SAVE_DRAWER;
+	static const char lock[] = SMOKE_LIST_DRAWER SNAPSHOT_SAVE_DRAWER "/write.lock";
 	struct RepositoryState state;
 	if (!openRepositoriesEditor(io, screen) ||
 	    !expectRepositoryState(screen, &state, "", -1, FALSE, "reopen after clearing locations") ||
@@ -305,7 +322,7 @@ static BOOL exerciseFailedScanOutcomeSave(struct IOStdReq *io, struct Screen *sc
 		dismissScanOutcomeError(io, screen, APP_DISPLAY_NAME " Error", NULL) &&
 		waitForScanOutcomeStatus("Could not save the scanned library.\n") &&
 		expectScanOutcomeRequesterCount(5, "failed library save") &&
-		expectScanOutcomeCsv(csv, size, "failed library save");
+		expectScanOutcomeSnapshot(csv, size, "failed library save");
 	BOOL removed = !blocked || DeleteFile(lock);
 	if (!DeleteFile(drawer) || !removed)
 	{
@@ -322,8 +339,7 @@ static BOOL forgetAndReaddScanOutcomeLocation(struct IOStdReq *io, struct Screen
 	static const char all[] = SCAN_OUTCOMES_ALL;
 	static const char withoutFirst[] = SCAN_OUTCOMES_OVERLAP "\n" SCAN_OUTCOMES_MORE "\n";
 	static const char readded[] = SCAN_OUTCOMES_READDED;
-	static const char freshRow[] =
-		"\"\";\"Unknown\";\"\";\"\";0;0;\"\";\"Game One\";\"" SCAN_OUTCOMES_FIRST "/GameOne/Run.slave\";0;0;0;0;0;0;0\n";
+	static const char freshPath[] = SCAN_OUTCOMES_FIRST "/GameOne/Run.slave";
 	if (!openRepositoriesEditor(io, screen) ||
 	    !expectRepositoryState(screen, state, all, -1, FALSE, "remove scanned location draft") ||
 	    !removeFirstScanOutcomeLocation(io, screen, state, all) ||
@@ -338,7 +354,7 @@ static BOOL forgetAndReaddScanOutcomeLocation(struct IOStdReq *io, struct Screen
 	    !clickRepositoryControl(io, screen, state, RP_SAVE) || !waitForGameEditClose(screen, repositoriesTitle) ||
 	    !acknowledgeScanOutcome(io, screen, "Scan complete. 1 new game added.", "Games shown: 3\n", 5) ||
 	    !expectRepositoriesFile(readded, "re-adding a scanned location") ||
-	    !expectScanOutcomeRecords(3, freshRow, NULL, "re-adding a scanned location"))
+	    !expectScanOutcomeRecords(3, freshPath, NULL, "re-adding a scanned location"))
 		return FALSE;
 	puts("PASS: removing a scanned location forgot its game and re-adding it saved a fresh row as a new game");
 	return TRUE;
@@ -355,7 +371,7 @@ static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 	ULONG empty, populated, emptied;
 	if (!waitForScanOutcomeStatus("No games yet. Choose Library > Scan for Games.\n") ||
 	    !expectRepositoriesFile("", "startup") ||
-	    !expectScanOutcomeCsv(CSV_EMPTY_LIBRARY, sizeof(CSV_EMPTY_LIBRARY) - 1, "startup") ||
+	    !expectScanOutcomeSnapshot(EMPTY_SNAPSHOT_BYTES, sizeof(EMPTY_SNAPSHOT_BYTES) - 1, "startup") ||
 	    !waitForRepositoriesMenu(screen) || !openRepositoriesEditor(io, screen) ||
 	    !expectRepositoryState(screen, &state, "", -1, FALSE, "initial empty draft") ||
 	    !expectRepositoryPrimaryState(&state, TRUE, "initial empty draft") ||
@@ -379,7 +395,7 @@ static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 	    !clickRepositoryControl(io, screen, &state, RP_CANCEL) ||
 	    !waitForGameEditClose(screen, repositoriesTitle) ||
 	    !expectRepositoriesFile("", "Cancel with an unsaved scan location") ||
-	    !expectScanOutcomeCsv(CSV_EMPTY_LIBRARY, sizeof(CSV_EMPTY_LIBRARY) - 1, "Cancel with an unsaved scan location") ||
+	    !expectScanOutcomeSnapshot(EMPTY_SNAPSHOT_BYTES, sizeof(EMPTY_SNAPSHOT_BYTES) - 1, "Cancel with an unsaved scan location") ||
 	    !openRepositoriesEditor(io, screen) ||
 	    !expectRepositoryState(screen, &state, "", -1, FALSE, "reopen after draft Cancel"))
 		return FALSE;
@@ -423,17 +439,11 @@ static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 	    !acknowledgeScanOutcome(io, screen, "Scan complete. 2 new games added.",
 		"Games shown: 3\n", 3) ||
 	    !expectRepositoriesFile(all, "overlap scan") ||
-	    !readScanOutcomeCsv(csv, sizeof(csv), &csvSize))
+	    !readScanOutcomeSnapshot(csv, sizeof(csv), &csvSize))
 		return FALSE;
-	const char *csvBody = scanOutcomeCsvBody(csv);
-	int records = 0;
-	for (const char *at = csvBody; at && *at; at++)
-		records += *at == '\n';
-	if (!csvBody || records != 3 || !strstr(csvBody, SCAN_OUTCOMES_FIRST "/GameOne/Run.slave") ||
-	    !strstr(csvBody, SCAN_OUTCOMES_OVERLAP "/Run.slave") ||
-	    !strstr(csvBody, SCAN_OUTCOMES_MORE "/GameThree/Run.slave"))
+	if (!expectOverlapScanRecords())
 	{
-		puts("FAIL: the saved CSV did not contain exactly the expected scan fixtures");
+		puts("FAIL: the saved snapshot did not contain exactly the expected scan fixtures");
 		return FALSE;
 	}
 	puts("PASS: overlapping locations added two distinct games");
@@ -451,14 +461,14 @@ static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 	    !gameEditKey(io, 0x43, 0) || !waitForGameEditClose(screen, repositoriesTitle) ||
 	    !expectRepositoriesFile("", "keypad Enter Save Locations") ||
 	    !expectScanOutcomeRequesterCount(5, "Save Locations with no scan roots") ||
-	    !expectScanOutcomeCsv(CSV_EMPTY_LIBRARY, sizeof(CSV_EMPTY_LIBRARY) - 1, "clearing locations") ||
-	    !readScanOutcomeCsv(csv, sizeof(csv), &csvSize))
+	    !expectScanOutcomeSnapshot(EMPTY_SNAPSHOT_BYTES, sizeof(EMPTY_SNAPSHOT_BYTES) - 1, "clearing locations") ||
+	    !readScanOutcomeSnapshot(csv, sizeof(csv), &csvSize))
 		return FALSE;
 	puts("PASS: keypad Enter saved the empty location list and forgot the removed games");
 
 	if (!exerciseFailedScanOutcomeSave(io, screen, csv, csvSize))
 		return FALSE;
-	puts("PASS: failed library save reported failure and preserved the CSV and empty location list");
+	puts("PASS: failed library save reported failure and preserved the snapshot and empty location list");
 
 	return waitForNativeList(screen, &main) &&
 	       click(io, screen, nativeSearchX(&main), nativeSearchY(&main)) &&

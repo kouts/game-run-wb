@@ -31,7 +31,7 @@ static BOOL markLaunchEntry(void)
 
 static BOOL captureDispatchLibrary(void)
 {
-	FILE *source = fopen("LauncherApp:" CSV_LIST_NAME, "rb");
+	FILE *source = fopen("LauncherApp:" SNAPSHOT_NAME, "rb");
 	if (!source)
 		return FALSE;
 
@@ -115,34 +115,13 @@ static int setup(BOOL keepAppIcon)
 
 static int savedPlays(void)
 {
-	FILE *file = fopen("LauncherApp:" CSV_LIST_NAME, "r");
+	FILE *file = fopen("LauncherApp:" SNAPSHOT_NAME, "rb");
 	if (!file)
 		return -1;
-
-	char line[1741];
-	char *field = fgets(line, sizeof(line), file);
-	if (field && !strcmp(field, CSV_LIBRARY_MARKER))
-	{
-		do {
-			field = fgets(line, sizeof(line), file);
-		} while (field && strcmp(field, "@\n"));
-		if (field)
-			field = fgets(line, sizeof(line), file);
-	}
-	else
-		field = NULL;
+	struct SnapshotRow row;
+	BOOL loaded = skipSnapshotLocations(file) && readSnapshotRow(file, &row) == 1;
 	fclose(file);
-	if (!field || !strchr(line, '\n'))
-		return -1;
-	/* Play count precedes recent rank and the clear mask. Quoted text is earlier in the row. */
-	for (int i = 0; i < 3; i++)
-	{
-		field = strrchr(line, ';');
-		if (!field)
-			return -1;
-		*field = '\0';
-	}
-	return atoi(field + 1);
+	return loaded ? row.playCount : -1;
 }
 
 static int workbenchStart(void)

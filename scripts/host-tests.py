@@ -20,7 +20,7 @@ SAVED_LIST_FIXTURE_SHA256 = '0e8e0825001087a59161f34ae4d22e0ff7f041a0c46ec861ec1
 SUITES = {
     'saved-list': ('src/libraryGames.c', 'src/libraryCsv.c', 'src/textUtilities.c', 'tests/host/file-stream.c',
                    'tests/host/saved-list.c'),
-    'saved-list-file': ('src/savedListFile.c', 'src/libraryGames.c', 'src/libraryCsv.c', 'src/metadataImport.c',
+    'saved-list-file': ('src/savedListFile.c', 'src/libraryGames.c', 'src/libraryCsv.c', 'src/compactSnapshot.c', 'src/metadataImport.c',
                         'src/fileReplacement.c', 'src/fileReplacementDos.c', 'src/repository.c',
                         'src/textSearch.c', 'src/textUtilities.c',
                         'tests/host/file-stream.c', 'tests/host/saved-list-file.c'),
@@ -79,7 +79,7 @@ def recipe(name):
 
 
 def build_record_tool(binary):
-    sources = ('src/libraryGames.c', 'src/libraryCsv.c', 'src/textUtilities.c', 'tests/host/file-stream.c',
+    sources = ('src/libraryGames.c', 'src/libraryCsv.c', 'src/compactSnapshot.c', 'src/textUtilities.c', 'tests/host/file-stream.c',
                'tests/host/library-records.c')
     binary.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([*env_words('CC', 'cc'), *FLAGS, *env_words('CFLAGS'), *sources,

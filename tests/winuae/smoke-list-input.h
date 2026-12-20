@@ -1,7 +1,7 @@
 #define SMOKE_LIST_DRAWER "LauncherTest:"
 #define SMOKE_LIST_SNAPSHOTS SMOKE_LIST_DRAWER "library-snapshots/"
 #define SMOKE_LIST_SAVES SMOKE_LIST_SNAPSHOTS "saves.log"
-#define SMOKE_LIST_PATH SMOKE_LIST_DRAWER CSV_LIST_NAME
+#define SMOKE_LIST_PATH SMOKE_LIST_DRAWER SNAPSHOT_NAME
 
 static BOOL smokeListPresent(void)
 {
@@ -15,7 +15,7 @@ static BOOL smokeListPresent(void)
 
 static BOOL smokeStagingAbsent(void)
 {
-	BPTR drawer = Lock(SMOKE_LIST_DRAWER CSV_SAVE_DRAWER_NAME, SHARED_LOCK);
+	BPTR drawer = Lock(SMOKE_LIST_DRAWER SNAPSHOT_SAVE_DRAWER, SHARED_LOCK);
 	LONG error = IoErr();
 	if (drawer)
 		UnLock(drawer);

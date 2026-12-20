@@ -174,16 +174,16 @@ class LaunchBenchmarkTests(unittest.TestCase):
                     self.assertEqual(plan.driver, ('native-input', 'native-launch-real', 'whdload', 'timed'))
                     self.assertEqual(args.launch_rows, 204)
                     smoke.stage_launch(shared, 'whdload', deferred, total=args.launch_rows, timed=True, library=source)
-                    before = (shared / smoke.CSV_LIST).read_bytes()
+                    before = (shared / smoke.SNAPSHOT_FILE).read_bytes()
                     # The marker, the empty location section and the dispatch row precede the source rows.
-                    self.assertEqual(before.split(b'\n', 3)[3], original[len(smoke.EMPTY_LIBRARY):])
-                    self.assertEqual(smoke.saved_rows(shared / smoke.CSV_LIST)[1:], records)
+                    self.assertEqual(smoke.decode_snapshot(before).split(b'\n', 3)[3], original[len(smoke.EMPTY_LIBRARY):])
+                    self.assertEqual(smoke.saved_rows(shared / smoke.SNAPSHOT_FILE)[1:], records)
                     recent = [row.copy() for row in records]
                     for index, row in enumerate(recent):
                         row[6] = str(index + 2) if index < 9 else '0'
                     dispatch_record = smoke.launch_rows('whdload', played=True)[0]
                     dispatch_record[1] = smoke.REAL_LAUNCH_TITLE
-                    after = smoke.EMPTY_LIBRARY + smoke.encode_launch_rows([dispatch_record, *recent])
+                    after = smoke.encode_snapshot(smoke.EMPTY_LIBRARY + smoke.encode_launch_rows([dispatch_record, *recent]))
                     self.stage_result(args.launch_rows, 4 if deferred else 5, shared)
                     dispatch = before if deferred else after
                     snapshots = {'before': before, 'dispatch': dispatch, 'after': after}
@@ -194,7 +194,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
                     self.assertEqual(json.loads(timing.read_bytes())['rows'], 204)
                     for name, expected in snapshots.items():
                         snapshot = shared / f'launch-{name}.csv'
-                        snapshot.write_bytes(expected.replace(b'1993', b'1994', 1))
+                        snapshot.write_bytes(smoke.encode_snapshot(smoke.decode_snapshot(expected).replace(b'1993', b'1994', 1)))
                         timing.unlink(missing_ok=True)
                         with self.assertRaisesRegex(RuntimeError, 'library|CSV bytes'):
                             smoke.verify_timed_launch(shared, args)
@@ -207,7 +207,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
                                                       launch_library=source, save_on_exit=deferred)
                     self.assertEqual(expected[0], (f'{smoke.LAUNCH_DRAWER}/Space Game.slave'.encode(),
                                                    smoke.REAL_LAUNCH_TITLE.encode()))
-                    self.assertEqual((startup / smoke.CSV_LIST).read_bytes(), before)
+                    self.assertEqual((startup / smoke.SNAPSHOT_FILE).read_bytes(), before)
                     flags = (f'save_stats_on_exit={int(deferred)}\nfilter_use_enter=0\n'
                              'hide_side_panel=0\nstart_with_favorites=0\n').encode('ascii')
                     self.assertEqual((startup / 'launch.prefs').read_bytes(), flags)
@@ -237,7 +237,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
         prefs = (self.shared / 'launch.prefs').read_bytes()
         startup_log = b'UI_STARTUP_VERIFIED 204 rows, empty selection\n'
         contents = {
-            'saved.csv': (self.shared / smoke.CSV_LIST).read_bytes(),
+            'saved.csv': (self.shared / smoke.SNAPSHOT_FILE).read_bytes(),
             'startup-prefs-before': prefs,
             'startup-prefs-after': prefs,
             'ui-driver.log': startup_log + (f'{ui_bench.RENDERED_GAME_PREVIEW_MARKER}\n'
@@ -258,7 +258,7 @@ class LaunchBenchmarkTests(unittest.TestCase):
         self.assertEqual(evidence['restored']['capture_sha256'], evidence['startup']['capture_sha256'])
         self.assertEqual(evidence['selection']['path'], dispatch[0].decode('ascii'))
         self.assertTrue(evidence['selection']['rendered'])
-        self.assertEqual(evidence['persisted']['csv_sha256'], bench.sha256(self.shared / smoke.CSV_LIST))
+        self.assertEqual(evidence['persisted']['csv_sha256'], bench.sha256(self.shared / smoke.SNAPSHOT_FILE))
         for filename, corrupted, error in (
             ('ui-driver.log', startup_log, 'verify the real launch library interactions'),
             ('ui-driver.log', startup_log + ui_bench.LAUNCH_UI_MARKER.encode('ascii') + b'\n',

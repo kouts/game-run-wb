@@ -168,54 +168,31 @@ static BOOL readRepositoryContents(FILE *file, const char *expected)
 
 static BOOL expectRepositoriesFile(const char *expected, const char *stage)
 {
-	BOOL matches = FALSE;
-	for (int retry = 0; retry < 50 && !matches; retry++)
+	for (int retry = 0; retry < 50; retry++)
 	{
-		char bytes[4096];
 		FILE *file = fopen(SMOKE_LIST_PATH, "rb");
-		size_t length = file ? fread(bytes, 1, sizeof(bytes) - 1, file) : 0;
-		BOOL complete = file && length < sizeof(bytes) - 1 && !ferror(file);
 		if (file)
-			fclose(file);
-		bytes[length] = '\0';
-		matches = complete;
-		if (matches && !strncmp(bytes, CSV_LIBRARY_MARKER, sizeof(CSV_LIBRARY_MARKER) - 1))
 		{
-			char *at = bytes + sizeof(CSV_LIBRARY_MARKER) - 1;
+			BOOL matches = readSnapshotHeader(file);
 			const char *want = expected;
-			while (matches && *at == 'P')
+			char entered[256];
+			int result = matches ? readSnapshotLocation(file, entered) : -1;
+			while (result > 0 && matches)
 			{
-				char *end = strchr(at, '\n');
-				if (!end || !*want)
-				{
-					matches = FALSE;
-					break;
-				}
-				size_t pathLength = (size_t)(end - at - 1);
-				const char *wantEnd = strchr(want, '\n');
-				size_t wantLength = wantEnd ? (size_t)(wantEnd - want) : strlen(want);
-				matches = pathLength == wantLength && !memcmp(at + 1, want, pathLength);
-				if (!matches || end[1] != 'D')
-					break;
-				char *resolvedEnd = strchr(end + 1, '\n');
-				if (!resolvedEnd)
-				{
-					matches = FALSE;
-					break;
-				}
-				at = resolvedEnd + 1;
-				want = wantEnd ? wantEnd + 1 : want + wantLength;
+				const char *end = strchr(want, '\n');
+				size_t length = end ? (size_t)(end - want) : strlen(want);
+				matches = strlen(entered) == length && !memcmp(entered, want, length);
+				want = end ? end + 1 : want + length;
+				result = readSnapshotLocation(file, entered);
 			}
-			matches = matches && *at == '@' && at[1] == '\n' && !*want;
+			fclose(file);
+			if (matches && result == 0 && !*want)
+				return TRUE;
 		}
-		else if (matches)
-			matches = !length && !*expected;
-		if (!matches)
-			Delay(1);
+		Delay(1);
 	}
-	if (!matches)
-		printf("FAIL: saved location header did not match after %s\n", stage);
-	return matches;
+	printf("FAIL: saved location header did not match after %s\n", stage);
+	return FALSE;
 }
 
 static BOOL readRepositoryState(struct RepositoryState *state, const char *expected, LONG selection, BOOL appended)
@@ -707,22 +684,17 @@ static BOOL typeRepositoryPath(struct IOStdReq *io, struct Screen *screen,
 
 static BOOL repositoryGamesAreUnscanned(void)
 {
-	FILE *file = fopen(SMOKE_LIST_PATH, "r");
+	FILE *file = fopen(SMOKE_LIST_PATH, "rb");
 	if (!file)
 		return FALSE;
-	char line[700];
-	BOOL clean = TRUE;
-	while (fgets(line, sizeof(line), file))
-		if (strstr(line, addedGameTitle) || strstr(line, existingGameTitle))
-		{
-			clean = FALSE;
-			break;
-		}
-	clean = clean && !ferror(file);
+	struct SnapshotRow row;
+	int result = skipSnapshotLocations(file) ? readSnapshotRow(file, &row) : -1;
+	while (result == 1 && strcmp(row.title, addedGameTitle) && strcmp(row.title, existingGameTitle))
+		result = readSnapshotRow(file, &row);
 	fclose(file);
-	if (!clean)
+	if (result != 0)
 		puts("FAIL: games were scanned before using Scan Repositories");
-	return clean;
+	return result == 0;
 }
 
 static BOOL expectRepositoryScanStatus(const char *expected)

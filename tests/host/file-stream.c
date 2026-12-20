@@ -99,6 +99,11 @@ int readStreamByte(struct FileStream *stream)
 	return byte == EOF ? FILE_STREAM_END : byte;
 }
 
+BOOL readStreamBytes(struct FileStream *stream, void *target, size_t length)
+{
+	return fread(target, 1, length, stream->file) == length;
+}
+
 BOOL streamAtEnd(const struct FileStream *stream)
 {
 	return feof(stream->file) != 0;

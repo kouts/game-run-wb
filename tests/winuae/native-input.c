@@ -486,18 +486,13 @@ static BOOL waitForSavedList(const char *text)
 	BOOL found = FALSE;
 	for (int retry = 0; retry < 100 && !found; retry++)
 	{
-		FILE *file = fopen("LauncherTest:" CSV_LIST_NAME, "r");
+		FILE *file = fopen("LauncherTest:" SNAPSHOT_NAME, "rb");
 		if (file)
 		{
-			char line[700];
-			while (fgets(line, sizeof(line), file))
-			{
-				if (strstr(line, text))
-				{
-					found = TRUE;
-					break;
-				}
-			}
+			struct SnapshotRow row;
+			if (skipSnapshotLocations(file))
+				while (!found && readSnapshotRow(file, &row) == 1)
+					found = !strcmp(row.title, text) || !strcmp(row.path, text);
 			fclose(file);
 		}
 		Delay(5);
@@ -2141,7 +2136,8 @@ static BOOL removeAddedStandalone(struct IOStdReq *io, struct Screen *screen, st
 		return FALSE;
 	}
 	FILE *file = fopen(SMOKE_LIST_PATH, "rb");
-	BOOL removed = file && readRepositoryContents(file, CSV_EMPTY_LIBRARY);
+	struct SnapshotRow row;
+	BOOL removed = file && readSnapshotHeader(file) && fgetc(file) == 0 && readSnapshotRow(file, &row) == 0;
 	if (file)
 		fclose(file);
 	if (!removed)
@@ -2698,13 +2694,13 @@ static BOOL backUpThroughLink(struct IOStdReq *io, struct Screen *screen, const 
  * differently named soft link. The empty library backs up 0 games, then deletes
  * the saved list: its name stays reserved in the program drawer, a dangling soft
  * link to it is refused, a soft link to an unrelated existing file writes that
- * file and a games_data.csv elsewhere is allowed.
+ * file and a matching filename elsewhere is allowed.
  */
 static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen, const char *mode)
 {
 	static const char failed[] = "Could not write the game data backup.";
 	static const char alert[] = APP_DISPLAY_NAME " Error";
-	static const char elsewhere[] = "RAM:" CSV_LIST_NAME;
+	static const char elsewhere[] = "RAM:" SNAPSHOT_NAME;
 	static const char unrelated[] = "RAM:unrelated.csv";
 	BOOL empty = !strcmp(mode, "game-data-backup-empty");
 	static const char none[] = "Backed up 0 games.";
@@ -2731,7 +2727,7 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen, c
 	if (!empty)
 	{
 		/* PROGDIR: is LauncherTest:, and the case-insensitive name reaches the same library file. */
-		if (!backUpThroughMenu(io, screen, "LauncherTest:GAMES_DATA.CSV", alert) ||
+		if (!backUpThroughMenu(io, screen, "LauncherTest:GAMES_DATA.SNAPSHOT", alert) ||
 		    !waitForImportList(screen, &main) || !expectCommandMessages(backupResults, messages, 2))
 			return FALSE;
 		puts("PASS: choosing the saved game list through an equivalent path is refused");
@@ -2743,7 +2739,7 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen, c
 	else
 	{
 		if (!DeleteFile((STRPTR)SMOKE_LIST_PATH) ||
-		    !backUpThroughMenu(io, screen, "PROGDIR:Games_Data.csv", alert) || !waitForImportList(screen, &main) ||
+		    !backUpThroughMenu(io, screen, "PROGDIR:Games_Data.snapshot", alert) || !waitForImportList(screen, &main) ||
 		    !expectCommandMessages(backupResults, messages, 2) || !fileAbsent(SMOKE_LIST_PATH))
 		{
 			puts("FAIL: the absent saved game list was not reserved");
@@ -2771,10 +2767,10 @@ static BOOL exerciseGameDataBackup(struct IOStdReq *io, struct Screen *screen, c
 		    !expectCommandMessages(backupResults, messages, 5) || !fileHolds(elsewhere, CSV_BACKUP_MARKER) ||
 		    !DeleteFile((STRPTR)elsewhere))
 		{
-			puts("FAIL: a " CSV_LIST_NAME " backup in another drawer was not written");
+			puts("FAIL: a " SNAPSHOT_NAME " backup in another drawer was not written");
 			return FALSE;
 		}
-		puts("PASS: a " CSV_LIST_NAME " backup in another drawer is written");
+		puts("PASS: a " SNAPSHOT_NAME " backup in another drawer is written");
 	}
 	if (!backUpThroughMenu(io, screen, "Missing/Backup.csv", alert) || !waitForImportList(screen, &main) ||
 	    !expectCommandMessages(backupResults, messages, count))

@@ -91,7 +91,7 @@ class ArtifactTests(unittest.TestCase):
         kept = self.owned('run-12345679', age=6)
         (kept / smoke.KEEP_MARKER).touch()
         protected = self.owned('run-12345670', age=12)
-        fixture = protected / 'shared' / smoke.CSV_LIST
+        fixture = protected / 'shared' / smoke.SNAPSHOT_FILE
         alias = self.base / 'alias'
         alias.symlink_to(self.base, target_is_directory=True)
         with mock.patch.object(smoke, 'BASE', alias), \
@@ -325,7 +325,7 @@ class ArtifactTests(unittest.TestCase):
         shared.mkdir()
         fixture = self.base / 'fixture.csv'
         fixture.write_text('unchanged')
-        shutil.copyfile(fixture, shared / smoke.CSV_LIST)
+        shutil.copyfile(fixture, shared / smoke.SNAPSHOT_FILE)
         (shared / 'result.txt').write_text('PASS\n')
         for check in smoke.CORE_CHECKS:
             (shared / f'{check}-app-result.txt').write_text('PASS\n')

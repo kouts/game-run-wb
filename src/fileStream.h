@@ -28,6 +28,8 @@ char *readStreamLine(struct FileStream *stream, char *line, int capacity);
 int readStreamLineLength(struct FileStream *stream, char *line, int capacity);
 /* Return the next byte, or FILE_STREAM_END at the end of the file or after an error. */
 int readStreamByte(struct FileStream *stream);
+/* Read exactly length bytes, or return FALSE after a short read or failure. */
+BOOL readStreamBytes(struct FileStream *stream, void *target, size_t length);
 
 /* Discard the rest of an overlong line, including its newline. */
 static inline void skipStreamLine(struct FileStream *stream)

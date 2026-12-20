@@ -14,7 +14,7 @@ import bench
 import calibrate_disk
 import smoke
 import ui_bench
-from benchmark_rows import CSV_LIST, EMPTY_SNAPSHOT
+from benchmark_rows import SNAPSHOT_FILE, EMPTY_SNAPSHOT
 from bench import completed_samples, read_phases, render_profile, scan_marker, verify_scan_snapshots
 
 
@@ -544,18 +544,18 @@ class ReadyScanTests(unittest.TestCase):
             work = Path(directory)
             source, disk, binary = (work / name for name in ('image.hdf', 'guest.hdf', 'probe'))
             source.touch()
-            fixture = work / f'starting-{CSV_LIST}'
+            fixture = work / f'starting-{SNAPSHOT_FILE}'
             fixture.write_text(EMPTY_SNAPSHOT + self.ROW)
             with mock.patch.object(bench, 'install_startup'), mock.patch.object(smoke, 'disk_tool') as disk_tool:
                 bench.prepare_image(source, disk, binary, work, work / 'startup-sequence')
             # Without a scan location header, the UI benchmark installs its own saved list.
-            self.assertNotIn(f'ScanBench/{CSV_LIST}', disk_tool.call_args.args)
+            self.assertNotIn(f'ScanBench/{SNAPSHOT_FILE}', disk_tool.call_args.args)
             (work / 'starting-locations').write_text(SAVED_HEADER)
             with mock.patch.object(bench, 'install_startup'), mock.patch.object(smoke, 'disk_tool') as disk_tool:
                 bench.prepare_image(source, disk, binary, work, work / 'startup-sequence')
-            staged = work / 'starting-snapshot.csv'
-            self.assertEqual(staged.read_text(), SAVED_HEADER + self.ROW)
-            self.assertEqual(disk_tool.call_args.args[-2:], (str(staged), f'ScanBench/{CSV_LIST}'))
+            staged = work / 'starting.snapshot'
+            self.assertEqual(staged.read_bytes(), smoke.encode_snapshot((SAVED_HEADER + self.ROW).encode()))
+            self.assertEqual(disk_tool.call_args.args[-2:], (str(staged), f'ScanBench/{SNAPSHOT_FILE}'))
 
     def run_mock_benchmark(self, stack, machine, *, rescan, sample_memory):
         work = Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -573,7 +573,7 @@ class ReadyScanTests(unittest.TestCase):
             mode, arm = 'rescan' if rescan else 'ready', 'memory' if sample_memory else 'timing'
             self.assertIn(f'native-input scan-bench {mode} 1 {arm}', (shared / 'run').read_text())
             self.assertEqual((shared / 'starting-locations').read_text(), bench.location_header(rescan))
-            staged = shared / f'starting-{CSV_LIST}'
+            staged = shared / f'starting-{SNAPSHOT_FILE}'
             if rescan:
                 self.assertEqual(staged.read_bytes(), fixture.read_bytes())
             else:

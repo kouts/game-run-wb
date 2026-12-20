@@ -9,9 +9,10 @@ from pathlib import Path
 import shutil
 
 import bench
-from benchmark_rows import (CSV_LIST, EMPTY_SNAPSHOT, attached_rows, build_csv_record_tool, dump_records, normalized_snapshot,
+from benchmark_rows import (SNAPSHOT_FILE, EMPTY_SNAPSHOT, attached_rows, build_csv_record_tool, dump_records, normalized_snapshot,
                             record_rows, verify_attached_rows, verify_csv_framing, visible_saved_row)
 import smoke
+from compact_snapshot import encode_snapshot
 
 
 STAGES = ('startup', 'search-1', 'search-2', 'groups', 'navigation', 'first-preview', 'layout')
@@ -39,7 +40,7 @@ RUN_SCRIPT = RUN_SETUP + f'Copy SYS:ScanBench/{smoke.PREFERENCES_FILE} ENVARC:{s
 IF WARN
   Echo FAIL >LauncherTest:result.txt
 ELSE
-  Copy SYS:ScanBench/{CSV_LIST} LauncherTest:saved.csv
+  Copy SYS:ScanBench/{SNAPSHOT_FILE} LauncherTest:saved.csv
   IF WARN
     Echo FAIL >LauncherTest:result.txt
   ELSE
@@ -69,11 +70,11 @@ def expected_startup_rows(path, tool):
 def startup_library_kind(folder):
     if (folder / STARTUP_PREFS).is_file():
         return 'launch-csv'
-    return 'csv' if (folder / CSV_LIST).is_file() else 'empty'
+    return 'csv' if (folder / SNAPSHOT_FILE).is_file() else 'empty'
 
 
 def stage_startup(folder, fixture, tool, *, launch_library=None, save_on_exit=False):
-    staged = folder / CSV_LIST
+    staged = folder / SNAPSHOT_FILE
     setup = RUN_SETUP
     if launch_library:
         smoke.stage_real_launch_csv(folder, launch_library)
@@ -90,7 +91,7 @@ IF WARN
 ENDIF
 '''
     if fixture is not None:
-        shutil.copyfile(fixture, staged)
+        staged.write_bytes(encode_snapshot(fixture.read_bytes()))
     expected = []
     if staged.is_file():
         verify_csv_framing(staged, complete=False, allow_blank=True)
@@ -117,7 +118,7 @@ ENDIF
     launch = bench.LAUNCH_APP.removesuffix('Echo "$RC" >LauncherTest:app-rc.txt\n')
     launch += app_failed + check_after + app_failed
     if staged.is_file():
-        launch += f'Copy SYS:ScanBench/{CSV_LIST} LauncherTest:saved.csv\n' + app_failed
+        launch += f'Copy SYS:ScanBench/{SNAPSHOT_FILE} LauncherTest:saved.csv\n' + app_failed
     if launch_library:
         launch += f'C:Copy ENVARC:{smoke.PREFERENCES_FILE} LauncherTest:startup-prefs-after\n' + app_failed
     launch += 'Echo 0 >LauncherTest:app-rc.txt\n'
@@ -134,15 +135,16 @@ def prepare_startup_image(source, disk, binary, folder, startup, *, image_digest
         'write', str(binary), 'ScanBench/launcher', '+',
         'write', str(smoke.ROOT / 'assets/genre-suggestions.txt'), 'ScanBench/genre-suggestions.txt',
     ]
-    if (folder / CSV_LIST).is_file():
-        commands.extend(('+', 'write', str(folder / CSV_LIST), f'ScanBench/{CSV_LIST}'))
+    if (folder / SNAPSHOT_FILE).is_file():
+        commands.extend(('+', 'write', str(folder / SNAPSHOT_FILE), f'ScanBench/{SNAPSHOT_FILE}'))
     smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
 
 
 def write_fixture(folder, rows):
     if rows not in (1000, 3000):
         raise ValueError('Expected a fixed 1,000- or 3,000-row fixture')
-    with (folder / CSV_LIST).open('w', encoding='ascii', newline='\n') as output:
+    snapshot = folder / SNAPSHOT_FILE
+    with snapshot.open('w', encoding='ascii', newline='\n') as output:
         output.write(EMPTY_SNAPSHOT)
         writer = csv.writer(output, delimiter=';', quoting=csv.QUOTE_NONNUMERIC, lineterminator='\n')
         for i in range(1, rows + 1):
@@ -150,6 +152,7 @@ def write_fixture(folder, rows):
             title = f'{group} {i:04d}'
             path = f'{ROOT_PATH}/{i:04d}/Run.slave'
             writer.writerow(('', 'Arcade', '', '', 0, 1, 'OCS', title, path, 0, 0, int(i % 4 == 0), 0, 0, 0, 0))
+    snapshot.write_bytes(encode_snapshot(snapshot.read_bytes()))
     (folder / smoke.PREFERENCES_FILE).write_text(PREFERENCES, encoding='ascii')
     (folder / 'UiLibrary').mkdir()
     for i in (1, 2, 3):
@@ -164,7 +167,7 @@ def write_fixture(folder, rows):
 def install_fixture(disk, folder):
     guest = 'ScanBench'
     commands = [
-        'write', str(folder / CSV_LIST), f'{guest}/{CSV_LIST}', '+',
+        'write', str(folder / SNAPSHOT_FILE), f'{guest}/{SNAPSHOT_FILE}', '+',
         'makedir', f'{guest}/UiLibrary',
     ]
     for drawer in sorted((folder / 'UiLibrary').iterdir()):
@@ -240,7 +243,7 @@ def read_measurements(path, *, require_memory=False, startup_only=False):
 
 
 def verify_ui_snapshots(folder, tool, workload):
-    staged = folder / CSV_LIST
+    staged = folder / SNAPSHOT_FILE
     saved = folder / 'saved.csv'
     if not staged.is_file():
         if saved.exists():
@@ -276,7 +279,7 @@ def verify_startup(folder, expected, tool, *, save_on_exit=False):
         for moment in ('before', 'after'):
             if (folder / f'startup-prefs-{moment}').read_bytes() != prefs:
                 raise RuntimeError(f'Guest startup preferences did not match {moment} the run')
-        records = record_rows((folder / CSV_LIST).with_suffix('.records').read_bytes())
+        records = record_rows((folder / SNAPSHOT_FILE).with_suffix('.records').read_bytes())
         hashes['ui_correctness'] = verify_launch_ui(folder, expected, records, driver_log)
         return hashes
     verify_attached_rows(folder / 'startup-rows.bin', expected)
@@ -419,10 +422,10 @@ def run_benchmark(args, template_bytes, template, binary_cpu):
             details['workload'] = 'startup-csv' if args.startup_csv else 'startup-empty'
     else:
         details = verify_warm(shared, rows, args.check_raster, tool)
-        assets += (CSV_LIST, smoke.PREFERENCES_FILE, preview_asset,
+        assets += (SNAPSHOT_FILE, smoke.PREFERENCES_FILE, preview_asset,
                    f'UiLibrary/0002/{smoke.SCREENSHOT_FILE}', 'UiLibrary/0003/Run.info')
-    if (shared / CSV_LIST).is_file() and CSV_LIST not in assets:
-        assets += (CSV_LIST,)
+    if (shared / SNAPSHOT_FILE).is_file() and SNAPSHOT_FILE not in assets:
+        assets += (SNAPSHOT_FILE,)
     if bench.sha256(args.image) != image_digest:
         raise RuntimeError('Source IDE image bytes changed during the run')
     if bench.sha256(tool) != tool_digest:
@@ -461,7 +464,7 @@ def verify_warm(shared, rows, check_raster, tool):
         raise RuntimeError('Guest did not verify the row and selection invariants')
     if check_raster and 'UI_RASTER_VERIFIED zero, one and scrolled-to-filter reset' not in driver_log:
         raise RuntimeError('Guest did not verify the raster changes')
-    if not (shared / CSV_LIST).is_file():
+    if not (shared / SNAPSHOT_FILE).is_file():
         raise RuntimeError('Missing the staged warm fixture')
     hashes = verify_ui_snapshots(shared, tool, 'Warm measurement')
     focus = [line.split()[1] for line in driver_log if line.startswith('UI_LAYOUT_FOCUS ')]

@@ -40,13 +40,14 @@ class DemoTests(unittest.TestCase):
         binary.write_bytes(b'test binary')
         shared = self.work / 'control'
         demo.stage_control(shared, {'fixture': self.fixture, 'binary': binary})
-        staged = shared / smoke.CSV_LIST
-        self.assertEqual(staged.read_bytes(), smoke.location_header(['BENCH:Games']) + ''.join(self.rows).encode('ascii'))
+        staged = shared / smoke.SNAPSHOT_FILE
+        expected = smoke.location_header(['BENCH:Games']) + ''.join(self.rows).encode('ascii')
+        self.assertEqual(staged.read_bytes(), smoke.encode_snapshot(expected))
         self.assertEqual(demo.fixture_rows(staged), demo.GAME_COUNT)
         self.assertEqual((shared / smoke.PACKAGE_DRAWER).read_bytes(), binary.read_bytes())
         self.assertEqual((shared / smoke.PREFERENCES_FILE).read_text(), 'start_with_favorites=0\n')
         self.assertEqual({file.name for file in shared.iterdir()}, {
-            smoke.PACKAGE_DRAWER, smoke.CSV_LIST, smoke.PREFERENCES_FILE,
+            smoke.PACKAGE_DRAWER, smoke.SNAPSHOT_FILE, smoke.PREFERENCES_FILE,
             'genre-suggestions.txt', f'{smoke.PACKAGE_DRAWER}.guide', 'run', 'launch-app',
         })
 
@@ -54,4 +55,4 @@ class DemoTests(unittest.TestCase):
         self.write_fixture(self.rows, smoke.SNAPSHOT_MARKER + 'PBENCH:Games\nDBENCH:Games\n@\n')
         shared = self.work / 'control'
         demo.stage_control(shared, {'fixture': self.fixture})
-        self.assertEqual((shared / smoke.CSV_LIST).read_bytes(), self.fixture.read_bytes())
+        self.assertEqual((shared / smoke.SNAPSHOT_FILE).read_bytes(), smoke.encode_snapshot(self.fixture.read_bytes()))

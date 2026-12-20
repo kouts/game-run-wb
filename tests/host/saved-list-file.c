@@ -40,22 +40,22 @@ void *realloc(void *, size_t);
 
 static const char current[] = SAVED_LIST_FILE;
 static const char drawer[] = SAVED_LIST_UPDATE_DRAWER;
-static const char previous[] = SAVED_LIST_UPDATE_DRAWER "/previous.csv";
-static const char staged[] = SAVED_LIST_UPDATE_DRAWER "/next.csv";
+static const char previous[] = SAVED_LIST_UPDATE_DRAWER "/" SAVED_LIST_PREVIOUS;
+static const char staged[] = SAVED_LIST_UPDATE_DRAWER "/" SAVED_LIST_STAGED;
 static const char writeLock[] = SAVED_LIST_UPDATE_DRAWER "/write.lock";
 
 static LONG dosError;
 static FILE *updateHandle;
 static const char *heldLock;
 static enum { OPEN_NORMAL, OPEN_DOS_FAILED, OPEN_BEFORE_DOS, OPEN_DOS_NO_MEMORY } readOpen;
-static BOOL failRead, failBuffer, failFlush, failedFlush, failLine, failLocation, failLibraryLock, failLockedOpen;
+static BOOL failRead, failBuffer, failFlush, failedFlush, failLocation, failLibraryLock, failLockedOpen;
 static LONG readLinkError;
 static const char *firstSaveDuringLock;
 static BOOL libraryHeldAtOpen;
 static BOOL failPromotion, failRollback, failDiscardPrevious;
 static int rowsBeforeFailure = -1, importAllocationsBeforeFailure = -1;
-static BOOL importing;
-static unsigned int lineRequests, rowRequests, resizeRequests, bufferRequests, readOpens;
+static BOOL importing, fixtureIO;
+static unsigned int rowRequests, resizeRequests, bufferRequests, readOpens;
 static char moves[8];
 static size_t moveCount;
 static struct stat heldLocks[4];
@@ -150,6 +150,7 @@ static void expectNoLocks(void)
 }
 
 enum { PROGRAM_LOCK = 99 };
+static void writeFixture(const char *path, const char *text);
 
 /* Backup drawers end in a colon or slash; the program drawer is the working directory. */
 BPTR Lock(const char *name, LONG mode)
@@ -162,8 +163,7 @@ BPTR Lock(const char *name, LONG mode)
 	/* Another task's first save lands while the destination name resolves. */
 	if (mode == EXCLUSIVE_LOCK && firstSaveDuringLock)
 	{
-		FILE *file = fopen(current, "wb");
-		assert(file && fputs(firstSaveDuringLock, file) >= 0 && fclose(file) == 0);
+		writeFixture(current, firstSaveDuringLock);
 		firstSaveDuringLock = NULL;
 	}
 	if (failLibraryLock && !strcmp(path, current))
@@ -478,7 +478,7 @@ int savedListTestFlush(FILE *file)
 
 int savedListTestError(FILE *file)
 {
-	return failRead || failedFlush || ferror(file);
+	return (!fixtureIO && (failRead || failedFlush)) || ferror(file);
 }
 
 static BOOL failImportAllocation(void)
@@ -488,19 +488,15 @@ static BOOL failImportAllocation(void)
 	return importAllocationsBeforeFailure-- == 0;
 }
 
-/* The snapshot line buffer is 1,741 bytes: the largest escaped row, CRLF and its NUL. */
 void *savedListTestMalloc(size_t size)
 {
-	if (importing)
-		return failImportAllocation() ? NULL : malloc(size);
-	if (size != 1741)
-		return malloc(size);
-	lineRequests++;
-	return failLine ? NULL : malloc(size);
+	return !fixtureIO && importing && failImportAllocation() ? NULL : malloc(size);
 }
 
 void *savedListTestCalloc(size_t count, size_t size)
 {
+	if (fixtureIO)
+		return calloc(count, size);
 	if (importing)
 		return failImportAllocation() ? NULL : calloc(count, size);
 	if (count == 1 && size == sizeof(struct RepositoryDirectory))
@@ -521,19 +517,77 @@ void *savedListTestRealloc(void *pointer, size_t size)
 	return realloc(pointer, size);
 }
 
+/* Test rows stay readable as CSV source. Encode the fixtures before the
+ * transaction runs so it opens the same snapshot bytes as the native app. */
+static BOOL encodeFixture(FILE *source, FILE *target)
+{
+	struct GameLibrary live = liveGameLibrary;
+	liveGameLibrary = (struct GameLibrary){0};
+	struct RepositoryDirectory *locations = NULL;
+	BOOL skipped = FALSE;
+	fixtureIO = TRUE;
+	struct FileStream *input = fileStreamFromFile(source, FILE_STREAM_READ);
+	int error = readLibrarySnapshot(input, &skipped, &locations);
+	releaseFileStream(input);
+	if (!error)
+	{
+		struct FileStream *output = fileStreamFromFile(target, FILE_STREAM_WRITE);
+		assert(writeCompactLibrarySnapshot(output, locations, NULL, NULL));
+		releaseFileStream(output);
+		if (skipped)
+		{
+			/* Add a framed invalid payload ahead of the terminator. */
+			static const char badFrame[] = "\0\2\200\0\0\0";
+			assert(fseek(target, -2, SEEK_END) == 0 && fwrite(badFrame, 1, sizeof(badFrame) - 1, target) == sizeof(badFrame) - 1);
+		}
+	}
+	freeNativeRepositories(locations);
+	gameLibraryClear(&liveGameLibrary);
+	liveGameLibrary = live;
+	fixtureIO = FALSE;
+	return !error;
+}
+
+static void outputFixture(FILE *file, const char *path, const char *text)
+{
+	if ((!strcmp(path, current) || !strcmp(path, previous) || !strcmp(path, staged)) &&
+		!strncmp(text, LIBRARY_SNAPSHOT_MARKER "\n", sizeof(LIBRARY_SNAPSHOT_MARKER)))
+	{
+		FILE *source = tmpfile();
+		assert(source && fputs(text, source) >= 0 && fseek(source, 0, SEEK_SET) == 0);
+		BOOL encoded = encodeFixture(source, file);
+		assert(fclose(source) == 0);
+		if (encoded)
+			return;
+	}
+	assert(fputs(text, file) >= 0);
+}
+
 static void writeFixture(const char *path, const char *text)
 {
 	FILE *file = fopen(path, "wb");
-	assert(file && fputs(text, file) >= 0 && fclose(file) == 0);
+	assert(file);
+	outputFixture(file, path, text);
+	assert(fclose(file) == 0);
+}
+
+static void expectSameBytes(FILE *actual, FILE *expected)
+{
+	assert(actual && expected && fseek(expected, 0, SEEK_SET) == 0);
+	int byte;
+	do {
+		byte = fgetc(expected);
+		assert(fgetc(actual) == byte);
+	} while (byte != EOF);
+	assert(!ferror(actual) && !ferror(expected) && fclose(actual) == 0 && fclose(expected) == 0);
 }
 
 static void expectFixture(const char *path, const char *text)
 {
-	FILE *file = fopen(path, "rb");
-	assert(file);
-	for (; *text; text++)
-		assert(fgetc(file) == (unsigned char)*text);
-	assert(fgetc(file) == EOF && !ferror(file) && fclose(file) == 0);
+	FILE *expected = tmpfile();
+	assert(expected);
+	outputFixture(expected, path, text);
+	expectSameBytes(fopen(path, "rb"), expected);
 }
 
 static void expectMissing(const char *path)
@@ -549,11 +603,11 @@ static void expectMoves(const char *sequence)
 	moves[0] = '\0';
 }
 
-static void expectAllocations(unsigned int lines, unsigned int rows, unsigned int buffers)
+static void expectAllocations(unsigned int rows, unsigned int buffers)
 {
-	assert(lineRequests == lines && rowRequests == rows && bufferRequests == buffers);
+	assert(rowRequests == rows && bufferRequests == buffers);
 	assert(resizeRequests == 0);
-	lineRequests = rowRequests = bufferRequests = 0;
+	rowRequests = bufferRequests = 0;
 }
 
 #define LIBRARY_HEADER LIBRARY_SNAPSHOT_MARKER "\n"
@@ -579,11 +633,11 @@ static void checkStartup(void)
 {
 	struct SavedListSession session = {0};
 	assert(loadSavedList(&session) == SAVED_LIST_READY && !liveGameLibrary.first);
-	expectAllocations(0, 0, 0);
+	expectAllocations(0, 0);
 	expectMissing(current);
 	expectMissing(drawer);
 	assert(saveSavedList(&session) == SAVED_LIST_SAVED);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectFixture(current, EMPTY_HEADER);
 	expectMissing(drawer);
 	expectMoves("BP");
@@ -591,9 +645,9 @@ static void checkStartup(void)
 	writeFixture(current, EMPTY_HEADER ALPHA "\r\n\r\n\n" BETA "\r\n");
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
 	expectRows("Alpha", "Beta");
-	expectAllocations(1, 2, 1);
+	expectAllocations(2, 1);
 	assert(saveSavedList(&session) == SAVED_LIST_SAVED);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectFixture(current, EMPTY_HEADER ALPHA "\n" BETA "\n");
 	expectMissing(drawer);
 	expectMoves("BP");
@@ -607,10 +661,10 @@ static void checkStartup(void)
 	writeFixture(current, malformed);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
 	expectRows("Alpha", "Beta");
-	expectAllocations(1, 2, 1);
+	expectAllocations(2, 1);
 	assert(saveSavedList(&session) == SAVED_LIST_WARN_PROTECTED);
 	assert(saveSavedList(&session) == SAVED_LIST_PROTECTED);
-	expectAllocations(0, 0, 0);
+	expectAllocations(0, 0);
 	expectMoves("");
 	expectFixture(current, malformed);
 	expectMissing(drawer);
@@ -635,10 +689,37 @@ static void checkUnrepresentableSave(void)
 	expectFixture(current, EMPTY_HEADER ALPHA "\n");
 	expectMissing(drawer);
 	gameLibraryClear(&liveGameLibrary);
-	lineRequests = rowRequests = bufferRequests = 0;
+	rowRequests = bufferRequests = 0;
 	moveCount = 0;
 	moves[0] = '\0';
 	puts("PASS: a line break in memory fails the save before promotion and a corrected retry saves");
+}
+
+static void checkCompactFraming(void)
+{
+	static const unsigned char valid[] = "GRWBLIB\1\0" "\0\6\0\0\1A\1P" "\0\6\0\0\1B\1Q" "\0\0";
+	static const unsigned char damaged[] = "GRWBLIB\1\0" "\0\6\0\0\1A\1P" "\0\2\200\0" "\0\6\0\0\1B\1Q" "\0\0";
+	struct SavedListSession session = {0};
+	for (int caseIndex = 0; caseIndex < 3; caseIndex++)
+	{
+		const unsigned char *bytes = caseIndex == 1 ? damaged : valid;
+		size_t length = caseIndex == 1 ? sizeof(damaged) - 1 : sizeof(valid) - 1 - (caseIndex == 2);
+		FILE *file = fopen(current, "wb");
+		assert(file && fwrite(bytes, 1, length, file) == length && fclose(file) == 0);
+		assert(loadSavedList(&session) == (caseIndex == 2 ? SAVED_LIST_READ_FAILED : SAVED_LIST_READY));
+		if (caseIndex != 2)
+			expectRows("A", "B");
+		assert(saveSavedList(&session) == (caseIndex ? SAVED_LIST_WARN_PROTECTED : SAVED_LIST_SAVED));
+		unsigned char actual[sizeof(damaged)];
+		file = fopen(current, "rb");
+		assert(file && fread(actual, 1, sizeof(actual), file) == length && !ferror(file) && fclose(file) == 0);
+		assert(!memcmp(actual, bytes, length));
+		expectMissing(drawer);
+		expectMoves(caseIndex ? "" : "BP");
+		gameLibraryClear(&liveGameLibrary);
+	}
+	rowRequests = bufferRequests = 0;
+	puts("PASS: exact binary frames round-trip, a skipped payload preserves the next row, and truncation protects the input");
 }
 
 static void checkStartupFailures(void)
@@ -647,28 +728,24 @@ static void checkStartupFailures(void)
 	writeFixture(current, EMPTY_HEADER ALPHA "\n" BETA "\n");
 	readOpen = OPEN_DOS_FAILED;
 	assert(loadSavedList(&session) == SAVED_LIST_READ_FAILED);
-	expectAllocations(0, 0, 0);
+	expectAllocations(0, 0);
 	readOpen = OPEN_NORMAL;
 
 	failRead = TRUE;
 	assert(loadSavedList(&session) == SAVED_LIST_READ_FAILED);
-	expectAllocations(1, 2, 1);
+	expectAllocations(2, 1);
 	failRead = FALSE;
 	gameLibraryClear(&liveGameLibrary);
 
-	failLine = TRUE;
-	assert(loadSavedList(&session) == SAVED_LIST_NO_MEMORY && !liveGameLibrary.first);
-	expectAllocations(1, 0, 1);
-	failLine = FALSE;
 	rowsBeforeFailure = 1;
 	assert(loadSavedList(&session) == SAVED_LIST_NO_MEMORY);
-	expectAllocations(1, 2, 1);
+	expectAllocations(2, 1);
 	rowsBeforeFailure = -1;
 	gameLibraryClear(&liveGameLibrary);
 
 	expectFixture(current, EMPTY_HEADER ALPHA "\n" BETA "\n");
 	expectMissing(drawer);
-	puts("PASS: open, read, line allocation and record allocation failures return the startup outcomes");
+	puts("PASS: open, read and record allocation failures return the startup outcomes");
 }
 
 static void checkOpenProtection(void)
@@ -685,7 +762,7 @@ static void checkOpenProtection(void)
 	enum SavedListSaveResult second = saveSavedList(&session);
 	assert(loaded == SAVED_LIST_READ_FAILED && !liveGameLibrary.first);
 	assert(first == SAVED_LIST_WARN_PROTECTED && second == SAVED_LIST_PROTECTED);
-	expectAllocations(0, 0, 0);
+	expectAllocations(0, 0);
 	expectMoves("");
 	expectFixture(current, EMPTY_HEADER ALPHA "\n");
 	expectMissing(drawer);
@@ -694,7 +771,7 @@ static void checkOpenProtection(void)
 	assert(loadSavedList(&session) == SAVED_LIST_NO_MEMORY);
 	assert(saveSavedList(&session) == SAVED_LIST_WARN_PROTECTED);
 	readOpen = OPEN_NORMAL;
-	expectAllocations(0, 0, 0);
+	expectAllocations(0, 0);
 	expectMoves("");
 	expectFixture(current, EMPTY_HEADER ALPHA "\n");
 	expectMissing(drawer);
@@ -715,40 +792,33 @@ static void writeScaleFixture(const char *path)
 
 static void expectScaleFixture(void)
 {
-	FILE *actual = fopen(current, "rb");
-	FILE *expected = fopen("oracle.csv", "rb");
-	assert(actual && expected);
-	char found[4096], wanted[4096];
-	size_t length;
-	do
-	{
-		length = fread(wanted, 1, sizeof(wanted), expected);
-		assert(fread(found, 1, sizeof(found), actual) == length);
-		assert(!memcmp(found, wanted, length));
-	} while (length == sizeof(wanted));
-	assert(!ferror(actual) && !ferror(expected));
-	assert(fclose(actual) == 0 && fclose(expected) == 0);
+	expectSameBytes(fopen(current, "rb"), fopen("oracle.snapshot", "rb"));
 	expectMissing(drawer);
 }
 
 static void checkBuffering(void)
 {
 	writeScaleFixture("oracle.csv");
-	writeScaleFixture(current);
+	FILE *oracle = fopen("oracle.csv", "rb");
+	FILE *expected = fopen("oracle.snapshot", "wb");
+	assert(oracle && expected && encodeFixture(oracle, expected));
+	assert(fseek(oracle, 0, SEEK_SET) == 0 && fclose(expected) == 0);
+	FILE *fixture = fopen(current, "wb");
+	assert(fixture && encodeFixture(oracle, fixture) && fclose(fixture) == 0 && fclose(oracle) == 0);
 	for (int fallback = 0; fallback < 2; fallback++)
 	{
 		struct SavedListSession session = {0};
 		failBuffer = fallback;
 		assert(loadSavedList(&session) == SAVED_LIST_READY);
-		expectAllocations(1, 3000, 1);
+		expectAllocations(3000, 1);
 		assert(saveSavedList(&session) == SAVED_LIST_SAVED);
-		expectAllocations(0, 0, 1);
+		expectAllocations(0, 1);
 		expectScaleFixture();
 		expectMoves("BP");
 		gameLibraryClear(&liveGameLibrary);
 	}
 	failBuffer = FALSE;
-	puts("PASS: 3,000 rows round-trip with one line buffer, 3,000 records and one 8 KiB request per stream, including fallback");
+	puts("PASS: 3,000 rows round-trip with one 8 KiB request per stream, including fallback");
 }
 
 static void checkReplacementFailures(void)
@@ -756,12 +826,12 @@ static void checkReplacementFailures(void)
 	struct SavedListSession session = {0};
 	writeFixture(current, EMPTY_HEADER BETA "\n");
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 1, 1);
+	expectAllocations(1, 1);
 	writeFixture(current, EMPTY_HEADER ALPHA "\n");
 
 	failFlush = TRUE;
 	assert(saveSavedList(&session) == SAVED_LIST_SAVE_FAILED && failedFlush);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectMoves("");
 	expectFixture(current, EMPTY_HEADER ALPHA "\n");
 	expectMissing(drawer);
@@ -769,14 +839,14 @@ static void checkReplacementFailures(void)
 
 	failPromotion = TRUE;
 	assert(saveSavedList(&session) == SAVED_LIST_SAVE_FAILED);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectMoves("BPR");
 	expectFixture(current, EMPTY_HEADER ALPHA "\n");
 	expectMissing(drawer);
 
 	failRollback = TRUE;
 	assert(saveSavedList(&session) == SAVED_LIST_SAVE_FAILED);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectMoves("BPR");
 	expectMissing(current);
 	expectFixture(previous, EMPTY_HEADER ALPHA "\n");
@@ -786,19 +856,19 @@ static void checkReplacementFailures(void)
 	failPromotion = failRollback = FALSE;
 
 	assert(saveSavedList(&session) == SAVED_LIST_SAVED);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectMoves("RBP");
 	expectFixture(current, EMPTY_HEADER BETA "\n");
 	expectMissing(drawer);
 	gameLibraryClear(&liveGameLibrary);
-	puts("PASS: silent final flush error, promotion failure, failed rollback and recovery before retry preserve complete CSVs");
+	puts("PASS: silent final flush error, promotion failure, failed rollback and recovery before retry preserve complete snapshots");
 }
 
 static void checkLockAndRecovery(void)
 {
 	struct SavedListSession writer = {0}, startup = {0};
 	assert(loadSavedList(&writer) == SAVED_LIST_READY);
-	expectAllocations(1, 1, 1);
+	expectAllocations(1, 1);
 	assert(remove(current) == 0);
 	assert(mkdir(drawer, 0700) == 0);
 	writeFixture(previous, EMPTY_HEADER ALPHA "\n");
@@ -807,7 +877,7 @@ static void checkLockAndRecovery(void)
 	unsigned int opened = readOpens;
 	assert(loadSavedList(&startup) == SAVED_LIST_RECOVERY_FAILED && readOpens == opened);
 	assert(saveSavedList(&writer) == SAVED_LIST_SAVE_FAILED);
-	expectAllocations(0, 0, 0);
+	expectAllocations(0, 0);
 	expectMoves("");
 	expectMissing(current);
 	expectFixture(previous, EMPTY_HEADER ALPHA "\n");
@@ -817,7 +887,7 @@ static void checkLockAndRecovery(void)
 
 	assert(Close(held));
 	assert(loadSavedList(&startup) == SAVED_LIST_READY);
-	expectAllocations(1, 1, 1);
+	expectAllocations(1, 1);
 	expectMoves("R");
 	expectRows("Alpha", NULL);
 	expectFixture(current, EMPTY_HEADER ALPHA "\n");
@@ -835,7 +905,7 @@ static void checkEditedRowSave(void)
 	struct SavedListSession session = {0};
 	writeFixture(current, original);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 2, 1);
+	expectAllocations(2, 1);
 	struct GameRecord *game = liveGameLibrary.first;
 	struct GameRecord draft = *game;
 	strcpy(draft.customTitle, "New title");
@@ -852,7 +922,7 @@ static void checkEditedRowSave(void)
 	failPromotion = TRUE;
 	assert(saveEditedGameList(&session, game, &draft) == SAVED_LIST_SAVE_FAILED);
 	failPromotion = FALSE;
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectMoves("BPR");
 	expectFixture(current, original);
 	assert(!*gamePublisher(game) && !game->customTitle[0] && game->year != draft.year);
@@ -860,7 +930,7 @@ static void checkEditedRowSave(void)
 	failDiscardPrevious = TRUE;
 	assert(saveEditedGameList(&session, game, &draft) == SAVED_LIST_SAVED_CLEANUP_FAILED);
 	failDiscardPrevious = FALSE;
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectMoves("BP");
 	expectFixture(current, edited);
 	expectFixture(previous, original);
@@ -868,7 +938,7 @@ static void checkEditedRowSave(void)
 	gameLibraryClear(&liveGameLibrary);
 
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 2, 1);
+	expectAllocations(2, 1);
 	expectMissing(drawer);
 	game = liveGameLibrary.first;
 	assert(!strcmp(gamePublisher(game), company));
@@ -883,13 +953,13 @@ static void checkEditedRowSave(void)
 	failPromotion = TRUE;
 	assert(saveEditedGameList(&session, game, &draft) == SAVED_LIST_SAVE_FAILED);
 	failPromotion = FALSE;
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectMoves("BPR");
 	expectFixture(current, edited);
 	assert(!strcmp(gamePublisher(game), company));
 
 	assert(saveEditedGameList(&session, game, &draft) == SAVED_LIST_SAVED);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectMoves("BP");
 	expectFixture(current, EMPTY_HEADER "\"\";\"Unknown\";\"\";\"\";0;0;\"\";\"Alpha\";\"Games:Alpha.slave\";0;0;1;0;1;0;0\n" BETA_PUBLISHED);
 	assert(!strcmp(gamePublisher(game), company) && game->year == 1994);
@@ -897,14 +967,14 @@ static void checkEditedRowSave(void)
 
 	writeFixture(current, EMPTY_HEADER ALPHA "\ntruncated\n");
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 1, 1);
+	expectAllocations(1, 1);
 	game = liveGameLibrary.first;
 	draft = *game;
 	draft.year = 1994;
 	draft.metadata = metadata;
 	assert(saveEditedGameList(&session, game, &draft) == SAVED_LIST_WARN_PROTECTED);
 	assert(saveEditedGameList(&session, game, &draft) == SAVED_LIST_PROTECTED);
-	expectAllocations(0, 0, 0);
+	expectAllocations(0, 0);
 	expectMoves("");
 	expectFixture(current, EMPTY_HEADER ALPHA "\ntruncated\n");
 	assert(game->year != draft.year);
@@ -920,7 +990,7 @@ static void checkInterruptedSaveRecovery(void)
 	assert(mkdir(drawer, 0700) == 0);
 	writeFixture(staged, "unfinished");
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 1, 1);
+	expectAllocations(1, 1);
 	expectRows("Alpha", NULL);
 	expectMoves("");
 	expectFixture(current, EMPTY_HEADER ALPHA "\n");
@@ -931,7 +1001,7 @@ static void checkInterruptedSaveRecovery(void)
 	writeFixture(previous, EMPTY_HEADER BETA "\n");
 	writeFixture(writeLock, "");
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 1, 1);
+	expectAllocations(1, 1);
 	expectRows("Alpha", NULL);
 	expectMoves("");
 	expectFixture(current, EMPTY_HEADER ALPHA "\n");
@@ -942,13 +1012,13 @@ static void checkInterruptedSaveRecovery(void)
 	writeFixture(previous, EMPTY_HEADER BETA "\n");
 	writeFixture(staged, "unfinished");
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 1, 1);
+	expectAllocations(1, 1);
 	expectMoves("R");
 	expectRows("Beta", NULL);
 	expectFixture(current, EMPTY_HEADER BETA "\n");
 	expectMissing(drawer);
 	assert(saveSavedList(&session) == SAVED_LIST_SAVED);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 	expectMoves("BP");
 	expectFixture(current, EMPTY_HEADER BETA "\n");
 	expectMissing(drawer);
@@ -970,12 +1040,12 @@ static void checkLocationHeader(void)
 	assert(saveSavedList(&session) == SAVED_LIST_SAVED);
 	expectFixture(current, literal);
 	expectMoves("BP");
-	expectAllocations(1, 0, 2);
+	expectAllocations(0, 2);
 
 	failLocation = TRUE;
 	assert(loadSavedList(&session) == SAVED_LIST_NO_MEMORY && session.repositories == first);
 	failLocation = FALSE;
-	expectAllocations(1, 0, 1);
+	expectAllocations(0, 1);
 
 	const char *const invalid[] = {
 		LIBRARY_HEADER "P\nDUnknown:\n@\n",
@@ -991,14 +1061,14 @@ static void checkLocationHeader(void)
 		assert(loadSavedList(&session) == SAVED_LIST_READ_FAILED && session.repositories == first);
 		assert(saveSavedList(&session) == SAVED_LIST_WARN_PROTECTED);
 		expectFixture(current, invalid[i]);
-		expectAllocations(1, 0, 1);
+		expectAllocations(0, 1);
 	}
 
 	static const char nul[] = LIBRARY_HEADER "PAssign:Bad\0Name\nD\n@\n";
 	FILE *file = fopen(current, "wb");
 	assert(file && fwrite(nul, 1, sizeof(nul) - 1, file) == sizeof(nul) - 1 && fclose(file) == 0);
 	assert(loadSavedList(&session) == SAVED_LIST_READ_FAILED && session.repositories == first);
-	expectAllocations(1, 0, 1);
+	expectAllocations(0, 1);
 
 	enum { PATH_AT = sizeof(LIBRARY_HEADER "P") - 1 };
 	char longest[PATH_AT + GAME_PATH_CAPACITY + 8];
@@ -1007,12 +1077,12 @@ static void checkLocationHeader(void)
 	strcpy(longest + PATH_AT + GAME_PATH_CAPACITY, "\nD\n@\n");
 	writeFixture(current, longest);
 	assert(loadSavedList(&session) == SAVED_LIST_READ_FAILED && session.repositories == first);
-	expectAllocations(1, 0, 1);
+	expectAllocations(0, 1);
 	strcpy(longest + PATH_AT + GAME_PATH_CAPACITY - 1, "\nD\n@\n");
 	writeFixture(current, longest);
 	assert(loadSavedList(&session) == SAVED_LIST_READY &&
 		strlen(session.repositories->path) == GAME_PATH_CAPACITY - 1);
-	expectAllocations(1, 0, 1);
+	expectAllocations(0, 1);
 	freeNativeRepositories(session.repositories);
 	assert(remove(current) == 0);
 	puts("PASS: ordered literal headers, one stream, bounded paths, malformed pairs and header allocation protection");
@@ -1048,7 +1118,7 @@ static void checkAtomicLocationsAndStandalone(void)
 	assert(session.repositories == next && !draft.first);
 	expectMoves("RBP");
 	expectFixture(current, after);
-	expectAllocations(1, 2, 3);
+	expectAllocations(2, 3);
 	assert(liveGameLibrary.first == alpha && alpha->deleted == GAME_SCAN_UNSEEN);
 	forgetRemovedGames();
 	assert(liveGameLibrary.first == beta && liveGameLibrary.last == beta);
@@ -1077,11 +1147,11 @@ static void checkAtomicLocationsAndStandalone(void)
 	assert(!liveGameLibrary.first && !liveGameLibrary.last);
 	expectMoves("BP");
 	expectFixture(executable, "game executable");
-	expectAllocations(1, 1, 3);
+	expectAllocations(1, 3);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
 	assert(!liveGameLibrary.first);
 	assert(!strcmp(session.repositories->path, "New:Games"));
-	expectAllocations(1, 0, 1);
+	expectAllocations(0, 1);
 	freeNativeRepositories(session.repositories);
 	gameLibraryClear(&liveGameLibrary);
 	puts("PASS: atomic location recovery, removed and standalone rows forgotten after save, Publisher cleanup and restart");
@@ -1157,7 +1227,7 @@ static void checkScanRollback(void)
 	assert(tool->next == liveGameLibrary.last && !strcmp(tool->next->path, "New Games/New.slave"));
 	freeNativeRepositories(session.repositories);
 	gameLibraryClear(&liveGameLibrary);
-	lineRequests = rowRequests = bufferRequests = 0;
+	rowRequests = bufferRequests = 0;
 	puts("PASS: failed repository scan promotion restores the library and locations, and retry commits and reloads");
 }
 
@@ -1189,9 +1259,9 @@ static void checkGameDataBackup(void)
 	static const char target[] = "backup.csv";
 	struct SavedListSession session = {0};
 	writeFixture(current, library);
-	lineRequests = rowRequests = bufferRequests = 0;
+	rowRequests = bufferRequests = 0;
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 6, 1);
+	expectAllocations(6, 1);
 	struct GameRecord *row = liveGameLibrary.first->next->next;
 	row->deleted = GAME_SCAN_UNSEEN;
 	row->next->next->deleted = GAME_STANDALONE;
@@ -1201,7 +1271,7 @@ static void checkGameDataBackup(void)
 	assert(backUp(target) == 4);
 	expectFixture(target, backup);
 	expectFixture(current, library);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 
 	/* Equivalent paths of an existing library are refused before the backup opens. */
 	assert(link(current, "library-link.csv") == 0 && symlink(current, "library-alias.csv") == 0);
@@ -1214,7 +1284,7 @@ static void checkGameDataBackup(void)
 	}
 	assert(writeOpens == 0);
 	assert(remove("library-link.csv") == 0 && remove("library-alias.csv") == 0);
-	expectAllocations(0, 0, 0);
+	expectAllocations(0, 0);
 
 	assert(backUp("Missing/backup.csv") == -1);
 	expectMissing("Missing");
@@ -1222,7 +1292,7 @@ static void checkGameDataBackup(void)
 	assert(backUp(target) == -1);
 	failFlush = failedFlush = FALSE;
 	expectFixture(current, library);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 
 	/* The longest native fields keep their bytes in the backup. */
 	char longest[CSV_LIMIT_ROW], text[5][GAME_PATH_CAPACITY];
@@ -1244,7 +1314,7 @@ static void checkGameDataBackup(void)
 	char expected[CSV_LIMIT_ROW];
 	snprintf(expected, sizeof(expected), BACKUP_MARKER "%s", rowStart);
 	expectFixture(target, expected);
-	expectAllocations(1, 1, 2);
+	expectAllocations(1, 2);
 
 	/* A saved list that exists but cannot be locked refuses every backup. */
 	failLibraryLock = TRUE;
@@ -1257,15 +1327,15 @@ static void checkGameDataBackup(void)
 	assert(backUp(target) == 0);
 	expectFixture(target, BACKUP_MARKER);
 	expectFixture(current, longest);
-	expectAllocations(0, 0, 1);
+	expectAllocations(0, 1);
 
 	/* Before the saved list exists, its name stays reserved in the program drawer under any spelling. */
 	writeFixture(current, LIBRARY_HEADER "@\n" BACKUP_PUNCTUATED);
 	gameLibraryClear(&liveGameLibrary);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
 	assert(remove(current) == 0 && symlink(".", "Install") == 0 && mkdir("Other", 0700) == 0);
-	const char *const reserved[] = { current, "PROGDIR:Games_Data.CSV", "games_data.csv",
-		"Install/GAMES_DATA.csv", "Missing/games_data.csv" };
+	const char *const reserved[] = { current, "PROGDIR:Games_Data.SNAPSHOT", SAVED_LIST_NAME,
+		"Install/GAMES_DATA.snapshot", "Missing/" SAVED_LIST_NAME };
 	writeOpens = 0;
 	for (size_t i = 0; i < sizeof(reserved) / sizeof(*reserved); i++)
 	{
@@ -1342,7 +1412,7 @@ static void checkGameDataBackup(void)
 	lockRequests = 0;
 	assert(backUp(oversize) == -1 && lockRequests == 0);
 	expectMissing(oversize);
-	const char *const allowed[] = { "Other/games_data.csv", "PROGDIR:games_data.csv.bak", "PROGDIR:gameslist.csv" };
+	const char *const allowed[] = { "Other/" SAVED_LIST_NAME, "PROGDIR:" SAVED_LIST_NAME ".bak", "PROGDIR:gameslist.csv" };
 	for (size_t i = 0; i < sizeof(allowed) / sizeof(*allowed); i++)
 	{
 		assert(backUp(allowed[i]) == 1);
@@ -1525,7 +1595,7 @@ static void checkMetadataImport(void)
 	struct SavedListSession session = {0};
 	writeFixture(current, before);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
-	expectAllocations(1, 12, 1);
+	expectAllocations(12, 1);
 	struct GameRecord *game = liveGameLibrary.first;
 	struct RepositoryDirectory *locations = session.repositories;
 	assert(!strcmp(locations->path, "Assign:Games") && !strcmp(locations->resolved, "Games:Games"));
@@ -1643,8 +1713,10 @@ static void checkMetadataImport(void)
 
 	/* A protected source receives a real candidate change but cannot promote it. */
 	gameLibraryClear(&liveGameLibrary);
-	file = fopen(current, "wb");
-	assert(file && fputs(before, file) >= 0 && fputs("broken\n", file) >= 0 && fclose(file) == 0);
+	char protectedFixture[4096];
+	int protectedLength = snprintf(protectedFixture, sizeof(protectedFixture), "%sbroken\n", before);
+	assert(protectedLength > 0 && (size_t)protectedLength < sizeof(protectedFixture));
+	writeFixture(current, protectedFixture);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
 	result = runImport(&session);
 	assert(!result.error && !result.updated && result.save == SAVED_LIST_WARN_PROTECTED);
@@ -1748,7 +1820,7 @@ static void checkCatalogueGaps(void)
 	freeNativeRepositories(session.repositories);
 	gameLibraryClear(&liveGameLibrary);
 	assert(remove(catalogue) == 0 && remove(current) == 0);
-	lineRequests = rowRequests = bufferRequests = 0;
+	rowRequests = bufferRequests = 0;
 	puts("PASS: catalogue import keeps play counts and discovered titles and copies credits only to fill them");
 }
 
@@ -1815,7 +1887,8 @@ static void checkVersionFallback(void)
 	static const char *const titles[] = {
 		"", "Superfrog (Intro)", "Exact match", "", "", "", "Case match", "", "", "", "", "", "", "", "", ""
 	}, *const genres[] = { "Platform / Action", "Misc / Intro", "Action", [6] = "Action" };
-	char saved[4096] = "";
+	char saved[4096];
+	size_t savedSize = 0;
 	for (int reversed = 0; reversed < 2; reversed++)
 	{
 		struct SavedListSession session = {0};
@@ -1848,16 +1921,18 @@ static void checkVersionFallback(void)
 		char bytes[sizeof(saved)];
 		size_t length = file ? fread(bytes, 1, sizeof(bytes) - 1, file) : 0;
 		assert(file && length && length < sizeof(bytes) - 1 && fclose(file) == 0);
-		bytes[length] = '\0';
 		if (reversed)
-			assert(!strcmp(saved, bytes));
+			assert(length == savedSize && !memcmp(saved, bytes, length));
 		else
-			strcpy(saved, bytes);
+		{
+			memcpy(saved, bytes, length);
+			savedSize = length;
+		}
 		freeNativeRepositories(session.repositories);
 		gameLibraryClear(&liveGameLibrary);
 	}
 	assert(remove(catalogue) == 0 && remove(current) == 0);
-	lineRequests = rowRequests = bufferRequests = 0;
+	rowRequests = bufferRequests = 0;
 	puts("PASS: exact installations win, a unique other version fills gaps, ambiguity offers nothing in any order");
 }
 
@@ -1890,7 +1965,7 @@ static void checkEmptyLibraryImports(void)
 
 	freeNativeRepositories(session.repositories);
 	assert(remove(restoreFile) == 0 && remove(catalogue) == 0 && remove(current) == 0);
-	lineRequests = rowRequests = bufferRequests = 0;
+	rowRequests = bufferRequests = 0;
 	puts("PASS: an empty library restores and imports nothing without writing");
 }
 
@@ -2071,8 +2146,10 @@ static void checkGameDataRestore(void)
 	/* A protected library keeps its rows in memory. */
 	writeFixture(restoreFile, backup);
 	gameLibraryClear(&liveGameLibrary);
-	FILE *file = fopen(current, "ab");
-	assert(file && fputs("broken\n", file) >= 0 && fclose(file) == 0);
+	char protectedFixture[4096];
+	int protectedLength = snprintf(protectedFixture, sizeof(protectedFixture), "%sbroken\n", before);
+	assert(protectedLength > 0 && (size_t)protectedLength < sizeof(protectedFixture));
+	writeFixture(current, protectedFixture);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
 	result = runRestore(&session);
 	assert(!result.error && !result.updated && result.save == SAVED_LIST_WARN_PROTECTED);
@@ -2082,7 +2159,7 @@ static void checkGameDataRestore(void)
 	freeNativeRepositories(session.repositories);
 	gameLibraryClear(&liveGameLibrary);
 	assert(remove(restoreFile) == 0 && remove(current) == 0);
-	lineRequests = rowRequests = bufferRequests = 0;
+	rowRequests = bufferRequests = 0;
 	puts("PASS: restore prefers exact paths, pairs unique moved installations, rejects inexact backups and saves once");
 }
 
@@ -2118,7 +2195,7 @@ static void checkGameDataRoundTrip(void)
 	gameLibraryClear(&liveGameLibrary);
 	assert(remove(restoreFile) == 0 && remove(current) == 0);
 	freeNativeRepositories(session.repositories);
-	lineRequests = rowRequests = bufferRequests = 0;
+	rowRequests = bufferRequests = 0;
 	puts("PASS: backup and restore round-trip punctuation, credits, clears, hidden, short and standalone rows");
 }
 
@@ -2128,6 +2205,7 @@ int main(void)
 	checkOpenProtection();
 	checkStartupFailures();
 	checkUnrepresentableSave();
+	checkCompactFraming();
 	checkBuffering();
 	checkReplacementFailures();
 	checkLockAndRecovery();

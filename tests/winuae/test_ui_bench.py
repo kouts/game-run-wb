@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from benchmark_rows import CSV_LIST, EMPTY_SNAPSHOT, build_csv_record_tool
+from benchmark_rows import SNAPSHOT_FILE, EMPTY_SNAPSHOT, build_csv_record_tool
+from compact_snapshot import decode_snapshot, encode_snapshot
 import demo
 import smoke
 from ui_bench import (PHASES, ROOT_PATH, STAGES, UI_STARTUP_MAX_ROWS, expected_startup_rows, install_fixture,
@@ -36,7 +37,7 @@ class UIBenchmarkTests(unittest.TestCase):
             with self.subTest(size=size), tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
                 write_fixture(work, size)
-                with (work / CSV_LIST).open(encoding='ascii', newline='') as stream:
+                with StringIO(decode_snapshot((work / SNAPSHOT_FILE).read_bytes()).decode('ascii')) as stream:
                     self.assertEqual(stream.read(len(EMPTY_SNAPSHOT)), EMPTY_SNAPSHOT)
                     rows = list(csv.reader(stream, delimiter=';', strict=True))
                 self.assertEqual(len(rows), size)
@@ -130,8 +131,8 @@ class UIBenchmarkTests(unittest.TestCase):
                     self.assertEqual(len(expected), rows)
                     files = {'run', 'launch-app'}
                     if source:
-                        files.add(CSV_LIST)
-                        self.assertEqual((folder / CSV_LIST).read_bytes(), source.read_bytes())
+                        files.add(SNAPSHOT_FILE)
+                        self.assertEqual((folder / SNAPSHOT_FILE).read_bytes(), encode_snapshot(source.read_bytes()))
                     if rows:
                         self.assertEqual(expected[:2], [(b'BENCH:Games/1/Run.slave', b'Alpha; \xe9'),
                                                         (b'BENCH:Games/2/Run.slave', b'Beta [4]')])
@@ -150,7 +151,7 @@ class UIBenchmarkTests(unittest.TestCase):
                     self.assertEqual(image.read_bytes(), disk.read_bytes())
                     hook.assert_called_once_with(disk, startup)
                     commands = tool.call_args.args
-                    self.assertEqual(f'ScanBench/{CSV_LIST}' in commands, source is not None)
+                    self.assertEqual(f'ScanBench/{SNAPSHOT_FILE}' in commands, source is not None)
                     self.assertNotIn(f'ScanBench/{smoke.PREFERENCES_FILE}', commands)
 
     def test_startup_csv_counts_native_visible_rows_up_to_the_probe_limit(self):
@@ -184,7 +185,7 @@ class UIBenchmarkTests(unittest.TestCase):
                     folder = Path(tempfile.mkdtemp(dir=work))
                     kind = 'empty' if fixture is None else 'csv'
                     if fixture is not None:
-                        (folder / CSV_LIST).write_bytes(fixture)
+                        (folder / SNAPSHOT_FILE).write_bytes(fixture)
                     driver = folder / 'ui-driver.log'
                     driver.write_text('UI_STARTUP_VERIFIED 1 rows, empty selection\n', encoding='ascii')
                     with self.assertRaisesRegex(RuntimeError, 'startup rows and empty selection'):

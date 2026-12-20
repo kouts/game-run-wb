@@ -1,4 +1,4 @@
-/* Startup, session protection and replacement for the default games_data.csv. */
+/* Startup, session protection and replacement for the saved library. */
 
 #include <errno.h>
 #include <string.h>
@@ -21,7 +21,7 @@ struct UpdateDrawer
 
 static const struct UpdateDrawer activeDrawer = {
 	SAVED_LIST_UPDATE_DRAWER, SAVED_LIST_UPDATE_DRAWER "/write.lock",
-	{ SAVED_LIST_FILE, SAVED_LIST_UPDATE_DRAWER "/previous.csv", SAVED_LIST_UPDATE_DRAWER "/next.csv" }
+	{ SAVED_LIST_FILE, SAVED_LIST_UPDATE_DRAWER "/" SAVED_LIST_PREVIOUS, SAVED_LIST_UPDATE_DRAWER "/" SAVED_LIST_STAGED }
 };
 
 static BOOL discard(const char *path)
@@ -93,7 +93,7 @@ enum SavedListLoadResult loadSavedList(struct SavedListSession *session)
 	struct FileStream *file = openFileStream(SAVED_LIST_FILE, FILE_STREAM_READ, SAVED_LIST_BUFFER_SIZE);
 	if (file)
 	{
-		int error = readLibrarySnapshot(file, &skippedRows, &repositories);
+		int error = readCompactLibrarySnapshot(file, &skippedRows, &repositories);
 		if (!closeFileStream(file) && !error)
 			error = EIO;
 		if (error)
@@ -127,8 +127,7 @@ struct LibrarySnapshot
 static BOOL writeList(struct FileStream *file, const void *data)
 {
 	const struct LibrarySnapshot *snapshot = data;
-	return writeLibraryLocations(file, snapshot->repositories) &&
-		writeLibraryRecordsWith(file, snapshot->update, snapshot->context);
+	return writeCompactLibrarySnapshot(file, snapshot->repositories, snapshot->update, snapshot->context);
 }
 
 static enum SavedListSaveResult replaceSavedList(const struct LibrarySnapshot *snapshot)

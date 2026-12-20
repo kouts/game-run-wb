@@ -236,19 +236,36 @@ The demo prints the path of the captured window and leaves WinUAE open.
 Closing WinUAE removes the writable copy. Add `--whdload /path/to/WHDLoad`
 to stage WHDLoad in the guest so the games can be played.
 
-## Library and backup fixture format
+## Saved library and backup formats
 
-`games_data.csv` starts with `GameRunWB library 1` followed by LF. Each scan
-location has a `P` line for its entered path and a `D` line for the last
-resolved drawer. Each value immediately follows its tag and is literal
-through the LF. Paths can contain semicolons and quotes and have a limit of
-255 bytes. An empty `D` value indicates unresolved coverage. An `@` line
-ends the locations section, including when there are zero locations. Game
-rows follow in library order. Snapshot promotion in `.games_data-save`
-publishes locations and game rows together.
+GameRunWB stores its library in `games_data.snapshot`. The binary header is
+the seven ASCII bytes `GRWBLIB` and version byte 1. Text is stored as a
+one-byte length followed by the original bytes. NUL, CR and LF are excluded.
+Scan locations are stored in order as pairs of entered path and last
+resolved path. Each path holds up to 255 bytes. An empty resolved path
+indicates unresolved coverage. An empty entered path ends the locations.
 
-Every game row has 16 fields separated by semicolons. In order they are edited
-title, genre, publisher, developer, year, players, chipset, discovered title,
+Each record has a big-endian unsigned 16-bit payload length followed by a
+16-bit presence mask, the discovered title, the installed path, and optional
+fields in bit order. Bits 0–4 are edited title, genre, publisher, developer,
+and chipset. Bits 5–12 are signed 32-bit big-endian values for year, players,
+instance, membership, Favourite, Hidden, play count, and recent rank.
+Bit 13 adds a one-byte intentional clear mask. Bits 14–15 are reserved.
+Absent numeric values default to zero. Absent genre defaults to `Unknown`.
+Records retain library order and a zero payload length marks the end of the
+file. An invalid record within an intact, bounded frame is skipped and
+protects the library against writes. Oversized or incomplete frames,
+missing terminators and trailing bytes fail the load.
+
+The `.games_data.snapshot-save` drawer holds the write lock,
+`next.snapshot` and `previous.snapshot` during replacement. Promotion
+publishes locations and records together. Startup restores the previous
+snapshot if promotion stopped with the active file missing.
+
+A game data backup from Library → Back Up My Game Data… starts with
+`GameRunWB game data 1` followed by LF. One CSV row per active game follows,
+including hidden games. The 16 semicolon-separated fields are edited title,
+genre, publisher, developer, year, players, chipset, discovered title,
 installed path, instance, membership, favourite, Hidden, play count, recent
 rank and intentional clear mask. An empty edited title uses the discovered
 title. Membership `0` means scanned and `-1` means standalone. Removed games
@@ -257,15 +274,8 @@ Developer, Year, Players and Chipset.
 
 Quote every text field and double literal quotes inside it. A semicolon inside
 a quoted field is literal. NUL, CR and LF are excluded from field values.
-Numbers use signed decimal with an optional leading minus. The clear mask
-ranges from 0 to 127. Writers use canonical decimal and LF and omit the final
-semicolon. Snapshot reads accept leading zeroes, negative zero, CRLF row
-endings and a complete final row at EOF. The maximum buffer is 1,741 bytes,
-including CRLF and NUL.
-
-A game data backup from Library → Back Up My Game Data… starts with the line
-`GameRunWB game data 1` followed by LF. One canonical row per active game
-follows, including hidden games. Backup files omit the locations section.
+Numbers use canonical signed decimal. Writers end each row with LF and omit
+the final semicolon. Backup files omit the locations section.
 
 Restore My Game Data… reads a backup only when it starts with that exact line, has
 no blank lines and every row re-encodes to the same bytes, so a backup that
@@ -274,6 +284,12 @@ ignoring case. A remaining scanned row matches by installation only when exactly
 one unmatched game shares it. Restore fills only empty fields and the title
 override, turns on Favourite and Hidden, keeps the higher play count and
 publishes all changes through one library save.
+
+Guest benchmark and smoke tools accept readable CSV fixtures and encode
+them before launch. Fixture CSV starts with `GameRunWB library 1` followed
+by LF, one `P` line and one `D` line per location, then an `@` line
+and game rows in the backup field order. Path values begin immediately
+after their tag and continue through the LF.
 
 ## Scan benchmarks
 
@@ -320,7 +336,7 @@ python3 tests/winuae/bench.py --profile bench.uae --image library.hdf \
 The expected-paths file lists one `BENCH:Games/...` guest path per line.
 Each sample starts with the same scan preferences and a fresh copy of the
 IDE image verified against the recorded digest before staging. The runner
-stages `BENCH:Games` as the only scan location in `games_data.csv` and checks
+stages `BENCH:Games` as the only scan location in `games_data.snapshot` and checks
 that the saved snapshot records that location as resolved. The example pairs
 two instrumented builds. The runner measures an
 empty-start scan from shortcut submission to first shared access to the

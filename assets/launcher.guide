@@ -331,7 +331,7 @@ Hold Right Amiga and press the key shown next to a command. With the game list a
 To copy your library and settings, quit {app_name} and copy these files.
 
 @{lindent 6}
-* games_data.csv in the launcher drawer holds the game list, scan locations, game information, favourites, Hidden settings and play history.
+* games_data.snapshot in the launcher drawer holds the game list, scan locations, game information, favourites, Hidden settings and play history.
 * genre-suggestions.txt in the launcher drawer holds genre suggestions. Add one name per line, up to 31 bytes per name. Lines starting with # are comments.
 * whd-launcher.prefs holds the settings. {app_name} uses the copy in ENVARC: when it can read it, otherwise the copy in the launcher drawer.
 @{lindent 3}
@@ -340,7 +340,7 @@ A game's screenshot or cover is preview.iff or igame.iff in its own drawer. Incl
 
 Both game editors read genre-suggestions.txt when they open. @{b}Add Standalone Game...@{ub} also offers the top-level genres assigned to games in the library. The main filters use the values assigned to games.
 
-The filters use @{b}Unspecified@{ub} for a blank chipset, a blank genre or the reserved genre Unknown in games_data.csv, and list a genre under Unknown, such as Unknown / Custom, by its full name. If a saved genre or chipset shares a caption such as Genre or Unspecified, a number in brackets marks the filter action and the saved value keeps its name.
+The filters use @{b}Unspecified@{ub} for a blank chipset or the reserved genre Unknown, and list a genre under Unknown, such as Unknown / Custom, by its full name. If a saved genre or chipset shares a caption such as Genre or Unspecified, a number in brackets marks the filter action and the saved value keeps its name.
 
 @{" Back up game data only " LINK "BACKUP" 0}
 @ENDNODE

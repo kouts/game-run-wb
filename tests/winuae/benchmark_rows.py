@@ -6,8 +6,9 @@ import re
 import subprocess
 import sys
 
+from compact_snapshot import SNAPSHOT_NAME, decode_snapshot
 
-CSV_LIST = 'games_data.csv'
+SNAPSHOT_FILE = SNAPSHOT_NAME
 SNAPSHOT_MARKER = 'GameRunWB library 1\n'
 EMPTY_SNAPSHOT = SNAPSHOT_MARKER + '@\n'
 RECORD_TOOL_TIMEOUT = 30
@@ -35,7 +36,7 @@ def dump_records(tool, path):
 
 
 def verify_csv_framing(path, *, complete=True, allow_blank=False):
-    data = path.read_bytes()
+    data = decode_snapshot(path.read_bytes())
     if complete and not data.endswith(b'\n'):
         raise ValueError('Saved CSV ended in an incomplete row')
     if b'\0' in data:

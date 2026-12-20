@@ -113,6 +113,24 @@ int readStreamByte(struct FileStream *stream)
 	return *stream->next++;
 }
 
+BOOL readStreamBytes(struct FileStream *stream, void *target, size_t length)
+{
+	UBYTE *out = target;
+	while (length)
+	{
+		if (stream->next == stream->end && !fill(stream))
+			return FALSE;
+		size_t count = stream->end - stream->next;
+		if (count > length)
+			count = length;
+		memcpy(out, stream->next, count);
+		out += count;
+		stream->next += count;
+		length -= count;
+	}
+	return TRUE;
+}
+
 int readStreamLineLength(struct FileStream *stream, char *line, int capacity)
 {
 	char *out = line;

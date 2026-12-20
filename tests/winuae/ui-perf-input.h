@@ -280,7 +280,7 @@ static BOOL checkUiStartupFiles(const char *library)
 		"ENVARC:" APP_PREFERENCES_FILE ".pending", "ENVARC:" APP_PREFERENCES_FILE ".lock",
 		"SYS:ScanBench/" APP_PREFERENCES_FILE, "SYS:ScanBench/" APP_PREFERENCES_FILE ".previous",
 		"SYS:ScanBench/" APP_PREFERENCES_FILE ".pending", "SYS:ScanBench/" APP_PREFERENCES_FILE ".lock",
-		"SYS:ScanBench/.games_data-save",
+		SCAN_BENCH_DRAWER SNAPSHOT_SAVE_DRAWER,
 	};
 	BOOL launch = !strcmp(library, "launch-csv");
 	BOOL present = launch || !strcmp(library, "csv");

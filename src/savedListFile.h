@@ -3,9 +3,11 @@
 
 #include "libraryCodec.h"
 
-#define SAVED_LIST_NAME "games_data.csv"
+#define SAVED_LIST_NAME "games_data.snapshot"
 #define SAVED_LIST_FILE "PROGDIR:" SAVED_LIST_NAME
-#define SAVED_LIST_UPDATE_DRAWER "PROGDIR:.games_data-save"
+#define SAVED_LIST_UPDATE_DRAWER "PROGDIR:.games_data.snapshot-save"
+#define SAVED_LIST_PREVIOUS "previous.snapshot"
+#define SAVED_LIST_STAGED "next.snapshot"
 
 struct GameRecord;
 struct RepositoryDirectory;

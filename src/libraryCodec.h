@@ -17,6 +17,7 @@ extern const char librarySnapshotMarker[sizeof(LIBRARY_SNAPSHOT_MARKER) + 1];
  * malformed locations. Repositories are returned in file order on success.
  */
 int readLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct RepositoryDirectory **locations);
+int readCompactLibrarySnapshot(struct FileStream *file, BOOL *skippedRows, struct RepositoryDirectory **locations);
 
 #define GAME_DATA_BACKUP_MARKER "GameRunWB game data 1"
 /* The first line of a game data backup, including its line feed. */
@@ -33,6 +34,9 @@ int readLibraryBackup(struct FileStream *file, TakeLibraryRow take, void *contex
 BOOL writeLibraryLocations(struct FileStream *file, const struct RepositoryDirectory *locations);
 /* Return the record to serialize, or NULL to omit it from the staged snapshot. */
 typedef const struct GameRecord *(*UpdateLibraryRow)(const struct GameRecord *game, void *context);
+/* Write one complete versioned library snapshot, applying the staged row updates. */
+BOOL writeCompactLibrarySnapshot(struct FileStream *file, const struct RepositoryDirectory *locations,
+	UpdateLibraryRow update, void *context);
 BOOL writeLibraryRecordsWith(struct FileStream *file, UpdateLibraryRow update, void *context);
 /* A text value can be saved when it holds no line break. */
 BOOL csvFieldIsSafe(const char *value);

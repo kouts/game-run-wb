@@ -179,8 +179,25 @@ static BOOL loadRecords(const char *name)
 	FILE *file = fopen(name, "rb");
 	if (!file)
 		return FALSE;
+	char marker[8];
+	size_t length = fread(marker, 1, sizeof(marker), file);
+	if (fseek(file, 0, SEEK_SET) != 0)
+	{
+		fclose(file);
+		return FALSE;
+	}
 	BOOL skipped = FALSE;
-	int error = readLibraryRecordsFile(file, &skipped);
+	int error;
+	if (length == sizeof(marker) && !memcmp(marker, "GRWBLIB\1", sizeof(marker)))
+	{
+		struct FileStream *input = fileStreamFromFile(file, FILE_STREAM_READ);
+		struct RepositoryDirectory *locations = NULL;
+		error = readCompactLibrarySnapshot(input, &skipped, &locations);
+		freeNativeRepositories(locations);
+		releaseFileStream(input);
+	}
+	else
+		error = readLibraryRecordsFile(file, &skipped);
 	return fclose(file) == 0 && error == 0 && !skipped;
 }
 

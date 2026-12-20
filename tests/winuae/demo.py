@@ -14,7 +14,7 @@ import smoke
 
 
 GAME_COUNT = 203
-CONTROL_INPUTS = {'binary': smoke.PACKAGE_DRAWER, 'fixture': smoke.CSV_LIST, 'snapshot': 'snapshot-frame'}
+CONTROL_INPUTS = {'binary': smoke.PACKAGE_DRAWER, 'fixture': smoke.SNAPSHOT_FILE, 'snapshot': 'snapshot-frame'}
 PREFERENCES = 'start_with_favorites=0\n'
 RUN_SCRIPT = f'''FailAt 21
 C:Version >LauncherTest:version.txt
@@ -66,6 +66,7 @@ def stage_control(shared, inputs):
     copied_fixture_digest = bench.sha256(fixture)
     if not smoke.saved_locations(fixture):
         smoke.seed_saved_locations(fixture, ['BENCH:Games'])
+    fixture.write_bytes(smoke.encode_snapshot(fixture.read_bytes()))
     assets = smoke.ROOT / 'assets'
     shutil.copyfile(assets / 'genre-suggestions.txt', shared / 'genre-suggestions.txt')
     guide = (assets / 'launcher.guide').read_bytes()

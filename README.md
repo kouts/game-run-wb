@@ -209,7 +209,7 @@ application settings and game files.
 
 | File | Contents | Location |
 | --- | --- | --- |
-| `games_data.csv` | Library, scan locations, game information and play history | GameRunWB drawer |
+| `games_data.snapshot` | Library, scan locations, game information and play history | GameRunWB drawer |
 | `genre-suggestions.txt` | Genre suggestions | GameRunWB drawer |
 | `whd-launcher.prefs` | Settings | `ENVARC:` first, otherwise the GameRunWB drawer |
 | `preview.iff`, `igame.iff` | Optional screenshot or cover | Game drawer |

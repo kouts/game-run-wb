@@ -11,10 +11,11 @@ import shutil
 from statistics import median
 import sys
 
-from benchmark_rows import (CSV_LIST, EMPTY_SNAPSHOT, SNAPSHOT_MARKER, attached_rows, build_csv_record_tool,
+from benchmark_rows import (SNAPSHOT_FILE, EMPTY_SNAPSHOT, SNAPSHOT_MARKER, attached_rows, build_csv_record_tool,
                             dump_records, normalized_snapshot, record_rows, verify_attached_rows,
                             verify_csv_framing, visible_saved_row)
 import smoke
+from compact_snapshot import decode_snapshot, encode_snapshot
 
 
 PREFERENCES = 'hide_side_panel=0\nsave_stats_on_exit=0\n'
@@ -59,7 +60,7 @@ LauncherTest:native-input scan-bench >LauncherTest:scan.log
 IF WARN
   Echo FAIL >LauncherTest:result.txt
 ELSE
-  Copy SYS:ScanBench/{CSV_LIST} LauncherTest:saved.csv
+  Copy SYS:ScanBench/{SNAPSHOT_FILE} LauncherTest:saved.csv
   IF WARN
     Echo FAIL >LauncherTest:result.txt
   ELSE
@@ -92,10 +93,10 @@ def location_header(resolved):
 
 def scan_fixture_rows(path):
     header = EMPTY_SNAPSHOT.encode('ascii')
-    with path.open('rb') as fixture:
-        if fixture.read(len(header)) != header:
-            raise ValueError(f'{path}: expected a library snapshot with an empty location section')
-        return fixture.read()
+    contents = decode_snapshot(path.read_bytes())
+    if not contents.startswith(header):
+        raise ValueError(f'{path}: expected a library snapshot with an empty location section')
+    return contents[len(header):]
 
 
 def sha256(path):
@@ -258,10 +259,10 @@ def prepare_image(source, disk, binary, shared, startup, *, image_digest=None):
     locations = shared / 'starting-locations'
     if locations.is_file():
         # Scan runs start from the location header and any rescan rows.
-        fixture = shared / f'starting-{CSV_LIST}'
-        snapshot = shared / 'starting-snapshot.csv'
-        snapshot.write_bytes(locations.read_bytes() + (scan_fixture_rows(fixture) if fixture.is_file() else b''))
-        commands += ['+', 'write', str(snapshot), f'ScanBench/{CSV_LIST}']
+        fixture = shared / f'starting-{SNAPSHOT_FILE}'
+        snapshot = shared / 'starting.snapshot'
+        snapshot.write_bytes(encode_snapshot(locations.read_bytes() + (scan_fixture_rows(fixture) if fixture.is_file() else b'')))
+        commands += ['+', 'write', str(snapshot), f'ScanBench/{SNAPSHOT_FILE}']
     smoke.disk_tool(disk, 'open', 'part=0', '+', *commands)
 
 
@@ -437,7 +438,7 @@ def verify_scan_snapshots(shared, expected_paths, tool, *, expected_csv_digest=N
     if sha256(marker) != digest:
         raise ValueError('First shared access did not see the final saved list')
     header = location_header(True).encode('ascii')
-    contents = saved.read_bytes()
+    contents = decode_snapshot(saved.read_bytes())
     if not contents.startswith(header):
         raise ValueError('The saved CSV does not start with the resolved scan location')
     if expected_csv_digest is not None:
@@ -531,7 +532,7 @@ def run_guest(args, template, driver, binary, expected_paths, destination, prefe
     for name, script in scripts.items():
         (shared / name).write_text(script, encoding='ascii')
     if fixture:
-        staged = shared / f'starting-{CSV_LIST}'
+        staged = shared / f'starting-{SNAPSHOT_FILE}'
         shutil.copyfile(fixture, staged)
         if sha256(staged) != fixture_digest:
             raise ValueError('The rescan fixture changed during the benchmark')
