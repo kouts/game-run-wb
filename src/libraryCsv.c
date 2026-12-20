@@ -70,12 +70,13 @@ static BOOL parseRowNumber(const char *text, int *number)
 {
 	BOOL negative = *text == '-';
 	text += negative;
-	unsigned int value = 0;
-	if (!*text)
+	/* The first digit fits without an overflow check. Most flags end there. */
+	unsigned int value = (unsigned char)*text++ - '0';
+	if (value > 9)
 		return FALSE;
-	for (; *text; text++)
+	while (*text)
 	{
-		unsigned int digit = (unsigned char)*text - '0';
+		unsigned int digit = (unsigned char)*text++ - '0';
 		if (digit > 9 || value > INT_MAX / 10u || (value == INT_MAX / 10u && digit > INT_MAX % 10u + negative))
 			return FALSE;
 		value = value * 10u + digit;
@@ -92,20 +93,38 @@ static BOOL splitRow(char *in, const char *afterRow, char **fields)
 {
 	for (unsigned column = 0; column < ROW_FIELDS; column++)
 	{
-		char *out = fields[column] = in;
+		char *out;
 		if (columns[column].capacity)
 		{
 			if (*in++ != '"')
 				return FALSE;
-			for (;; *out++ = *in++)
-				if (*in == '"' && *++in != '"')
-					break;
-				else if (!*in || *in == '\r')
+			/* Unescaped text is already in place. Compact only after a doubled quote. */
+			fields[column] = in;
+			while (*in != '"')
+			{
+				if (!*in || *in == '\r')
 					return FALSE;
+				in++;
+			}
+			out = in++;
+			while (*in == '"')
+			{
+				*out++ = *in++;
+				while (*in != '"')
+				{
+					if (!*in || *in == '\r')
+						return FALSE;
+					*out++ = *in++;
+				}
+				in++;
+			}
 		}
 		else
+		{
+			out = fields[column] = in;
 			while (*in && *in != ';' && *in != '"')
 				out = ++in;
+		}
 		char end = *in++;
 		*out = '\0';
 		if (end != (column == COL_CLEARED ? '\0' : ';'))
