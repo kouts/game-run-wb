@@ -1,5 +1,7 @@
 /* Game rows, filters, sorting and selection for the native ReAction window. */
 
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <clib/alib_protos.h>
@@ -158,9 +160,102 @@ static void sortNativeList(struct NativeListView *view, struct Window *window)
 		view->sortDirection, column == COL_TITLE ? &titleCompare : NULL);
 }
 
+/* Each key points at the text already held by its detached node, including the
+ * ListBrowser-owned copy of a formatted instance title. */
+struct OpeningRow
+{
+	struct Node *node;
+	const char *title;
+	struct OpeningRow *next;
+};
+
+/* Forward LBM_SORT keeps equal display titles in input order. Merge the left side first on ties. */
+static struct OpeningRow *sortOpeningRows(struct OpeningRow *rows, size_t count)
+{
+	if (count == 1)
+	{
+		rows->next = NULL;
+		return rows;
+	}
+	size_t half = count / 2;
+	struct OpeningRow *a = sortOpeningRows(rows, half);
+	struct OpeningRow *b = sortOpeningRows(rows + half, count - half);
+	struct OpeningRow *head, **tail = &head;
+	while (a && b)
+	{
+		if (textOrder(a->title, b->title) <= 0)
+		{
+			*tail = a;
+			a = a->next;
+		}
+		else
+		{
+			*tail = b;
+			b = b->next;
+		}
+		tail = &(*tail)->next;
+	}
+	*tail = a ? a : b;
+	return head;
+}
+
+/* Leave the original list intact for LBM_SORT if we cannot build the temporary index. */
+static BOOL presortTitleRows(struct List *rows)
+{
+	size_t count = 0;
+	for (struct Node *node = rows->lh_Head; node->ln_Succ; node = node->ln_Succ)
+		count++;
+	if (count < 2 || count > SIZE_MAX / sizeof(struct OpeningRow))
+		return FALSE;
+	struct OpeningRow *index = malloc(count * sizeof(*index));
+	if (!index)
+		return FALSE;
+
+	struct OpeningRow *entry = index;
+	for (struct Node *node = rows->lh_Head; node->ln_Succ; node = node->ln_Succ)
+	{
+		ULONG title = 0;
+		GetListBrowserNodeAttrs(node, LBNA_Column, COL_TITLE, LBNCA_Text, &title, TAG_DONE);
+		if (!title)
+		{
+			free(index);
+			return FALSE;
+		}
+		entry->node = node;
+		entry->title = (const char *)title;
+		entry++;
+	}
+	entry = sortOpeningRows(index, count);
+	NewList(rows);
+	for (; entry; entry = entry->next)
+		AddTail(rows, entry->node);
+	free(index);
+	return TRUE;
+}
+
+static void attachNativeList(struct NativeListView *view, struct Window *window)
+{
+	BOOL opening = view->opening;
+	view->opening = FALSE;
+	if (opening && view->sortColumn == COL_NONE && presortTitleRows(&view->rows))
+	{
+		/* The native Title arrow defaults to forward. Keep COL_NONE so the first
+		 * header click still requests a forward sort. */
+		SetNativeAttrs(view->games, window, ValueTag(LISTBROWSER_SortColumn, COL_TITLE),
+			ValueTag(LISTBROWSER_Labels, &view->rows), ValueTag(LISTBROWSER_Selected, -1),
+			FixedTag(Top));
+		return;
+	}
+	SetNativeAttrs(view->games, NULL,
+		ValueTag(LISTBROWSER_Labels, &view->rows), ValueTag(LISTBROWSER_Selected, -1),
+		FixedTag(Top));
+	sortNativeList(view, window);
+}
+
 void initNativeList(struct NativeListView *view)
 {
 	/* MUI starts in title order. The first click on any heading sorts forward. */
+	view->opening = TRUE;
 	view->sortColumn = COL_NONE;
 	view->sortDirection = LBMSORT_FORWARD;
 	NewList(&view->rows);
@@ -287,10 +382,7 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 		change.reselect, addGameRow, &view->rows);
 	if (!built.complete)
 		return NATIVE_LIST_ERROR;
-	SetNativeAttrs(view->games, NULL,
-		ValueTag(LISTBROWSER_Labels, &view->rows), ValueTag(LISTBROWSER_Selected, -1),
-		FixedTag(Top));
-	sortNativeList(view, window);
+	attachNativeList(view, window);
 	if (built.selected)
 	{
 		LONG index = rowIndexForData(&view->rows, built.selected);

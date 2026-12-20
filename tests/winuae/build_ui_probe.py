@@ -75,6 +75,8 @@ def instrument_list(path):
                   '\t\tFixedTag(Top));\n\tsortNativeList(view, window);')
         selection = ('\tSetNativeAttrs(browser, window,\n'
                      '\t\tValueTag(LISTBROWSER_Selected, index), ValueTag(LISTBROWSER_MakeVisible, index));')
+    if 'attachNativeList(view, window);' in source:
+        attach = '\tattachNativeList(view, window);'
     instrument(path, (
         ('#include "libraryGames.h"', '#include "libraryGames.h"\n#include "ui-perf-phases.h"'),
         ('\tstruct Node *row = AllocListBrowserNode(COLUMN_COUNT,',
