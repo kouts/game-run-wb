@@ -31,7 +31,7 @@ static void *allocateBlock(ULONG size)
 }
 
 /* Exec pool blocks and the payload after the ULONG header are even.
- * Clear ten longs at a time (15 stores per 600-byte game), then the
+ * Clear ten longs at a time, then the
  * last 0..39 bytes. Leave the allocator's padding untouched. */
 static __attribute__((noinline, noclone)) void *clearBlock(void *memory, size_t size)
 {

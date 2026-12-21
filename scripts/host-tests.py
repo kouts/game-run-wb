@@ -22,6 +22,7 @@ SUITES = {
                    'tests/host/saved-list.c'),
     'saved-list-file': ('src/savedListFile.c', 'src/libraryGames.c', 'src/libraryCsv.c', 'src/compactSnapshot.c', 'src/metadataImport.c',
                         'src/fileReplacement.c', 'src/fileReplacementDos.c', 'src/repository.c',
+                        'src/gameList.c', 'src/formatText.c', 'src/sessionChoices.c',
                         'src/textSearch.c', 'src/textUtilities.c',
                         'tests/host/file-stream.c', 'tests/host/saved-list-file.c'),
     'repository': ('src/repository.c', 'src/libraryGames.c', 'src/libraryCsv.c',
@@ -79,7 +80,8 @@ def recipe(name):
 
 
 def build_record_tool(binary):
-    sources = ('src/libraryGames.c', 'src/libraryCsv.c', 'src/compactSnapshot.c', 'src/textUtilities.c', 'tests/host/file-stream.c',
+    sources = ('src/libraryGames.c', 'src/libraryCsv.c', 'src/compactSnapshot.c', 'src/textUtilities.c',
+               'src/gameList.c', 'src/formatText.c', 'src/sessionChoices.c', 'src/textSearch.c', 'tests/host/file-stream.c',
                'tests/host/library-records.c')
     binary.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([*env_words('CC', 'cc'), *FLAGS, *env_words('CFLAGS'), *sources,

@@ -77,6 +77,11 @@ def instrument_list(path):
                      '\t\tValueTag(LISTBROWSER_Selected, index), ValueTag(LISTBROWSER_MakeVisible, index));')
     if 'attachNativeList(view, window);' in source:
         attach = '\tattachNativeList(view, window);'
+    if 'attachNativeList(view, window, presorted);' in source:
+        attach = '\tattachNativeList(view, window, presorted);'
+        start = source.index('\tsize_t count = 0;\n\tstruct GameRecord **ordered')
+        end = source.index('\n\tif (!built.complete)', start)
+        refresh_visit = source[start:end]
     instrument(path, (
         ('#include "libraryGames.h"', '#include "libraryGames.h"\n#include "ui-perf-phases.h"'),
         ('\tstruct Node *row = AllocListBrowserNode(COLUMN_COUNT,',

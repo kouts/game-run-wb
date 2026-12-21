@@ -1157,6 +1157,7 @@ static BOOL toggleGameFlag(struct NativeWindow *ui, struct NativeSession *sessio
 	BOOL shown = TRUE;
 	if (reportListSaveResult(ui->window, saved == SAVED_LIST_PROTECTED ? SAVED_LIST_WARN_PROTECTED : saved))
 	{
+		draft.titleRank = game->titleRank;
 		*game = draft;
 		shown = settleGame(ui, game, FALSE);
 	}

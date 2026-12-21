@@ -35,6 +35,8 @@ struct GameRecord
 	int instance, playCount;
 	int favourite, recentlyPlayed, hidden, deleted;
 	int year, players;
+	/* One-based position from the last snapshot, checked before reuse. */
+	unsigned int titleRank;
 };
 
 static inline int gameIsStandalone(const struct GameRecord *game)

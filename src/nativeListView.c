@@ -233,11 +233,11 @@ static BOOL presortTitleRows(struct List *rows)
 	return TRUE;
 }
 
-static void attachNativeList(struct NativeListView *view, struct Window *window)
+static void attachNativeList(struct NativeListView *view, struct Window *window, BOOL presorted)
 {
 	BOOL opening = view->opening;
 	view->opening = FALSE;
-	if (opening && view->sortColumn == COL_NONE && presortTitleRows(&view->rows))
+	if (opening && view->sortColumn == COL_NONE && (presorted || presortTitleRows(&view->rows)))
 	{
 		/* The native Title arrow defaults to forward. Keep COL_NONE so the first
 		 * header click still requests a forward sort. */
@@ -378,11 +378,18 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 	};
 	setNativeAttribute(view->games, window, LISTBROWSER_Labels, ~0UL);
 	FreeListBrowserList(&view->rows);
-	struct GameListRows built = visitGameList(&view->state, &filters, liveGameLibrary.first,
-		change.reselect, addGameRow, &view->rows);
+	size_t count = 0;
+	struct GameRecord **ordered = NULL;
+	if (view->opening && view->sortColumn == COL_NONE && filters.group != LIBRARY_VIEW_RECENTLY_PLAYED)
+		ordered = openingTitleOrder(liveGameLibrary.first, &count);
+	BOOL presorted = ordered != NULL;
+	struct GameListRows built = presorted
+		? visitOrderedGameList(&view->state, &filters, ordered, count, change.reselect, addGameRow, &view->rows)
+		: visitGameList(&view->state, &filters, liveGameLibrary.first, change.reselect, addGameRow, &view->rows);
+	free(ordered);
 	if (!built.complete)
 		return NATIVE_LIST_ERROR;
-	attachNativeList(view, window);
+	attachNativeList(view, window, presorted);
 	if (built.selected)
 	{
 		LONG index = rowIndexForData(&view->rows, built.selected);

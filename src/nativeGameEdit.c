@@ -348,6 +348,7 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game,
 					continue;
 				}
 				free(game->metadata);
+				draft.titleRank = game->titleRank;
 				*game = draft;
 				if (result == SAVED_LIST_SAVED_CLEANUP_FAILED)
 					editMessage(editor.window, GLMSG_LIBRARY_ERROR_SAVE_CLEANUP);

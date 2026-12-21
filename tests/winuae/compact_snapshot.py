@@ -4,17 +4,30 @@ import csv
 import io
 import struct
 
-MAGIC = b'GRWBLIB\x01'
+MAGIC = b'GRWBLIB\x02'
 SNAPSHOT_NAME = 'games_data.snapshot'
 UPDATE_DRAWER = '.games_data.snapshot-save'
 PREVIOUS = 'previous.snapshot'
 STAGED = 'next.snapshot'
 CSV_MARKER = b'GameRunWB library 1\n'
-EMPTY_COMPACT = MAGIC + b'\0\0\0'
+EMPTY_COMPACT = MAGIC + b'\0\0\0\0'
 TEXT_FIELDS = ((0, 128), (1, 32), (2, 128), (3, 128), (6, 16))
 NUMBERS = (4, 5, 9, 10, 11, 12, 13, 14)
 CSV_TEXT = {0, 1, 2, 3, 6, 7, 8}
 BAD_FRAME = b'\0\2\x80\0'
+MAX_TITLE_RANKS = 65536
+
+
+def title_ranks(rows):
+    def title(row):
+        instance = int(row[9])
+        value = row[0] or (f'{row[7]} [{instance}]'[:127] if instance > 0 else row[7])
+        return value.encode('latin-1')
+
+    ranks = [0] * len(rows)
+    for rank, ordinal in enumerate(sorted(range(len(rows)), key=lambda index: title(rows[index]))):
+        ranks[ordinal] = rank
+    return ranks
 
 
 def encode_text(value, capacity):
@@ -60,17 +73,26 @@ def encode_snapshot(source, *, damaged_rows=False):
             raise ValueError('Invalid fixture location pair')
         result += encode_text(entered[1:], 256) + encode_text(resolved[1:], 256)
     result += b'\0'
+    rows = []
+    skipped = False
     for line in data.split(b'\n'):
         if not line.rstrip(b'\r'):
             continue
         try:
             row, = csv.reader([line.decode('latin-1').removesuffix('\r')], delimiter=';', strict=True)
             result += encode_row(row)
+            rows.append(row)
         except (ValueError, csv.Error, struct.error):
             if not damaged_rows:
                 raise
             result += BAD_FRAME
-    return bytes(result) + b'\0\0'
+            skipped = True
+    result += b'\0\0'
+    if not skipped and 2 <= len(rows) <= MAX_TITLE_RANKS:
+        result += b'\1' + struct.pack(f'>{len(rows)}H', *title_ranks(rows))
+    else:
+        result += b'\0'
+    return bytes(result)
 
 
 class Reader:
@@ -113,6 +135,7 @@ def decode_snapshot(data):
         locations.extend(('P' + snapshot.text(length), 'D' + snapshot.short_text(256)))
     body = io.StringIO(newline='')
     writer = csv.writer(body, delimiter=';', quoting=csv.QUOTE_NONNUMERIC, lineterminator='\n')
+    rows = []
     while (length := snapshot.number(2)):
         frame = Reader(snapshot.take(length))
         flags = frame.number(2)
@@ -132,6 +155,14 @@ def decode_snapshot(data):
         if frame.offset != length or row[15] > 127:
             raise ValueError('Invalid compact snapshot record')
         writer.writerow(row)
+        rows.append(row)
+    marker = snapshot.number(1)
+    if marker == 1 and 2 <= len(rows) <= MAX_TITLE_RANKS:
+        ranks = [snapshot.number(2) for _ in rows]
+        if ranks != title_ranks(rows):
+            raise ValueError('Invalid stable Title ranks in compact snapshot')
+    elif marker != 0:
+        raise ValueError('Invalid Title ranks marker in compact snapshot')
     if snapshot.offset != len(data):
         raise ValueError('Unexpected bytes after the compact snapshot')
     return CSV_MARKER + '\n'.join([*locations, '@', body.getvalue()]).encode('latin-1')

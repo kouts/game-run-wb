@@ -188,7 +188,7 @@ static BOOL loadRecords(const char *name)
 	}
 	BOOL skipped = FALSE;
 	int error;
-	if (length == sizeof(marker) && !memcmp(marker, "GRWBLIB\1", sizeof(marker)))
+	if (length == sizeof(marker) && !memcmp(marker, "GRWBLIB\2", sizeof(marker)))
 	{
 		struct FileStream *input = fileStreamFromFile(file, FILE_STREAM_READ);
 		struct RepositoryDirectory *locations = NULL;

@@ -1,8 +1,8 @@
 #define SCAN_BENCH_DRAWER "SYS:ScanBench/"
 #define SNAPSHOT_NAME "games_data.snapshot"
 #define SNAPSHOT_SAVE_DRAWER ".games_data.snapshot-save"
-#define SNAPSHOT_MAGIC "GRWBLIB\1"
-#define EMPTY_SNAPSHOT_BYTES SNAPSHOT_MAGIC "\0\0\0"
+#define SNAPSHOT_MAGIC "GRWBLIB\2"
+#define EMPTY_SNAPSHOT_BYTES SNAPSHOT_MAGIC "\0\0\0\0"
 #define CSV_BACKUP_MARKER "GameRunWB game data 1\n"
 #define SCAN_BENCH_LIST SCAN_BENCH_DRAWER SNAPSHOT_NAME
 
@@ -67,7 +67,14 @@ static inline int readSnapshotRow(FILE *file, struct SnapshotRow *row)
 		return -1;
 	unsigned int length = (unsigned int)size[0] << 8 | size[1];
 	if (!length)
-		return fgetc(file) == EOF && !ferror(file) ? 0 : -1;
+	{
+		int marker = fgetc(file);
+		if (marker == 1)
+			while (fgetc(file) != EOF) { }
+		else if (marker != 0 || fgetc(file) != EOF)
+			return -1;
+		return ferror(file) ? -1 : 0;
+	}
 	if (length < 2 || length > sizeof(buffer) || fread(buffer, 1, length, file) != length)
 		return -1;
 	row->fields = (unsigned int)buffer[0] << 8 | buffer[1];

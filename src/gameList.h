@@ -123,5 +123,11 @@ struct GameListTransition changeGameList(struct GameListState *state, enum GameL
 	const char *search, const struct GameRecord *edited);
 struct GameListRows visitGameList(const struct GameListState *state, const struct GameListFilters *filters,
 	struct GameRecord *games, const struct GameRecord *reselect, GameListVisitor visit, void *context);
+/* Build and validate the saved opening order. Its caller owns the returned array. */
+struct GameRecord **openingTitleOrder(struct GameRecord *games, size_t *count);
+struct GameListRows visitOrderedGameList(const struct GameListState *state, const struct GameListFilters *filters,
+	struct GameRecord *const *order, size_t count, const struct GameRecord *reselect, GameListVisitor visit, void *context);
+
+enum { MAX_SNAPSHOT_TITLE_RANKS = 65536 };
 
 #endif

@@ -6,12 +6,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "asciiText.h"
 #include "fileStream.h"
+#include "gameList.h"
 #include "libraryCodec.h"
 #include "libraryGames.h"
 #include "repositoryDraft.h"
 
-static const unsigned char compactMarker[] = { 'G', 'R', 'W', 'B', 'L', 'I', 'B', 1 };
+static const unsigned char compactMarker[] = { 'G', 'R', 'W', 'B', 'L', 'I', 'B', 2 };
 
 enum {
 	CUSTOM_TITLE = 1u << 0, GENRE = 1u << 1, PUBLISHER = 1u << 2,
@@ -149,14 +151,38 @@ invalid:
 	return EINVAL;
 }
 
+static int readCompactRanks(struct FileStream *file, struct GameRecord *game, size_t count)
+{
+	int marker = readStreamByte(file);
+	if (marker == 1 && count >= 2 && count <= MAX_SNAPSHOT_TITLE_RANKS)
+	{
+		unsigned char bytes[512];
+		while (count)
+		{
+			size_t batch = count < sizeof(bytes) / 2 ? count : sizeof(bytes) / 2;
+			if (!readStreamBytes(file, bytes, 2 * batch))
+				return EIO;
+			for (size_t i = 0; game && i < batch; i++, game = game->next)
+				game->titleRank = 1u + ((unsigned int)bytes[2 * i] << 8 | bytes[2 * i + 1]);
+			count -= batch;
+		}
+	}
+	else if (marker != 0)
+		return EIO;
+	return readStreamByte(file) == FILE_STREAM_END && !streamFailed(file) ? 0 : EIO;
+}
+
 static int readCompactRows(struct FileStream *file, BOOL *skippedRows)
 {
 	unsigned char row[MAX_PAYLOAD], lengthBytes[2];
+	struct GameRecord *previous = liveGameLibrary.last;
+	size_t count = 0;
 	while (readStreamBytes(file, lengthBytes, sizeof(lengthBytes)))
 	{
 		size_t length = (size_t)lengthBytes[0] << 8 | lengthBytes[1];
 		if (!length)
-			return readStreamByte(file) == FILE_STREAM_END && !streamFailed(file) ? 0 : EIO;
+			return readCompactRanks(file, *skippedRows ? NULL :
+				(previous ? previous->next : liveGameLibrary.first), count);
 		if (length > sizeof(row) || !readStreamBytes(file, row, length))
 			return EIO;
 		int result = decodeCompactRow(row, length);
@@ -164,6 +190,8 @@ static int readCompactRows(struct FileStream *file, BOOL *skippedRows)
 			*skippedRows = TRUE;
 		else if (result)
 			return result;
+		if (count <= MAX_SNAPSHOT_TITLE_RANKS)
+			count++;
 	}
 	return EIO;
 }
@@ -269,16 +297,148 @@ static BOOL writeCompactRow(struct FileStream *file, const struct GameRecord *ga
 	return writeStream(file, frame, out - frame);
 }
 
+struct TitleKey
+{
+	struct GameRecord *record;
+	const char *title;
+	size_t ordinal;
+	BOOL ownsTitle;
+};
+
+struct SavedTitleRanks
+{
+	size_t count;
+	struct TitleKey keys[];
+};
+
+static struct SavedTitleRanks *allocateTitleKeys(void)
+{
+	size_t count = 0;
+	for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
+		if (++count > MAX_SNAPSHOT_TITLE_RANKS)
+			return NULL;
+	if (count < 2)
+		return NULL;
+	struct SavedTitleRanks *ranks = malloc(sizeof(*ranks) + count * sizeof(*ranks->keys));
+	if (ranks)
+		ranks->count = 0;
+	return ranks;
+}
+
+static BOOL collectTitleKey(struct SavedTitleRanks *ranks, struct GameRecord *entry, const struct GameRecord *game)
+{
+	char buffer[GAME_TITLE_CAPACITY];
+	const char *title = gameListTitle(game, buffer, sizeof(buffer));
+	BOOL ownsTitle = game != entry || title == buffer;
+	if (ownsTitle)
+	{
+		size_t length = strlen(title) + 1;
+		char *copy = malloc(length);
+		if (!copy)
+			return FALSE;
+		title = memcpy(copy, title, length);
+	}
+	size_t ordinal = ranks->count++;
+	ranks->keys[ordinal] = (struct TitleKey){ entry, title, ordinal, ownsTitle };
+	return TRUE;
+}
+
+/* The SDK's qsort invokes its comparator with the stack ABI. */
+#if defined(__m68k__)
+__attribute__((stkparm))
+#endif
+static int compareTitleKeys(const void *first, const void *second)
+{
+	const struct TitleKey *a = first, *b = second;
+	int order = textOrder(a->title, b->title);
+	if (order)
+		return order;
+	return (a->ordinal > b->ordinal) - (a->ordinal < b->ordinal);
+}
+
+static BOOL reuseTitleRanks(const struct SavedTitleRanks *ranks, const struct TitleKey **ordered)
+{
+	for (size_t i = 0; i < ranks->count; i++)
+	{
+		const struct TitleKey *key = &ranks->keys[i];
+		size_t rank = key->record->titleRank - 1u;
+		if (rank >= ranks->count || ordered[rank])
+			return FALSE;
+		ordered[rank] = key;
+	}
+	for (size_t i = 1; i < ranks->count; i++)
+		if (compareTitleKeys(ordered[i - 1], ordered[i]) > 0)
+			return FALSE;
+	return TRUE;
+}
+
+void finishSavedTitleRanks(struct SavedTitleRanks *ranks, BOOL published)
+{
+	if (!ranks)
+		return;
+	for (size_t i = 0; i < ranks->count; i++)
+	{
+		if (published)
+			ranks->keys[i].record->titleRank = i + 1;
+		if (ranks->keys[i].ownsTitle)
+			free((void *)ranks->keys[i].title);
+	}
+	free(ranks);
+}
+
+static BOOL writeCompactRanks(struct FileStream *file, struct SavedTitleRanks *ranks,
+	struct SavedTitleRanks **writtenRanks)
+{
+	const struct TitleKey **ordered = NULL;
+	if (ranks && ranks->count >= 2)
+		ordered = calloc(ranks->count, sizeof(*ordered) + 2);
+	if (!ordered)
+	{
+		finishSavedTitleRanks(ranks, FALSE);
+		return writeStream(file, "\0", 1);
+	}
+
+	BOOL reused = reuseTitleRanks(ranks, ordered);
+	if (!reused)
+		qsort(ranks->keys, ranks->count, sizeof(*ranks->keys), compareTitleKeys);
+	unsigned char *bytes = (unsigned char *)(ordered + ranks->count);
+	for (size_t i = 0; i < ranks->count; i++)
+	{
+		size_t ordinal = (reused ? ordered[i] : &ranks->keys[i])->ordinal;
+		bytes[2 * ordinal] = i >> 8;
+		bytes[2 * ordinal + 1] = i;
+	}
+	BOOL written = writeStream(file, "\1", 1) && writeStream(file, bytes, 2 * ranks->count);
+	free(ordered);
+	if (written && !reused && writtenRanks)
+		*writtenRanks = ranks;
+	else
+		finishSavedTitleRanks(ranks, FALSE);
+	return written;
+}
+
 BOOL writeCompactLibrarySnapshot(struct FileStream *file, const struct RepositoryDirectory *locations,
-	UpdateLibraryRow update, void *context)
+	UpdateLibraryRow update, void *context, struct SavedTitleRanks **writtenRanks)
 {
 	if (!writeStream(file, compactMarker, sizeof(compactMarker)) || !writeCompactLocations(file, locations))
 		return FALSE;
-	for (const struct GameRecord *entry = liveGameLibrary.first; entry; entry = entry->next)
+	struct SavedTitleRanks *ranks = allocateTitleKeys();
+	for (struct GameRecord *entry = liveGameLibrary.first; entry; entry = entry->next)
 	{
 		const struct GameRecord *game = update ? update(entry, context) : entry;
-		if (game && game->deleted != GAME_SCAN_UNSEEN && !writeCompactRow(file, game))
-			return FALSE;
+		if (!game || game->deleted == GAME_SCAN_UNSEEN)
+			continue;
+		if (!writeCompactRow(file, game))
+			goto failed;
+		if (ranks && !collectTitleKey(ranks, entry, game))
+		{
+			finishSavedTitleRanks(ranks, FALSE);
+			ranks = NULL;
+		}
 	}
-	return writeStream(file, "\0\0", 2);
+	if (writeStream(file, "\0\0", 2))
+		return writeCompactRanks(file, ranks, writtenRanks);
+failed:
+	finishSavedTitleRanks(ranks, FALSE);
+	return FALSE;
 }

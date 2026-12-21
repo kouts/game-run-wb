@@ -13,6 +13,7 @@
 #include <proto/dos.h>
 
 #include "file-stream-host.h"
+#include "gameList.h"
 #include "savedListFile.h"
 #include "libraryGames.h"
 #include "metadataImport.h"
@@ -532,13 +533,19 @@ static BOOL encodeFixture(FILE *source, FILE *target)
 	if (!error)
 	{
 		struct FileStream *output = fileStreamFromFile(target, FILE_STREAM_WRITE);
-		assert(writeCompactLibrarySnapshot(output, locations, NULL, NULL));
+		assert(writeCompactLibrarySnapshot(output, locations, NULL, NULL, NULL));
 		releaseFileStream(output);
 		if (skipped)
 		{
-			/* Add a framed invalid payload ahead of the terminator. */
-			static const char badFrame[] = "\0\2\200\0\0\0";
-			assert(fseek(target, -2, SEEK_END) == 0 && fwrite(badFrame, 1, sizeof(badFrame) - 1, target) == sizeof(badFrame) - 1);
+			/* Add a framed invalid payload and replace the optional title ranks. */
+			long count = 0;
+			for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
+				count += game->deleted != GAME_SCAN_UNSEEN;
+			long tail = 3 + (count >= 2 ? 2 * count : 0);
+			static const char badFrame[] = "\0\2\200\0\0\0\0";
+			assert(fseek(target, -tail, SEEK_END) == 0);
+			assert(fwrite(badFrame, 1, sizeof(badFrame) - 1, target) == sizeof(badFrame) - 1);
+			assert(fflush(target) == 0 && ftruncate(fileno(target), ftell(target)) == 0);
 		}
 	}
 	freeNativeRepositories(locations);
@@ -697,8 +704,8 @@ static void checkUnrepresentableSave(void)
 
 static void checkCompactFraming(void)
 {
-	static const unsigned char valid[] = "GRWBLIB\1\0" "\0\6\0\0\1A\1P" "\0\6\0\0\1B\1Q" "\0\0";
-	static const unsigned char damaged[] = "GRWBLIB\1\0" "\0\6\0\0\1A\1P" "\0\2\200\0" "\0\6\0\0\1B\1Q" "\0\0";
+	static const unsigned char valid[] = "GRWBLIB\2\0" "\0\6\0\0\1A\1P" "\0\6\0\0\1B\1Q" "\0\0\1\0\0\0\1";
+	static const unsigned char damaged[] = "GRWBLIB\2\0" "\0\6\0\0\1A\1P" "\0\2\200\0" "\0\6\0\0\1B\1Q" "\0\0\0";
 	struct SavedListSession session = {0};
 	for (int caseIndex = 0; caseIndex < 3; caseIndex++)
 	{
@@ -710,7 +717,7 @@ static void checkCompactFraming(void)
 		if (caseIndex != 2)
 			expectRows("A", "B");
 		assert(saveSavedList(&session) == (caseIndex ? SAVED_LIST_WARN_PROTECTED : SAVED_LIST_SAVED));
-		unsigned char actual[sizeof(damaged)];
+		unsigned char actual[sizeof(valid) + sizeof(damaged)];
 		file = fopen(current, "rb");
 		assert(file && fread(actual, 1, sizeof(actual), file) == length && !ferror(file) && fclose(file) == 0);
 		assert(!memcmp(actual, bytes, length));
@@ -720,6 +727,40 @@ static void checkCompactFraming(void)
 	}
 	rowRequests = bufferRequests = 0;
 	puts("PASS: exact binary frames round-trip, a skipped payload preserves the next row, and truncation protects the input");
+}
+
+static void checkStableTitleRanks(void)
+{
+	static const unsigned char valid[] = "GRWBLIB\2\0"
+		"\0\6\0\0\1B\1P" "\0\6\0\0\1A\1Q" "\0\6\0\0\1B\1R"
+		"\0\0\1\0\1\0\0\0\2";
+	struct SavedListSession session = {0};
+	static const unsigned char invalidRanks[][6] = {
+		{0, 0, 0, 0, 0, 2}, {0, 3, 0, 0, 0, 2},
+		{0, 0, 0, 1, 0, 2}, {0, 2, 0, 0, 0, 1},
+	};
+	for (size_t i = 0; i < sizeof(invalidRanks) / sizeof(*invalidRanks); i++)
+	{
+		FILE *file = fopen(current, "wb");
+		assert(file && fwrite(valid, 1, sizeof(valid) - 7, file) == sizeof(valid) - 7);
+		assert(fwrite(invalidRanks[i], 1, 6, file) == 6 && fclose(file) == 0);
+		assert(loadSavedList(&session) == SAVED_LIST_READY);
+		size_t count = 0;
+		assert(!openingTitleOrder(liveGameLibrary.first, &count));
+		assert(saveSavedList(&session) == SAVED_LIST_SAVED);
+		expectMoves("BP");
+		struct GameRecord **ordered = openingTitleOrder(liveGameLibrary.first, &count);
+		assert(ordered && count == 3 && !strcmp(ordered[0]->path, "Q") &&
+			!strcmp(ordered[1]->path, "P") && !strcmp(ordered[2]->path, "R"));
+		free(ordered);
+		file = fopen(current, "rb");
+		unsigned char actual[sizeof(valid)];
+		assert(file && fread(actual, 1, sizeof(actual), file) == sizeof(valid) - 1 && fclose(file) == 0);
+		assert(!memcmp(actual, valid, sizeof(valid) - 1));
+		gameLibraryClear(&liveGameLibrary);
+	}
+	rowRequests = bufferRequests = 0;
+	puts("PASS: duplicate, out-of-range, unsorted and reversed tie ranks fall back and rebuild in canonical order");
 }
 
 static void checkStartupFailures(void)
@@ -2067,6 +2108,11 @@ static void checkGameDataRestore(void)
 	assert(allocations > 20);
 	assert(result.save == SAVED_LIST_SAVED && result.updated == 8);
 	expectMoves("BP");
+	/* Title-order allocation is optional. The restore can publish before there is room for it. */
+	gameLibraryClear(&liveGameLibrary);
+	assert(loadSavedList(&session) == SAVED_LIST_READY && !liveGameLibrary.first->titleRank);
+	assert(saveSavedList(&session) == SAVED_LIST_SAVED);
+	expectMoves("BP");
 	expectFixture(current, after);
 	expectLibrary(RESTORE_AFTER);
 	expectMoves("");
@@ -2206,6 +2252,7 @@ int main(void)
 	checkStartupFailures();
 	checkUnrepresentableSave();
 	checkCompactFraming();
+	checkStableTitleRanks();
 	checkBuffering();
 	checkReplacementFailures();
 	checkLockAndRecovery();

@@ -104,7 +104,7 @@ $(call native_objects,nativeMain.o): private VERSION_FLAGS = $(VERS_FLAGS) -DAPP
 $(call native_objects,nativeMain.o): build/.gcc-date src/nativeLocale.h $(message_data) src/shortcuts.h src/textUtilities.h src/repository.h src/savedListFile.h src/launch.h src/version.h \
 	src/nativeSettings.h src/nativeRepositories.h src/repositoryDraft.h src/nativeGameEdit.h src/nativePreview.h src/nativeListView.h src/gameList.h src/sessionChoices.h src/metadataImport.h
 $(call native_objects,libraryCsv.o): src/libraryCodec.h src/repositoryDraft.h src/textUtilities.h
-$(call native_objects,compactSnapshot.o): src/fileStream.h src/libraryCodec.h src/libraryGames.h src/repositoryDraft.h
+$(call native_objects,compactSnapshot.o): src/asciiText.h src/fileStream.h src/gameList.h src/libraryCodec.h src/libraryGames.h src/repositoryDraft.h
 $(call native_objects,metadataImport.o): src/metadataImport.h src/libraryCodec.h src/savedListFile.h src/textUtilities.h
 $(call native_objects,nativeControls.o): src/textUtilities.h src/libraryGames.h
 $(call native_objects,sessionChoices.o): src/sessionChoices.h
@@ -124,7 +124,7 @@ $(call native_objects,nativePreview.o): src/nativePreview.h src/nativePreviewFil
 $(call native_objects,nativeListView.o): src/nativeListView.h src/gameList.h src/nativeLocale.h $(message_data) \
 	src/sessionChoices.h src/textUtilities.h
 
-$(call native_objects,gameList.o): src/gameList.h src/textUtilities.h src/sessionChoices.h
+$(call native_objects,gameList.o): src/asciiText.h src/gameList.h src/textUtilities.h src/sessionChoices.h
 $(call native_objects,nativeMain.o nativeMemory.o libraryGames.o libraryCsv.o sessionChoices.o repository.o \
 	launch.o nativeRepositories.o repositoryDraft.o nativeGameEdit.o nativePreview.o \
 	nativeListView.o gameList.o savedListFile.o metadataImport.o): src/libraryGames.h

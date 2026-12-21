@@ -3,8 +3,10 @@
 /* Membership, search and refresh rules for the game list. */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "asciiText.h"
 #include "gameList.h"
 #include "libraryGames.h"
 #include "sessionChoices.h"
@@ -150,21 +152,21 @@ static BOOL genreInFilter(const char *genre, const char *filter)
 	return strlen(filter) == length && !strncmp(genre, filter, length);
 }
 
-struct GameListRows visitGameList(const struct GameListState *state, const struct GameListFilters *filters,
-	struct GameRecord *games, const struct GameRecord *reselect, GameListVisitor visit, void *context)
+static struct GameListRows visitRows(const struct GameListState *state, const struct GameListFilters *filters,
+	struct GameRecord *games, struct GameRecord *const *order, size_t count,
+	const struct GameRecord *reselect, GameListVisitor visit, void *context)
 {
 	const struct GameRecord *selected = NULL;
 	/* Recently Played lists its ten games newest first. Every other view keeps library order. */
 	struct GameRecord *recent[RECENT_GAMES];
-	size_t count = 0, next = 0;
-	BOOL history = filters->group == LIBRARY_VIEW_RECENTLY_PLAYED;
-	struct GameRecord *game = games;
-	if (history)
+	size_t next = 0;
+	if (!order && filters->group == LIBRARY_VIEW_RECENTLY_PLAYED)
 	{
 		count = gatherRecentGames(games, recent);
-		game = count ? recent[0] : NULL;
+		order = recent;
 	}
-	for (; game; game = history ? (++next < count ? recent[next] : NULL) : game->next)
+	struct GameRecord *game = order ? (count ? order[0] : NULL) : games;
+	for (; game; game = order ? (++next < count ? order[next] : NULL) : game->next)
 	{
 		if (!gameIsActive(game) || !gameInView(game, filters->group))
 			continue;
@@ -182,4 +184,58 @@ struct GameListRows visitGameList(const struct GameListState *state, const struc
 			selected = game;
 	}
 	return (struct GameListRows) { .complete = TRUE, .selected = selected };
+}
+
+struct GameListRows visitGameList(const struct GameListState *state, const struct GameListFilters *filters,
+	struct GameRecord *games, const struct GameRecord *reselect, GameListVisitor visit, void *context)
+{
+	return visitRows(state, filters, games, NULL, 0, reselect, visit, context);
+}
+
+struct GameListRows visitOrderedGameList(const struct GameListState *state, const struct GameListFilters *filters,
+	struct GameRecord *const *order, size_t count, const struct GameRecord *reselect, GameListVisitor visit, void *context)
+{
+	return visitRows(state, filters, NULL, order, count, reselect, visit, context);
+}
+
+struct GameRecord **openingTitleOrder(struct GameRecord *games, size_t *size)
+{
+	if (!games || !games->titleRank)
+		return NULL;
+	size_t count = 0;
+	for (const struct GameRecord *game = games; game; game = game->next)
+		count++;
+	if (count < 2 || count > MAX_SNAPSHOT_TITLE_RANKS)
+		return NULL;
+
+	struct GameRecord **ordered = calloc(count, sizeof(*ordered) + sizeof(unsigned short));
+	if (!ordered)
+		return NULL;
+	unsigned short *ordinals = (unsigned short *)(ordered + count);
+	size_t ordinal = 0;
+	for (struct GameRecord *game = games; game; game = game->next, ordinal++)
+	{
+		size_t rank = game->titleRank - 1u;
+		if (rank >= count || ordered[rank])
+			goto invalid;
+		ordered[rank] = game;
+		ordinals[rank] = ordinal;
+	}
+
+	char buffers[2][GAME_TITLE_CAPACITY];
+	const char *previous = gameListTitle(ordered[0], buffers[0], sizeof(buffers[0]));
+	for (size_t rank = 1; rank < count; rank++)
+	{
+		const char *title = gameListTitle(ordered[rank], buffers[rank & 1], sizeof(buffers[0]));
+		int result = textOrder(previous, title);
+		if (result > 0 || (!result && ordinals[rank - 1] > ordinals[rank]))
+			goto invalid;
+		previous = title;
+	}
+	*size = count;
+	return ordered;
+
+invalid:
+	free(ordered);
+	return NULL;
 }

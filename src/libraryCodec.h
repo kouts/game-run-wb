@@ -7,6 +7,7 @@ struct FileStream;
 struct GameRecord;
 struct GameMetadata;
 struct RepositoryDirectory;
+struct SavedTitleRanks;
 
 #define LIBRARY_SNAPSHOT_MARKER "GameRunWB library 1"
 /* The first line of the library snapshot, including its line feed. */
@@ -36,7 +37,9 @@ BOOL writeLibraryLocations(struct FileStream *file, const struct RepositoryDirec
 typedef const struct GameRecord *(*UpdateLibraryRow)(const struct GameRecord *game, void *context);
 /* Write one complete versioned library snapshot, applying the staged row updates. */
 BOOL writeCompactLibrarySnapshot(struct FileStream *file, const struct RepositoryDirectory *locations,
-	UpdateLibraryRow update, void *context);
+	UpdateLibraryRow update, void *context, struct SavedTitleRanks **writtenRanks);
+/* Publish rank hints only if their snapshot was promoted. */
+void finishSavedTitleRanks(struct SavedTitleRanks *ranks, BOOL published);
 BOOL writeLibraryRecordsWith(struct FileStream *file, UpdateLibraryRow update, void *context);
 /* A text value can be saved when it holds no line break. */
 BOOL csvFieldIsSafe(const char *value);

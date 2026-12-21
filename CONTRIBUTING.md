@@ -239,7 +239,7 @@ to stage WHDLoad in the guest so the games can be played.
 ## Saved library and backup formats
 
 GameRunWB stores its library in `games_data.snapshot`. The binary header is
-the seven ASCII bytes `GRWBLIB` and version byte 1. Text is stored as a
+the seven ASCII bytes `GRWBLIB` and version byte 2. Text is stored as a
 one-byte length followed by the original bytes. NUL, CR and LF are excluded.
 Scan locations are stored in order as pairs of entered path and last
 resolved path. Each path holds up to 255 bytes. An empty resolved path
@@ -252,8 +252,15 @@ and chipset. Bits 5–12 are signed 32-bit big-endian values for year, players,
 instance, membership, Favourite, Hidden, play count, and recent rank.
 Bit 13 adds a one-byte intentional clear mask. Bits 14–15 are reserved.
 Absent numeric values default to zero. Absent genre defaults to `Unknown`.
-Records retain library order and a zero payload length marks the end of the
-file. An invalid record within an intact, bounded frame is skipped and
+Records retain library order. A zero payload length ends the records.
+One byte follows. Zero ends the snapshot. One adds a big-endian unsigned
+16-bit display rank for each record, in library order. The ranks are a
+zero-based permutation of stable display-title order, with equal titles
+in library order. The opening list uses the ranks after checking the
+permutation and title order. Libraries beyond 65,536 records use the
+ordinary opening sort.
+
+An invalid record within an intact, bounded frame is skipped and
 protects the library against writes. Oversized or incomplete frames,
 missing terminators and trailing bytes fail the load.
 
