@@ -1,6 +1,7 @@
 #ifndef LIBRARY_CODEC_H
 #define LIBRARY_CODEC_H
 
+#include <stddef.h>
 #include <exec/types.h>
 
 struct FileStream;
@@ -35,9 +36,14 @@ int readLibraryBackup(struct FileStream *file, TakeLibraryRow take, void *contex
 BOOL writeLibraryLocations(struct FileStream *file, const struct RepositoryDirectory *locations);
 /* Return the record to serialize, or NULL to omit it from the staged snapshot. */
 typedef const struct GameRecord *(*UpdateLibraryRow)(const struct GameRecord *game, void *context);
+struct SnapshotTitleRanks
+{
+	size_t verifiedCount, writtenCount;
+	struct SavedTitleRanks *pending;
+};
 /* Write one complete versioned library snapshot, applying the staged row updates. */
 BOOL writeCompactLibrarySnapshot(struct FileStream *file, const struct RepositoryDirectory *locations,
-	UpdateLibraryRow update, void *context, struct SavedTitleRanks **writtenRanks);
+	UpdateLibraryRow update, void *context, struct SnapshotTitleRanks *titleRanks);
 /* Publish rank hints only if their snapshot was promoted. */
 void finishSavedTitleRanks(struct SavedTitleRanks *ranks, BOOL published);
 BOOL writeLibraryRecordsWith(struct FileStream *file, UpdateLibraryRow update, void *context);

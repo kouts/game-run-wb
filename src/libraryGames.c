@@ -113,6 +113,7 @@ void gameLibraryAppend(struct GameLibrary *library, struct GameRecord *game)
 	struct GameRecord **link = library->last ? &library->last->next : &library->first;
 	*link = game;
 	library->last = game;
+	library->verifiedTitleRankCount = 0;
 }
 
 void forgetRemovedGames(void)

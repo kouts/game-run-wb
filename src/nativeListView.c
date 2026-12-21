@@ -389,6 +389,8 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 	free(ordered);
 	if (!built.complete)
 		return NATIVE_LIST_ERROR;
+	if (presorted)
+		liveGameLibrary.verifiedTitleRankCount = count;
 	attachNativeList(view, window, presorted);
 	if (built.selected)
 	{

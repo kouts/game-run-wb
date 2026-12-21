@@ -1828,7 +1828,9 @@ static enum SavedListSaveResult saveList{parameters}
 def instrument_smoke_saves(build, *, capture_scan=False, capture_import=False):
     source = native_main_source(build)
     text = source.read_text(encoding='utf-8')
-    anchor = '\treportListSaveResult(window, saveSavedList(savedList));'
+    anchor = '\treportListSaveResult(window, saveResult);'
+    if 'savePlayHistory(savedList)' not in text:
+        anchor = '\treportListSaveResult(window, saveSavedList(savedList));'
     if text.count(anchor) != 1:
         raise RuntimeError('Cannot attach the native saved-list completion observer')
     observer = f'''
@@ -1843,8 +1845,9 @@ def instrument_smoke_saves(build, *, capture_scan=False, capture_import=False):
 \tif (!saveTraceWritten)
 \t\tputs("{SAVED_LIST_TRACE_FAILURE}");
 '''
-    replacement = ('\tenum SavedListSaveResult saveResult = saveSavedList(savedList);' + observer +
-                   '\treportListSaveResult(window, saveResult);')
+    replacement = observer + '\treportListSaveResult(window, saveResult);'
+    if 'savePlayHistory(savedList)' not in text:
+        replacement = '\tenum SavedListSaveResult saveResult = saveSavedList(savedList);' + replacement
     text = text.replace(anchor, replacement)
     editor = build / 'src/nativeGameEdit.c'
     editor_text = editor.read_text(encoding='utf-8')

@@ -315,9 +315,10 @@ static BOOL reportListSaveResult(struct Window *window, enum SavedListSaveResult
 	return saveResult == SAVED_LIST_SAVED || saveResult == SAVED_LIST_SAVED_CLEANUP_FAILED;
 }
 
-static void saveGameList(struct Window *window, struct SavedListSession *savedList)
+static void saveGameList(struct Window *window, struct SavedListSession *savedList, BOOL playHistoryOnly)
 {
-	reportListSaveResult(window, saveSavedList(savedList));
+	enum SavedListSaveResult saveResult = playHistoryOnly ? savePlayHistory(savedList) : saveSavedList(savedList);
+	reportListSaveResult(window, saveResult);
 }
 
 static void drawStatus(struct NativeWindow *ui, const char *text)
@@ -545,7 +546,7 @@ struct LaunchFeedback
 static void saveLaunchStats(void *context)
 {
 	const struct LaunchFeedback *feedback = context;
-	saveGameList(feedback->window, feedback->savedList);
+	saveGameList(feedback->window, feedback->savedList, TRUE);
 }
 
 static void showLaunchBusy(void *context, BOOL busy)
@@ -1923,7 +1924,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					if (changed)
 					{
 						if (action != CMD_EDIT_GAME_INFO)
-							saveGameList(window, &session->savedList);
+							saveGameList(window, &session->savedList, FALSE);
 						if (!refreshList(ui, GAME_LIST_EDIT, game))
 							return FALSE;
 					}
@@ -2252,7 +2253,7 @@ static int runLauncher(void)
 		reportStartupError(APP_DISPLAY_NAME ": %s", catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 	/* Counted launches waiting for the exit save are saved even when the window failed. */
 	if (ui.statsChanged)
-		saveGameList(ui.window, &session.savedList);
+		saveGameList(ui.window, &session.savedList, TRUE);
 
 cleanup:
 	ui.searchInput.signal = 0;

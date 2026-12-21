@@ -747,7 +747,7 @@ static void checkStableTitleRanks(void)
 		assert(loadSavedList(&session) == SAVED_LIST_READY);
 		size_t count = 0;
 		assert(!openingTitleOrder(liveGameLibrary.first, &count));
-		assert(saveSavedList(&session) == SAVED_LIST_SAVED);
+		assert(savePlayHistory(&session) == SAVED_LIST_SAVED);
 		expectMoves("BP");
 		struct GameRecord **ordered = openingTitleOrder(liveGameLibrary.first, &count);
 		assert(ordered && count == 3 && !strcmp(ordered[0]->path, "Q") &&
@@ -778,9 +778,40 @@ static void checkStableTitleRanks(void)
 	assert(ordered && count == 3 && !strcmp(ordered[0]->path, "P") && !strcmp(ordered[1]->path, "Q") &&
 		!strcmp(ordered[0]->customTitle, "A") && !strcmp(ordered[0]->title, "B"));
 	free(ordered);
+
+	/* The native list has just validated this order. A failed play save can retry it. */
+	liveGameLibrary.verifiedTitleRankCount = count;
+	first = liveGameLibrary.first;
+	first->playCount = 5;
+	first->recentlyPlayed = 1;
+	failPromotion = TRUE;
+	assert(savePlayHistory(&session) == SAVED_LIST_SAVE_FAILED);
+	assert(liveGameLibrary.verifiedTitleRankCount == 3);
+	failPromotion = FALSE;
+	expectMoves("BPR");
+	assert(savePlayHistory(&session) == SAVED_LIST_SAVED);
+	expectMoves("BP");
+	gameLibraryClear(&liveGameLibrary);
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	first = liveGameLibrary.first;
+	assert(first->playCount == 5 && first->recentlyPlayed == 1 && first->titleRank == 1);
+	ordered = openingTitleOrder(first, &count);
+	assert(ordered && count == 3 && ordered[0] == first && !strcmp(ordered[1]->path, "Q"));
+	free(ordered);
+
+	liveGameLibrary.verifiedTitleRankCount = count;
+	struct GameRecord *added = newGameRecord();
+	assert(added);
+	strcpy(added->title, "0");
+	strcpy(added->path, "S");
+	gameLibraryAppend(&liveGameLibrary, added);
+	assert(!liveGameLibrary.verifiedTitleRankCount);
+	assert(savePlayHistory(&session) == SAVED_LIST_SAVED);
+	expectMoves("BP");
+	assert(liveGameLibrary.verifiedTitleRankCount == 4 && added->titleRank == 1 && first->titleRank == 2);
 	gameLibraryClear(&liveGameLibrary);
 	rowRequests = bufferRequests = 0;
-	puts("PASS: invalid ranks rebuild, a failed title edit preserves ranks, and a repaired tie survives restart");
+	puts("PASS: invalid ranks rebuild, repaired ties survive restart, and play history keeps verified ranks across retries");
 }
 
 static void checkStartupFailures(void)

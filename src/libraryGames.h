@@ -67,6 +67,8 @@ struct GameMetadata
 struct GameLibrary
 {
 	struct GameRecord *first, *last;
+	/* Serialized rows covered by verified title ranks. Zero means unknown. */
+	size_t verifiedTitleRankCount;
 };
 
 extern struct GameLibrary liveGameLibrary;

@@ -81,6 +81,7 @@ enum { WRITE_ALLOWED, WRITE_PROTECTED, WRITE_PROTECTION_WARNED };
 
 enum SavedListLoadResult loadSavedList(struct SavedListSession *session)
 {
+	liveGameLibrary.verifiedTitleRankCount = 0;
 	session->writeState = WRITE_PROTECTED;
 	enum SavedListLoadResult recovery = recoverSavedList();
 	if (recovery != SAVED_LIST_READY)
@@ -122,14 +123,15 @@ struct LibrarySnapshot
 	const struct RepositoryDirectory *repositories;
 	UpdateLibraryRow update;
 	void *context;
-	struct SavedTitleRanks **writtenRanks;
+	BOOL playHistoryOnly;
+	struct SnapshotTitleRanks *titleRanks;
 };
 
 static BOOL writeList(struct FileStream *file, const void *data)
 {
 	const struct LibrarySnapshot *snapshot = data;
 	return writeCompactLibrarySnapshot(file, snapshot->repositories, snapshot->update, snapshot->context,
-		snapshot->writtenRanks);
+		snapshot->titleRanks);
 }
 
 static enum SavedListSaveResult replaceSavedList(struct LibrarySnapshot snapshot)
@@ -139,22 +141,25 @@ static enum SavedListSaveResult replaceSavedList(struct LibrarySnapshot snapshot
 		return SAVED_LIST_SAVE_FAILED;
 
 	struct ReplacementResult result = {0};
-	struct SavedTitleRanks *writtenRanks = NULL;
-	snapshot.writtenRanks = &writtenRanks;
+	struct SnapshotTitleRanks titleRanks = { .verifiedCount = liveGameLibrary.verifiedTitleRankCount };
+	snapshot.titleRanks = &titleRanks;
 	if (recoverUpdate(&activeDrawer))
 		result = replaceFileContents(&activeDrawer.paths, &dosReplacementFiles,
 			REPLACEMENT_BACKUP_IF_PRESENT, SAVED_LIST_BUFFER_SIZE, writeList, &snapshot);
 	if (!result.opened)
 		discard(activeDrawer.paths.staged);
 	BOOL released = releaseUpdate(&activeDrawer, handle);
-	finishSavedTitleRanks(writtenRanks, result.replaced);
+	finishSavedTitleRanks(titleRanks.pending, result.replaced);
 	if (!result.replaced)
 		return SAVED_LIST_SAVE_FAILED;
+	liveGameLibrary.verifiedTitleRankCount = titleRanks.writtenCount;
 	return released && !result.cleanupFailed ? SAVED_LIST_SAVED : SAVED_LIST_SAVED_CLEANUP_FAILED;
 }
 
 static enum SavedListSaveResult saveList(struct SavedListSession *session, const struct LibrarySnapshot *snapshot)
 {
+	if (!snapshot->playHistoryOnly)
+		liveGameLibrary.verifiedTitleRankCount = 0;
 	if (session->writeState == WRITE_ALLOWED)
 		return replaceSavedList(*snapshot);
 	if (session->writeState == WRITE_PROTECTED)
@@ -168,6 +173,12 @@ static enum SavedListSaveResult saveList(struct SavedListSession *session, const
 enum SavedListSaveResult saveSavedList(struct SavedListSession *session)
 {
 	return saveUpdatedGameList(session, NULL, NULL);
+}
+
+enum SavedListSaveResult savePlayHistory(struct SavedListSession *session)
+{
+	const struct LibrarySnapshot snapshot = { .repositories = session->repositories, .playHistoryOnly = TRUE };
+	return saveList(session, &snapshot);
 }
 
 __attribute__((noinline))

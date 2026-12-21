@@ -260,6 +260,9 @@ in library order. The opening list uses the ranks after checking the
 permutation and title order. Libraries beyond 65,536 records use the
 ordinary opening sort.
 
+Play-history saves can reuse verified ranks. Edits and scans check the ranks
+against the staged records before promoting the new snapshot.
+
 An invalid record within an intact, bounded frame is skipped and
 protects the library against writes. Oversized or incomplete frames,
 missing terminators and trailing bytes fail the load.

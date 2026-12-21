@@ -410,7 +410,7 @@ void finishSavedTitleRanks(struct SavedTitleRanks *ranks, BOOL published)
 }
 
 static BOOL writeCompactRanks(struct FileStream *file, struct SavedTitleRanks *ranks,
-	struct SavedTitleRanks **writtenRanks)
+	struct SnapshotTitleRanks *titleRanks)
 {
 	struct TitleKey **ordered = NULL;
 	if (ranks && ranks->count >= 2)
@@ -439,19 +439,46 @@ static BOOL writeCompactRanks(struct FileStream *file, struct SavedTitleRanks *r
 	}
 	BOOL written = writeStream(file, "\1", 1) && writeStream(file, bytes, 2 * ranks->count);
 	free(ordered);
-	if (written && changed && writtenRanks)
-		*writtenRanks = ranks;
+	if (written && titleRanks)
+		titleRanks->writtenCount = ranks->count;
+	if (written && changed && titleRanks)
+		titleRanks->pending = ranks;
 	else
 		finishSavedTitleRanks(ranks, FALSE);
 	return written;
 }
 
+static BOOL writeVerifiedRanks(struct FileStream *file)
+{
+	unsigned char bytes[512];
+	size_t used = 0;
+	if (!writeStream(file, "\1", 1))
+		return FALSE;
+	for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
+	{
+		if (game->deleted == GAME_SCAN_UNSEEN)
+			continue;
+		unsigned int rank = game->titleRank - 1u;
+		bytes[used++] = rank >> 8;
+		bytes[used++] = rank;
+		if (used == sizeof(bytes))
+		{
+			if (!writeStream(file, bytes, used))
+				return FALSE;
+			used = 0;
+		}
+	}
+	return writeStream(file, bytes, used);
+}
+
 BOOL writeCompactLibrarySnapshot(struct FileStream *file, const struct RepositoryDirectory *locations,
-	UpdateLibraryRow update, void *context, struct SavedTitleRanks **writtenRanks)
+	UpdateLibraryRow update, void *context, struct SnapshotTitleRanks *titleRanks)
 {
 	if (!writeStream(file, compactMarker, sizeof(compactMarker)) || !writeCompactLocations(file, locations))
 		return FALSE;
-	struct SavedTitleRanks *ranks = allocateTitleKeys();
+	size_t verifiedCount = !update && titleRanks ? titleRanks->verifiedCount : 0;
+	size_t verifiedRows = 0;
+	struct SavedTitleRanks *ranks = verifiedCount ? NULL : allocateTitleKeys();
 	for (struct GameRecord *entry = liveGameLibrary.first; entry; entry = entry->next)
 	{
 		const struct GameRecord *game = update ? update(entry, context) : entry;
@@ -459,14 +486,24 @@ BOOL writeCompactLibrarySnapshot(struct FileStream *file, const struct Repositor
 			continue;
 		if (!writeCompactRow(file, game))
 			goto failed;
+		if (verifiedCount && (++verifiedRows > verifiedCount || game->titleRank - 1u >= verifiedCount))
+			verifiedCount = 0;
 		if (ranks && !collectTitleKey(ranks, entry, game))
 		{
 			finishSavedTitleRanks(ranks, FALSE);
 			ranks = NULL;
 		}
 	}
-	if (writeStream(file, "\0\0", 2))
-		return writeCompactRanks(file, ranks, writtenRanks);
+	if (!writeStream(file, "\0\0", 2))
+		goto failed;
+	if (verifiedCount && verifiedRows == verifiedCount)
+	{
+		if (!writeVerifiedRanks(file))
+			return FALSE;
+		titleRanks->writtenCount = verifiedCount;
+		return TRUE;
+	}
+	return writeCompactRanks(file, ranks, titleRanks);
 failed:
 	finishSavedTitleRanks(ranks, FALSE);
 	return FALSE;

@@ -33,6 +33,8 @@ enum SavedListSaveResult
 /* Zero-initialize the session and load once at startup before requesting saves. */
 enum SavedListLoadResult loadSavedList(struct SavedListSession *session);
 enum SavedListSaveResult saveSavedList(struct SavedListSession *session);
+/* Save after changing only play counts and recently played ranks. */
+enum SavedListSaveResult savePlayHistory(struct SavedListSession *session);
 /* Serialize draft rows during one replacement. The caller publishes after promotion. */
 enum SavedListSaveResult saveUpdatedGameList(struct SavedListSession *session, UpdateLibraryRow update, void *context);
 enum SavedListSaveResult saveEditedGameList(struct SavedListSession *session,
