@@ -1165,7 +1165,7 @@ def verify_saved_list(shared, args):
                 raise RuntimeError('The first standalone add saved an unexpected library')
         return
     if args.workflow == 'settings':
-        verify_unchanged_saved_list(original, saved)
+        verify_unchanged_saved_list(original, saved, source_fixture=True)
         if read_guest_status(shared / 'settings-first-app-result.txt') != 'PASS':
             raise RuntimeError(f'{APP_DISPLAY_NAME} did not exit cleanly before restarting with new settings')
         return
@@ -1186,7 +1186,7 @@ def verify_saved_list(shared, args):
         if saved_locations(saved) != [SCAN_REPOSITORY]:
             raise RuntimeError('The scan did not persist its repository location metadata')
     else:
-        verify_unchanged_saved_list(original, saved)
+        verify_unchanged_saved_list(original, saved, source_fixture=True)
 
 
 def verify_chipset_library(shared, original, saved):
@@ -1214,8 +1214,11 @@ def verify_chipset_library(shared, original, saved):
         raise RuntimeError('Scan or edit left its temporary save drawer behind')
 
 
-def verify_unchanged_saved_list(original, saved):
-    if original.read_bytes() != saved.read_bytes():
+def verify_unchanged_saved_list(original, saved, *, source_fixture=False):
+    expected = original.read_bytes()
+    if source_fixture:
+        expected = encode_snapshot(expected)
+    if expected != saved.read_bytes():
         raise RuntimeError('Launcher modified the saved game list')
 
 

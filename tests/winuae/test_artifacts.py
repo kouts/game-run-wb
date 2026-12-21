@@ -324,8 +324,8 @@ class ArtifactTests(unittest.TestCase):
         shared = self.base / 'shared'
         shared.mkdir()
         fixture = self.base / 'fixture.csv'
-        fixture.write_text('unchanged')
-        shutil.copyfile(fixture, shared / smoke.SNAPSHOT_FILE)
+        fixture.write_bytes(smoke.EMPTY_LIBRARY)
+        (shared / smoke.SNAPSHOT_FILE).write_bytes(smoke.encode_snapshot(fixture.read_bytes()))
         (shared / 'result.txt').write_text('PASS\n')
         for check in smoke.CORE_CHECKS:
             (shared / f'{check}-app-result.txt').write_text('PASS\n')

@@ -429,6 +429,7 @@ class ScenarioTests(unittest.TestCase):
                                  f'filter_use_enter={int(name != "live-search")}\n')
                 self.assertIn(' '.join(plan.driver), (shared / 'run').read_text())
                 if name == 'genre':
+                    smoke.verify_saved_list(shared, plan.options)
                     self.assertEqual((shared / 'genre-suggestions.txt').read_bytes(),
                                      (smoke.TESTS / 'fixtures/genre-names.txt').read_bytes())
                 if name == 'chipset':
@@ -562,7 +563,7 @@ class ScenarioTests(unittest.TestCase):
     def test_native_rows_and_saved_list_required_before_guest_passes(self):
         plan, = self.plans('--native', '--workflow', 'hidden-view')
         saved = self.shared / smoke.SNAPSHOT_FILE
-        original = plan.options.fixture.read_bytes()
+        original = smoke.encode_snapshot(plan.options.fixture.read_bytes())
         saved.write_bytes(original)
         (self.shared / 'result.txt').write_text('PASS\n')
         app_result = self.shared / 'app-result.txt'
