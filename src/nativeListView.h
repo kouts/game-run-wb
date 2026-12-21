@@ -28,7 +28,11 @@ struct NativeListView
 	struct List rows, genreLabels, chipsetLabels;
 	char unsetGenreCaption[CHOICE_CAPTION_SIZE], allGenreCaption[CHOICE_CAPTION_SIZE];
 	char unsetChipsetCaption[CHOICE_CAPTION_SIZE], allChipsetCaption[CHOICE_CAPTION_SIZE];
-	BOOL opening;
+	BOOL opening, nativeTitleForward;
+	/* Borrows the library records until an edit or reload changes the order. */
+	struct GameRecord **titleOrder;
+	size_t titleOrderCount;
+	BOOL titleOrderPending;
 	ULONG sortColumn, sortDirection;
 	/* The library's sort while Recently Played shows its own order or a temporary header sort. */
 	ULONG librarySortColumn, librarySortDirection;

@@ -1066,6 +1066,31 @@ static BOOL exercisePlayHistory(struct IOStdReq *io, struct Screen *screen, stru
 		}
 		printf("PASS: %s showed the expected rows\n", steps[i].label);
 	}
+	static const char *const allByTitle[] = { "Arctic", "Banshee", "Dune A", "Dune B", NULL };
+	static const char *const recentReverseTitle[] = { "Dune B", "Dune A", "Banshee", NULL };
+	static const char *const searchByTitle[] = { "Dune A", "Dune B", "Dune C", "Dune Tie", NULL };
+	WORD titleX = nativeHeaderX(state, 20), headingY = nativeHeaderY(state);
+	/* A temporary reverse Title sort must restore the library's forward Title sort on exit. */
+	if (!click(io, screen, nativeClearX(state), nativeClearY(state)) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME) || !click(io, screen, titleX, headingY) ||
+	    !expectFirstHistoryRows(io, screen, state, rowHeight, allByTitle) ||
+	    !chooseGroup(io, screen, state, GROUP_ALL, GROUP_RECENTLY_PLAYED) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME) ||
+	    !click(io, screen, titleX, headingY) ||
+	    !expectHistoryRows(io, screen, state, rowHeight, recentByTitle) ||
+	    !click(io, screen, titleX, headingY) ||
+	    !expectHistoryRows(io, screen, state, rowHeight, recentReverseTitle) ||
+	    !chooseGroup(io, screen, state, GROUP_RECENTLY_PLAYED, GROUP_ALL) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME) ||
+	    !expectFirstHistoryRows(io, screen, state, rowHeight, allByTitle) ||
+	    !searchForDune(io, screen, nativeSearchX(state), nativeSearchY(state)) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME) ||
+	    !expectFirstHistoryRows(io, screen, state, rowHeight, searchByTitle))
+	{
+		puts("FAIL: leaving a temporary reverse Title sort did not restore forward Title filtering");
+		return FALSE;
+	}
+	puts("PASS: leaving a temporary reverse Title sort restored forward Title filtering");
 	if (!click(io, screen, state->left + 8, state->top + state->borderTop / 2))
 		return FALSE;
 	Delay(10);

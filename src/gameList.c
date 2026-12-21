@@ -198,28 +198,36 @@ struct GameListRows visitOrderedGameList(const struct GameListState *state, cons
 	return visitRows(state, filters, NULL, order, count, reselect, visit, context);
 }
 
-struct GameRecord **openingTitleOrder(struct GameRecord *games, size_t *size)
+struct GameRecord **savedTitleOrder(struct GameRecord *games, size_t *size)
 {
+	while (games && games->deleted == GAME_SCAN_UNSEEN)
+		games = games->next;
 	if (!games || !games->titleRank)
 		return NULL;
 	size_t count = 0;
 	for (const struct GameRecord *game = games; game; game = game->next)
-		count++;
+		if (game->deleted != GAME_SCAN_UNSEEN)
+			count++;
 	if (count < 2 || count > MAX_SNAPSHOT_TITLE_RANKS)
 		return NULL;
 
-	struct GameRecord **ordered = calloc(count, sizeof(*ordered) + sizeof(unsigned short));
+	struct GameRecord **ordered = calloc(count, sizeof(*ordered));
 	if (!ordered)
 		return NULL;
-	unsigned short *ordinals = (unsigned short *)(ordered + count);
+	unsigned short *ordinals = malloc(count * sizeof(*ordinals));
+	if (!ordinals)
+		goto invalid;
 	size_t ordinal = 0;
-	for (struct GameRecord *game = games; game; game = game->next, ordinal++)
+	for (struct GameRecord *game = games; game; game = game->next)
 	{
+		/* Committed removals are outside the saved ranks and are freed after refresh. */
+		if (game->deleted == GAME_SCAN_UNSEEN)
+			continue;
 		size_t rank = game->titleRank - 1u;
 		if (rank >= count || ordered[rank])
 			goto invalid;
 		ordered[rank] = game;
-		ordinals[rank] = ordinal;
+		ordinals[rank] = ordinal++;
 	}
 
 	char buffers[2][GAME_TITLE_CAPACITY];
@@ -232,10 +240,12 @@ struct GameRecord **openingTitleOrder(struct GameRecord *games, size_t *size)
 			goto invalid;
 		previous = title;
 	}
+	free(ordinals);
 	*size = count;
 	return ordered;
 
 invalid:
+	free(ordinals);
 	free(ordered);
 	return NULL;
 }

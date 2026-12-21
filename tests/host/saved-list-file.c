@@ -746,10 +746,10 @@ static void checkStableTitleRanks(void)
 		assert(fwrite(invalidRanks[i], 1, 6, file) == 6 && fclose(file) == 0);
 		assert(loadSavedList(&session) == SAVED_LIST_READY);
 		size_t count = 0;
-		assert(!openingTitleOrder(liveGameLibrary.first, &count));
+		assert(!savedTitleOrder(liveGameLibrary.first, &count));
 		assert(savePlayHistory(&session) == SAVED_LIST_SAVED);
 		expectMoves("BP");
-		struct GameRecord **ordered = openingTitleOrder(liveGameLibrary.first, &count);
+		struct GameRecord **ordered = savedTitleOrder(liveGameLibrary.first, &count);
 		assert(ordered && count == 3 && !strcmp(ordered[0]->path, "Q") &&
 			!strcmp(ordered[1]->path, "P") && !strcmp(ordered[2]->path, "R"));
 		free(ordered);
@@ -774,7 +774,7 @@ static void checkStableTitleRanks(void)
 	gameLibraryClear(&liveGameLibrary);
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
 	size_t count = 0;
-	struct GameRecord **ordered = openingTitleOrder(liveGameLibrary.first, &count);
+	struct GameRecord **ordered = savedTitleOrder(liveGameLibrary.first, &count);
 	assert(ordered && count == 3 && !strcmp(ordered[0]->path, "P") && !strcmp(ordered[1]->path, "Q") &&
 		!strcmp(ordered[0]->customTitle, "A") && !strcmp(ordered[0]->title, "B"));
 	free(ordered);
@@ -795,7 +795,7 @@ static void checkStableTitleRanks(void)
 	assert(loadSavedList(&session) == SAVED_LIST_READY);
 	first = liveGameLibrary.first;
 	assert(first->playCount == 5 && first->recentlyPlayed == 1 && first->titleRank == 1);
-	ordered = openingTitleOrder(first, &count);
+	ordered = savedTitleOrder(first, &count);
 	assert(ordered && count == 3 && ordered[0] == first && !strcmp(ordered[1]->path, "Q"));
 	free(ordered);
 
@@ -809,6 +809,18 @@ static void checkStableTitleRanks(void)
 	assert(savePlayHistory(&session) == SAVED_LIST_SAVED);
 	expectMoves("BP");
 	assert(liveGameLibrary.verifiedTitleRankCount == 4 && added->titleRank == 1 && first->titleRank == 2);
+
+	first->deleted = GAME_STANDALONE;
+	assert(saveRemovedStandaloneGame(&session, first) == SAVED_LIST_SAVED);
+	expectMoves("BP");
+	first->deleted = GAME_SCAN_UNSEEN;
+	/* Refresh borrows the new order before forgetting the removed record. */
+	ordered = savedTitleOrder(liveGameLibrary.first, &count);
+	assert(ordered && count == 3 && ordered[0] == added);
+	forgetRemovedGames();
+	assert(!strcmp(ordered[1]->path, "Q") && !strcmp(ordered[2]->path, "R"));
+	free(ordered);
+
 	gameLibraryClear(&liveGameLibrary);
 	rowRequests = bufferRequests = 0;
 	puts("PASS: invalid ranks rebuild, repaired ties survive restart, and play history keeps verified ranks across retries");

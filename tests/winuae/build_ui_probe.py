@@ -79,7 +79,7 @@ def instrument_list(path):
         attach = '\tattachNativeList(view, window);'
     if 'attachNativeList(view, window, presorted);' in source:
         attach = '\tattachNativeList(view, window, presorted);'
-        start = source.index('\tsize_t count = 0;\n\tstruct GameRecord **ordered')
+        start = source.index(detach) + len(detach) + 1
         end = source.index('\n\tif (!built.complete)', start)
         refresh_visit = source[start:end]
     instrument(path, (

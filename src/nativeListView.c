@@ -129,6 +129,11 @@ BOOL prepareNativeListChoices(struct NativeListView *view)
 
 static BOOL refreshChoices(struct NativeListView *view, struct Window *window)
 {
+	/* Edits and reloads can change titles and which records the order borrows. */
+	free(view->titleOrder);
+	view->titleOrder = NULL;
+	view->titleOrderPending = TRUE;
+
 	/* Chooser labels can borrow text from the model. Release them before replacing it. */
 	setNativeAttribute(view->genreChooser, window, CHOOSER_Labels, ~0UL);
 	setNativeAttribute(view->chipsets, window, CHOOSER_Labels, ~0UL);
@@ -148,6 +153,7 @@ static BOOL refreshChoices(struct NativeListView *view, struct Window *window)
 
 static void sortNativeList(struct NativeListView *view, struct Window *window)
 {
+	view->nativeTitleForward = FALSE;
 	if (view->sortColumn == COL_RANK)
 	{
 		/* No column holds this order, so none shows a sort arrow. Attaching the rows again draws them. */
@@ -156,6 +162,7 @@ static void sortNativeList(struct NativeListView *view, struct Window *window)
 		return;
 	}
 	ULONG column = view->sortColumn < COLUMN_COUNT ? view->sortColumn : COL_TITLE;
+	view->nativeTitleForward = column == COL_TITLE && view->sortDirection == LBMSORT_FORWARD;
 	DoGadgetMethod((struct Gadget *)view->games, window, NULL, LBM_SORT, NULL, column,
 		view->sortDirection, column == COL_TITLE ? &titleCompare : NULL);
 }
@@ -237,10 +244,11 @@ static void attachNativeList(struct NativeListView *view, struct Window *window,
 {
 	BOOL opening = view->opening;
 	view->opening = FALSE;
-	if (opening && view->sortColumn == COL_NONE && (presorted || presortTitleRows(&view->rows)))
+	if (presorted || (opening && view->sortColumn == COL_NONE && presortTitleRows(&view->rows)))
 	{
 		/* The native Title arrow defaults to forward. Keep COL_NONE so the first
 		 * header click still requests a forward sort. */
+		view->nativeTitleForward = TRUE;
 		SetNativeAttrs(view->games, window, ValueTag(LISTBROWSER_SortColumn, COL_TITLE),
 			ValueTag(LISTBROWSER_Labels, &view->rows), ValueTag(LISTBROWSER_Selected, -1),
 			FixedTag(Top));
@@ -256,6 +264,7 @@ void initNativeList(struct NativeListView *view)
 {
 	/* MUI starts in title order. The first click on any heading sorts forward. */
 	view->opening = TRUE;
+	view->titleOrderPending = TRUE;
 	view->sortColumn = COL_NONE;
 	view->sortDirection = LBMSORT_FORWARD;
 	NewList(&view->rows);
@@ -339,6 +348,7 @@ BOOL chooseNativeListFilter(struct NativeListView *view, enum NativeListChoice c
 
 void freeNativeList(struct NativeListView *view)
 {
+	free(view->titleOrder);
 	if (view->columns)
 		FreeLBColumnInfo(view->columns);
 	if (ListBrowserBase)
@@ -378,19 +388,25 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 	};
 	setNativeAttribute(view->games, window, LISTBROWSER_Labels, ~0UL);
 	FreeListBrowserList(&view->rows);
-	size_t count = 0;
-	struct GameRecord **ordered = NULL;
-	if (view->opening && view->sortColumn == COL_NONE && filters.group != LIBRARY_VIEW_RECENTLY_PLAYED)
-		ordered = openingTitleOrder(liveGameLibrary.first, &count);
-	BOOL presorted = ordered != NULL;
+	/* Use the native sort when it needs to restore the forward Title arrow. */
+	BOOL forwardTitle = (view->opening || view->nativeTitleForward) &&
+		view->sortDirection == LBMSORT_FORWARD &&
+		(view->sortColumn == COL_NONE || view->sortColumn == COL_TITLE) &&
+		filters.group != LIBRARY_VIEW_RECENTLY_PLAYED;
+	if (forwardTitle && view->titleOrderPending)
+	{
+		view->titleOrderPending = FALSE;
+		view->titleOrder = savedTitleOrder(liveGameLibrary.first, &view->titleOrderCount);
+		if (view->titleOrder)
+			liveGameLibrary.verifiedTitleRankCount = view->titleOrderCount;
+	}
+	BOOL presorted = forwardTitle && view->titleOrder != NULL;
 	struct GameListRows built = presorted
-		? visitOrderedGameList(&view->state, &filters, ordered, count, change.reselect, addGameRow, &view->rows)
+		? visitOrderedGameList(&view->state, &filters, view->titleOrder, view->titleOrderCount,
+			change.reselect, addGameRow, &view->rows)
 		: visitGameList(&view->state, &filters, liveGameLibrary.first, change.reselect, addGameRow, &view->rows);
-	free(ordered);
 	if (!built.complete)
 		return NATIVE_LIST_ERROR;
-	if (presorted)
-		liveGameLibrary.verifiedTitleRankCount = count;
 	attachNativeList(view, window, presorted);
 	if (built.selected)
 	{
