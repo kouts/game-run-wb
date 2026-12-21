@@ -759,8 +759,28 @@ static void checkStableTitleRanks(void)
 		assert(!memcmp(actual, valid, sizeof(valid) - 1));
 		gameLibraryClear(&liveGameLibrary);
 	}
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	struct GameRecord *first = liveGameLibrary.first;
+	struct GameRecord draft = *first;
+	strcpy(draft.customTitle, "A");
+	failPromotion = TRUE;
+	assert(saveEditedGameList(&session, first, &draft) == SAVED_LIST_SAVE_FAILED);
+	assert(first->titleRank == 2 && !first->customTitle[0]);
+	failPromotion = FALSE;
+	expectMoves("BPR");
+	assert(saveEditedGameList(&session, first, &draft) == SAVED_LIST_SAVED);
+	assert(first->titleRank == 1 && first->next->titleRank == 2);
+	expectMoves("BP");
+	gameLibraryClear(&liveGameLibrary);
+	assert(loadSavedList(&session) == SAVED_LIST_READY);
+	size_t count = 0;
+	struct GameRecord **ordered = openingTitleOrder(liveGameLibrary.first, &count);
+	assert(ordered && count == 3 && !strcmp(ordered[0]->path, "P") && !strcmp(ordered[1]->path, "Q") &&
+		!strcmp(ordered[0]->customTitle, "A") && !strcmp(ordered[0]->title, "B"));
+	free(ordered);
+	gameLibraryClear(&liveGameLibrary);
 	rowRequests = bufferRequests = 0;
-	puts("PASS: duplicate, out-of-range, unsorted and reversed tie ranks fall back and rebuild in canonical order");
+	puts("PASS: invalid ranks rebuild, a failed title edit preserves ranks, and a repaired tie survives restart");
 }
 
 static void checkStartupFailures(void)

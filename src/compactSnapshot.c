@@ -301,7 +301,7 @@ struct TitleKey
 {
 	struct GameRecord *record;
 	const char *title;
-	size_t ordinal;
+	uint16_t ordinal, rank;
 	BOOL ownsTitle;
 };
 
@@ -339,8 +339,18 @@ static BOOL collectTitleKey(struct SavedTitleRanks *ranks, struct GameRecord *en
 		title = memcpy(copy, title, length);
 	}
 	size_t ordinal = ranks->count++;
-	ranks->keys[ordinal] = (struct TitleKey){ entry, title, ordinal, ownsTitle };
+	ranks->keys[ordinal] = (struct TitleKey){
+		.record = entry, .title = title, .ordinal = ordinal, .ownsTitle = ownsTitle
+	};
 	return TRUE;
+}
+
+static int titleKeyOrder(const struct TitleKey *a, const struct TitleKey *b)
+{
+	int order = textOrder(a->title, b->title);
+	if (order)
+		return order;
+	return (a->ordinal > b->ordinal) - (a->ordinal < b->ordinal);
 }
 
 /* The SDK's qsort invokes its comparator with the stack ABI. */
@@ -349,26 +359,39 @@ __attribute__((stkparm))
 #endif
 static int compareTitleKeys(const void *first, const void *second)
 {
-	const struct TitleKey *a = first, *b = second;
-	int order = textOrder(a->title, b->title);
-	if (order)
-		return order;
-	return (a->ordinal > b->ordinal) - (a->ordinal < b->ordinal);
+	return titleKeyOrder(first, second);
 }
 
-static BOOL reuseTitleRanks(const struct SavedTitleRanks *ranks, const struct TitleKey **ordered)
+static BOOL reuseTitleRanks(struct SavedTitleRanks *ranks, struct TitleKey **ordered, BOOL *changed)
 {
 	for (size_t i = 0; i < ranks->count; i++)
 	{
-		const struct TitleKey *key = &ranks->keys[i];
+		struct TitleKey *key = &ranks->keys[i];
 		size_t rank = key->record->titleRank - 1u;
 		if (rank >= ranks->count || ordered[rank])
 			return FALSE;
 		ordered[rank] = key;
 	}
+	/* Close to sorted after an edit. Bound the work before sorting from scratch. */
+	size_t remaining = ranks->count;
 	for (size_t i = 1; i < ranks->count; i++)
-		if (compareTitleKeys(ordered[i - 1], ordered[i]) > 0)
-			return FALSE;
+	{
+		struct TitleKey *key = ordered[i];
+		size_t position = i;
+		while (position && titleKeyOrder(ordered[position - 1], key) > 0)
+		{
+			if (!remaining)
+				return FALSE;
+			remaining--;
+			ordered[position] = ordered[position - 1];
+			position--;
+		}
+		if (position != i)
+		{
+			ordered[position] = key;
+			*changed = TRUE;
+		}
+	}
 	return TRUE;
 }
 
@@ -379,7 +402,7 @@ void finishSavedTitleRanks(struct SavedTitleRanks *ranks, BOOL published)
 	for (size_t i = 0; i < ranks->count; i++)
 	{
 		if (published)
-			ranks->keys[i].record->titleRank = i + 1;
+			ranks->keys[i].record->titleRank = 1u + ranks->keys[i].rank;
 		if (ranks->keys[i].ownsTitle)
 			free((void *)ranks->keys[i].title);
 	}
@@ -389,7 +412,7 @@ void finishSavedTitleRanks(struct SavedTitleRanks *ranks, BOOL published)
 static BOOL writeCompactRanks(struct FileStream *file, struct SavedTitleRanks *ranks,
 	struct SavedTitleRanks **writtenRanks)
 {
-	const struct TitleKey **ordered = NULL;
+	struct TitleKey **ordered = NULL;
 	if (ranks && ranks->count >= 2)
 		ordered = calloc(ranks->count, sizeof(*ordered) + 2);
 	if (!ordered)
@@ -398,19 +421,25 @@ static BOOL writeCompactRanks(struct FileStream *file, struct SavedTitleRanks *r
 		return writeStream(file, "\0", 1);
 	}
 
-	BOOL reused = reuseTitleRanks(ranks, ordered);
+	BOOL changed = FALSE;
+	BOOL reused = reuseTitleRanks(ranks, ordered, &changed);
 	if (!reused)
+	{
 		qsort(ranks->keys, ranks->count, sizeof(*ranks->keys), compareTitleKeys);
+		changed = TRUE;
+	}
 	unsigned char *bytes = (unsigned char *)(ordered + ranks->count);
 	for (size_t i = 0; i < ranks->count; i++)
 	{
-		size_t ordinal = (reused ? ordered[i] : &ranks->keys[i])->ordinal;
+		struct TitleKey *key = reused ? ordered[i] : &ranks->keys[i];
+		size_t ordinal = key->ordinal;
+		key->rank = i;
 		bytes[2 * ordinal] = i >> 8;
 		bytes[2 * ordinal + 1] = i;
 	}
 	BOOL written = writeStream(file, "\1", 1) && writeStream(file, bytes, 2 * ranks->count);
 	free(ordered);
-	if (written && !reused && writtenRanks)
+	if (written && changed && writtenRanks)
 		*writtenRanks = ranks;
 	else
 		finishSavedTitleRanks(ranks, FALSE);
