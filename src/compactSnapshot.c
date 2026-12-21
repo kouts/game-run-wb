@@ -471,14 +471,38 @@ static BOOL writeVerifiedRanks(struct FileStream *file)
 	return writeStream(file, bytes, used);
 }
 
+static BOOL writePlayHistoryRows(struct FileStream *file, struct SnapshotTitleRanks *titleRanks)
+{
+	size_t count = 0, expected = titleRanks->verifiedCount;
+	BOOL valid = TRUE;
+	for (const struct GameRecord *game = liveGameLibrary.first; game; game = game->next)
+	{
+		if (game->deleted == GAME_SCAN_UNSEEN)
+			continue;
+		if (!writeCompactRow(file, game))
+			return FALSE;
+		count++;
+		if (game->titleRank - 1u >= expected)
+			valid = FALSE;
+	}
+	if (!writeStream(file, "\0\0", 2))
+		return FALSE;
+	if (!valid || count != expected)
+		return writeStream(file, "\0", 1);
+	if (!writeVerifiedRanks(file))
+		return FALSE;
+	titleRanks->writtenCount = count;
+	return TRUE;
+}
+
 BOOL writeCompactLibrarySnapshot(struct FileStream *file, const struct RepositoryDirectory *locations,
 	UpdateLibraryRow update, void *context, struct SnapshotTitleRanks *titleRanks)
 {
 	if (!writeStream(file, compactMarker, sizeof(compactMarker)) || !writeCompactLocations(file, locations))
 		return FALSE;
-	size_t verifiedCount = !update && titleRanks ? titleRanks->verifiedCount : 0;
-	size_t verifiedRows = 0;
-	struct SavedTitleRanks *ranks = verifiedCount ? NULL : allocateTitleKeys();
+	if (!update && titleRanks && titleRanks->verifiedCount)
+		return writePlayHistoryRows(file, titleRanks);
+	struct SavedTitleRanks *ranks = allocateTitleKeys();
 	for (struct GameRecord *entry = liveGameLibrary.first; entry; entry = entry->next)
 	{
 		const struct GameRecord *game = update ? update(entry, context) : entry;
@@ -486,24 +510,14 @@ BOOL writeCompactLibrarySnapshot(struct FileStream *file, const struct Repositor
 			continue;
 		if (!writeCompactRow(file, game))
 			goto failed;
-		if (verifiedCount && (++verifiedRows > verifiedCount || game->titleRank - 1u >= verifiedCount))
-			verifiedCount = 0;
 		if (ranks && !collectTitleKey(ranks, entry, game))
 		{
 			finishSavedTitleRanks(ranks, FALSE);
 			ranks = NULL;
 		}
 	}
-	if (!writeStream(file, "\0\0", 2))
-		goto failed;
-	if (verifiedCount && verifiedRows == verifiedCount)
-	{
-		if (!writeVerifiedRanks(file))
-			return FALSE;
-		titleRanks->writtenCount = verifiedCount;
-		return TRUE;
-	}
-	return writeCompactRanks(file, ranks, titleRanks);
+	if (writeStream(file, "\0\0", 2))
+		return writeCompactRanks(file, ranks, titleRanks);
 failed:
 	finishSavedTitleRanks(ranks, FALSE);
 	return FALSE;
