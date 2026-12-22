@@ -1,0 +1,18 @@
+GameRunWB library 1
+@
+"";"Adventure";"";"";1988;1;"ECS";"ECS Pilot";"LauncherTest:Repository With Spaces/Other Game/Reorder.slave";1;0;1;0;0;0;0
+"";"Strategy";"";"";1992;10;"AGA";"Dune II";"Games:Chipset/Dune2.slave";0;0;1;0;0;0;0
+"";"Strategy";"";"";1992;4;"AGA";"Dune Trade";"Games:Chipset/DuneTrade.slave";0;0;0;0;0;0;0
+"";"Strategy";"";"";1993;2;"AGA";"Rally Pro";"Games:Chipset/RallyPro.slave";0;0;1;0;0;0;0
+"";"Arcade";"";"";1994;6;"AGA";"Sky Chase";"Games:Chipset/SkyChase.slave";0;0;1;0;0;0;0
+"";"Arcade";"";"";1994;6;"AGA";"Dune Arcade";"Games:Chipset/DuneArcade.slave";0;0;1;0;0;0;0
+"";"Arcade";"";"";1996;10;"AGA";"Dune Extra";"Games:Chipset/DuneExtra.slave";0;0;1;0;0;0;0
+"";"File Solo";"";"";1996;5;"AGA";"File Solo";"Games:Chipset/FileSolo.slave";0;0;1;0;0;0;0
+"";"Record Solo";"";"";1997;4;"AGA";"Record Solo";"Games:Chipset/RecordSolo.slave";0;0;1;0;0;0;0
+"";"Adventure";"";"";1995;3;"aga";"lowercase aga decoy";"Games:Chipset/LowercaseAga.slave";0;0;1;0;0;0;0
+"";"Arcade";"";"";1986;1;"OCS";"OCS Pilot";"LauncherTest:Repository With Spaces/Fixture Game/Space Test.slave";0;0;1;0;0;0;0
+"";"Arcade";"";"";1996;3;"";"Empty Chipset decoy";"Games:Chipset/EmptyChipset.slave";0;0;1;0;0;0;0
+"";"Arcade";"";"";1989;2;"ECS";"ECS Runner";"Games:Chipset/ECSRunner.slave";0;0;1;0;0;0;0
+"";"Arcade";"";"";1997;8;"CD32";"Arcade Hidden";"Games:Chipset/ArcadeHidden.slave";0;0;1;1;0;0;0
+"";"Hidden Genre";"";"";1997;7;"CD32";"Unique Hidden";"Games:Chipset/UniqueHidden.slave";0;0;1;1;0;0;0
+"";"Deleted Genre";"";"";1998;9;"Deleted Chipset";"Unique Deleted";"Games:Chipset/UniqueDeleted.slave";0;1;1;0;0;0;0

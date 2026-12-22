@@ -1,0 +1,8 @@
+GameRunWB library 1
+PLauncherTest:Gone
+DLauncherTest:Gone
+PLauncherTest:Keep
+DLauncherTest:Keep
+@
+"";"Unknown";"";"";0;0;"";"Gone Game";"LauncherTest:Gone/GoneGame/Run.slave";0;0;1;0;5;0;0
+"";"Unknown";"";"";0;0;"";"Kept Game";"LauncherTest:Keep/KeptGame/Run.slave";0;0;1;0;3;0;0

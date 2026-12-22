@@ -1,0 +1,8 @@
+GameRunWB library 1
+PLauncherTest:Games
+DLauncherTest:Games
+@
+"Custom; ""Title""";"Arcade";"Pub; ""Co""";"Dev, Ltd";0;0;"AGA";"Semi; ""Quoted"", Alpha's";"LauncherTest:Games/Semi; ""A""; B/Alpha's.slave";3;0;1;0;7;2;48
+"";"Puzzle";"";"";1991;1;"OCS";"Hidden Café";"LauncherTest:Games/Hidden/Hidden.slave";0;0;0;1;0;0;0
+"";"Unknown";"";"";0;0;"";"Short";"Short.slave";0;0;0;0;0;0;12
+"";"Unknown";"Solo";"";0;0;"";"Tool, Solo";"Work:Tools/Tool";0;-1;1;0;2;0;0

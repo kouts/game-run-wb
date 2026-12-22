@@ -1,0 +1,17 @@
+{
+  "french": {"native_name": "français", "encoding": "iso-8859-1", "codeset": 4},
+  "german": {"native_name": "deutsch", "encoding": "iso-8859-1", "codeset": 4},
+  "italian": {"native_name": "italiano", "encoding": "iso-8859-1", "codeset": 4},
+  "portuguese": {"native_name": "português", "encoding": "iso-8859-1", "codeset": 4},
+  "greek": {"native_name": "greek", "encoding": "iso-8859-7", "codeset": 10},
+  "turkish": {"native_name": "türkçe", "encoding": "iso-8859-9", "codeset": 12},
+  "czech": {"native_name": "czech", "encoding": "iso-8859-2", "codeset": 5},
+  "danish": {"native_name": "dansk", "encoding": "iso-8859-1", "codeset": 0},
+  "dutch": {"native_name": "nederlands", "encoding": "iso-8859-1", "codeset": 0},
+  "norwegian": {"native_name": "norsk", "encoding": "iso-8859-1", "codeset": 0},
+  "polish": {"native_name": "polski", "encoding": "iso-8859-2", "codeset": 5},
+  "russian": {"native_name": "russian", "encoding": "amiga-1251", "codeset": 2104},
+  "serbian": {"native_name": "srpski", "encoding": "amiga-serbian", "codeset": 0},
+  "spanish": {"native_name": "español", "encoding": "iso-8859-1", "codeset": 0},
+  "swedish": {"native_name": "svenska", "encoding": "iso-8859-1", "codeset": 0}
+}
