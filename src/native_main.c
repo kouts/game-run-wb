@@ -3,6 +3,7 @@
 /* ReAction frontend for AmigaOS 3.2. */
 
 #include <limits.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -87,8 +88,8 @@ enum WindowAction {
 	CMD_EDIT_GAME_INFO,
 	/* Right Amiga+H, between Hidden Games and All Games. */
 	CMD_TOGGLE_HIDDEN_VIEW,
-	CMD_OPEN_SETTINGS,
-	CMD_TOGGLE_DETAILS,
+	/* ID 18 opened the retired Settings window. */
+	CMD_TOGGLE_DETAILS = CMD_TOGGLE_HIDDEN_VIEW + 2,
 	CMD_REMOVE_STANDALONE_GAME,
 	CMD_BACK_UP_GAME_DATA,
 	CMD_RESTORE_GAME_DATA,
@@ -97,7 +98,11 @@ enum WindowAction {
 	CMD_CLEAR_FILTERS,
 	/* Quick edits of the highlighted game. */
 	CMD_TOGGLE_FAVOURITE,
-	CMD_TOGGLE_HIDDEN_GAME
+	CMD_TOGGLE_HIDDEN_GAME,
+	/* The Settings menu, in NativeSettings order. */
+	CMD_LIVE_SEARCH,
+	CMD_SAVE_BEFORE_LAUNCH,
+	CMD_REMEMBER_VIEW
 };
 enum { KEY_UP = 0x4c, KEY_DOWN = 0x4d, KEY_RIGHT = 0x4e, KEY_LEFT = 0x4f,
 	KEY_RETURN = 0x44, KEY_ENTER = 0x43, KEY_TAB = 0x42,
@@ -177,7 +182,8 @@ struct NativeWindow
 	ULONG detailsPageShown;
 	UBYTE detailsShown, searchFocused, clearEnabled;
 	/* What the menus were last set up for, from syncMenus. */
-	UBYTE menuState;
+	ULONG menuState;
+	const struct NativeSettings *settings;
 	/* A counted launch awaits the save on exit. */
 	UBYTE statsChanged;
 	/* Tab from Search gave Clear All the keyboard, until the next window event. */
@@ -353,6 +359,7 @@ static void scanDrawerProgress(void *context, const char *name)
 }
 
 static BOOL refreshList(struct NativeWindow *ui, enum GameListEvent event, const struct GameRecord *edited);
+static void showStatus(struct NativeWindow *ui, BOOL refreshed);
 
 /* Keep the scan dialog and its stack frame out of the main event loop. */
 static __attribute__((noinline)) BOOL scanSelectedRepository(struct NativeWindow *, struct NativeSession *);
@@ -431,10 +438,14 @@ static BOOL importSelectedMetadata(struct NativeWindow *ui, struct SavedListSess
 		return TRUE;
 	}
 
+	if (!restore)
+		drawStatus(ui, catalogMessage(GLMSG_METADATA_IMPORT_STATUS));
 	APTR oldWindow = setRequesterWindow(NO_REQUESTERS);
 	struct MetadataImportResult result = importGameData(session, path, restore);
 	setRequesterWindow(oldWindow);
 	setObjectAttribute(ui->object, WA_BusyPointer, FALSE);
+	/* The usual footer returns whatever the import or restore did. */
+	showStatus(ui, TRUE);
 	if (result.error)
 	{
 		showError(window, result.error == ERROR_NO_FREE_STORE ? GLMSG_ALERT_RESOURCE_UNAVAILABLE : readError);
@@ -747,11 +758,15 @@ static void showSelectedDetails(struct NativeWindow *ui, const struct GameRecord
  * laid out with the wider label of each pair, so either fits. */
 static void syncMenus(struct NativeWindow *ui, const struct GameRecord *game)
 {
-	enum { MENU_GAME = 1, MENU_STANDALONE = 2, MENU_FAVOURITE = 4, MENU_HIDDEN = 8,
-		MENU_DETAILS = 16, MENU_HIDDEN_VIEW = 32 };
+	enum { MENU_GAME = 1, MENU_STANDALONE = 2, MENU_FAVOURITE = 4, MENU_HIDDEN = 8 };
 	struct GameListCommands commands = gameListCommands(game);
-	UBYTE state = (ui->detailsShown ? MENU_DETAILS : 0) |
-		(ui->list.groupIndex == LIBRARY_VIEW_HIDDEN ? MENU_HIDDEN_VIEW : 0);
+	const struct NativeSettings *settings = ui->settings;
+	/* Each checkable item has the bit of its action. */
+	ULONG state = ((ULONG)ui->detailsShown << CMD_TOGGLE_DETAILS) |
+		((ULONG)(ui->list.groupIndex == LIBRARY_VIEW_HIDDEN) << CMD_TOGGLE_HIDDEN_VIEW) |
+		((ULONG)!settings->searchOnEnter << CMD_LIVE_SEARCH) |
+		((ULONG)!!settings->rememberView << CMD_REMEMBER_VIEW) |
+		((ULONG)!settings->saveStatsOnExit << CMD_SAVE_BEFORE_LAUNCH);
 	if (commands.gameCommands)
 		state |= MENU_GAME | (commands.removeStandalone ? MENU_STANDALONE : 0) |
 			(game->favourite ? MENU_FAVOURITE : 0) | (game->hidden ? MENU_HIDDEN : 0);
@@ -767,14 +782,14 @@ static void syncMenus(struct NativeWindow *ui, const struct GameRecord *game)
 		{
 			ULONG action = (ULONG)GTMENUITEM_USERDATA(item);
 			UWORD flag = ITEMENABLED;
-			UBYTE wanted = MENU_GAME;
+			ULONG wanted = MENU_GAME;
 			enum CatalogMessageId label = 0;
 			if (action == CMD_REMOVE_STANDALONE_GAME)
 				wanted = MENU_STANDALONE;
-			else if (action == CMD_TOGGLE_DETAILS || action == CMD_TOGGLE_HIDDEN_VIEW)
+			else if (item->Flags & CHECKIT)
 			{
 				flag = CHECKED;
-				wanted = action == CMD_TOGGLE_DETAILS ? MENU_DETAILS : MENU_HIDDEN_VIEW;
+				wanted = 1UL << action;
 			}
 			else if (index != GAME_MENU || action == MENU_SEPARATOR)
 				continue;
@@ -1479,7 +1494,8 @@ static BOOL chooseOpeningLayout(struct NativeWindow *ui, struct Screen *screen, 
 		else
 			setObjectAttribute(ui->list.games, LISTBROWSER_MinVisible, 1);
 	}
-	LONG width = 559, height = 337;
+	/* A remembered size is kept within the layout and the screen. */
+	LONG width = *innerWidth ? (LONG)*innerWidth : 559, height = *innerHeight ? (LONG)*innerHeight : 337;
 	if (width < limits.MinWidth)
 		width = limits.MinWidth;
 	if (height < limits.MinHeight)
@@ -1859,18 +1875,27 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					openGameFolder(window, game);
 					break;
 
-				case CMD_OPEN_SETTINGS:
+				case CMD_LIVE_SEARCH:
+				case CMD_REMEMBER_VIEW:
+				case CMD_SAVE_BEFORE_LAUNCH:
 				{
+					/* Each choice is saved at once. A failed save keeps the old choice and its checkmark. */
 					struct NativeSettings settings = session->settings;
-					settings.hideDetailsAtStartup = !ui->detailsShown;
-					if (editNativeSettings(window, &settings))
+					_Static_assert(offsetof(struct NativeSettings, saveStatsOnExit) == sizeof(int) &&
+						offsetof(struct NativeSettings, rememberView) == 2 * sizeof(int), "Settings menu order");
+					size_t offset = (action - CMD_LIVE_SEARCH) * sizeof(int);
+					int *choice = (int *)((char *)&settings + offset);
+					*choice = !*choice;
+					if (saveNativeSettings(&settings, offset, sizeof(int)))
 					{
 						session->settings = settings;
-						list->state.searchOnEnter = session->settings.searchOnEnter != 0;
+						list->state.searchOnEnter = settings.searchOnEnter != 0;
 						showStatus(ui, FALSE);
-						/* A page's child geometry is established before it joins the live layout. */
-						listed = setDetailsVisible(ui, !settings.hideDetailsAtStartup);
 					}
+					else
+						showError(window, GLMSG_SETTINGS_ERROR_SAVE);
+					ui->menuState = MENUS_UNSET;
+					syncMenus(ui, game);
 					break;
 				}
 
@@ -1995,7 +2020,6 @@ static const struct MenuEntry
 } menuEntries[] = {
 	{ 0, 0, "" },
 	{ GLMSG_MENU_WORKBENCH_ABOUT, CMD_SHOW_ABOUT, GL_SHORTCUT_ABOUT },
-	{ GLMSG_MENU_SETTINGS_OPEN, CMD_OPEN_SETTINGS, GL_SHORTCUT_SETTINGS },
 	{ GLMSG_MENU_WORKBENCH_GUIDE, CMD_OPEN_GUIDE, "" },
 	{ GLMSG_MENU_WORKBENCH_QUIT, CMD_QUIT, GL_SHORTCUT_QUIT },
 	{ GLMSG_MENU_PLAY_TITLE, 0, "" },
@@ -2019,6 +2043,10 @@ static const struct MenuEntry
 	{ GLMSG_MENU_VIEW_TITLE, 0, "" },
 	{ GLMSG_DETAILS_SHOW, CMD_TOGGLE_DETAILS, "", CHECKIT | MENUTOGGLE },
 	{ GLMSG_LIBRARY_VIEW_HIDDEN, CMD_TOGGLE_HIDDEN_VIEW, GL_SHORTCUT_HIDDEN_VIEW, CHECKIT | MENUTOGGLE },
+	{ GLMSG_MENU_SETTINGS_TITLE, 0, "" },
+	{ GLMSG_SETTINGS_SEARCH_PRESS_RETURN, CMD_LIVE_SEARCH, "", CHECKIT | MENUTOGGLE },
+	{ GLMSG_SETTINGS_VIEW_REMEMBER, CMD_REMEMBER_VIEW, "", CHECKIT | MENUTOGGLE },
+	{ GLMSG_SETTINGS_HISTORY_SAVE_ON_LAUNCH, CMD_SAVE_BEFORE_LAUNCH, "", CHECKIT | MENUTOGGLE },
 };
 
 /* Lay out each quick edit with the wider of its two labels. syncMenus sets the actual one. */
@@ -2039,6 +2067,19 @@ static void buildMenus(struct NewMenu *menus, struct Screen *screen)
 		menu->nm_UserData = (APTR)(ULONG)entry->action;
 		menu->nm_Flags = entry->flags;
 	}
+}
+
+/* Remember my view keeps the window as it was left. The file is written only when that changed. */
+static void saveView(const struct NativeWindow *ui, const struct NativeSettings *saved)
+{
+	const struct Window *window = ui->window;
+	struct NativeSettings settings = *saved;
+	settings.view = (struct NativeView){ !ui->detailsShown, ui->list.groupIndex == LIBRARY_VIEW_FAVOURITES,
+		window->LeftEdge, window->TopEdge, window->Width - window->BorderLeft - window->BorderRight,
+		window->Height - window->BorderTop - window->BorderBottom };
+	if (memcmp(&settings.view, &saved->view, sizeof(settings.view)) &&
+	    !saveNativeSettings(&settings, offsetof(struct NativeSettings, view), sizeof(settings.view)))
+		showError(ui->window, GLMSG_SETTINGS_ERROR_SAVE);
 }
 
 /* A shell receives the message on its error stream, which *> redirects.
@@ -2119,11 +2160,12 @@ static int runLauncher(void)
 	openNativeLocale();
 	loadNativeSettings(&session.settings);
 	ui.list.state.searchOnEnter = session.settings.searchOnEnter != 0;
-	ui.list.groupIndex = session.settings.startWithFavourites ? LIBRARY_VIEW_FAVOURITES : LIBRARY_VIEW_ALL;
+	ui.list.groupIndex = session.settings.view.favourites ? LIBRARY_VIEW_FAVOURITES : LIBRARY_VIEW_ALL;
+	ui.settings = &session.settings;
 
 	/* The layout is measured with the font of the screen the window opens on. */
 	screen = LockPubScreen(NULL);
-	ULONG innerWidth = 0, innerHeight = 0;
+	ULONG innerWidth = session.settings.view.width, innerHeight = session.settings.view.height;
 	if (screen)
 	{
 		if (!allocateNativeListColumns(&ui.list, numericColumnWidth(screen, GLMSG_LIBRARY_COLUMN_YEAR),
@@ -2138,7 +2180,7 @@ static int runLauncher(void)
 		if (ui.layout)
 			measureChoiceCaptions(&ui, screen);
 	}
-	BOOL sized = ui.layout && chooseOpeningLayout(&ui, screen, !session.settings.hideDetailsAtStartup,
+	BOOL sized = ui.layout && chooseOpeningLayout(&ui, screen, !session.settings.view.hideDetails,
 		&innerWidth, &innerHeight);
 	struct NewMenu menus[sizeof(menuEntries) / sizeof(menuEntries[0]) + 1] = {0};
 	if (sized)
@@ -2150,7 +2192,8 @@ static int runLauncher(void)
 
 	if (sized)
 		ui.object = NativeWidget(WindowBase, ValueTag(WA_Title, appTitle), ValueTag(WA_PubScreen, screen),
-			ValueTag(WA_InnerWidth, innerWidth), ValueTag(WA_InnerHeight, innerHeight), FixedTag(WA_Activate),
+			ValueTag(WA_InnerWidth, innerWidth), ValueTag(WA_InnerHeight, innerHeight),
+			ValueTag(WA_Left, session.settings.view.left), ValueTag(WA_Top, session.settings.view.top), FixedTag(WA_Activate),
 			FixedTag(WA_AutoAdjust), FixedTag(WA_DragBar), ValueTag(WA_DepthGadget, TRUE),
 			FixedTag(WA_CloseGadget), FixedTag(WA_SizeGadget), FixedTag(WA_SizeBBottom),
 			ValueTag(WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_NEWSIZE | IDCMP_MENUPICK |
@@ -2195,9 +2238,14 @@ static int runLauncher(void)
 		result = 0;
 	else
 		reportStartupFailure(GLMSG_ALERT_RESOURCE_UNAVAILABLE);
+	if (session.settings.rememberView)
+		saveView(&ui, &session.settings);
 	/* Counted launches waiting for the exit save are saved even when the window failed. */
 	if (ui.statsChanged)
+	{
+		drawStatus(&ui, catalogMessage(GLMSG_LIBRARY_STATUS_SAVING_HISTORY));
 		saveGameList(ui.window, &session.savedList);
+	}
 
 cleanup:
 	ui.searchInput.signal = 0;

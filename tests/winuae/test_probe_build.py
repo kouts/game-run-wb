@@ -85,14 +85,12 @@ class ProbeInstrumentationTests(unittest.TestCase):
     def test_checkout_sources_accept_the_probes(self):
         self.assert_probes_instrument(None)
 
-    def test_preview_and_settings_observers_attach_to_current_sources(self):
+    def test_preview_observer_attaches_to_current_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             probe_build.stage_sources(work, None)
-            smoke.instrument_settings(work)
             smoke.instrument_preview(work)
             smoke.instrument_native_geometry(work)
-            self.assertIn('recordSettingsGeometry(window, controls);', (work / 'src/native_settings_dialog.c').read_text())
             self.assertIn('recordPreviewState(&ui->preview, window);', smoke.native_main_source(work).read_text())
 
     def test_main_history_accepts_the_probes(self):

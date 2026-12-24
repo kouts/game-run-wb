@@ -21,9 +21,14 @@ static const struct Preference
 	unsigned char offset, defaultValue;
 } preferences[] = {
 	{ "filter_use_enter", offsetof(struct NativeSettings, searchOnEnter), TRUE },
-	{ "hide_side_panel", offsetof(struct NativeSettings, hideDetailsAtStartup), FALSE },
-	{ "start_with_favorites", offsetof(struct NativeSettings, startWithFavourites), FALSE },
+	{ "hide_side_panel", offsetof(struct NativeSettings, view.hideDetails), FALSE },
+	{ "start_with_favorites", offsetof(struct NativeSettings, view.favourites), FALSE },
 	{ "save_stats_on_exit", offsetof(struct NativeSettings, saveStatsOnExit), TRUE },
+	{ "remember_view", offsetof(struct NativeSettings, rememberView), FALSE },
+	{ "window_left", offsetof(struct NativeSettings, view.left), 0 },
+	{ "window_top", offsetof(struct NativeSettings, view.top), 0 },
+	{ "window_width", offsetof(struct NativeSettings, view.width), 0 },
+	{ "window_height", offsetof(struct NativeSettings, view.height), 0 },
 };
 
 /* Keep the generated names alive throughout recovery and promotion.
@@ -118,6 +123,9 @@ void loadNativeSettings(struct NativeSettings *settings)
 		readPreferences(file, settings);
 		closeFileStream(file);
 	}
+	/* Without Remember my view, every start uses the default view. */
+	if (!settings->rememberView)
+		settings->view = (struct NativeView){0};
 }
 
 static BOOL writePreferences(struct FileStream *file, const void *data)
@@ -134,7 +142,7 @@ static BOOL writePreferences(struct FileStream *file, const void *data)
 	return TRUE;
 }
 
-BOOL saveNativeSettings(const struct NativeSettings *settings)
+BOOL saveNativeSettings(const struct NativeSettings *settings, size_t offset, size_t size)
 {
 	struct PreferenceFiles files;
 	preferencePaths(&files, ENV_PREFS);
@@ -147,10 +155,19 @@ BOOL saveNativeSettings(const struct NativeSettings *settings)
 		return FALSE;
 	struct ReplacementResult result = {0};
 	BOOL hasCurrent;
+	struct NativeSettings latest;
+	/* Change only the given fields of the file as it is now, keeping what another running copy saved.
+	 * The view is not saved once that file turns Remember my view off. */
 	if (recoverFileReplacement(&files.paths, &preferenceFiles, FALSE, &hasCurrent))
-		result = replaceFileContents(&files.paths, &preferenceFiles,
-			hasCurrent ? REPLACEMENT_BACKUP_REQUIRED : REPLACEMENT_NO_BACKUP,
-			PREFERENCES_BUFFER_SIZE, writePreferences, settings);
+	{
+		loadNativeSettings(&latest);
+		memcpy((char *)&latest + offset, (const char *)settings + offset, size);
+		result.replaced = offset == offsetof(struct NativeSettings, view) && !latest.rememberView;
+		if (!result.replaced)
+			result = replaceFileContents(&files.paths, &preferenceFiles,
+				hasCurrent ? REPLACEMENT_BACKUP_REQUIRED : REPLACEMENT_NO_BACKUP,
+				PREFERENCES_BUFFER_SIZE, writePreferences, &latest);
+	}
 	Close(lock);
 	DeleteFile(files.lock);
 	return result.replaced;

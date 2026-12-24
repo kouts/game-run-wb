@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Άνοιγμα φακέλου",
     "menu.play.start": "Έναρξη επιλεγμένου παιχνιδιού",
     "menu.play.title": "Παιχνίδι",
-    "menu.settings.open": "Ρυθμίσεις {app_name}...",
     "menu.workbench.about": "Σχετικά...",
     "menu.workbench.guide": "Άνοιγμα οδηγού",
     "menu.workbench.quit": "Έξοδος",
@@ -102,17 +101,9 @@
     "scan_drawers.save": "Αποθήκευση τοποθεσιών",
     "scan_drawers.save_scan": "Αποθήκευση και σάρωση",
     "scan_drawers.title": "Σάρωση για παιχνίδια",
-    "settings.error.checkbox": "Δεν ήταν δυνατό το άνοιγμα του checkbox.gadget.",
     "settings.error.save": "Δεν ήταν δυνατή η αποθήκευση των ρυθμίσεων.",
-    "settings.group.behaviour": "Συλλογή",
-    "settings.group.previews": "Λεπτομέρειες",
-    "settings.history.save_on_quit": "Αποθήκευση ιστορικού παιχνιδιών κατά την έξοδο",
     "settings.search.press_return": "Αναζήτηση κατά την πληκτρολόγηση",
-    "settings.startup.favourites": "Έναρξη στα αγαπημένα",
-    "settings.startup.show_details": "Εμφάνιση λεπτομερειών",
-    "settings.title": "Ρυθμίσεις {app_name}",
     "settings_and_drawers.cancel": "Ακύρωση",
-    "settings_and_drawers.save": "Αποθήκευση",
     "standalone.remove.confirm": "Να αφαιρεθεί το «%s» από τη βιβλιοθήκη σας;",
     "startup.error.library_required": "Το {app_name} απαιτεί το %s έκδοσης 47 ή νεότερης.",
     "startup.error.window": "Δεν ήταν δυνατό το άνοιγμα του κύριου παραθύρου.",
@@ -126,6 +117,10 @@
     "library.status.pending_search": "Πατήστε Return για αναζήτηση",
     "library.status.select_count": "Ορατά παιχνίδια: %ld - Κάτω βέλος για επιλογή",
     "library.status.play_count": "Ορατά παιχνίδια: %ld - Return για εκκίνηση",
-    "library.clear_filters": "Επαναφορά"
+    "library.clear_filters": "Επαναφορά",
+    "menu.settings.title": "Ρυθμίσεις",
+    "settings.view.remember": "Απομνημόνευση προβολής",
+    "settings.history.save_on_launch": "Αποθήκευση ιστορικού παιχνιδιών πριν από κάθε εκκίνηση",
+    "library.status.saving_history": "Αποθήκευση ιστορικού παιχνιδιών..."
   }
 }

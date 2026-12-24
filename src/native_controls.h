@@ -75,8 +75,6 @@ BOOL askNativeMessage(struct Window *window, const char *title, const char *butt
 Object *newCatalogButton(enum CatalogMessageId message, ULONG id);
 BOOL setNativeChildLabel(Object *layout, Object *child, enum CatalogMessageId caption);
 Object *newTextLine(const char *text, enum NativeTextStyle style);
-Object *newNativeCheckBox(struct Library *library, enum CatalogMessageId caption, BOOL value);
-BOOL nativeChecked(Object *object);
 
 Object *newNativeDialogList(ULONG id, struct List *rows, LONG selected, BOOL scroller);
 

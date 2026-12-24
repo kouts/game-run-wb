@@ -1667,55 +1667,6 @@ def verify_real_whdload(shared, saved, fixture):
     print(f'PASS: {version} recorded {reads} Sqrxz disk reads, returned and kept the play count')
 
 
-def instrument_settings(build):
-    source = build / 'src/native_settings_dialog.c'
-    shutil.copyfile(TESTS / 'settings_input.h', source.with_name('settings_input.h'))
-    text = source.read_text(encoding='utf-8')
-    for anchor, replacement in (
-        ('struct SettingsGadgets\n',
-         '#define SMOKE_SETTINGS_GEOMETRY\n#include "settings_input.h"\n\nstruct SettingsGadgets\n'),
-        ('\tstruct Window *window = dialog.window;\n',
-         '\tstruct Window *window = dialog.window;\n'
-         '\tObject *controls[PREF_COUNT] = {\n'
-         '\t\t[PREF_DETAILS] = gadgets.showDetails,\n'
-         '\t\t[PREF_FAVOURITES] = gadgets.favourites, [PREF_FILTER] = gadgets.filter,\n'
-         '\t\t[PREF_HISTORY] = gadgets.saveStats, [PREF_SAVE] = settingsButtons[SETTINGS_SAVE],\n'
-         '\t\t[PREF_CANCEL] = settingsButtons[SETTINGS_CANCEL],\n\t};\n'
-         '\trecordSettingsGeometry(window, controls);\n'),
-        ('\t\tif (id == SETTINGS_CANCEL)', '\t\twriteSettingsControls();\n\t\tif (id == SETTINGS_CANCEL)'),
-    ):
-        if text.count(anchor) != 1:
-            raise RuntimeError('Cannot attach the settings geometry observer')
-        text = text.replace(anchor, replacement)
-    source.write_text(text, encoding='utf-8')
-    main = native_main_source(build)
-    main_text = main.read_text(encoding='utf-8')
-    main_anchor = '\t\t\t\tif (editNativeSettings(window, &settings))'
-    main_observer = '''				FILE *state = fopen("LauncherTest:settings-state.log", "a");
-				if (state)
-				{
-					fprintf(state, "main details=%d hide=%d\\n", ui->detailsShown, settings.hideDetailsAtStartup);
-					fclose(state);
-				}
-'''
-    if main_text.count(main_anchor) != 1:
-        raise RuntimeError('Cannot observe the live Details state passed into Settings')
-    main.write_text(main_text.replace(main_anchor, main_observer + main_anchor), encoding='utf-8')
-    dialog_text = source.read_text(encoding='utf-8')
-    draft_anchor = '\trecordSettingsGeometry(window, controls);'
-    draft_observer = '''
-	FILE *state = fopen("LauncherTest:settings-state.log", "a");
-	if (state)
-	{
-		fprintf(state, "dialog hide=%d show=%d\\n", settings->hideDetailsAtStartup, nativeChecked(gadgets.showDetails));
-		fclose(state);
-	}
-'''
-    if dialog_text.count(draft_anchor) != 1:
-        raise RuntimeError('Cannot observe the Settings draft input')
-    source.write_text(dialog_text.replace(draft_anchor, draft_anchor + draft_observer), encoding='utf-8')
-
-
 def instrument_title_storage(build):
     source = build / 'src/native_list_view.c'
     text = source.read_text(encoding='utf-8')
@@ -2723,8 +2674,6 @@ def stage_build(build, shared, plan):
         destination = build / name
         destination.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(ROOT / name, destination)
-    if args.workflow == 'settings':
-        instrument_settings(build)
     if args.workflow in ('repositories', 'scan-outcomes', 'title-collision-real', LOCATION_REMOVAL) or args.scan:
         instrument_repositories(build)
     if args.workflow in ('repositories', 'scan-outcomes'):
@@ -2940,7 +2889,7 @@ def stage_test(shared, plan):
                 root = shared / drawer
                 root.mkdir(parents=True)
                 (root / 'Run.slave').touch()
-            (shared / 'scan-outcomes.prefs').write_text('hide_side_panel=1\n', encoding='ascii')
+            (shared / 'scan-outcomes.prefs').write_text('remember_view=1\nhide_side_panel=1\n', encoding='ascii')
             setup = f'C:Copy LauncherTest:scan-outcomes.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow in ('scan-repositories', 'title-storage'):
             for drawer, title in SAVED_REPO_GAMES:
@@ -2990,7 +2939,7 @@ def stage_test(shared, plan):
             (repository / 'Game.slave').touch()
             seed_saved_locations(shared / SNAPSHOT_FILE, ['LauncherTest:scanned fixture'])
             (shared / 'hidden-genres.prefs').write_text(
-                'hide_side_panel=1\n', encoding='ascii')
+                'remember_view=1\nhide_side_panel=1\n', encoding='ascii')
             setup = f'C:Copy LauncherTest:hidden-genres.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow == 'desktop':
             (shared / 'edits').mkdir()

@@ -115,7 +115,7 @@ Save MrV2K's WHDLoad_Database.csv somewhere your Amiga can read it.
 
 https://raw.githubusercontent.com/MrV2K/WHDLoad-Database/main/WHDLoad_Database.csv
 
-Choose @{b}Library > Import WHDLoad Database...@{ub} and open the file in @{b}Select WHDLoad_Database.csv@{ub}. A renamed copy works too. {app_name} reports how many games it updated.
+Choose @{b}Library > Import WHDLoad Database...@{ub} and open the file in @{b}Select WHDLoad_Database.csv@{ub}. A renamed copy works too. The info bar shows the import in progress, then {app_name} reports how many games it updated.
 
 Import includes hidden scanned games. It fills in empty fields and keeps your current details and fields you cleared on purpose. For example, Abandoned Places can keep the @{b}Publisher:@{ub} you entered and gain ArtGame as its @{b}Developer:@{ub}.
 
@@ -132,7 +132,7 @@ When the drawer above the game drawer is a single letter from A to Z, in either 
 @{lindent 3}
 Press Tab from browsing to focus @{b}Search:@{ub}. Type part of a title and press Return to search. Return applies even a one-character search and keeps the caret in Search. Press Down or Up to highlight the first visible game, then Return to launch it once. Up and Down move through the games currently shown without applying pending Search text. Left and Right move the caret. Editing the text cancels the launch choice. Applying a query leaves selection empty. Empty a manual query and press Return to clear it, or use @{b}Clear All@{ub}. Search ignores case.
 
-To filter automatically, open @{b}{app_name} > Settings...@{ub}, check @{b}Search as you type@{ub}, and choose @{b}Save@{ub}. Live search filters two or more characters after a short pause. Up or Down holds the visible games for your choice. Edit the text to resume live filtering. Empty the field to remove the live search.
+To filter automatically, turn on @{b}Settings > Search as you type@{ub}. Live search filters two or more characters after a short pause. Up or Down holds the visible games for your choice. Edit the text to resume live filtering. Empty the field to remove the live search.
 
 Below @{b}Search:@{ub}, the @{b}View@{ub}, @{b}Genre@{ub} and @{b}Chipset@{ub} choosers show their own name until you choose a value, then show that value. In @{b}View@{ub}, choose @{b}Favourites@{ub}, @{b}Recently Played@{ub}, @{b}Unplayed@{ub} or @{b}Hidden Games@{ub}. Its first entry, @{b}View@{ub}, shows every game that is not hidden. Title search and filters work together in every view. Select the @{b}Title@{ub}, @{b}Year@{ub} or @{b}Players@{ub} heading to sort. An unknown Year or Players value is shown blank.
 
@@ -258,21 +258,14 @@ When a game leaves the library, its edits, favourites, Hidden setting and play h
 
 @NODE "SETTINGS" "Settings"
 @{lindent 3}
-Choose @{b}{app_name} > Settings...@{ub}. Choose @{b}Save@{ub} to apply and store your settings or @{b}Cancel@{ub} to discard your changes.
-
-@{b}Details@{ub}
+Choose an item in the @{b}Settings@{ub} menu to toggle it. Each change is applied and saved immediately.
 @{lindent 6}
-* @{b}Show Details@{ub} controls the pane now and on the next launch. It is on by default. At startup the pane stays collapsed if there is too little room for it and one game row. Use @{b}View > Show Details@{ub} to switch the pane for the current session.
-@{lindent 3}
-
-@{b}Library@{ub}
-@{lindent 6}
-* @{b}Start in Favourites@{ub} opens the Favourites view next time. The default opens every game that is not hidden.
 * @{b}Search as you type@{ub} starts unchecked. Check it to filter automatically after a short pause when Search has at least two characters.
-* @{b}Save play history on exit@{ub} is on by default. Clear it to save each launch attempt just before running the game command. Browsing and searching leave the saved list alone. Any change saved before you quit, such as @{b}Game > Hide Game@{ub}, saves the whole library, including play history from launches since the last save.
+* @{b}Remember my view@{ub} saves the window size and position, Details visibility, and All Games or Favourites when you quit. On a smaller screen the window fits where possible. If there is too little room for Details and one game row, the pane opens collapsed.
+* @{b}Save play history before each launch@{ub} starts unchecked. Check it to save each launch attempt just before running the game command. By default, pending play history saves when you quit. A library change such as @{b}Game > Hide Game@{ub} also saves play history from launches since the last save.
 @{lindent 3}
 
-Save updates a readable whd-launcher.prefs in ENVARC: if there is one. Otherwise, it saves whd-launcher.prefs in the launcher drawer.
+Settings update a readable whd-launcher.prefs in ENVARC: if there is one. Otherwise, {app_name} saves whd-launcher.prefs in the launcher drawer.
 
 @{" Library files " LINK "FILES" 0}
 @ENDNODE
@@ -301,7 +294,6 @@ Hold Right Amiga and press the key shown next to a command. With the game list a
 @{b}{app_name}@{ub}
 @{lindent 6}
 * @{b}About...@{ub} (?) shows the version, build date, CPU target and source revision. On a US keyboard, hold Right Amiga and Shift and press /.
-* @{b}Settings...@{ub} (T)
 * @{b}Open Guide@{ub}
 * @{b}Quit@{ub} (Q)
 @{lindent 3}
@@ -330,6 +322,13 @@ Hold Right Amiga and press the key shown next to a command. With the game list a
 @{lindent 6}
 * @{b}Show Details@{ub}
 * @{b}Hidden Games@{ub} (H)
+@{lindent 3}
+
+@{b}Settings@{ub}
+@{lindent 6}
+* @{b}Search as you type@{ub}
+* @{b}Remember my view@{ub}
+* @{b}Save play history before each launch@{ub}
 @{lindent 3}
 
 @{" Find and play " LINK "MAINWIN" 0}

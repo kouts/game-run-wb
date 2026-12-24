@@ -114,7 +114,7 @@ class CatalogBuilderTests(unittest.TestCase):
         with mock.patch.dict('os.environ', {'APP_DISPLAY_NAME': 'Launcher', 'APP_FILE_STEM': 'Launcher'}):
             self.assertEqual(BUILDER.product_values(), ('Launcher', 'Launcher'))
             _, overridden = BUILDER.load_english()
-            self.assertEqual(overridden['settings.title']['text'], 'Launcher Settings')
+            self.assertEqual(overridden['alert.title']['text'], 'Launcher Error')
 
     def test_catalog_staging_uses_the_configured_file_stem(self):
         with tempfile.TemporaryDirectory() as directory:

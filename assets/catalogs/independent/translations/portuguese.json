@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Abrir pasta",
     "menu.play.start": "Jogar o jogo selecionado",
     "menu.play.title": "Jogo",
-    "menu.settings.open": "Definições do {app_name}...",
     "menu.workbench.about": "Acerca...",
     "menu.workbench.guide": "Abrir guia",
     "menu.workbench.quit": "Sair",
@@ -102,17 +101,9 @@
     "scan_drawers.save": "Guardar locais",
     "scan_drawers.save_scan": "Guardar e pesquisar",
     "scan_drawers.title": "Pesquisar jogos",
-    "settings.error.checkbox": "Não foi possível abrir checkbox.gadget.",
     "settings.error.save": "Não foi possível guardar as definições.",
-    "settings.group.behaviour": "Biblioteca",
-    "settings.group.previews": "Detalhes",
-    "settings.history.save_on_quit": "Guardar o histórico de jogo ao sair",
     "settings.search.press_return": "Procurar enquanto escreve",
-    "settings.startup.favourites": "Abrir nos Favoritos",
-    "settings.startup.show_details": "Mostrar detalhes",
-    "settings.title": "Definições do {app_name}",
     "settings_and_drawers.cancel": "Cancelar",
-    "settings_and_drawers.save": "Guardar",
     "standalone.remove.confirm": "Remover «%s» da biblioteca?",
     "startup.error.library_required": "O {app_name} precisa de %s, versão 47 ou posterior.",
     "startup.error.window": "Não foi possível abrir a janela principal.",
@@ -126,6 +117,10 @@
     "library.status.pending_search": "Prima Return para procurar",
     "library.status.select_count": "Jogos visíveis: %ld - seta para baixo para selecionar",
     "library.status.play_count": "Jogos visíveis: %ld - Return para jogar",
-    "library.clear_filters": "Limpar tudo"
+    "library.clear_filters": "Limpar tudo",
+    "menu.settings.title": "Definições",
+    "settings.view.remember": "Memorizar a vista",
+    "settings.history.save_on_launch": "Guardar o histórico de jogo antes de cada arranque",
+    "library.status.saving_history": "A guardar o histórico de jogo..."
   }
 }

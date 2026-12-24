@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Otwórz katalog",
     "menu.play.start": "Uruchom",
     "menu.play.title": "Gra",
-    "menu.settings.open": "Ustawienia...",
     "menu.view.title": "Widok",
     "menu.workbench.about": "O programie...",
     "menu.workbench.guide": "Otwórz przewodnik",
@@ -109,17 +108,9 @@
     "scan_drawers.save": "Zapisz lokalizacje",
     "scan_drawers.save_scan": "Zapisz i skanuj",
     "scan_drawers.title": "Skanuj gry",
-    "settings.error.checkbox": "Nie można otworzyć checkbox.gadget.",
     "settings.error.save": "Nie można zapisać ustawień.",
-    "settings.group.behaviour": "Biblioteka",
-    "settings.group.previews": "Bliższe dane",
-    "settings.history.save_on_quit": "Zapisuj historię grania przy wyjściu",
     "settings.search.press_return": "Wyszukuj podczas pisania",
-    "settings.startup.favourites": "Zacznij od Ulubionych",
-    "settings.startup.show_details": "Pokaż szczegóły",
-    "settings.title": "Ustawienia {app_name}",
     "settings_and_drawers.cancel": "Anuluj",
-    "settings_and_drawers.save": "Zapisz",
     "standalone.remove.confirm": "Usunąć \"%s\" ze swojej biblioteki?",
     "startup.error.library_required": "{app_name} wymaga %s w wersji 47 lub nowszej.",
     "startup.error.window": "Nie można otworzyć okna głównego.",
@@ -149,6 +140,11 @@
     "library.status.pending_search": "Naciśnij Return, aby wyszukać",
     "library.status.select_count": "Widoczne gry: %ld - strzałka w dół wybiera grę",
     "library.status.play_count": "Widoczne gry: %ld - Return uruchamia grę",
-    "library.clear_filters": "Wyczyść"
+    "library.clear_filters": "Wyczyść",
+    "menu.settings.title": "Ustawienia",
+    "settings.view.remember": "Zapamiętaj widok",
+    "settings.history.save_on_launch": "Zapisuj historię grania przed każdym uruchomieniem",
+    "library.status.saving_history": "Zapisywanie historii grania...",
+    "metadata.import.status": "Importowanie bazy danych WHDLoad..."
   }
 }

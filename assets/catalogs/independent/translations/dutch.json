@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Map openen",
     "menu.play.start": "Starten",
     "menu.play.title": "Spel",
-    "menu.settings.open": "Instellingen...",
     "menu.view.title": "Weergave",
     "menu.workbench.about": "Over...",
     "menu.workbench.guide": "Gids openen",
@@ -109,17 +108,9 @@
     "scan_drawers.save": "Locaties opslaan",
     "scan_drawers.save_scan": "Opslaan en scannen",
     "scan_drawers.title": "Scannen naar spellen",
-    "settings.error.checkbox": "Kan checkbox.gadget niet openen.",
     "settings.error.save": "De instellingen konden niet worden opgeslagen.",
-    "settings.group.behaviour": "Bibliotheek",
-    "settings.group.previews": "Details",
-    "settings.history.save_on_quit": "Speelgeschiedenis opslaan bij afsluiten",
     "settings.search.press_return": "Zoeken tijdens het typen",
-    "settings.startup.favourites": "Begin in Favorieten",
-    "settings.startup.show_details": "Details tonen",
-    "settings.title": "{app_name}-instellingen",
     "settings_and_drawers.cancel": "Annuleren",
-    "settings_and_drawers.save": "Opslaan",
     "standalone.remove.confirm": "'%s' uit uw bibliotheek verwijderen?",
     "startup.error.library_required": "{app_name} heeft %s versie 47 of hoger nodig.",
     "startup.error.window": "Kon het hoofdvenster niet openen.",
@@ -149,6 +140,11 @@
     "library.status.pending_search": "Druk op Return om te zoeken",
     "library.status.select_count": "Getoonde spellen: %ld - pijl omlaag om te kiezen",
     "library.status.play_count": "Getoonde spellen: %ld - Return om te spelen",
-    "library.clear_filters": "Alles wissen"
+    "library.clear_filters": "Alles wissen",
+    "menu.settings.title": "Instellingen",
+    "settings.view.remember": "Weergave onthouden",
+    "settings.history.save_on_launch": "Speelgeschiedenis opslaan vóór elke start",
+    "library.status.saving_history": "Speelgeschiedenis opslaan...",
+    "metadata.import.status": "WHDLoad-database importeren..."
   }
 }

@@ -52,10 +52,19 @@ Return to play it. Up and Down move through the games currently shown without
 applying pending Search text. The caret stays in Search. Editing the text
 cancels the launch choice.
 
-Enable **Search as you type** in **GameRunWB > Settings...** for automatic
+Enable **Settings > Search as you type** for automatic
 filtering after a short pause. It starts at two characters. In either mode,
 Return while editing searches even for one character and keeps focus in Search.
-Settings also has **Start in Favourites**. Choose **Save** to keep your settings.
+
+Options in the **Settings** menu take effect and are saved when you select
+them. Enable **Remember my view** to reopen with the window size and position,
+Details visibility, and All Games or Favourites view you had when you quit.
+The saved window fits the screen when possible.
+
+GameRunWB saves pending play history when you quit. Enable **Settings > Save
+play history before each launch** to write each launch attempt to disk before
+the game starts. That keeps the entry if you reset while playing, at the cost
+of a disk write on each launch.
 
 GameRunWB turns drawer names like `FastLane` into **Fast Lane** and can
 list games separately when they share a drawer, as with **Superfrog** and
@@ -94,8 +103,8 @@ Choose **View > Show Details** to see the selected game's title, genre,
 publisher, developer and chipset on the left and its artwork on the right.
 A dash marks a missing detail. Artwork is centred and shrinks proportionally
 to fit. Small images stay at their original size. A short window leaves less
-space above and below the artwork. To keep the pane open next time, check
-**Show Details** in **GameRunWB > Settings...** and select **Save**.
+space above and below the artwork. With **Settings > Remember my view**
+enabled, GameRunWB remembers whether the pane was open when you quit.
 
 ### Import, backup and restore
 
@@ -115,6 +124,7 @@ add **ArtGame** as the developer and keep your publisher.
 1. Save [MrV2K’s WHDLoad_Database.csv](https://raw.githubusercontent.com/MrV2K/WHDLoad-Database/main/WHDLoad_Database.csv)
    somewhere your Amiga can read it.
 2. Choose **Library > Import WHDLoad Database...** and open the CSV.
+   The info bar shows **Importing WHDLoad Database...** while the import runs.
    GameRunWB tells you how many games it updated.
 
 ### How GameRunWB recognises a release

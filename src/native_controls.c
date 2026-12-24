@@ -3,7 +3,6 @@
 #include <string.h>
 #include <clib/alib_protos.h>
 #include <gadgets/button.h>
-#include <gadgets/checkbox.h>
 #include <gadgets/layout.h>
 #include <gadgets/chooser.h>
 #include <gadgets/space.h>
@@ -109,20 +108,6 @@ Object *newCatalogButton(enum CatalogMessageId message, ULONG id)
 Object *newTextLine(const char *text, enum NativeTextStyle style)
 {
 	return NativeWidget(ButtonBase, NATIVE_TEXT_LINE_TAGS(text, style));
-}
-
-Object *newNativeCheckBox(struct Library *library, enum CatalogMessageId caption, BOOL value)
-{
-	return NativeWidget(library, ValueTag(GA_Text, catalogMessage(caption)), FixedTag(GA_TabCycle),
-		FixedTag(GA_RelVerify), ValueTag(CHECKBOX_Checked, value));
-}
-
-BOOL nativeChecked(Object *object)
-{
-	ULONG value;
-	if (GetAttr(CHECKBOX_Checked, object, &value))
-		return value != 0;
-	return (((struct Gadget *)object)->Flags & GFLG_SELECTED) != 0;
 }
 
 /* Share the ListBrowser constructor between the genre picker and scan drawers. */

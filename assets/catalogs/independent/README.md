@@ -86,6 +86,8 @@ and library captions.
 IDs 10096, 10099, 10100, 10104, and 10142 are reserved for the old scan status
 and actions. IDs 10108, 10114, and 10128 through 10131 are reserved for the
 retired session-only Settings action and title source controls.
+IDs 10086, 10109, 10112, 10113, 10115, 10124 through 10126, and 10133 are
+reserved for the retired Settings window, its menu item and its controls.
 ID 10074 is reserved for the retired Most Played view and ID 10078 for the
 retired hidden-only View menu command. IDs 10036 and 10038 are reserved for
 the retired Favourite and Hidden checkboxes in the game editor.

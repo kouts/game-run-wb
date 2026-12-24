@@ -1,152 +1,14 @@
-/* Observe the Settings gadgets in the app and drive them through Intuition from the probe. */
+/* Drive the Settings menu choices and the remembered view through Intuition, and check the saved preferences. */
 
-enum {
-	PREF_DETAILS, PREF_FAVOURITES, PREF_FILTER,
-	PREF_HISTORY, PREF_SAVE, PREF_CANCEL, PREF_COUNT
+enum { SETTING_LIVE_SEARCH, SETTING_REMEMBER_VIEW, SETTING_SAVE_BEFORE_LAUNCH, SETTING_COUNT };
+
+static const char *const settingLabels[SETTING_COUNT] = {
+	"Search as you type", "Remember my view", "Save play history before each launch",
 };
-enum { PREF_X, PREF_Y, PREF_VALUE, PREF_DISABLED, PREF_FIELDS };
-
-#ifdef SMOKE_SETTINGS_GEOMETRY
-
-#include <stdio.h>
-
-static Object *settingsButtons[SETTINGS_CANCEL + 1];
-
-static Object *rememberSettingsButton(Object *object, ULONG id)
-{
-	settingsButtons[id] = object;
-	return object;
-}
-
-#define newNativeButton(text, id) rememberSettingsButton(newNativeButton(text, id), id)
-#define newCatalogButton(message, id) rememberSettingsButton(newCatalogButton(message, id), id)
-
-static struct Window *observedSettingsWindow;
-static Object *const *observedSettingsFields;
-
-void writeSettingsControls(void)
-{
-	FILE *file = fopen("LauncherTest:settings-controls.txt", "w");
-	if (!file)
-		return;
-	for (int i = 0; i < PREF_COUNT; i++)
-	{
-		Object *object = observedSettingsFields[i];
-		const struct Gadget *gadget = (const struct Gadget *)object;
-		int width = gadget->Width;
-		ULONG value = 0;
-		if (i < PREF_SAVE)
-		{
-			if (!GetAttr(CHECKBOX_Checked, object, &value))
-				value = (gadget->Flags & GFLG_SELECTED) != 0;
-			/* Click the checkbox glyph, even when the translated label is wide. */
-			if (width > gadget->Height)
-				width = gadget->Height;
-		}
-		fprintf(file, "%d %d %d %d\n",
-			observedSettingsWindow->LeftEdge + gadget->LeftEdge + width / 2,
-			observedSettingsWindow->TopEdge + gadget->TopEdge + gadget->Height / 2,
-			(int)value, (gadget->Flags & GFLG_DISABLED) != 0);
-	}
-	fclose(file);
-}
-
-/* The controls array lives in editNativeSettings until the input loop ends. */
-static void recordSettingsGeometry(struct Window *window, Object *const fields[PREF_COUNT])
-{
-	observedSettingsWindow = window;
-	observedSettingsFields = fields;
-	writeSettingsControls();
-}
-
-#else
-
-static const char *const settingsControlNames[PREF_COUNT] = {
-	"Show Details", "Start in Favourites",
-	"Search as you type", "Save play history on exit", "Save", "Cancel",
-};
-static const char settingsWindowTitle[] = APP_DISPLAY_NAME " Settings";
-static const char settingsGeometryFile[] = "LauncherTest:settings-controls.txt";
 static const char settingsPreferencesFile[] = "ENVARC:" APP_PREFERENCES_FILE;
 static const char settingsPreviewState[] = "LauncherTest:preview-state.txt";
-static BOOL openSettingsFromMenuItem;
 
 static BOOL expectPreview(const char *kind);
-
-static BOOL readSettingsControls(int controls[PREF_COUNT][PREF_FIELDS])
-{
-	int read[PREF_COUNT][PREF_FIELDS];
-	FILE *file = fopen(settingsGeometryFile, "r");
-	if (!file)
-		return FALSE;
-	int count = 0;
-	while (count < PREF_COUNT &&
-	       fscanf(file, "%d %d %d %d", &read[count][PREF_X], &read[count][PREF_Y],
-		      &read[count][PREF_VALUE], &read[count][PREF_DISABLED]) == PREF_FIELDS)
-		count++;
-	fclose(file);
-	if (count != PREF_COUNT)
-		return FALSE;
-	memcpy(controls, read, sizeof(read));
-	return TRUE;
-}
-
-static BOOL openSettingsProbe(struct IOStdReq *io, struct Screen *screen,
-	int controls[PREF_COUNT][PREF_FIELDS])
-{
-	remove(settingsGeometryFile);
-	struct WindowState parent;
-	if (!waitForNativeList(screen, &parent))
-		return FALSE;
-	BOOL opened = FALSE;
-	if (openSettingsFromMenuItem)
-		opened = pickMenuItemAt(io, screen, APP_DISPLAY_NAME, 1, "Settings...", GL_SHORTCUT_SETTINGS[0]);
-	else
-		opened = pressWindowMenuKey(io, screen, &parent, 0x14);
-	openSettingsFromMenuItem = FALSE;
-	if (!opened)
-		return FALSE;
-	struct WindowState dialog;
-	for (int attempt = 0; attempt < 50; attempt++)
-	{
-		if (snapshotWindow(screen, &dialog, settingsWindowTitle) && readSettingsControls(controls))
-		{
-			if (dialog.left < 0 || dialog.top < 0 || dialog.left + dialog.width > screen->Width ||
-			    dialog.top + dialog.height > screen->Height)
-			{
-				puts("FAIL: Settings did not fit on screen");
-				return FALSE;
-			}
-			for (int i = 0; i < PREF_COUNT; i++)
-				if (controls[i][PREF_DISABLED] ||
-				    controls[i][PREF_X] < dialog.left || controls[i][PREF_X] >= dialog.left + dialog.width ||
-				    controls[i][PREF_Y] < dialog.top || controls[i][PREF_Y] >= dialog.top + dialog.height)
-				{
-					printf("FAIL: Settings control '%s' is disabled or outside its window\n", settingsControlNames[i]);
-					return FALSE;
-				}
-			if (controls[PREF_DETAILS][PREF_Y] >= controls[PREF_FAVOURITES][PREF_Y] ||
-			    controls[PREF_FAVOURITES][PREF_Y] >= controls[PREF_FILTER][PREF_Y] ||
-			    controls[PREF_FILTER][PREF_Y] >= controls[PREF_HISTORY][PREF_Y] ||
-			    controls[PREF_HISTORY][PREF_Y] >= controls[PREF_SAVE][PREF_Y] ||
-			    controls[PREF_SAVE][PREF_X] >= controls[PREF_CANCEL][PREF_X])
-			{
-				puts("FAIL: Settings controls are out of layout order");
-				return FALSE;
-			}
-			return TRUE;
-		}
-		Delay(4);
-	}
-	puts("FAIL: settings menu did not open a window with recorded controls");
-	return FALSE;
-}
-
-static BOOL clickSettingsControl(struct IOStdReq *io, struct Screen *screen,
-	int controls[PREF_COUNT][PREF_FIELDS], int control)
-{
-	return click(io, screen, controls[control][PREF_X], controls[control][PREF_Y]);
-}
 
 static int listScreenWindows(struct Screen *screen, struct Window **windows, int size)
 {
@@ -178,16 +40,53 @@ static BOOL findPopupWindow(struct Screen *screen, struct Window *const *known, 
 	return found;
 }
 
-static BOOL waitForSettingsClose(struct Screen *screen)
+/* The checked choices as a bit mask, or -1 when the Settings menu does not have its three checkable items. */
+static int settingsMenuChecks(struct Screen *screen)
 {
-	struct WindowState dialog;
+	int checks = -1;
+	ULONG lock = LockIBase(0);
+	for (const struct Window *window = screen->FirstWindow; window; window = window->NextWindow)
+	{
+		if (!window->Title ||
+		    (strcmp(window->Title, APP_DISPLAY_NAME) &&
+		     strncmp(window->Title, APP_DISPLAY_NAME " - ", sizeof(APP_DISPLAY_NAME " - ") - 1)))
+			continue;
+		const struct Menu *menu = window->MenuStrip;
+		while (menu && strcmp(menu->MenuName, "Settings"))
+			menu = menu->NextMenu;
+		const struct MenuItem *item = menu ? menu->FirstItem : NULL;
+		checks = 0;
+		for (int i = 0; i < SETTING_COUNT; i++, item = item->NextItem)
+		{
+			const UWORD flags = ITEMTEXT | ITEMENABLED | CHECKIT | MENUTOGGLE;
+			if (!item || !item->ItemFill || (item->Flags & (flags | COMMSEQ)) != flags ||
+			    strcmp(((const struct IntuiText *)item->ItemFill)->IText, settingLabels[i]))
+			{
+				checks = -1;
+				break;
+			}
+			if (item->Flags & CHECKED)
+				checks |= 1 << i;
+		}
+		if (item)
+			checks = -1;
+		break;
+	}
+	UnlockIBase(lock);
+	return checks;
+}
+
+static BOOL expectSettingsChecks(struct Screen *screen, int expected)
+{
+	int checks = -1;
 	for (int attempt = 0; attempt < 50; attempt++)
 	{
-		if (!snapshotWindow(screen, &dialog, settingsWindowTitle))
+		checks = settingsMenuChecks(screen);
+		if (checks == expected)
 			return TRUE;
 		Delay(4);
 	}
-	puts("FAIL: settings dialog remained open");
+	printf("FAIL: Settings menu checkmarks were %d, expected %d\n", checks, expected);
 	return FALSE;
 }
 
@@ -206,6 +105,39 @@ static BOOL readSettingsPreferences(char *contents, size_t size)
 	if (!complete)
 		printf("FAIL: %s did not fit in the test buffer\n", settingsPreferencesFile);
 	return complete;
+}
+
+static BOOL expectPreferenceBytes(const char *expected)
+{
+	char contents[512];
+	if (!readSettingsPreferences(contents, sizeof(contents)))
+		return FALSE;
+	if (!strcmp(expected, contents))
+		return TRUE;
+	printf("FAIL: saved preferences were\n%s\nexpected\n%s\n", contents, expected);
+	return FALSE;
+}
+
+static void formatSettingsPreferences(char *text, size_t size, BOOL live, BOOL beforeLaunch, BOOL remember,
+	BOOL hideDetails, BOOL favourites, const int window[4])
+{
+	snprintf(text, size, "filter_use_enter=%d\nhide_side_panel=%d\nstart_with_favorites=%d\n"
+		"save_stats_on_exit=%d\nremember_view=%d\nwindow_left=%d\nwindow_top=%d\nwindow_width=%d\n"
+		"window_height=%d\n", !live, hideDetails, favourites, !beforeLaunch, remember,
+		window[0], window[1], window[2], window[3]);
+}
+
+/* The position and inner size Remember my view saves. */
+static BOOL readSavedWindow(struct Screen *screen, int window[4])
+{
+	struct WindowState main;
+	if (!snapshot(screen, &main))
+		return FALSE;
+	window[0] = main.left;
+	window[1] = main.top;
+	window[2] = main.width - main.borderLeft - main.borderRight;
+	window[3] = main.height - main.borderTop - main.borderBottom;
+	return TRUE;
 }
 
 static BOOL expectSettingsQuery(struct IOStdReq *io, struct Screen *screen, BOOL live)
@@ -227,46 +159,11 @@ static BOOL expectSettingsQuery(struct IOStdReq *io, struct Screen *screen, BOOL
 	if (!snapshot(screen, &main) || !click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)) ||
 	    !expectTitle(screen, live ? APP_DISPLAY_NAME " - Dune II" : APP_DISPLAY_NAME " - Alpha Mission"))
 	{
-		printf("FAIL: expected %s search after closing settings\n", live ? "live" : "Enter-triggered");
+		printf("FAIL: expected %s search\n", live ? "live" : "Enter-triggered");
 		return FALSE;
 	}
 	const UWORD clear[] = { 0x41, 0x41, 0x41, 0x44 };
 	return enterSearch(io, screen, x, y, clear, sizeof(clear) / sizeof(clear[0]));
-}
-
-static BOOL expectSettingsValue(int controls[PREF_COUNT][PREF_FIELDS], int control, int value)
-{
-	if (controls[control][PREF_VALUE] == value)
-		return TRUE;
-	printf("FAIL: Settings '%s' was %d, expected %d\n", settingsControlNames[control],
-		controls[control][PREF_VALUE], value);
-	return FALSE;
-}
-
-static BOOL toggleSettingsCheck(struct IOStdReq *io, struct Screen *screen,
-	int controls[PREF_COUNT][PREF_FIELDS], int control)
-{
-	int wanted = !controls[control][PREF_VALUE];
-	if (!clickSettingsControl(io, screen, controls, control))
-		return FALSE;
-	for (int attempt = 0; attempt < 50; attempt++)
-	{
-		if (readSettingsControls(controls) && controls[control][PREF_VALUE] == wanted)
-			return TRUE;
-		Delay(2);
-	}
-	return expectSettingsValue(controls, control, wanted);
-}
-
-static BOOL expectPreferenceBytes(const char *baseline)
-{
-	char contents[512];
-	if (!readSettingsPreferences(contents, sizeof(contents)))
-		return FALSE;
-	if (!strcmp(baseline, contents))
-		return TRUE;
-	puts("FAIL: Settings changed the saved preferences unexpectedly");
-	return FALSE;
 }
 
 static BOOL viewDetailsChecked(struct Screen *screen, BOOL shown)
@@ -310,70 +207,79 @@ static BOOL expectLiveDetails(struct Screen *screen, BOOL shown)
 	return FALSE;
 }
 
-enum SettingsDismiss { DISMISS_CANCEL, DISMISS_CLOSE, DISMISS_ESCAPE };
-
-static BOOL exerciseDismissedSettings(struct IOStdReq *io, struct Screen *screen,
-	int controls[PREF_COUNT][PREF_FIELDS], const char *baseline, enum SettingsDismiss dismiss)
+static BOOL pickSetting(struct IOStdReq *io, struct Screen *screen, int setting)
 {
-	if (!openSettingsProbe(io, screen, controls) || !expectSettingsValue(controls, PREF_DETAILS, TRUE) ||
-	    !toggleSettingsCheck(io, screen, controls, PREF_DETAILS) ||
-	    !toggleSettingsCheck(io, screen, controls, PREF_FILTER) || !expectLiveDetails(screen, TRUE))
-		return FALSE;
-	if (dismiss == DISMISS_CANCEL)
-	{
-		if (!clickSettingsControl(io, screen, controls, PREF_CANCEL))
-			return FALSE;
-	}
-	else if (dismiss == DISMISS_CLOSE)
-	{
-		struct WindowState dialog;
-		if (!snapshotWindow(screen, &dialog, settingsWindowTitle) ||
-		    !click(io, screen, dialog.left + 8, dialog.top + dialog.borderTop / 2))
-			return FALSE;
-	}
-	else if (!press(io, IECLASS_RAWKEY, 0x45, FALSE) || !press(io, IECLASS_RAWKEY, 0x45, TRUE))
-		return FALSE;
-	return waitForSettingsClose(screen) && expectLiveDetails(screen, TRUE) && expectPreferenceBytes(baseline);
+	return pickMenuItemAt(io, screen, "Settings", setting, settingLabels[setting], 0);
 }
 
-static BOOL dismissSettingsSaveError(struct IOStdReq *io, struct Screen *screen, const struct WindowState *dialog)
+/* The Settings menu heading of the active main window, or NULL. */
+static const struct Menu *activeSettingsMenu(struct Screen *screen)
 {
-	struct WindowState front;
+	const struct Window *window = IntuitionBase->ActiveWindow;
+	const struct Menu *menu = window && window->WScreen == screen ? window->MenuStrip : NULL;
+	while (menu && strcmp(menu->MenuName, "Settings"))
+		menu = menu->NextMenu;
+	return menu;
+}
+
+/* Opening the Settings menu and letting go over its heading picks nothing, like closing a dialog unsaved. */
+static BOOL dismissSettingsMenu(struct IOStdReq *io, struct Screen *screen, const char *baseline)
+{
+	ULONG lock = LockIBase(0);
+	const struct Menu *menu = activeSettingsMenu(screen);
+	WORD x = menu ? menu->LeftEdge + menu->Width / 2 : -1;
+	UnlockIBase(lock);
+	if (x < 0 || !movePointer(io, screen, x, screen->BarHeight / 2) ||
+	    !press(io, IECLASS_RAWMOUSE, IECODE_RBUTTON, FALSE))
+		return FALSE;
+	BOOL opened = FALSE;
+	for (int attempt = 0; !opened && attempt < 50; attempt++)
+	{
+		Delay(2);
+		lock = LockIBase(0);
+		menu = activeSettingsMenu(screen);
+		opened = menu && (menu->Flags & MIDRAWN);
+		UnlockIBase(lock);
+	}
+	if (!press(io, IECLASS_RAWMOUSE, IECODE_RBUTTON, TRUE) || !opened)
+	{
+		puts("FAIL: the Settings menu did not open");
+		return FALSE;
+	}
+	Delay(10);
+	return expectSettingsChecks(screen, 0) && expectPreferenceBytes(baseline);
+}
+
+static BOOL dismissSettingsError(struct IOStdReq *io, struct Screen *screen)
+{
+	struct WindowState error;
 	for (int attempt = 0; attempt < 50; attempt++)
 	{
-		if (snapshotWindow(screen, &front, settingsWindowTitle) &&
-		    (front.width != dialog->width || front.height != dialog->height))
+		if (snapshotWindow(screen, &error, APP_DISPLAY_NAME " Error"))
 		{
-			if (!click(io, screen, front.left + front.width / 2, front.top + front.height - 12))
+			if (!click(io, screen, error.left + error.width / 2, error.top + error.height - error.borderBottom - 8))
 				return FALSE;
 			for (int wait = 0; wait < 50; wait++)
 			{
-				if (snapshotWindow(screen, &front, settingsWindowTitle) &&
-				    front.width == dialog->width && front.height == dialog->height &&
-				    windowAcceptsInput(&front))
+				struct WindowState main;
+				if (!snapshotWindow(screen, &error, APP_DISPLAY_NAME " Error") && snapshot(screen, &main) &&
+				    windowAcceptsInput(&main))
 					return TRUE;
 				Delay(4);
 			}
-			puts("FAIL: Settings was unavailable after dismissing the Save error");
+			puts("FAIL: the main window was unavailable after dismissing the Settings error");
 			return FALSE;
 		}
 		Delay(4);
 	}
-	puts("FAIL: Save failure did not open an error requester");
+	puts("FAIL: a failed Settings save did not report an error");
 	return FALSE;
 }
 
-static BOOL exerciseFailedSettingsSave(struct IOStdReq *io, struct Screen *screen,
-	int controls[PREF_COUNT][PREF_FIELDS], BOOL shown, const char *baseline)
+/* Each choice reports a failed save and keeps its checkmark, setting and preference bytes. */
+static BOOL exerciseFailedSettingsSaves(struct IOStdReq *io, struct Screen *screen, const char *baseline)
 {
 	const char *lockPath = "ENVARC:" APP_PREFERENCES_FILE ".lock";
-	struct WindowState dialog;
-	if (!openSettingsProbe(io, screen, controls) ||
-	    !expectSettingsValue(controls, PREF_DETAILS, shown) ||
-	    !toggleSettingsCheck(io, screen, controls, PREF_DETAILS) ||
-	    !toggleSettingsCheck(io, screen, controls, PREF_FILTER) ||
-	    !snapshotWindow(screen, &dialog, settingsWindowTitle))
-		return FALSE;
 	BPTR drawer = CreateDir(lockPath);
 	if (!drawer)
 	{
@@ -381,137 +287,116 @@ static BOOL exerciseFailedSettingsSave(struct IOStdReq *io, struct Screen *scree
 		return FALSE;
 	}
 	UnLock(drawer);
-	BOOL failed = clickSettingsControl(io, screen, controls, PREF_SAVE) &&
-		dismissSettingsSaveError(io, screen, &dialog) && readSettingsControls(controls) &&
-		expectSettingsValue(controls, PREF_DETAILS, !shown) &&
-		expectSettingsValue(controls, PREF_FILTER, TRUE) &&
-		expectLiveDetails(screen, shown) && expectPreferenceBytes(baseline);
+	BOOL failed = TRUE;
+	for (int setting = 0; failed && setting < SETTING_COUNT; setting++)
+		failed = pickSetting(io, screen, setting) && dismissSettingsError(io, screen) &&
+			expectSettingsChecks(screen, 0) && expectPreferenceBytes(baseline);
 	if (!DeleteFile(lockPath))
 	{
 		puts("FAIL: could not remove the disposable preferences lock drawer");
 		return FALSE;
 	}
-	if (!failed || !clickSettingsControl(io, screen, controls, PREF_CANCEL) ||
-	    !waitForSettingsClose(screen) || !expectLiveDetails(screen, shown) ||
-	    !expectSettingsQuery(io, screen, FALSE))
+	if (!failed || !expectSettingsQuery(io, screen, FALSE))
 		return FALSE;
-	printf("PASS: failed Save preserved the open draft, preferences and live Details %s\n", shown ? "shown" : "hidden");
+	puts("PASS: failed saves restored every Settings checkmark, the search mode and the preferences");
 	return TRUE;
 }
 
-static BOOL openSettingsPreview(struct IOStdReq *io, struct Screen *screen, const char *title)
+static BOOL toggleSetting(struct IOStdReq *io, struct Screen *screen, int setting, int checks, const char *expected)
 {
-	struct WindowState main;
-	remove(settingsPreviewState);
-	if (!pickFirstMenuItem(io, screen, "View", "Show Details", 0) || !expectLiveDetails(screen, TRUE) ||
-	    !snapshot(screen, &main) || !click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)))
-		return FALSE;
-	return expectTitle(screen, title) && expectPreview("image");
+	return pickSetting(io, screen, setting) && expectSettingsChecks(screen, checks) &&
+		expectPreferenceBytes(expected);
 }
 
-static BOOL exerciseSettingsDrafts(struct IOStdReq *io, struct Screen *screen,
-	int controls[PREF_COUNT][PREF_FIELDS])
+static BOOL dragWindow(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y, WORD dx, WORD dy)
 {
-	char baseline[512];
-	if (!expectTitle(screen, APP_DISPLAY_NAME) || !readSettingsPreferences(baseline, sizeof(baseline)) ||
-	    !expectLiveDetails(screen, TRUE) || !openSettingsProbe(io, screen, controls) ||
-	    !expectSettingsValue(controls, PREF_DETAILS, TRUE) ||
-	    !expectSettingsValue(controls, PREF_FAVOURITES, FALSE) ||
-	    !expectSettingsValue(controls, PREF_FILTER, FALSE) ||
-	    !expectSettingsValue(controls, PREF_HISTORY, TRUE) ||
-	    !clickSettingsControl(io, screen, controls, PREF_CANCEL) || !waitForSettingsClose(screen))
-		return FALSE;
-	if (!exerciseDismissedSettings(io, screen, controls, baseline, DISMISS_CANCEL) ||
-	    !exerciseDismissedSettings(io, screen, controls, baseline, DISMISS_CLOSE) ||
-	    !exerciseDismissedSettings(io, screen, controls, baseline, DISMISS_ESCAPE) ||
-	    !expectSettingsQuery(io, screen, FALSE))
-		return FALSE;
-	puts("PASS: Cancel, Close and Escape discarded Settings edits");
-	if (!exerciseFailedSettingsSave(io, screen, controls, TRUE, baseline) ||
-	    !pickFirstMenuItem(io, screen, "View", "Show Details", 0) ||
-	    !expectLiveDetails(screen, FALSE) || !expectPreview("hidden") ||
-	    !expectPreferenceBytes(baseline) ||
-	    !exerciseFailedSettingsSave(io, screen, controls, FALSE, baseline))
-		return FALSE;
-	return TRUE;
+	BOOL dragged = movePointer(io, screen, x, y) && press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, FALSE) &&
+		positionPointer(io, screen, x + dx, y + dy, IEQUALIFIER_LEFTBUTTON) &&
+		press(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, TRUE);
+	Delay(10);
+	return dragged;
 }
 
-static BOOL exerciseSettingsVisibility(struct IOStdReq *io, struct Screen *screen,
-	int controls[PREF_COUNT][PREF_FIELDS])
+/* Hide Details, show Favourites, then shrink and move the window. None of it is saved before Quit. */
+static BOOL changeLiveView(struct IOStdReq *io, struct Screen *screen, const char *saved)
 {
-	/* The saved default was shown, but reopening after the View toggle must seed hidden. */
-	if (!openSettingsProbe(io, screen, controls) ||
-	    !expectSettingsValue(controls, PREF_DETAILS, FALSE) ||
-	    !toggleSettingsCheck(io, screen, controls, PREF_DETAILS) ||
-	    !expectLiveDetails(screen, FALSE) ||
-	    !clickSettingsControl(io, screen, controls, PREF_SAVE) || !waitForSettingsClose(screen) ||
-	    !expectLiveDetails(screen, TRUE) ||
-	    !expectPreferenceBytes("filter_use_enter=1\nhide_side_panel=0\nstart_with_favorites=0\nsave_stats_on_exit=1\n"))
+	struct WindowState before, after;
+	if (!pickFirstMenuItem(io, screen, "View", "Show Details", 0) || !expectLiveDetails(screen, FALSE) ||
+	    !snapshot(screen, &before) || !chooseGroup(io, screen, &before, GROUP_ALL, GROUP_FAVOURITES) ||
+	    !snapshot(screen, &before) || !click(io, screen, nativeGameX(&before), nativeFirstRowY(&before)) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME " - Dune II"))
 		return FALSE;
-	puts("PASS: View seeded Settings from live visibility and Save showed Details and checked its menu item");
-	if (!openSettingsProbe(io, screen, controls) ||
-	    !expectSettingsValue(controls, PREF_DETAILS, TRUE) ||
-	    !toggleSettingsCheck(io, screen, controls, PREF_DETAILS) ||
-	    !expectLiveDetails(screen, TRUE) ||
-	    !clickSettingsControl(io, screen, controls, PREF_SAVE) || !waitForSettingsClose(screen) ||
-	    !expectLiveDetails(screen, FALSE) || !expectPreview("hidden") ||
-	    !expectPreferenceBytes("filter_use_enter=1\nhide_side_panel=1\nstart_with_favorites=0\nsave_stats_on_exit=1\n"))
+	/* The size gadget sits in the bottom right corner. */
+	if (!dragWindow(io, screen, before.left + before.width - 3, before.top + before.height - 3, -40, -24) ||
+	    !snapshot(screen, &after) || after.width > before.width || after.height > before.height ||
+	    (after.width == before.width && after.height == before.height) ||
+	    !dragWindow(io, screen, after.left + after.width / 2, after.top + after.borderTop / 2, 24, 16) ||
+	    !snapshot(screen, &before) || before.left <= after.left || before.top <= after.top)
+	{
+		puts("FAIL: could not resize and move the main window");
 		return FALSE;
-	puts("PASS: Save hid Details immediately and cleared the View checkmark");
-	return TRUE;
-}
-
-static const char savedLibrarySettings[] =
-	"filter_use_enter=0\nhide_side_panel=1\nstart_with_favorites=1\nsave_stats_on_exit=0\n";
-
-static BOOL exerciseLibrarySettings(struct IOStdReq *io, struct Screen *screen,
-	int controls[PREF_COUNT][PREF_FIELDS])
-{
-	if (!openSettingsProbe(io, screen, controls) ||
-	    !expectSettingsValue(controls, PREF_DETAILS, FALSE) ||
-	    !toggleSettingsCheck(io, screen, controls, PREF_FAVOURITES) ||
-	    !toggleSettingsCheck(io, screen, controls, PREF_FILTER) ||
-	    !toggleSettingsCheck(io, screen, controls, PREF_HISTORY) ||
-	    !expectLiveDetails(screen, FALSE) ||
-	    !clickSettingsControl(io, screen, controls, PREF_SAVE) || !waitForSettingsClose(screen) ||
-	    !expectLiveDetails(screen, FALSE) || !expectPreview("hidden") ||
-	    !expectPreferenceBytes(savedLibrarySettings) ||
-	    !expectSettingsQuery(io, screen, TRUE) ||
-	    !openSettingsPreview(io, screen, APP_DISPLAY_NAME " - Alpha Mission") ||
-	    !openSettingsProbe(io, screen, controls) || !expectSettingsValue(controls, PREF_DETAILS, TRUE) ||
-	    !clickSettingsControl(io, screen, controls, PREF_CANCEL) || !waitForSettingsClose(screen) ||
-	    !expectPreferenceBytes(savedLibrarySettings))
-		return FALSE;
-	puts("PASS: Save persisted the Library choices and the View toggle left saved Details hidden");
-	return TRUE;
+	}
+	return expectPreferenceBytes(saved);
 }
 
 static BOOL exerciseSettings(struct IOStdReq *io, struct Screen *screen)
 {
-	int controls[PREF_COUNT][PREF_FIELDS];
-	openSettingsFromMenuItem = TRUE;
-	return exerciseSettingsDrafts(io, screen, controls) &&
-		exerciseSettingsVisibility(io, screen, controls) &&
-		exerciseLibrarySettings(io, screen, controls) && exitWorkflow(io, screen);
+	const int none[4] = { 0 };
+	char baseline[512], expected[512];
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !readSettingsPreferences(baseline, sizeof(baseline)) ||
+	    !expectLiveDetails(screen, TRUE) || !expectSettingsChecks(screen, 0) ||
+	    !dismissSettingsMenu(io, screen, baseline) || !expectSettingsQuery(io, screen, FALSE) ||
+	    !exerciseFailedSettingsSaves(io, screen, baseline))
+		return FALSE;
+	formatSettingsPreferences(expected, sizeof(expected), TRUE, FALSE, FALSE, FALSE, FALSE, none);
+	if (!toggleSetting(io, screen, SETTING_LIVE_SEARCH, 1 << SETTING_LIVE_SEARCH, expected) ||
+	    !expectSettingsQuery(io, screen, TRUE))
+		return FALSE;
+	formatSettingsPreferences(expected, sizeof(expected), TRUE, TRUE, FALSE, FALSE, FALSE, none);
+	if (!toggleSetting(io, screen, SETTING_SAVE_BEFORE_LAUNCH,
+	    1 << SETTING_LIVE_SEARCH | 1 << SETTING_SAVE_BEFORE_LAUNCH, expected))
+		return FALSE;
+	formatSettingsPreferences(expected, sizeof(expected), TRUE, TRUE, TRUE, FALSE, FALSE, none);
+	if (!toggleSetting(io, screen, SETTING_REMEMBER_VIEW, 7, expected))
+		return FALSE;
+	puts("PASS: each Settings choice saved at once with its checkmark and live search applied");
+	int window[4];
+	if (!changeLiveView(io, screen, expected) || !readSavedWindow(screen, window) || !exitWorkflow(io, screen))
+		return FALSE;
+	formatSettingsPreferences(expected, sizeof(expected), TRUE, TRUE, TRUE, TRUE, TRUE, window);
+	if (!expectPreferenceBytes(expected))
+		return FALSE;
+	puts("PASS: Quit saved the window, hidden Details and Favourites");
+	return TRUE;
 }
 
 static BOOL exerciseSettingsRestart(struct IOStdReq *io, struct Screen *screen)
 {
-	int controls[PREF_COUNT][PREF_FIELDS];
-	openSettingsFromMenuItem = TRUE;
-	if (!expectTitle(screen, APP_DISPLAY_NAME) ||
-	    !expectLiveDetails(screen, FALSE) || !expectPreview("hidden") ||
-	    !openSettingsProbe(io, screen, controls) ||
-	    !expectSettingsValue(controls, PREF_DETAILS, FALSE) ||
-	    !expectSettingsValue(controls, PREF_FAVOURITES, TRUE) ||
-	    !expectSettingsValue(controls, PREF_FILTER, TRUE) ||
-	    !expectSettingsValue(controls, PREF_HISTORY, FALSE) ||
-	    !clickSettingsControl(io, screen, controls, PREF_CANCEL) || !waitForSettingsClose(screen) ||
-	    !expectPreferenceBytes(savedLibrarySettings) ||
-	    !openSettingsPreview(io, screen, APP_DISPLAY_NAME " - Dune II"))
+	char saved[512], expected[512];
+	struct WindowState main;
+	int window[4], opened[4];
+	const char *geometry = NULL;
+	if (!expectTitle(screen, APP_DISPLAY_NAME) || !readSettingsPreferences(saved, sizeof(saved)) ||
+	    !(geometry = strstr(saved, "window_left=")) ||
+	    sscanf(geometry, "window_left=%d\nwindow_top=%d\nwindow_width=%d\nwindow_height=%d",
+	           &window[0], &window[1], &window[2], &window[3]) != 4 ||
+	    !expectSettingsChecks(screen, 7) || !expectLiveDetails(screen, FALSE) || !expectPreview("hidden") ||
+	    !readSavedWindow(screen, opened) || memcmp(window, opened, sizeof(window)))
+	{
+		puts("FAIL: restart did not restore the Settings choices, hidden Details and the saved window");
 		return FALSE;
-	puts("PASS: restart restored hidden Details, all Library choices and the selected favourite's preview");
-	return exitWorkflow(io, screen);
+	}
+	remove(settingsPreviewState);
+	if (!pickFirstMenuItem(io, screen, "View", "Show Details", 0) || !expectLiveDetails(screen, TRUE) ||
+	    !snapshot(screen, &main) || !click(io, screen, nativeGameX(&main), nativeFirstRowY(&main)) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME " - Dune II") || !expectPreview("image"))
+		return FALSE;
+	puts("PASS: restart restored the Settings choices, the window, hidden Details and Favourites");
+	if (!readSavedWindow(screen, window) || !exitWorkflow(io, screen))
+		return FALSE;
+	formatSettingsPreferences(expected, sizeof(expected), TRUE, TRUE, TRUE, FALSE, TRUE, window);
+	if (!expectPreferenceBytes(expected))
+		return FALSE;
+	puts("PASS: Quit saved the Details shown after restart");
+	return TRUE;
 }
-
-#endif

@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Ouvrir le tiroir",
     "menu.play.start": "Lancer le jeu sélectionné",
     "menu.play.title": "Jeu",
-    "menu.settings.open": "Réglages de {app_name}...",
     "menu.workbench.about": "À propos...",
     "menu.workbench.guide": "Ouvrir le guide",
     "menu.workbench.quit": "Quitter",
@@ -102,17 +101,9 @@
     "scan_drawers.save": "Enregistrer les emplacements",
     "scan_drawers.save_scan": "Enregistrer et rechercher",
     "scan_drawers.title": "Rechercher des jeux",
-    "settings.error.checkbox": "Impossible d'ouvrir checkbox.gadget.",
     "settings.error.save": "Impossible d'enregistrer vos réglages.",
-    "settings.group.behaviour": "Bibliothèque",
-    "settings.group.previews": "Détails",
-    "settings.history.save_on_quit": "Enregistrer l'historique en quittant",
     "settings.search.press_return": "Rechercher pendant la saisie",
-    "settings.startup.favourites": "Ouvrir les favoris au démarrage",
-    "settings.startup.show_details": "Afficher les détails",
-    "settings.title": "Réglages de {app_name}",
     "settings_and_drawers.cancel": "Annuler",
-    "settings_and_drawers.save": "Enregistrer",
     "standalone.remove.confirm": "Retirer « %s » de votre bibliothèque ?",
     "startup.error.library_required": "{app_name} requiert %s en version 47 ou ultérieure.",
     "startup.error.window": "Impossible d'ouvrir la fenêtre principale.",
@@ -126,6 +117,10 @@
     "library.status.pending_search": "Appuyez sur Entrée pour rechercher",
     "library.status.select_count": "Jeux affichés : %ld - Flèche bas pour sélectionner",
     "library.status.play_count": "Jeux affichés : %ld - Entrée pour jouer",
-    "library.clear_filters": "Tout effacer"
+    "library.clear_filters": "Tout effacer",
+    "menu.settings.title": "Réglages",
+    "settings.view.remember": "Mémoriser l'affichage",
+    "settings.history.save_on_launch": "Enregistrer l'historique avant chaque lancement",
+    "library.status.saving_history": "Enregistrement de l'historique..."
   }
 }

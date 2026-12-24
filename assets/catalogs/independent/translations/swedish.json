@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Öppna lådan",
     "menu.play.start": "Spela",
     "menu.play.title": "Spel",
-    "menu.settings.open": "Inställningar...",
     "menu.view.title": "Visa",
     "menu.workbench.about": "Om...",
     "menu.workbench.guide": "Öppna guiden",
@@ -109,17 +108,9 @@
     "scan_drawers.save": "Spara platser",
     "scan_drawers.save_scan": "Spara och skanna",
     "scan_drawers.title": "Sök efter spel",
-    "settings.error.checkbox": "Det gick inte att öppna checkbox.gadget.",
     "settings.error.save": "Det gick inte att spara inställningarna.",
-    "settings.group.behaviour": "Bibliotek",
-    "settings.group.previews": "Detaljer",
-    "settings.history.save_on_quit": "Spara spelhistoriken vid avslut",
     "settings.search.press_return": "Sök medan du skriver",
-    "settings.startup.favourites": "Börja i Favoriter",
-    "settings.startup.show_details": "Visa detaljer",
-    "settings.title": "{app_name} Inställningar",
     "settings_and_drawers.cancel": "Avbryt",
-    "settings_and_drawers.save": "Spara",
     "standalone.remove.confirm": "Ta bort '%s' från ditt bibliotek?",
     "startup.error.library_required": "{app_name} behöver %s version 47 eller senare.",
     "startup.error.window": "Det gick inte att öppna huvudfönstret.",
@@ -149,6 +140,11 @@
     "library.status.pending_search": "Tryck på Retur för att söka",
     "library.status.select_count": "Visade spel: %ld - nedåtpil för att välja",
     "library.status.play_count": "Visade spel: %ld - Retur för att spela",
-    "library.clear_filters": "Rensa allt"
+    "library.clear_filters": "Rensa allt",
+    "menu.settings.title": "Inställningar",
+    "settings.view.remember": "Kom ihåg vyn",
+    "settings.history.save_on_launch": "Spara spelhistoriken före varje start",
+    "library.status.saving_history": "Sparar spelhistoriken...",
+    "metadata.import.status": "Importerar WHDLoad-databas..."
   }
 }

@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Otevřít adresář",
     "menu.play.start": "Hrát",
     "menu.play.title": "Hra",
-    "menu.settings.open": "Nastavení...",
     "menu.view.title": "Zobrazení",
     "menu.workbench.about": "O aplikaci...",
     "menu.workbench.guide": "Otevřít průvodce",
@@ -109,17 +108,9 @@
     "scan_drawers.save": "Uložit místa",
     "scan_drawers.save_scan": "Uložit a skenovat",
     "scan_drawers.title": "Skenovat hry",
-    "settings.error.checkbox": "Nelze otevřít checkbox.gadget.",
     "settings.error.save": "Nastavení se nepodařilo uložit.",
-    "settings.group.behaviour": "Knihovna",
-    "settings.group.previews": "Podrobnosti",
-    "settings.history.save_on_quit": "Uložit historii hraní při ukončení",
     "settings.search.press_return": "Vyhledávat při psaní",
-    "settings.startup.favourites": "Začněte v Oblíbených",
-    "settings.startup.show_details": "Zobrazit podrobnosti",
-    "settings.title": "Nastavení {app_name}",
     "settings_and_drawers.cancel": "Zrušit",
-    "settings_and_drawers.save": "Uložit",
     "standalone.remove.confirm": "Odebrat '%s' ze své knihovny?",
     "startup.error.library_required": "{app_name} vyžaduje %s verze 47 nebo novější.",
     "startup.error.window": "Nelze otevřít hlavní okno.",
@@ -149,6 +140,11 @@
     "library.status.pending_search": "Stiskněte Return pro vyhledávání",
     "library.status.select_count": "Viditelné hry: %ld - šipkou dolů vyberete hru",
     "library.status.play_count": "Viditelné hry: %ld - spustíte klávesou Return",
-    "library.clear_filters": "Vymazat vše"
+    "library.clear_filters": "Vymazat vše",
+    "menu.settings.title": "Nastavení",
+    "settings.view.remember": "Pamatovat zobrazení",
+    "settings.history.save_on_launch": "Uložit historii hraní před každým spuštěním",
+    "library.status.saving_history": "Ukládání historie hraní...",
+    "metadata.import.status": "Importování databáze WHDLoad..."
   }
 }

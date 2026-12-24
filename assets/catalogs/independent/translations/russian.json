@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Открыть каталог",
     "menu.play.start": "Запустить",
     "menu.play.title": "Игра",
-    "menu.settings.open": "Настройки...",
     "menu.view.title": "Вид",
     "menu.workbench.about": "О программе...",
     "menu.workbench.guide": "Открыть руководство",
@@ -109,17 +108,9 @@
     "scan_drawers.save": "Сохранить места",
     "scan_drawers.save_scan": "Сохранить и сканировать",
     "scan_drawers.title": "Сканировать игры",
-    "settings.error.checkbox": "Не удалось открыть checkbox.gadget.",
     "settings.error.save": "Не удалось сохранить настройки.",
-    "settings.group.behaviour": "Библиотека",
-    "settings.group.previews": "Подробности",
-    "settings.history.save_on_quit": "Сохранять историю игр при выходе",
     "settings.search.press_return": "Поиск по мере ввода",
-    "settings.startup.favourites": "Начать в Избранном",
-    "settings.startup.show_details": "Показать детали",
-    "settings.title": "{app_name} Настройки",
     "settings_and_drawers.cancel": "Отмена",
-    "settings_and_drawers.save": "Сохранить",
     "standalone.remove.confirm": "Удалить «%s» из вашей библиотеки?",
     "startup.error.library_required": "Для {app_name} требуется %s версии 47 или новее.",
     "startup.error.window": "Не удалось открыть главное окно.",
@@ -149,6 +140,11 @@
     "library.status.pending_search": "Нажмите Return для поиска",
     "library.status.select_count": "Показано игр: %ld - Стрелка вниз для выбора",
     "library.status.play_count": "Показано игр: %ld - Return для запуска",
-    "library.clear_filters": "Сбросить всё"
+    "library.clear_filters": "Сбросить всё",
+    "menu.settings.title": "Настройки",
+    "settings.view.remember": "Запоминать вид",
+    "settings.history.save_on_launch": "Сохранять историю игр перед каждым запуском",
+    "library.status.saving_history": "Сохранение истории игр...",
+    "metadata.import.status": "Импорт базы данных WHDLoad..."
   }
 }

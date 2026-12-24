@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Klasörü aç",
     "menu.play.start": "Seçili oyunu oyna",
     "menu.play.title": "Oyun",
-    "menu.settings.open": "{app_name} ayarları...",
     "menu.workbench.about": "Hakkında...",
     "menu.workbench.guide": "Kılavuzu aç",
     "menu.workbench.quit": "Çık",
@@ -102,17 +101,9 @@
     "scan_drawers.save": "Konumları kaydet",
     "scan_drawers.save_scan": "Kaydet ve tara",
     "scan_drawers.title": "Oyunları tara",
-    "settings.error.checkbox": "checkbox.gadget açılamadı.",
     "settings.error.save": "Ayarlar kaydedilemedi.",
-    "settings.group.behaviour": "Kitaplık",
-    "settings.group.previews": "Ayrıntılar",
-    "settings.history.save_on_quit": "Çıkarken oyun geçmişini kaydet",
     "settings.search.press_return": "Yazarken ara",
-    "settings.startup.favourites": "Favoriler görünümünde başla",
-    "settings.startup.show_details": "Ayrıntıları göster",
-    "settings.title": "{app_name} ayarları",
     "settings_and_drawers.cancel": "İptal",
-    "settings_and_drawers.save": "Kaydet",
     "standalone.remove.confirm": "Kütüphanenizden \"%s\" kaldırılsın mı?",
     "startup.error.library_required": "{app_name}, %s bileşeninin 47 veya daha yeni sürümünü gerektirir.",
     "startup.error.window": "Ana pencere açılamadı.",
@@ -126,6 +117,10 @@
     "library.status.pending_search": "Aramak için Enter'a basın",
     "library.status.select_count": "Gösterilen oyun: %ld - Seçmek için aşağı ok",
     "library.status.play_count": "Gösterilen oyun: %ld - Oynamak için Enter",
-    "library.clear_filters": "Temizle"
+    "library.clear_filters": "Temizle",
+    "menu.settings.title": "Ayarlar",
+    "settings.view.remember": "Görünümü hatırla",
+    "settings.history.save_on_launch": "Her başlatmadan önce oyun geçmişini kaydet",
+    "library.status.saving_history": "Oyun geçmişi kaydediliyor..."
   }
 }

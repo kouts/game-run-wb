@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Åpne skuff",
     "menu.play.start": "Start",
     "menu.play.title": "Spill",
-    "menu.settings.open": "Innstillinger...",
     "menu.view.title": "Vis",
     "menu.workbench.about": "Om...",
     "menu.workbench.guide": "Åpne guide",
@@ -109,17 +108,9 @@
     "scan_drawers.save": "Lagre plasseringer",
     "scan_drawers.save_scan": "Lagre og skann",
     "scan_drawers.title": "Skann etter spill",
-    "settings.error.checkbox": "Kunne ikke åpne checkbox.gadget.",
     "settings.error.save": "Kunne ikke lagre innstillingene.",
-    "settings.group.behaviour": "Bibliotek",
-    "settings.group.previews": "Detaljer",
-    "settings.history.save_on_quit": "Lagre spillhistorikken ved avslutning",
     "settings.search.press_return": "Søk mens du skriver",
-    "settings.startup.favourites": "Start i Favoritter",
-    "settings.startup.show_details": "Vis detaljer",
-    "settings.title": "{app_name} Innstillinger",
     "settings_and_drawers.cancel": "Avbryt",
-    "settings_and_drawers.save": "Lagre",
     "standalone.remove.confirm": "Vil du fjerne '%s' fra biblioteket ditt?",
     "startup.error.library_required": "{app_name} trenger %s versjon 47 eller nyere.",
     "startup.error.window": "Kunne ikke åpne hovedvinduet.",
@@ -149,6 +140,11 @@
     "library.status.pending_search": "Trykk på Retur for å søke",
     "library.status.select_count": "Viste spill: %ld - pil ned for å velge",
     "library.status.play_count": "Viste spill: %ld - Retur for å spille",
-    "library.clear_filters": "Nullstill"
+    "library.clear_filters": "Nullstill",
+    "menu.settings.title": "Innstillinger",
+    "settings.view.remember": "Husk visningen",
+    "settings.history.save_on_launch": "Lagre spillhistorikken før hver oppstart",
+    "library.status.saving_history": "Lagrer spillhistorikken...",
+    "metadata.import.status": "Importerer WHDLoad-database..."
   }
 }

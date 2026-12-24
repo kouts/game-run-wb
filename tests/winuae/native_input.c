@@ -1405,8 +1405,7 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 		const char *key;
 		UBYTE state;
 	} entries[][9] = {
-		{ { APP_DISPLAY_NAME }, { "About...", GL_SHORTCUT_ABOUT }, { "Settings...", GL_SHORTCUT_SETTINGS },
-		  { "Open Guide" }, { "Quit", GL_SHORTCUT_QUIT } },
+		{ { APP_DISPLAY_NAME }, { "About...", GL_SHORTCUT_ABOUT }, { "Open Guide" }, { "Quit", GL_SHORTCUT_QUIT } },
 		/* The two quick edit labels come from the selected game, below. */
 		{ { "Game" }, { "Play" }, { NULL, NULL, ITEM_SEPARATOR }, { "", GL_SHORTCUT_FAVOURITE },
 		  { "", GL_SHORTCUT_HIDE_GAME }, { NULL, NULL, ITEM_SEPARATOR },
@@ -1419,6 +1418,8 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 		  { NULL, NULL, ITEM_SEPARATOR }, { "Back Up Game Data...", NULL, ITEM_ENABLED },
 		  { "Restore Game Data...", NULL, ITEM_ENABLED } },
 		{ { "View" }, { "Show Details" }, { "Hidden Games", GL_SHORTCUT_HIDDEN_VIEW } },
+		/* The settings workflow checks these checkmarks against the saved preferences. */
+		{ { "Settings" }, { "Search as you type" }, { "Remember my view" }, { "Save play history before each launch" } },
 	};
 	ULONG lock = LockIBase(0);
 	const struct Window *window = IntuitionBase->ActiveWindow;
@@ -1462,6 +1463,11 @@ static BOOL expectMainMenus(struct Screen *screen, const struct NativeGeometry *
 				flags |= ITEMENABLED;
 			if (group == 3)
 				flags |= CHECKIT | MENUTOGGLE | ((i == 1 ? geometry->detailsShown : hidden) ? CHECKED : 0);
+			if (group == 4)
+			{
+				mask &= ~CHECKED;
+				flags |= CHECKIT | MENUTOGGLE;
+			}
 			matches = item && (item->Flags & mask) == flags && item->ItemFill &&
 				(!key || toupper((unsigned char)item->Command) == key[0]) &&
 				!strcmp(((const struct IntuiText *)item->ItemFill)->IText, label);

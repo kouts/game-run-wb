@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Otvori direktorijum",
     "menu.play.start": "Pokreni",
     "menu.play.title": "Igra",
-    "menu.settings.open": "Podešavanja...",
     "menu.view.title": "Prikaz",
     "menu.workbench.about": "O aplikaciji...",
     "menu.workbench.guide": "Otvorite Vodič",
@@ -109,17 +108,9 @@
     "scan_drawers.save": "Sačuvaj lokacije",
     "scan_drawers.save_scan": "Sačuvaj i skeniraj",
     "scan_drawers.title": "Skeniraj igre",
-    "settings.error.checkbox": "Nije moguće otvoriti checkbox.gadget.",
     "settings.error.save": "Nije moguće sačuvati podešavanja.",
-    "settings.group.behaviour": "Biblioteka",
-    "settings.group.previews": "Detalji",
-    "settings.history.save_on_quit": "Sačuvaj istoriju igranja pri izlasku",
     "settings.search.press_return": "Pretražuj dok kucaš",
-    "settings.startup.favourites": "Počni u omiljenim igrama",
-    "settings.startup.show_details": "Prikaži detalje",
-    "settings.title": "{app_name} Podešavanja",
     "settings_and_drawers.cancel": "Otkaži",
-    "settings_and_drawers.save": "Sačuvaj",
     "standalone.remove.confirm": "Ukloniti \"%s\" iz biblioteke?",
     "startup.error.library_required": "{app_name} treba %s verziju 47 ili noviju.",
     "startup.error.window": "Nije moguće otvoriti glavni prozor.",
@@ -149,6 +140,11 @@
     "library.status.pending_search": "Pritisnite Return za pretragu",
     "library.status.select_count": "Prikazane igre: %ld - Strelica nadole za izbor",
     "library.status.play_count": "Prikazane igre: %ld - Return za pokretanje",
-    "library.clear_filters": "Resetuj sve"
+    "library.clear_filters": "Resetuj sve",
+    "menu.settings.title": "Podešavanja",
+    "settings.view.remember": "Zapamti prikaz",
+    "settings.history.save_on_launch": "Sačuvaj istoriju igranja pre svakog pokretanja",
+    "library.status.saving_history": "Čuvanje istorije igranja...",
+    "metadata.import.status": "Uvoz WHDLoad baze podataka..."
   }
 }

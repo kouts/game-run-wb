@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Apri cartella",
     "menu.play.start": "Avvia gioco selezionato",
     "menu.play.title": "Gioco",
-    "menu.settings.open": "Impostazioni di {app_name}...",
     "menu.workbench.about": "Informazioni...",
     "menu.workbench.guide": "Apri guida",
     "menu.workbench.quit": "Esci",
@@ -102,17 +101,9 @@
     "scan_drawers.save": "Salva posizioni",
     "scan_drawers.save_scan": "Salva e cerca",
     "scan_drawers.title": "Cerca giochi",
-    "settings.error.checkbox": "Impossibile aprire checkbox.gadget.",
     "settings.error.save": "Impossibile salvare le impostazioni.",
-    "settings.group.behaviour": "Libreria",
-    "settings.group.previews": "Dettagli",
-    "settings.history.save_on_quit": "Salva la cronologia di gioco all'uscita",
     "settings.search.press_return": "Cerca mentre digiti",
-    "settings.startup.favourites": "Apri nei Preferiti",
-    "settings.startup.show_details": "Mostra dettagli",
-    "settings.title": "Impostazioni di {app_name}",
     "settings_and_drawers.cancel": "Annulla",
-    "settings_and_drawers.save": "Salva",
     "standalone.remove.confirm": "Rimuovere «%s» dalla libreria?",
     "startup.error.library_required": "{app_name} richiede %s dalla versione 47 in poi.",
     "startup.error.window": "Impossibile aprire la finestra principale.",
@@ -126,6 +117,10 @@
     "library.status.pending_search": "Premi Invio per cercare",
     "library.status.select_count": "Giochi visibili: %ld - Freccia giù per selezionare",
     "library.status.play_count": "Giochi visibili: %ld - Invio per giocare",
-    "library.clear_filters": "Azzera tutto"
+    "library.clear_filters": "Azzera tutto",
+    "menu.settings.title": "Impostazioni",
+    "settings.view.remember": "Ricorda la visualizzazione",
+    "settings.history.save_on_launch": "Salva la cronologia di gioco prima di ogni avvio",
+    "library.status.saving_history": "Salvataggio della cronologia di gioco..."
   }
 }

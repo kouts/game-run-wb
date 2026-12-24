@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Åbn skuffen",
     "menu.play.start": "Start",
     "menu.play.title": "Spil",
-    "menu.settings.open": "Indstillinger...",
     "menu.view.title": "Vis",
     "menu.workbench.about": "Om...",
     "menu.workbench.guide": "Åbn guiden",
@@ -109,17 +108,9 @@
     "scan_drawers.save": "Gem placeringer",
     "scan_drawers.save_scan": "Gem og scan",
     "scan_drawers.title": "Scan spil",
-    "settings.error.checkbox": "Kunne ikke åbne checkbox.gadget.",
     "settings.error.save": "Indstillingerne kunne ikke gemmes.",
-    "settings.group.behaviour": "Bibliotek",
-    "settings.group.previews": "Detaljer",
-    "settings.history.save_on_quit": "Gem spilhistorik ved afslutning",
     "settings.search.press_return": "Søg mens du skriver",
-    "settings.startup.favourites": "Start i Favoritter",
-    "settings.startup.show_details": "Vis detaljer",
-    "settings.title": "{app_name} Indstillinger",
     "settings_and_drawers.cancel": "Afbryd",
-    "settings_and_drawers.save": "Gem",
     "standalone.remove.confirm": "Vil du fjerne '%s' fra dit bibliotek?",
     "startup.error.library_required": "{app_name} har brug for %s version 47 eller nyere.",
     "startup.error.window": "Kunne ikke åbne hovedvinduet.",
@@ -149,6 +140,11 @@
     "library.status.pending_search": "Tryk på Retur for at søge",
     "library.status.select_count": "Viste spil: %ld - pil ned for at vælge",
     "library.status.play_count": "Viste spil: %ld - Retur for at spille",
-    "library.clear_filters": "Ryd alt"
+    "library.clear_filters": "Ryd alt",
+    "menu.settings.title": "Indstillinger",
+    "settings.view.remember": "Husk visningen",
+    "settings.history.save_on_launch": "Gem spilhistorik før hver start",
+    "library.status.saving_history": "Gemmer spilhistorik...",
+    "metadata.import.status": "Importerer WHDLoad-database..."
   }
 }

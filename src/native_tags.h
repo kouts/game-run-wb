@@ -14,7 +14,6 @@
 	X(Caption, LAYOUT_Label) \
 	X(GA_ID, GA_ID) \
 	X(GA_Text, GA_Text) \
-	X(CHECKBOX_Checked, CHECKBOX_Checked) \
 	X(LISTBROWSER_VerticalProp, LISTBROWSER_VerticalProp) \
 	X(LISTBROWSER_Labels, LISTBROWSER_Labels) \
 	X(LISTBROWSER_Selected, LISTBROWSER_Selected) \
@@ -33,6 +32,8 @@
 	X(WA_PubScreen, WA_PubScreen) \
 	X(WA_InnerWidth, WA_InnerWidth) \
 	X(WA_InnerHeight, WA_InnerHeight) \
+	X(WA_Left, WA_Left) \
+	X(WA_Top, WA_Top) \
 	X(WA_IDCMP, WA_IDCMP) \
 	X(WINDOW_NewMenu, WINDOW_NewMenu) \
 	X(WINDOW_RefWindow, WINDOW_RefWindow) \

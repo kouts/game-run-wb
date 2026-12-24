@@ -80,7 +80,6 @@
     "menu.play.open_drawer": "Schublade öffnen",
     "menu.play.start": "Gewähltes Spiel starten",
     "menu.play.title": "Spiel",
-    "menu.settings.open": "{app_name}-Einstellungen...",
     "menu.workbench.about": "Über...",
     "menu.workbench.guide": "Leitfaden öffnen",
     "menu.workbench.quit": "Beenden",
@@ -102,17 +101,9 @@
     "scan_drawers.save": "Suchorte speichern",
     "scan_drawers.save_scan": "Speichern und suchen",
     "scan_drawers.title": "Spiele suchen",
-    "settings.error.checkbox": "checkbox.gadget konnte nicht geöffnet werden.",
     "settings.error.save": "Die Einstellungen konnten nicht gespeichert werden.",
-    "settings.group.behaviour": "Bibliothek",
-    "settings.group.previews": "Details",
-    "settings.history.save_on_quit": "Spielverlauf beim Beenden speichern",
     "settings.search.press_return": "Beim Tippen suchen",
-    "settings.startup.favourites": "Mit Favoritenansicht starten",
-    "settings.startup.show_details": "Details anzeigen",
-    "settings.title": "{app_name}-Einstellungen",
     "settings_and_drawers.cancel": "Abbrechen",
-    "settings_and_drawers.save": "Speichern",
     "standalone.remove.confirm": "\"%s\" aus der Bibliothek entfernen?",
     "startup.error.library_required": "{app_name} benötigt %s ab Version 47.",
     "startup.error.window": "Das Hauptfenster konnte nicht geöffnet werden.",
@@ -126,6 +117,10 @@
     "library.status.pending_search": "Zum Suchen Eingabetaste drücken",
     "library.status.select_count": "Angezeigte Spiele: %ld - Abwärtspfeil: wählen",
     "library.status.play_count": "Angezeigte Spiele: %ld - Eingabetaste: spielen",
-    "library.clear_filters": "Zurücksetzen"
+    "library.clear_filters": "Zurücksetzen",
+    "menu.settings.title": "Einstellungen",
+    "settings.view.remember": "Ansicht merken",
+    "settings.history.save_on_launch": "Spielverlauf vor jedem Start speichern",
+    "library.status.saving_history": "Spielverlauf wird gespeichert..."
   }
 }

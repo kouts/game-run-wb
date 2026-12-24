@@ -19,13 +19,13 @@ native-68000: build/$(APP_FILE_STEM).000
 native_modules_68020 := native_startup text_search library_games session_choices repository repository_draft \
 	game_list launch native_runtime native_memory metadata_import native_repositories \
 	file_replacement native_list_view text_utilities native_preview file_stream native_game_edit \
-	native_settings_dialog library_codec native_main format_text file_replacement_dos \
+	library_codec native_main format_text file_replacement_dos \
 	saved_list_file native_settings native_controls native_locale
 native_modules_68000 := native_startup file_replacement text_search game_list session_choices \
 	metadata_import repository native_runtime text_utilities library_games native_memory \
 	native_repositories launch native_preview native_game_edit native_main native_locale library_codec \
 	file_stream file_replacement_dos format_text saved_list_file native_settings repository_draft \
-	native_settings_dialog native_list_view native_controls
+	native_list_view native_controls
 native_cpus = 68020 68000
 native_objects = $(foreach cpu,$(native_cpus),$(addprefix build/obj/$(cpu)/,$(1)))
 NDK_INCLUDE := /opt/m68k-amigaos/m68k-amigaos/ndk-include
@@ -102,7 +102,7 @@ translation_dir := $(catalog_dir)/translations
 catalogs := $(patsubst $(translation_dir)/%.json,build/catalogs/%/$(APP_FILE_STEM).catalog,$(wildcard $(translation_dir)/*.json))
 message_data := build/catalogMessageData.h
 
-$(call native_objects,native_main.o native_controls.o native_game_edit.o native_repositories.o native_settings_dialog.o native_preview.o native_list_view.o): src/native_controls.h src/native_text_line.h src/native_tags.h
+$(call native_objects,native_main.o native_controls.o native_game_edit.o native_repositories.o native_preview.o native_list_view.o): src/native_controls.h src/native_text_line.h src/native_tags.h
 $(call native_objects,native_controls.o): src/library_vectors.h
 $(call native_objects,native_main.o native_locale.o native_game_edit.o native_startup.o): build/productIdentity.h
 # The entry can report a wrong CPU before executing any 68020 instructions.
@@ -122,7 +122,6 @@ $(call native_objects,repository.o): src/repository.h src/repository_draft.h src
 $(call native_objects,saved_list_file.o): src/game_list.h src/file_replacement.h src/saved_list_file.h src/library_codec.h src/repository_draft.h
 $(call native_objects,launch.o): src/launch.c src/launch.h src/repository.h src/native_settings.h src/text_utilities.h
 $(call native_objects,native_settings.o): src/native_settings.h src/file_replacement.h
-$(call native_objects,native_settings_dialog.o): src/native_settings.h src/native_locale.h $(message_data)
 $(call native_objects,native_repositories.o): src/native_repositories.h src/repository_draft.h src/saved_list_file.h src/native_locale.h $(message_data)
 $(call native_objects,repository_draft.o): src/repository_draft.h src/file_replacement.h src/text_utilities.h
 $(call native_objects,native_game_edit.o): src/native_game_edit.h src/native_locale.h $(message_data) src/text_utilities.h \
