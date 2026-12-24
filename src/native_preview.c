@@ -128,13 +128,15 @@ static void drawPreviewCaption(const char *label, const struct IBox *box, const 
 	struct RastPort text;
 	initTextRaster(&text, render);
 	struct TextExtent extent;
-	UWORD length = strlen(label);
-	if (TextFit(&text, (STRPTR)label, length, &extent, NULL, 1, box->Width, box->Height) != length)
+	UWORD length;
+	for (;;)
 	{
-		label = shortMissingPreview;
-		length = sizeof(shortMissingPreview) - 1;
-		if (TextFit(&text, (STRPTR)label, length, &extent, NULL, 1, box->Width, box->Height) != length)
+		length = strlen(label);
+		if (TextFit(&text, (STRPTR)label, length, &extent, NULL, 1, box->Width, box->Height) == length)
+			break;
+		if (label == shortMissingPreview)
 			return;
+		label = shortMissingPreview;
 	}
 	LONG verticalSpace = box->Height - text.TxHeight;
 	if (verticalSpace < 0)
@@ -467,7 +469,7 @@ BOOL fitNativePreview(struct NativePreview *preview, struct Window *window, Obje
 	BOOL retry = preview->retryOnGrowth && (width > preview->width || height > preview->height);
 	/* The window keeps the reserved Details box, so a larger slot needs only the game page drawn again.
 	 * A larger slot from before may extend past a smaller window, which only the root layout corrects. */
-	BOOL whole = width < preview->width || height < preview->height;
+	BOOL whole = (width < preview->width) | (height < preview->height);
 	preview->width = width;
 	preview->height = height;
 	preview->slotHeightLimit = heightLimit;

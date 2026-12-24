@@ -650,13 +650,6 @@ static BOOL playGame(struct NativeWindow *ui, struct GameRecord *game, struct Na
 	return shown;
 }
 
-static void disposeObjects(Object **objects, size_t count)
-{
-	for (size_t i = 0; i < count; i++)
-		if (objects[i])
-			DisposeObject(objects[i]);
-}
-
 enum { DETAILS_PROMPT, DETAILS_GAME, DETAILS_NONE };
 
 static BOOL libraryEmpty(void)
@@ -679,17 +672,14 @@ static ULONG detailsPageForSelection(const struct NativeWindow *ui, const struct
 	return DETAILS_NONE;
 }
 
-/* OM_UPDATE redraws the pane when the page changes. */
+/* OM_UPDATE redraws the pane when the page changes. Only a shown strip in the open window gets here. */
 static void showDetailsPage(struct NativeWindow *ui, ULONG page)
 {
-	if (!ui->detailsPage || ui->detailsPageShown == page)
+	if (ui->detailsPageShown == page)
 		return;
 	ui->detailsPageShown = page;
 	struct TagItem tags[] = { { PAGE_Current, page }, { TAG_DONE, 0 } };
-	if (ui->window)
-		gadgetMethod(ui->detailsPage, ui->window, OM_UPDATE, tags, NULL, 0);
-	else
-		SetAttrsA(ui->detailsPage, tags);
+	gadgetMethod(ui->detailsPage, ui->window, OM_UPDATE, tags, NULL, 0);
 }
 
 /* Format one field line from its editor caption, which ends in its colon, and the value after it.
@@ -726,9 +716,15 @@ static void showSelectedDetails(struct NativeWindow *ui, const struct GameRecord
 {
 	/* With no game this only empties the text behind the prompt. */
 	showDetailsText(ui, game);
+	if (!game)
+	{
+		ui->pendingPreview = NULL;
+		if (ui->detailsPageShown == DETAILS_GAME)
+			updateNativePreview(&ui->preview, ui->window, NULL);
+	}
+	showDetailsPage(ui, detailsPageForSelection(ui, game));
 	if (game)
 	{
-		showDetailsPage(ui, DETAILS_GAME);
 		fitNativePreview(&ui->preview, ui->window, ui->layout, ui->list.games);
 	}
 	/* A move clears the old artwork at once. The new one waits for the selection to settle. */
@@ -738,13 +734,12 @@ static void showSelectedDetails(struct NativeWindow *ui, const struct GameRecord
 			updateNativePreview(&ui->preview, ui->window, NULL);
 		ui->pendingPreview = game;
 		ui->previewWait = 2;
-		return;
 	}
-	ui->pendingPreview = NULL;
-	if (game || ui->detailsPageShown == DETAILS_GAME)
+	else if (game)
+	{
+		ui->pendingPreview = NULL;
 		updateNativePreview(&ui->preview, ui->window, game);
-	if (!game)
-		showDetailsPage(ui, detailsPageForSelection(ui, NULL));
+	}
 }
 
 /* Keep the menus in step with the highlighted game and the window: which commands are available, which
@@ -800,15 +795,15 @@ static void syncMenus(struct NativeWindow *ui, const struct GameRecord *game)
 /* WA_Title keeps the pointer, so the selected title is formatted into the window's buffer. */
 static void showGame(struct NativeWindow *ui, const struct GameRecord *game, BOOL deferPreview)
 {
+	const char *title = appTitle;
 	if (game)
 	{
 		char buffer[GAME_TITLE_CAPACITY];
 		formatText(ui->title, sizeof(ui->title), "%s - %s", appTitle,
 			gameListTitle(game, buffer, sizeof(buffer)));
-		setObjectAttribute(ui->object, WA_Title, ui->title);
+		title = ui->title;
 	}
-	else
-		setObjectAttribute(ui->object, WA_Title, appTitle);
+	setObjectAttribute(ui->object, WA_Title, title);
 	syncMenus(ui, game);
 	if (ui->detailsShown)
 		showSelectedDetails(ui, game, deferPreview);
@@ -982,8 +977,9 @@ static Object *newDetailsPage(struct NativeWindow *ui, struct Screen *screen, UL
 	End : NULL;
 	if (!pages)
 	{
-		Object *children[] = { prompt, game, blank };
-		disposeObjects(children, sizeof(children) / sizeof(children[0]));
+		disposeNativeObject(prompt);
+		disposeNativeObject(game);
+		disposeNativeObject(blank);
 		return NULL;
 	}
 	setObjectAttribute(pages, PAGE_NoDispose, FALSE);
@@ -1005,6 +1001,7 @@ static BOOL showDetails(struct NativeWindow *ui, struct Screen *screen, BOOL sho
 		ui->detailsPage = NULL;
 		ui->detailTextArea = NULL;
 	}
+	ULONG lowerHeight = ui->footerHeight;
 	if (shown)
 	{
 		const struct GameRecord *game = ui->window ? nativeListSelection(&ui->list) : NULL;
@@ -1014,14 +1011,13 @@ static BOOL showDetails(struct NativeWindow *ui, struct Screen *screen, BOOL sho
 		if (!ui->detailsPage)
 			return FALSE;
 		/* Size the strip within the root layout regardless of which page is displayed. */
+		ULONG height = nativeDetailsMaxHeight(&ui->preview);
 		SetNativeAttrs(ui->details, ui->window, FixedTag(DetailsGap),
-			ValueTag(Child, ui->detailsPage), ValueTag(CHILD_MaxHeight, nativeDetailsMaxHeight(&ui->preview)),
+			ValueTag(Child, ui->detailsPage), ValueTag(CHILD_MaxHeight, height),
 			FixedTag(NoCache));
 		ui->detailsShown = TRUE;
+		lowerHeight += height + NATIVE_DETAILS_GAP;
 	}
-	ULONG lowerHeight = ui->footerHeight;
-	if (shown)
-		lowerHeight += nativeDetailsMaxHeight(&ui->preview) + NATIVE_DETAILS_GAP;
 	SetNativeAttrs(ui->layout, ui->window, ValueTag(LAYOUT_ModifyChild, ui->lower),
 		ValueTag(CHILD_MaxHeight, lowerHeight));
 	return TRUE;
@@ -1297,7 +1293,7 @@ static Object *newFilterChooser(ULONG id, const char **labels, const struct Sess
 		ValueTag(CHOOSER_LabelArray, labels), ValueTag(CHOOSER_Selected, choices->selected));
 	if (chooser && nativeChooserLabelCount(chooser) != choices->count + 1)
 	{
-		DisposeObject(chooser);
+		disposeNativeObject(chooser);
 		return NULL;
 	}
 	return chooser;
@@ -1391,8 +1387,8 @@ static Object *newChoiceRow(struct NativeWindow *ui)
 	Class *rowClass = ui->choiceRowClass = MakeClass(NULL, NULL, LAYOUT_GetClass(), 0, 0);
 	if (!rowClass)
 	{
-		Object *children[] = { choosers, ui->clear };
-		disposeObjects(children, sizeof(children) / sizeof(children[0]));
+		disposeNativeObject(choosers);
+		disposeNativeObject(ui->clear);
 		return NULL;
 	}
 	rowClass->cl_Dispatcher.h_Entry = (HOOKFUNC)layoutChoiceRow;
@@ -1454,7 +1450,7 @@ static LONG sizeGadgetHeight(struct Screen *screen)
 	if (image)
 	{
 		height = ((struct Image *)image)->Height;
-		DisposeObject(image);
+		disposeNativeObject(image);
 	}
 	FreeScreenDrawInfo(screen, drawInfo);
 	return height;
