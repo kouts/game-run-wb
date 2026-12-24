@@ -94,10 +94,7 @@ static BOOL readSettingsPreferences(char *contents, size_t size)
 {
 	FILE *file = fopen(settingsPreferencesFile, "r");
 	if (!file)
-	{
-		printf("FAIL: could not read the staged %s\n", settingsPreferencesFile);
 		return FALSE;
-	}
 	size_t count = fread(contents, 1, size - 1, file);
 	BOOL complete = fgetc(file) == EOF && !ferror(file);
 	fclose(file);
@@ -116,6 +113,20 @@ static BOOL expectPreferenceBytes(const char *expected)
 		return TRUE;
 	printf("FAIL: saved preferences were\n%s\nexpected\n%s\n", contents, expected);
 	return FALSE;
+}
+
+/* Intuition toggles CHECKED before the menu handler writes the preferences.
+ * Wait for the promoted file, including the brief rename gap. */
+static BOOL waitForPreferenceBytes(const char *expected)
+{
+	char contents[512];
+	for (int attempt = 0; attempt < 50; attempt++)
+	{
+		if (readSettingsPreferences(contents, sizeof(contents)) && !strcmp(expected, contents))
+			return TRUE;
+		Delay(4);
+	}
+	return expectPreferenceBytes(expected);
 }
 
 static void formatSettingsPreferences(char *text, size_t size, BOOL live, BOOL beforeLaunch, BOOL remember,
@@ -304,8 +315,8 @@ static BOOL exerciseFailedSettingsSaves(struct IOStdReq *io, struct Screen *scre
 
 static BOOL toggleSetting(struct IOStdReq *io, struct Screen *screen, int setting, int checks, const char *expected)
 {
-	return pickSetting(io, screen, setting) && expectSettingsChecks(screen, checks) &&
-		expectPreferenceBytes(expected);
+	return pickSetting(io, screen, setting) && waitForPreferenceBytes(expected) &&
+		expectSettingsChecks(screen, checks);
 }
 
 static BOOL dragWindow(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y, WORD dx, WORD dy)
