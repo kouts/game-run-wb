@@ -26,6 +26,6 @@ struct NativeSettings
    previous copy at each location when the primary file cannot be opened. */
 void loadNativeSettings(struct NativeSettings *settings);
 /* Save only the size bytes at offset in settings, into the file as it is when saving. */
-BOOL saveNativeSettings(const struct NativeSettings *settings, size_t offset, size_t size);
+BOOL saveNativeSettings(const void *value, size_t offset, size_t size);
 
 #endif

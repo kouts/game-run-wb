@@ -75,7 +75,7 @@ def recipe(name):
         command += ['-Dmalloc=repositoryTestMalloc']
     if name == 'native-settings':
         unity = subprocess.check_output([sys.executable, UNITY], cwd=ROOT, text=True).strip()
-        command += [f'-I{unity}/src']
+        command += [f'-I{unity}/src', '-Dferror=settingsTestReadError', '-Dfclose=settingsTestClose']
         sources += (f'{unity}/src/unity.c',)
     return command, sources
 

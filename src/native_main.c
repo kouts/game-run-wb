@@ -1880,16 +1880,15 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				case CMD_SAVE_BEFORE_LAUNCH:
 				{
 					/* Each choice is saved at once. A failed save keeps the old choice and its checkmark. */
-					struct NativeSettings settings = session->settings;
 					_Static_assert(offsetof(struct NativeSettings, saveStatsOnExit) == sizeof(int) &&
 						offsetof(struct NativeSettings, rememberView) == 2 * sizeof(int), "Settings menu order");
 					size_t offset = (action - CMD_LIVE_SEARCH) * sizeof(int);
-					int *choice = (int *)((char *)&settings + offset);
-					*choice = !*choice;
-					if (saveNativeSettings(&settings, offset, sizeof(int)))
+					int *choice = (int *)((char *)&session->settings + offset);
+					int value = !*choice;
+					if (saveNativeSettings(&value, offset, sizeof(value)))
 					{
-						session->settings = settings;
-						list->state.searchOnEnter = settings.searchOnEnter != 0;
+						*choice = value;
+						list->state.searchOnEnter = session->settings.searchOnEnter != 0;
 						showStatus(ui, FALSE);
 					}
 					else
@@ -2073,12 +2072,11 @@ static void buildMenus(struct NewMenu *menus, struct Screen *screen)
 static void saveView(const struct NativeWindow *ui, const struct NativeSettings *saved)
 {
 	const struct Window *window = ui->window;
-	struct NativeSettings settings = *saved;
-	settings.view = (struct NativeView){ !ui->detailsShown, ui->list.groupIndex == LIBRARY_VIEW_FAVOURITES,
+	const struct NativeView view = { !ui->detailsShown, ui->list.groupIndex == LIBRARY_VIEW_FAVOURITES,
 		window->LeftEdge, window->TopEdge, window->Width - window->BorderLeft - window->BorderRight,
 		window->Height - window->BorderTop - window->BorderBottom };
-	if (memcmp(&settings.view, &saved->view, sizeof(settings.view)) &&
-	    !saveNativeSettings(&settings, offsetof(struct NativeSettings, view), sizeof(settings.view)))
+	if (memcmp(&view, &saved->view, sizeof(view)) &&
+	    !saveNativeSettings(&view, offsetof(struct NativeSettings, view), sizeof(view)))
 		showError(ui->window, GLMSG_SETTINGS_ERROR_SAVE);
 }
 

@@ -107,7 +107,7 @@ static struct FileStream *openPreferences(const char *path)
 	return file ? file : openFileStream(files.paths.previous, FILE_STREAM_READ, PREFERENCES_BUFFER_SIZE);
 }
 
-static void readSettings(struct NativeSettings *settings, struct FileStream *file)
+static BOOL readSettings(struct NativeSettings *settings, struct FileStream *file)
 {
 	/* The table supplies every field before any file overrides are applied. */
 	for (size_t i = 0; i < sizeof(preferences) / sizeof(*preferences); i++)
@@ -115,11 +115,11 @@ static void readSettings(struct NativeSettings *settings, struct FileStream *fil
 		int *field = (int *)((char *)settings + preferences[i].offset);
 		*field = preferences[i].defaultValue;
 	}
-	if (file)
-	{
-		readPreferences(file, settings);
-		closeFileStream(file);
-	}
+	if (!file)
+		return TRUE;
+	readPreferences(file, settings);
+	BOOL failed = streamFailed(file);
+	return closeFileStream(file) && !failed;
 }
 
 void loadNativeSettings(struct NativeSettings *settings)
@@ -145,7 +145,7 @@ static BOOL writePreferences(struct FileStream *file, const void *data)
 	return TRUE;
 }
 
-BOOL saveNativeSettings(const struct NativeSettings *settings, size_t offset, size_t size)
+BOOL saveNativeSettings(const void *value, size_t offset, size_t size)
 {
 	struct PreferenceFiles files;
 	preferencePaths(&files, ENV_PREFS);
@@ -156,7 +156,7 @@ BOOL saveNativeSettings(const struct NativeSettings *settings, size_t offset, si
 	BPTR lock = Open(files.lock, MODE_NEWFILE);
 	if (!lock)
 		return FALSE;
-	struct ReplacementResult result = {0};
+	BOOL saved = FALSE;
 	BOOL hasCurrent;
 	/* Change only the given fields of the file as it is now, keeping what another running copy saved.
 	 * The view is not saved once that file turns Remember my view off. */
@@ -164,19 +164,18 @@ BOOL saveNativeSettings(const struct NativeSettings *settings, size_t offset, si
 	{
 		struct FileStream *file = hasCurrent ?
 			openFileStream(files.paths.current, FILE_STREAM_READ, PREFERENCES_BUFFER_SIZE) : NULL;
-		if (file || !hasCurrent)
+		struct NativeSettings latest;
+		if ((file || !hasCurrent) && readSettings(&latest, file))
 		{
-			struct NativeSettings latest;
-			readSettings(&latest, file);
-			memcpy((char *)&latest + offset, (const char *)settings + offset, size);
-			result.replaced = offset == offsetof(struct NativeSettings, view) && !latest.rememberView;
-			if (!result.replaced)
-				result = replaceFileContents(&files.paths, &preferenceFiles,
+			memcpy((char *)&latest + offset, value, size);
+			saved = offset == offsetof(struct NativeSettings, view) && !latest.rememberView;
+			if (!saved)
+				saved = replaceFileContents(&files.paths, &preferenceFiles,
 						hasCurrent ? REPLACEMENT_BACKUP_REQUIRED : REPLACEMENT_NO_BACKUP,
-						PREFERENCES_BUFFER_SIZE, writePreferences, &latest);
+						PREFERENCES_BUFFER_SIZE, writePreferences, &latest).replaced;
 		}
 	}
 	Close(lock);
 	DeleteFile(files.lock);
-	return result.replaced;
+	return saved;
 }
