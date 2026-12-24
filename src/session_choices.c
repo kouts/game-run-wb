@@ -16,16 +16,17 @@ struct SessionChoiceValue
 };
 
 static const char genreSuggestionPath[] = "PROGDIR:genre-suggestions.txt";
-static const char unsetGenre[] = "Unknown";
+/* A literal, so it is stored once with the other uses of the text. */
+#define UNSET_GENRE "Unknown"
 
 const char *canonicalGenre(const char *value)
 {
-	return value[0] ? value : unsetGenre;
+	return value[0] ? value : UNSET_GENRE;
 }
 
 const char *genreLabel(const char *value, const char *unsetLabel)
 {
-	return strcmp(canonicalGenre(value), unsetGenre) ? value : unsetLabel;
+	return strcmp(canonicalGenre(value), UNSET_GENRE) ? value : unsetLabel;
 }
 
 size_t topLevelGenreLength(const char *genre)
@@ -36,7 +37,7 @@ size_t topLevelGenreLength(const char *genre)
 		separator = strchr(separator + 1, ' ');
 	size_t length = separator ? (size_t)(separator - genre) : strlen(genre);
 	/* Unknown is the missing genre, so a genre under it keeps its full value. */
-	if (separator && length == sizeof(unsetGenre) - 1 && !strncmp(genre, unsetGenre, length))
+	if (separator && length == sizeof(UNSET_GENRE) - 1 && !strncmp(genre, UNSET_GENRE, length))
 		return strlen(genre);
 	return length;
 }
@@ -262,14 +263,14 @@ static BOOL loadGenreChoices(struct GenreChoices *choices, const struct SessionC
 		return FALSE;
 	}
 	current = canonicalGenre(current);
-	const char *legacy = !assigned && strcmp(current, unsetGenre) ? current : NULL;
-	labels[0] = !strcmp(unsetLabel, unsetGenre) ? unsetLabel :
+	const char *legacy = !assigned && strcmp(current, UNSET_GENRE) ? current : NULL;
+	labels[0] = !strcmp(unsetLabel, UNSET_GENRE) ? unsetLabel :
 		distinctChoiceLabel(genres, unsetLabel, legacy, choices->unsetCaption);
 	size_t index = 1;
 	for (size_t i = 1; i <= genres->count; i++)
 	{
 		const char *value = sessionChoiceValue(genres, i);
-		if (!strcmp(value, unsetGenre))
+		if (!strcmp(value, UNSET_GENRE))
 			continue;
 		if (!strcmp(value, current))
 			choices->selected = index;

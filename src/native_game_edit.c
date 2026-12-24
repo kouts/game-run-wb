@@ -370,7 +370,8 @@ static Object *browseRow(Object **path, const char *initial, struct PathBuffers 
 		LayoutOwnedChild(newCatalogButton(GLMSG_GAME_FILE_BROWSE, EDIT_BROWSE)), FixedTag(NaturalWidth));
 }
 
-static BOOL validateGamePath(struct Window *window, const char *value, char *resolved)
+/* Resolve a chosen game file. Another library game may not have the same file. */
+static BOOL validateGamePath(struct Window *window, const char *value, char *resolved, const struct GameRecord *self)
 {
 	if (!value[0] || !csvFieldIsSafe(value))
 	{
@@ -385,8 +386,17 @@ static BOOL validateGamePath(struct Window *window, const char *value, char *res
 	if (lock)
 		UnLock(lock);
 	if (!valid)
+	{
 		editMessage(window, GLMSG_GAME_FILE_ERROR_VALIDATE);
-	return valid;
+		return FALSE;
+	}
+	const struct GameRecord *existing = gameLibraryFindPath(&liveGameLibrary, resolved);
+	if (existing && existing != self)
+	{
+		editMessage(window, GLMSG_ADD_GAME_ERROR_DUPLICATE);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 struct TooltypeEditor
@@ -581,14 +591,8 @@ BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
 			{
 				const char *name = nativeStringValue(path);
 				char resolved[GAME_PATH_CAPACITY];
-				if (!validateGamePath(editor.window, name, resolved))
+				if (!validateGamePath(editor.window, name, resolved, game))
 					continue;
-				const struct GameRecord *existing = gameLibraryFindPath(&liveGameLibrary, resolved);
-				if (existing && existing != game)
-				{
-					editMessage(editor.window, GLMSG_ADD_GAME_ERROR_DUPLICATE);
-					continue;
-				}
 				BOOL changed = tooltypesChanged(&tooltypes);
 				if (changed && strcmp(name, tooltypes.path))
 				{
@@ -654,13 +658,8 @@ struct GameRecord *addNativeGame(struct Window *parent, const struct SessionChoi
 					continue;
 				}
 				if (!checkText(editor.window, name, category) ||
-				    !validateGamePath(editor.window, nativeStringValue(path), resolved))
+				    !validateGamePath(editor.window, nativeStringValue(path), resolved, NULL))
 					continue;
-				if (gameLibraryFindPath(&liveGameLibrary, resolved))
-				{
-					editMessage(editor.window, GLMSG_ADD_GAME_ERROR_DUPLICATE);
-					continue;
-				}
 				struct GameRecord *game = newGameRecord();
 				if (!game)
 				{

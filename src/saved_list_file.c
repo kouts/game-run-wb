@@ -254,9 +254,10 @@ long writeGameDataBackup(const char *path)
 	buffer[length] = '\0';
 	BPTR parent = Lock(buffer, SHARED_LOCK), program = GetProgramDir();
 	struct FileStream *file = NULL;
-	/* Before the saved list exists, its name stays reserved in the program drawer. */
-	if (parent && !(absent && equalTextIgnoringCase(name, SAVED_LIST_NAME) && program &&
-		SameLock(parent, program) == LOCK_SAME))
+	/* Before the saved list exists, its name stays reserved in the program drawer.
+	 * The name is the end of the path, which stores the text once. */
+	if (parent && !(absent && equalTextIgnoringCase(name, &SAVED_LIST_FILE[sizeof(SAVED_LIST_FILE) - sizeof(SAVED_LIST_NAME)]) &&
+		program && SameLock(parent, program) == LOCK_SAME))
 	{
 		BPTR previous = CurrentDir(parent);
 		LONG error;

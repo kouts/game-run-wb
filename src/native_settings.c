@@ -15,20 +15,19 @@
 
 #define PREFERENCES_BASENAME "whd-launcher.prefs"
 
-static const struct Preference
-{
-	const char *key;
-	unsigned char offset, defaultValue;
-} preferences[] = {
-	{ "filter_use_enter", offsetof(struct NativeSettings, searchOnEnter), TRUE },
-	{ "hide_side_panel", offsetof(struct NativeSettings, view.hideDetails), FALSE },
-	{ "start_with_favorites", offsetof(struct NativeSettings, view.favourites), FALSE },
-	{ "save_stats_on_exit", offsetof(struct NativeSettings, saveStatsOnExit), TRUE },
-	{ "remember_view", offsetof(struct NativeSettings, rememberView), FALSE },
-	{ "window_left", offsetof(struct NativeSettings, view.left), 0 },
-	{ "window_top", offsetof(struct NativeSettings, view.top), 0 },
-	{ "window_width", offsetof(struct NativeSettings, view.width), 0 },
-	{ "window_height", offsetof(struct NativeSettings, view.height), 0 },
+/* The keys in file order, each with its field below. */
+static const char preferenceKeys[] = "filter_use_enter\0hide_side_panel\0start_with_favorites\0"
+	"save_stats_on_exit\0remember_view\0window_left\0window_top\0window_width\0window_height";
+static const unsigned char preferenceFields[] = {
+	offsetof(struct NativeSettings, searchOnEnter),
+	offsetof(struct NativeSettings, view.hideDetails),
+	offsetof(struct NativeSettings, view.favourites),
+	offsetof(struct NativeSettings, saveStatsOnExit),
+	offsetof(struct NativeSettings, rememberView),
+	offsetof(struct NativeSettings, view.left),
+	offsetof(struct NativeSettings, view.top),
+	offsetof(struct NativeSettings, view.width),
+	offsetof(struct NativeSettings, view.height),
 };
 
 /* Keep the generated names alive throughout recovery and promotion.
@@ -36,24 +35,24 @@ static const struct Preference
 #define ENV_PREFS "ENVARC:" PREFERENCES_BASENAME
 #define LOCAL_PREFS "PROGDIR:" PREFERENCES_BASENAME
 _Static_assert(sizeof(ENV_PREFS) <= sizeof(LOCAL_PREFS), "Preferences path capacity");
+/* The previous copy, the staged copy and the writer lock, named after the base path. */
+enum { PREFERENCE_PREVIOUS, PREFERENCE_STAGED, PREFERENCE_LOCK, PREFERENCE_NAMES };
 struct PreferenceFiles
 {
 	struct ReplacementPaths paths;
-	char previous[sizeof(LOCAL_PREFS ".previous")];
-	char staged[sizeof(LOCAL_PREFS ".pending")];
-	char lock[sizeof(LOCAL_PREFS ".lock")];
+	char names[PREFERENCE_NAMES][sizeof(LOCAL_PREFS ".previous")];
 };
 
 static void preferencePaths(struct PreferenceFiles *files, const char *path)
 {
-	files->paths = (struct ReplacementPaths){ path, files->previous, files->staged };
-	strcpy(files->previous, path);
-	strcpy(files->staged, path);
-	strcpy(files->lock, path);
-	size_t length = strlen(path);
-	strcpy(files->previous + length, ".previous");
-	strcpy(files->staged + length, ".pending");
-	strcpy(files->lock + length, ".lock");
+	files->paths = (struct ReplacementPaths){ path, files->names[PREFERENCE_PREVIOUS], files->names[PREFERENCE_STAGED] };
+	const char *suffix = ".previous\0.pending\0.lock";
+	for (int i = 0; i < PREFERENCE_NAMES; i++)
+	{
+		strcpy(files->names[i], path);
+		strcpy(files->names[i] + strlen(path), suffix);
+		suffix += strlen(suffix) + 1;
+	}
 }
 
 static BOOL readInteger(const char *text, int *value)
@@ -87,10 +86,11 @@ static void readPreferences(struct FileStream *file, struct NativeSettings *sett
 		int parsed;
 		if (!readInteger(value, &parsed))
 			continue;
-		for (size_t i = 0; i < sizeof(preferences) / sizeof(*preferences); i++)
-			if (!strcmp(line, preferences[i].key))
+		const char *key = preferenceKeys;
+		for (size_t i = 0; i < sizeof(preferenceFields); i++, key += strlen(key) + 1)
+			if (!strcmp(line, key))
 			{
-				int *field = (int *)((char *)settings + preferences[i].offset);
+				int *field = (int *)((char *)settings + preferenceFields[i]);
 				*field = parsed;
 				break;
 			}
@@ -109,12 +109,8 @@ static struct FileStream *openPreferences(const char *path)
 
 static BOOL readSettings(struct NativeSettings *settings, struct FileStream *file)
 {
-	/* The table supplies every field before any file overrides are applied. */
-	for (size_t i = 0; i < sizeof(preferences) / sizeof(*preferences); i++)
-	{
-		int *field = (int *)((char *)settings + preferences[i].offset);
-		*field = preferences[i].defaultValue;
-	}
+	/* Every field has its default before any file overrides are applied. */
+	*settings = (struct NativeSettings){ .searchOnEnter = TRUE, .saveStatsOnExit = TRUE };
 	if (!file)
 		return TRUE;
 	readPreferences(file, settings);
@@ -134,11 +130,12 @@ void loadNativeSettings(struct NativeSettings *settings)
 static BOOL writePreferences(struct FileStream *file, const void *data)
 {
 	const struct NativeSettings *settings = data;
-	for (size_t i = 0; i < sizeof(preferences) / sizeof(*preferences); i++)
+	const char *key = preferenceKeys;
+	for (size_t i = 0; i < sizeof(preferenceFields); i++, key += strlen(key) + 1)
 	{
-		const int *field = (const int *)((const char *)settings + preferences[i].offset);
+		const int *field = (const int *)((const char *)settings + preferenceFields[i]);
 		char line[64];
-		formatText(line, sizeof(line), "%s=%ld\n", preferences[i].key, (long)*field);
+		formatText(line, sizeof(line), "%s=%ld\n", key, (long)*field);
 		if (!writeStream(file, line, strlen(line)))
 			return FALSE;
 	}
@@ -153,7 +150,7 @@ BOOL saveNativeSettings(const void *value, size_t offset, size_t size)
 	    preferenceFiles.inspect(files.paths.previous) != REPLACEMENT_OK)
 		preferencePaths(&files, LOCAL_PREFS);
 	/* The AmigaDOS MODE_NEWFILE handle holds an exclusive lock through promotion. */
-	BPTR lock = Open(files.lock, MODE_NEWFILE);
+	BPTR lock = Open(files.names[PREFERENCE_LOCK], MODE_NEWFILE);
 	if (!lock)
 		return FALSE;
 	BOOL saved = FALSE;
@@ -176,6 +173,6 @@ BOOL saveNativeSettings(const void *value, size_t offset, size_t size)
 		}
 	}
 	Close(lock);
-	DeleteFile(files.lock);
+	DeleteFile(files.names[PREFERENCE_LOCK]);
 	return saved;
 }

@@ -8,7 +8,7 @@
 #include "repository_draft.h"
 #include "text_utilities.h"
 
-static const char programDrawer[] = "PROGDIR:";
+#define PROGRAM_DRAWER "PROGDIR:"
 
 static BOOL validRepositoryPath(const char *path, size_t length)
 {
@@ -88,9 +88,9 @@ BOOL repositoryDrawerAvailable(const char *path)
 
 static BOOL anchorRelativeRepository(const char *base, const char *path, char *name)
 {
-	if (path[0] != ':' && !strcmp(base, programDrawer))
+	if (path[0] != ':' && !strcmp(base, PROGRAM_DRAWER))
 	{
-		memcpy(name, programDrawer, sizeof(programDrawer));
+		memcpy(name, PROGRAM_DRAWER, sizeof(PROGRAM_DRAWER));
 		if (appendText(name, path, GAME_PATH_CAPACITY) < GAME_PATH_CAPACITY)
 			return TRUE;
 		SetIoErr(ERROR_LINE_TOO_LONG);
@@ -130,7 +130,7 @@ static struct RepositoryDirectory *typedRepositoryEntry(const char *input)
 	const char *lookup = path;
 	if (path[0] == '/')
 	{
-		if (!anchorRelativeRepository(programDrawer, path, anchored))
+		if (!anchorRelativeRepository(PROGRAM_DRAWER, path, anchored))
 			return NULL;
 		lookup = anchored;
 	}

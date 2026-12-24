@@ -92,7 +92,7 @@ static BOOL confirmRepositoryRemoval(struct Window *window)
 	for (size_t i = 0; i < sizeof(parts) / sizeof(*parts); i++)
 		text[i] = (ULONG)catalogMessage(parts[i]);
 	struct EasyStruct requester = { sizeof(requester), 0,
-		(STRPTR)catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_TITLE), "%s\n%s\n%s\n\n%s", "%s|%s|%s" };
+		(STRPTR)catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE_PROMPT_TITLE), "%s\n%s\n%s\n\n%s", NATIVE_THREE_BUTTONS };
 	LONG choice = EasyRequestArgs(window, &requester, NULL, text);
 	return choice == 2 || (choice == 1 && backUpGameData(window));
 }

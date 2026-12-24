@@ -71,6 +71,9 @@ Object *newNativeDialog(struct Window *parent, const char *title, ULONG width, U
 	Object *layout, BOOL depthGadget);
 /* Show a message with an OK button. */
 void showNativeMessage(struct Window *window, const char *title, const char *message);
+/* Button formats for two and three choices. The shorter is the end of the longer, which stores it once. */
+#define NATIVE_THREE_BUTTONS "%s|%s|%s"
+#define NATIVE_TWO_BUTTONS (&NATIVE_THREE_BUTTONS[3])
 BOOL askNativeMessage(struct Window *window, const char *title, const char *buttons, const char *message);
 Object *newCatalogButton(enum CatalogMessageId message, ULONG id);
 BOOL setNativeChildLabel(Object *layout, Object *child, enum CatalogMessageId caption);

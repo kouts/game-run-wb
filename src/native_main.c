@@ -109,12 +109,11 @@ enum { KEY_UP = 0x4c, KEY_DOWN = 0x4d, KEY_RIGHT = 0x4e, KEY_LEFT = 0x4f,
 	KEY_MODIFIERS = IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT | IEQUALIFIER_CONTROL | IEQUALIFIER_LALT |
 		IEQUALIFIER_RALT | IEQUALIFIER_LCOMMAND | IEQUALIFIER_RCOMMAND };
 /* No menu state has this value. */
-enum { MENUS_UNSET = 0xff };
+enum { MENUS_UNSET = -1 };
 enum { GAME_MENU = 1, REMOVE_STANDALONE_ITEM = FULLMENUNUM(2, 2, NOSUB) };
 
-static const char appTitle[] = APP_DISPLAY_NAME;
 
-enum { WINDOW_TITLE_SIZE = sizeof(appTitle) + 3 + GAME_TITLE_CAPACITY };
+enum { WINDOW_TITLE_SIZE = sizeof(APP_DISPLAY_NAME) + 3 + GAME_TITLE_CAPACITY };
 
 /* Search keys taken by the field's edit hook, in typing order. */
 enum { SEARCH_COMMAND_SLOTS = 8 };
@@ -216,12 +215,21 @@ static void showError(struct Window *window, enum CatalogMessageId message)
 	showErrorText(window, catalogMessage(message));
 }
 
+/* A failed save says so and keeps the old setting. */
+static BOOL saveSetting(struct Window *window, const void *value, size_t offset, size_t size)
+{
+	if (saveNativeSettings(value, offset, size))
+		return TRUE;
+	showError(window, GLMSG_SETTINGS_ERROR_SAVE);
+	return FALSE;
+}
+
 static void showAbout(struct Window *window)
 {
 	char text[640];
 	formatText(text, sizeof(text), "%s " APP_VERSION " (" APP_STRINGIFY(RELEASE_DATE) ")\n%s "
 		APP_STRINGIFY(APP_TARGET_CPU) "\n%s: " APP_STRINGIFY(SOURCE_REVISION)
-		"\n\nGiannis Koutsaftakis\n\n%s", appTitle,
+		"\n\nGiannis Koutsaftakis\n\n%s", APP_DISPLAY_NAME,
 		catalogMessage(GLMSG_ABOUT_CPU_LABEL), catalogMessage(GLMSG_ABOUT_SOURCE_REVISION_LABEL),
 		catalogMessage(GLMSG_ABOUT_LICENSE_NOTICE));
 	showNativeMessage(window, catalogMessage(GLMSG_ABOUT_TITLE), text);
@@ -238,6 +246,11 @@ static BOOL openWorkbenchPath(const char *path)
 	return opened;
 }
 
+static __attribute__((noinline)) void endWindowBusy(struct NativeWindow *ui)
+{
+	setObjectAttribute(ui->object, WA_BusyPointer, FALSE);
+}
+
 /* window.class opens a blocking requester without reporting whether it succeeded. */
 static BOOL beginWindowBusy(struct NativeWindow *ui)
 {
@@ -245,7 +258,7 @@ static BOOL beginWindowBusy(struct NativeWindow *ui)
 	setObjectAttribute(ui->object, WA_BusyPointer, TRUE);
 	if (ui->window->ReqCount <= requests)
 	{
-		setObjectAttribute(ui->object, WA_BusyPointer, FALSE);
+		endWindowBusy(ui);
 		return FALSE;
 	}
 	return TRUE;
@@ -275,7 +288,7 @@ static void showGuide(struct NativeWindow *ui)
 		CloseLibrary(AmigaGuideBase);
 		AmigaGuideBase = NULL;
 	}
-	setObjectAttribute(ui->object, WA_BusyPointer, FALSE);
+	endWindowBusy(ui);
 	ActivateWindow(window);
 	if (!shown)
 		showError(window, GLMSG_GUIDE_ERROR_OPEN);
@@ -334,6 +347,20 @@ static void showScanDrawer(struct NativeWindow *ui, const char *name)
 	drawStatus(ui, ui->statusText);
 }
 
+/* A count's none, one and many messages are consecutive. Only many is a format. */
+_Static_assert(GLMSG_SCAN_STATUS_ADDED_MANY == GLMSG_SCAN_STATUS_ADDED_NONE + 2 &&
+	GLMSG_SCAN_STATUS_ADDED_ONE == GLMSG_SCAN_STATUS_ADDED_NONE + 1 &&
+	GLMSG_METADATA_IMPORT_MANY == GLMSG_METADATA_IMPORT_NONE + 2 &&
+	GLMSG_METADATA_IMPORT_ONE == GLMSG_METADATA_IMPORT_NONE + 1, "Count message order");
+static const char *countMessage(char text[GAME_TITLE_CAPACITY], enum CatalogMessageId none, unsigned long count)
+{
+	const char *message = catalogMessage(none + (count > 1 ? 2 : count));
+	if (count < 2)
+		return message;
+	formatText(text, GAME_TITLE_CAPACITY, message, (long)count);
+	return text;
+}
+
 struct ScanFeedback
 {
 	struct NativeWindow *ui;
@@ -387,7 +414,7 @@ static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession
 	APTR oldWindow = setRequesterWindow(NO_REQUESTERS);
 	struct RepositoryScanResult result = scanAndSaveRepositories(&session->savedList, &draft, &progress);
 	setRequesterWindow(oldWindow);
-	setObjectAttribute(ui->object, WA_BusyPointer, FALSE);
+	endWindowBusy(ui);
 	discardRepositoryDraft(&draft);
 	if (result.error)
 		showScanError(window, result.error);
@@ -403,16 +430,9 @@ static BOOL scanSelectedRepository(struct NativeWindow *ui, struct NativeSession
 		showReport(ui, GLMSG_LIBRARY_ERROR_SAVE_CLEANUP);
 	else if (session->savedList.repositories)
 	{
-		char text[sizeof(ui->statusText)];
-		const char *message;
-		if (result.added > 1)
-		{
-			formatText(text, sizeof(text), catalogMessage(GLMSG_SCAN_STATUS_ADDED_MANY), (long)result.added);
-			message = text;
-		}
-		else
-			message = catalogMessage(result.added ? GLMSG_SCAN_STATUS_ADDED_ONE : GLMSG_SCAN_STATUS_ADDED_NONE);
-		showNativeMessage(window, catalogMessage(GLMSG_SCAN_DRAWERS_TITLE), message);
+		char text[GAME_TITLE_CAPACITY];
+		showNativeMessage(window, catalogMessage(GLMSG_SCAN_DRAWERS_TITLE),
+			countMessage(text, GLMSG_SCAN_STATUS_ADDED_NONE, result.added));
 	}
 	return TRUE;
 }
@@ -443,7 +463,7 @@ static BOOL importSelectedMetadata(struct NativeWindow *ui, struct SavedListSess
 	APTR oldWindow = setRequesterWindow(NO_REQUESTERS);
 	struct MetadataImportResult result = importGameData(session, path, restore);
 	setRequesterWindow(oldWindow);
-	setObjectAttribute(ui->object, WA_BusyPointer, FALSE);
+	endWindowBusy(ui);
 	/* The usual footer returns whatever the import or restore did. */
 	showStatus(ui, TRUE);
 	if (result.error)
@@ -461,15 +481,8 @@ static BOOL importSelectedMetadata(struct NativeWindow *ui, struct SavedListSess
 	if (!refreshed)
 		return FALSE;
 
-	char text[sizeof(ui->statusText)], warning[sizeof(ui->statusText) * 2];
-	enum CatalogMessageId id = result.updated > 1 ? GLMSG_METADATA_IMPORT_MANY :
-		(result.updated ? GLMSG_METADATA_IMPORT_ONE : GLMSG_METADATA_IMPORT_NONE);
-	const char *message = catalogMessage(id);
-	if (result.updated > 1)
-	{
-		formatText(text, sizeof(text), message, (long)result.updated);
-		message = text;
-	}
+	char text[GAME_TITLE_CAPACITY], warning[GAME_TITLE_CAPACITY * 2];
+	const char *message = countMessage(text, GLMSG_METADATA_IMPORT_NONE, result.updated);
 	if (result.save == SAVED_LIST_SAVED_CLEANUP_FAILED)
 	{
 		formatText(warning, sizeof(warning), "%s\n%s", message, catalogMessage(GLMSG_LIBRARY_ERROR_SAVE_CLEANUP));
@@ -507,11 +520,11 @@ static BOOL removeSelectedStandalone(struct NativeWindow *ui, struct NativeSessi
 	char title[GAME_TITLE_CAPACITY], message[GAME_TITLE_CAPACITY + 64], buttons[80];
 	formatText(message, sizeof(message), catalogMessage(GLMSG_STANDALONE_REMOVE_CONFIRM),
 		gameListTitle(game, title, sizeof(title)));
-	formatText(buttons, sizeof(buttons), "%s|%s", catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE),
+	formatText(buttons, sizeof(buttons), NATIVE_TWO_BUTTONS, catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE),
 		catalogMessage(GLMSG_SETTINGS_AND_DRAWERS_CANCEL));
 	const char *separator = strchr(buttons, '|');
 	const char *choices = separator && separator[1] ? buttons : "Remove|Cancel";
-	if (!askNativeMessage(ui->window, appTitle, choices, message))
+	if (!askNativeMessage(ui->window, APP_DISPLAY_NAME, choices, message))
 		return TRUE;
 
 	enum SavedListSaveResult saved = saveRemovedStandaloneGame(&session->savedList, game);
@@ -762,14 +775,27 @@ static void syncMenus(struct NativeWindow *ui, const struct GameRecord *game)
 	struct GameListCommands commands = gameListCommands(game);
 	const struct NativeSettings *settings = ui->settings;
 	/* Each checkable item has the bit of its action. */
-	ULONG state = ((ULONG)ui->detailsShown << CMD_TOGGLE_DETAILS) |
-		((ULONG)(ui->list.groupIndex == LIBRARY_VIEW_HIDDEN) << CMD_TOGGLE_HIDDEN_VIEW) |
-		((ULONG)!settings->searchOnEnter << CMD_LIVE_SEARCH) |
-		((ULONG)!!settings->rememberView << CMD_REMEMBER_VIEW) |
-		((ULONG)!settings->saveStatsOnExit << CMD_SAVE_BEFORE_LAUNCH);
+	ULONG state = 0;
+	if (ui->detailsShown)
+		state |= 1UL << CMD_TOGGLE_DETAILS;
+	if (ui->list.groupIndex == LIBRARY_VIEW_HIDDEN)
+		state |= 1UL << CMD_TOGGLE_HIDDEN_VIEW;
+	if (!settings->searchOnEnter)
+		state |= 1UL << CMD_LIVE_SEARCH;
+	if (settings->rememberView)
+		state |= 1UL << CMD_REMEMBER_VIEW;
+	if (!settings->saveStatsOnExit)
+		state |= 1UL << CMD_SAVE_BEFORE_LAUNCH;
 	if (commands.gameCommands)
-		state |= MENU_GAME | (commands.removeStandalone ? MENU_STANDALONE : 0) |
-			(game->favourite ? MENU_FAVOURITE : 0) | (game->hidden ? MENU_HIDDEN : 0);
+	{
+		state |= MENU_GAME;
+		if (commands.removeStandalone)
+			state |= MENU_STANDALONE;
+		if (game->favourite)
+			state |= MENU_FAVOURITE;
+		if (game->hidden)
+			state |= MENU_HIDDEN;
+	}
 	if (state == ui->menuState)
 		return;
 	ui->menuState = state;
@@ -810,11 +836,11 @@ static void syncMenus(struct NativeWindow *ui, const struct GameRecord *game)
 /* WA_Title keeps the pointer, so the selected title is formatted into the window's buffer. */
 static void showGame(struct NativeWindow *ui, const struct GameRecord *game, BOOL deferPreview)
 {
-	const char *title = appTitle;
+	const char *title = APP_DISPLAY_NAME;
 	if (game)
 	{
 		char buffer[GAME_TITLE_CAPACITY];
-		formatText(ui->title, sizeof(ui->title), "%s - %s", appTitle,
+		formatText(ui->title, sizeof(ui->title), "%s - %s", APP_DISPLAY_NAME,
 			gameListTitle(game, buffer, sizeof(buffer)));
 		title = ui->title;
 	}
@@ -1163,9 +1189,12 @@ static ULONG choiceWidth(struct Screen *screen, const char *const *texts, unsign
 	return widest + screen->Font->ta_YSize + 28;
 }
 
+/* Twelve average letters. Its last ten are the shorter sample. */
+#define MEASURE_LETTERS "nnnnnnnnnnnn"
+
 static void measureControls(struct NativeWindow *ui, struct Screen *screen)
 {
-	ui->searchWidth = textWidth(screen, "nnnnnnnnnn");
+	ui->searchWidth = textWidth(screen, &MEASURE_LETTERS[2]);
 	/* Each library view must fit when selected. */
 	ui->groupChoiceWidth = choiceWidth(screen, ui->list.libraryLabels, LIBRARY_VIEW_COUNT, 0);
 	/* Labels arrive after the list loads. Genre and Chipset fit their caption and the unset value up to
@@ -1173,10 +1202,10 @@ static void measureControls(struct NativeWindow *ui, struct Screen *screen)
 	 * full in the menu. */
 	ULONG unset = textWidth(screen, catalogMessage(GLMSG_GAME_GENRE_UNSPECIFIED));
 	/* Status and details text is clipped rather than widening the window. */
-	ui->textWidthMin = textWidth(screen, "nnnnnnnnnnnn");
+	ui->textWidthMin = textWidth(screen, MEASURE_LETTERS);
 	if (unset > ui->textWidthMin)
 		unset = ui->textWidthMin;
-	const char *genre[] = { catalogMessage(GLMSG_LIBRARY_GENRE_ANY), "nnnnnnnnnn" };
+	const char *genre[] = { catalogMessage(GLMSG_LIBRARY_GENRE_ANY), &MEASURE_LETTERS[2] };
 	const char *chipset = catalogMessage(GLMSG_LIBRARY_CHIPSET_ANY);
 	ui->genreChoiceWidth = choiceWidth(screen, genre, 2, unset);
 	ui->chipsetWidth = choiceWidth(screen, &chipset, 1, unset);
@@ -1758,6 +1787,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				/* Intuition toggles a View item before delivering the rejected pick. */
 				if (item && (item->Flags & MENUTOGGLE))
 				{
+				resyncMenus:
 					ui->menuState = MENUS_UNSET;
 					syncMenus(ui, nativeListSelection(list));
 				}
@@ -1885,17 +1915,14 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					size_t offset = (action - CMD_LIVE_SEARCH) * sizeof(int);
 					int *choice = (int *)((char *)&session->settings + offset);
 					int value = !*choice;
-					if (saveNativeSettings(&value, offset, sizeof(value)))
+					if (saveSetting(window, &value, offset, sizeof(value)))
 					{
 						*choice = value;
 						list->state.searchOnEnter = session->settings.searchOnEnter != 0;
 						showStatus(ui, FALSE);
 					}
-					else
-						showError(window, GLMSG_SETTINGS_ERROR_SAVE);
-					ui->menuState = MENUS_UNSET;
-					syncMenus(ui, game);
-					break;
+					/* As for a refused pick, the checkmarks follow the settings again. */
+					goto resyncMenus;
 				}
 
 				case CMD_ADD_STANDALONE_GAME:
@@ -2056,7 +2083,7 @@ static void buildMenus(struct NewMenu *menus, struct Screen *screen)
 		const struct MenuEntry *entry = &menuEntries[i];
 		struct NewMenu *menu = &menus[i];
 		menu->nm_Type = entry->action ? NM_ITEM : NM_TITLE;
-		const char *label = entry->message ? catalogMessage(entry->message) : appTitle;
+		const char *label = entry->message ? catalogMessage(entry->message) : APP_DISPLAY_NAME;
 		enum CatalogMessageId reverse = entry->action == CMD_TOGGLE_FAVOURITE ? GLMSG_MENU_PLAY_REMOVE_FAVOURITE :
 			entry->action == CMD_TOGGLE_HIDDEN_GAME ? GLMSG_MENU_PLAY_UNHIDE : 0;
 		if (reverse && textWidth(screen, catalogMessage(reverse)) > textWidth(screen, label))
@@ -2075,9 +2102,8 @@ static void saveView(const struct NativeWindow *ui, const struct NativeSettings 
 	const struct NativeView view = { !ui->detailsShown, ui->list.groupIndex == LIBRARY_VIEW_FAVOURITES,
 		window->LeftEdge, window->TopEdge, window->Width - window->BorderLeft - window->BorderRight,
 		window->Height - window->BorderTop - window->BorderBottom };
-	if (memcmp(&view, &saved->view, sizeof(view)) &&
-	    !saveNativeSettings(&view, offsetof(struct NativeSettings, view), sizeof(view)))
-		showError(ui->window, GLMSG_SETTINGS_ERROR_SAVE);
+	if (memcmp(&view, &saved->view, sizeof(view)))
+		saveSetting(ui->window, &view, offsetof(struct NativeSettings, view), sizeof(view));
 }
 
 /* A shell receives the message on its error stream, which *> redirects.
@@ -2189,7 +2215,7 @@ static int runLauncher(void)
 	ui.inputHook.h_Data = &ui;
 
 	if (sized)
-		ui.object = NativeWidget(WindowBase, ValueTag(WA_Title, appTitle), ValueTag(WA_PubScreen, screen),
+		ui.object = NativeWidget(WindowBase, ValueTag(WA_Title, APP_DISPLAY_NAME), ValueTag(WA_PubScreen, screen),
 			ValueTag(WA_InnerWidth, innerWidth), ValueTag(WA_InnerHeight, innerHeight),
 			ValueTag(WA_Left, session.settings.view.left), ValueTag(WA_Top, session.settings.view.top), FixedTag(WA_Activate),
 			FixedTag(WA_AutoAdjust), FixedTag(WA_DragBar), ValueTag(WA_DepthGadget, TRUE),
@@ -2226,7 +2252,7 @@ static int runLauncher(void)
 		loadMessage = GLMSG_LIBRARY_ERROR_READ;
 	else if (loadResult == SAVED_LIST_NO_MEMORY || !refreshList(&ui, GAME_LIST_RELOAD, NULL))
 		loadMessage = GLMSG_ALERT_RESOURCE_UNAVAILABLE;
-	setObjectAttribute(ui.object, WA_BusyPointer, FALSE);
+	endWindowBusy(&ui);
 	if (loadMessage)
 	{
 		showError(ui.window, loadMessage);
