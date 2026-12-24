@@ -608,10 +608,12 @@ scan locations, genres, and preferences.
 Keep the history of `main`. Add reviewed changes as Conventional Commits
 and never rewrite, squash or force-push `main`. Keep released game lists,
 scan locations, genres and preferences readable, and record what you tested
-against the released behavior. Run the [release workflow](.github/workflows/release.yml)
-by hand on `main` when you want to publish. It runs the host tests, then
-Semantic Release sets the version in [`src/version.h`](src/version.h), builds the archive, and
-publishes the release. Once it is published, download the LhA, run the
+against the released behavior. Pushes to `main` start the
+[release workflow](.github/workflows/release.yml). You can also start it
+manually on `main`. After the host tests pass, Semantic Release checks the
+commits since the previous release. If they warrant a release, it sets the
+version in [`src/version.h`](src/version.h), builds the archive, and publishes
+the release. Once it is published, download the LhA, run the
 packaged Workbench check from
 [Packaged checks](#packaged-checks) with that file as
 `--archive`, and record its SHA-256. Never change a version once it is published.

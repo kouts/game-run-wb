@@ -1,13 +1,16 @@
 name: Release
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
-
-concurrency: release-main
 
 jobs:
   release:
     if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: release-main
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: write
