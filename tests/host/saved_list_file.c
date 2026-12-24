@@ -2060,6 +2060,138 @@ static void checkVersionFallback(void)
 
 #undef VERSION_GAME
 
+#define LETTER_GAME(customTitle, genre, publisher, title, path, membership, clears) \
+	"\"" customTitle "\";\"" genre "\";\"" publisher "\";\"\";0;0;\"\";\"" title "\";\"" path "\";0;" \
+	membership ";0;0;0;0;" clears "\n"
+
+/*
+ * With no exact or other-version match, a game unpacked straight into a one-letter drawer fills
+ * gaps from the only row with its game drawer and slave. A second such row, even one with
+ * oversized values, or a second game at the same path offers nothing, and an exact installation
+ * still wins, even with oversized values, whatever the row order.
+ */
+static void checkLetterDrawerFallback(void)
+{
+	static const char before[] = EMPTY_HEADER
+		LETTER_GAME("", "Unknown", "", "Agony", "Games:Lib/A/Agony/Agony.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "ChuckRock", "Games:c/CHUCKROCK/chuckrock.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Twin", "Games:T/Twin/Twin.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Big", "Games:B/Big/Big.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Dup", "Games:D/Dup/Dup.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Named", "Games:N/Named/N.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Two", "Games:AB/Two/Two.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Digit", "Games:1/Digit/Digit.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Superfrog", "Games:S/Superfrog/Superfrog.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Superfrog", "Games:S/Superfrog_v1.9_0035/Superfrog/Superfrog.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Agony", "Games:A/Agony_v2.1_0960/Agony/Agony.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Clear", "Games:K/Clear/C.slave", "0", "127")
+		LETTER_GAME("", "Unknown", "", "Wrong", "Games:W/Wrong/Wrong.slave", "0", "0")
+		LETTER_GAME("Mine", "Racing", "My Publisher", "MineGame", "Games:M/Mine/Mine.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Agony", "Manual:A/Agony/Agony.slave", "-1", "0")
+		LETTER_GAME("", "Unknown", "", "Drawer", "Games:Agony/Agony.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Pair", "Games:P/Pair/Pair.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Pair", "games:p/PAIR/pair.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Over", "Games:O/Over/O.slave", "0", "0");
+	char tooLong[GAME_PUBLISHER_CAPACITY + 1];
+	memset(tooLong, 'D', sizeof(tooLong) - 1);
+	tooLong[sizeof(tooLong) - 1] = '\0';
+	/* Agony, Chuck Rock and Superfrog follow the pinned MrV2K rows. */
+	const struct { const char *archive, *drawerName, *slave, *title, *genre, *publisher; } rows[] = {
+		{ "Agony_v2.1_0960.lha", "Agony", "Agony.slave", "Agony", "Action / Shoot'em up", "Psygnosis" },
+		{ "ChuckRock_v1.2_0767.lha", "ChuckRock", "ChuckRock.Slave", "Chuck Rock", "Platform", "Core Design" },
+		{ "Twin_v1_0001.lha", "Twin", "Twin.slave", "Twin one", "Action", "" },
+		{ "Twin_v2_0002.lha", "Twin", "Twin.slave", "Twin two", "Action", "" },
+		{ "Big_v1.lha", "Big", "Big.slave", "Big match", "Action", "" },
+		{ "Big_v2.lha", "Big", "Big.slave", "Oversized", "Action", tooLong },
+		{ "Dup_v1.lha", "Dup", "Dup.slave", "Dup one", "Action", "" },
+		{ "Dup_v1.lha", "Dup", "Dup.slave", "Dup one", "Action", "" },
+		{ "Named_v1.lha", "Named", "N.slave", "Letter guess", "Puzzle", "" },
+		{ "N.lha", "Named", "N.slave", "Exact letter", "Action", "" },
+		{ "Two_v1.lha", "Two", "Two.slave", "Two letters", "Action", "" },
+		{ "Digit_v1.lha", "Digit", "Digit.slave", "Digit drawer", "Action", "" },
+		{ "Superfrog_v1.7_0035.lha", "Superfrog", "Superfrog.slave", "Superfrog", "Platform / Action", "Team 17" },
+		{ "Clear_v1.lha", "Clear", "C.slave", "Cleared", "Action", "" },
+		{ "Wrong_v1.lha", "Wrong", "Other.slave", "Other slave", "Action", "" },
+		{ "Mine_v1.lha", "Mine", "Mine.slave", "Catalogue mine", "Action", "Catalogue Publisher" },
+		{ "Pair_v1.lha", "Pair", "Pair.slave", "Shared path", "Action", "" },
+		{ "O.lha", "Over", "O.slave", "Oversized exact", "Action", tooLong },
+		{ "Over_v1.lha", "Over", "O.slave", "Letter guess", "Action", "" },
+	};
+	enum { ROWS = sizeof(rows) / sizeof(*rows) };
+	/* The expected values of each game. NULL marks one the import leaves unchanged. */
+	enum { GAMES = 19 };
+	static const char *const titles[GAMES] = {
+		[1] = "Chuck Rock", [5] = "Exact letter", [13] = "Mine"
+	}, *const genres[GAMES] = {
+		"Action / Shoot'em up", "Platform", [5] = "Action", [8] = "Platform / Action", "Platform / Action",
+		"Action / Shoot'em up", [13] = "Racing"
+	}, *const publishers[GAMES] = {
+		"Psygnosis", "Core Design", [8] = "Team 17", "Team 17", "Psygnosis", [13] = "My Publisher"
+	};
+	char saved[4096];
+	size_t savedSize = 0;
+	for (int reversed = 0; reversed < 2; reversed++)
+	{
+		struct SavedListSession session = {0};
+		writeFixture(current, before);
+		assert(loadSavedList(&session) == SAVED_LIST_READY);
+		FILE *file = fopen(catalogue, "wb");
+		assert(file);
+		for (int i = 0; i < ROWS; i++)
+		{
+			int row = reversed ? ROWS - 1 - i : i;
+			catalogueRow(file, rows[row].archive, rows[row].drawerName, rows[row].slave, rows[row].title,
+				rows[row].genre, rows[row].publisher, "Developer", "1993", "1", "ECS", "\n");
+		}
+		assert(fclose(file) == 0);
+		struct MetadataImportResult result = runImport(&session);
+		assert(!result.error && result.save == SAVED_LIST_SAVED && result.updated == 7 && result.skipped == 2);
+		expectMoves("BP");
+		/* A repeat finds nothing left to fill and a restart keeps what the import saved. */
+		for (int pass = 0; pass < 2; pass++)
+		{
+			const struct GameRecord *game = liveGameLibrary.first;
+			for (int i = 0; i < GAMES; i++, game = game->next)
+			{
+				assert(!strcmp(game->customTitle, titles[i] ? titles[i] : ""));
+				assert(!strcmp(game->genre, genres[i] ? genres[i] : "Unknown"));
+				assert(game->year == (genres[i] ? 1993 : 0) && game->players == (genres[i] ? 1 : 0));
+				expectCredits(game, publishers[i] ? publishers[i] : "", genres[i] ? "Developer" : "");
+				assert(!strcmp(game->chipset, genres[i] ? "ECS" : ""));
+				assert((game->metadata ? game->metadata->cleared : 0) == (i == 11 ? GAME_CLEAR_ALL : 0));
+			}
+			assert(!game);
+			if (!pass)
+			{
+				result = runImport(&session);
+				assert(!result.error && !result.updated && result.skipped == 2 && result.save == SAVED_LIST_SAVED);
+				expectMoves("");
+				gameLibraryClear(&liveGameLibrary);
+				assert(loadSavedList(&session) == SAVED_LIST_READY);
+			}
+		}
+		/* The saved bytes are the same in either row order. */
+		file = fopen(current, "rb");
+		char bytes[sizeof(saved)];
+		size_t length = file ? fread(bytes, 1, sizeof(bytes) - 1, file) : 0;
+		assert(file && length && length < sizeof(bytes) - 1 && fclose(file) == 0);
+		if (reversed)
+			assert(length == savedSize && !memcmp(saved, bytes, length));
+		else
+		{
+			memcpy(saved, bytes, length);
+			savedSize = length;
+		}
+		freeNativeRepositories(session.repositories);
+		gameLibraryClear(&liveGameLibrary);
+	}
+	assert(remove(catalogue) == 0 && remove(current) == 0);
+	rowRequests = bufferRequests = 0;
+	puts("PASS: a unique game drawer and slave fills a letter-drawer game, ambiguity offers nothing in any order");
+}
+
+#undef LETTER_GAME
+
 /* An empty library takes nothing from a backup or a catalogue and is not written. */
 static void checkEmptyLibraryImports(void)
 {
@@ -2349,6 +2481,7 @@ int main(void)
 	checkGameDataRestore();
 	checkCatalogueGaps();
 	checkVersionFallback();
+	checkLetterDrawerFallback();
 	checkEmptyLibraryImports();
 	checkGameDataRoundTrip();
 	return 0;

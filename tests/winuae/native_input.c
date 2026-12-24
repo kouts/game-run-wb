@@ -2662,14 +2662,44 @@ static BOOL expectCommandMessages(const char *path, const char *const *expected,
 
 static const char metadataResults[] = "LauncherTest:metadata-import-results.txt";
 
+/* Choose the renamed CSV and expect the import's count result requester. */
+static BOOL importRenamedCatalogue(struct IOStdReq *io, struct Screen *screen, const char *const *messages, size_t count)
+{
+	struct WindowState main, requester;
+	return openMetadataRequester(io, screen, &requester) &&
+		finishCommandPicker(io, screen, metadataPickerTitle, "A.csv", "") &&
+		waitForCommandWindow(screen, &requester, metadataTitle, FALSE) &&
+		expectCommandMessages(metadataResults, messages, count) &&
+		pressRequesterDefault(io) && waitForImportList(screen, &main);
+}
+
+/*
+ * The relaunched app loads the imported rows, so the same import finds nothing to fill and
+ * writes nothing.
+ */
+static BOOL isMetadataImportMode(const char *mode)
+{
+	return !strcmp(mode, "metadata-import") || !strcmp(mode, "metadata-import-one") ||
+		!strcmp(mode, "metadata-import-reopen") || !strcmp(mode, "metadata-import-one-reopen");
+}
+
 static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen, const char *mode)
 {
-	const BOOL one = !strcmp(mode, "metadata-import-one");
-	const char *messages[2] = {
-		one ? "Updated 1 game.\tGames shown: 3" : "Updated 3 games.\tNo games in this view.",
-		one ? "No games updated.\tGames shown: 3" : "No games updated.\tNo games in this view."
+	const BOOL one = !strncmp(mode, "metadata-import-one", 19);
+	const char *messages[3] = {
+		one ? "Updated 1 game.\tGames shown: 7" : "Updated 6 games.\tNo games in this view.",
+		one ? "No games updated.\tGames shown: 7" : "No games updated.\tNo games in this view.",
+		"No games updated.\tGames shown: 7"
 	};
 	struct WindowState main, requester;
+	if (strstr(mode, "-reopen"))
+	{
+		if (!waitForImportList(screen, &main) || !importRenamedCatalogue(io, screen, messages, 3) ||
+		    !captureSmokeList("metadata-reopen", 1))
+			return FALSE;
+		puts("PASS: after restart the same import reports no updates and writes nothing");
+		return exitWorkflow(io, screen);
+	}
 	remove(metadataResults);
 	if (!waitForImportList(screen, &main) ||
 	    !openMetadataRequester(io, screen, &requester) ||
@@ -2681,19 +2711,10 @@ static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen, c
 	if (!one && (!click(io, screen, nativeSearchX(&main), nativeSearchY(&main)) ||
 	    !typeGameEditText(io, "zznomatch") || !gameEditKey(io, 0x44, 0)))
 		return FALSE;
-	if (!openMetadataRequester(io, screen, &requester) ||
-	    !finishCommandPicker(io, screen, metadataPickerTitle, "A.csv", "") ||
-	    !waitForCommandWindow(screen, &requester, metadataTitle, FALSE) ||
-	    !expectCommandMessages(metadataResults, messages, 1) ||
-	    !pressRequesterDefault(io) || !waitForImportList(screen, &main) ||
-	    !captureSmokeList("metadata-first", 1))
+	if (!importRenamedCatalogue(io, screen, messages, 1) || !captureSmokeList("metadata-first", 1))
 		return FALSE;
 	puts("PASS: import picker Cancel is silent and the renamed CSV reports the updated count");
-	if (!openMetadataRequester(io, screen, &requester) ||
-	    !finishCommandPicker(io, screen, metadataPickerTitle, "A.csv", "") ||
-	    !waitForCommandWindow(screen, &requester, metadataTitle, FALSE) ||
-	    !expectCommandMessages(metadataResults, messages, 2) ||
-	    !pressRequesterDefault(io) || !waitForImportList(screen, &main))
+	if (!importRenamedCatalogue(io, screen, messages, 2))
 		return FALSE;
 	puts("PASS: repeating an import reports no updates and dismissal returns to the list");
 	return exitWorkflow(io, screen);
@@ -3114,7 +3135,7 @@ int main(int argc, char **argv)
 	if (recovering && (argc != 3 || strcmp(argv[2], "recover")))
 		return 10;
 	if (!strcmp(mode, "game-edit") || !strcmp(mode, "game-edit-title-instance") ||
-	    !strcmp(mode, "metadata-import") || !strcmp(mode, "metadata-import-one") ||
+	    isMetadataImportMode(mode) ||
 	    !strcmp(mode, "game-data-backup") || !strcmp(mode, "game-data-backup-empty") ||
 	    !strcmp(mode, "game-data-restore") || !strcmp(mode, "game-data-restore-reopen") ||
 	    !strcmp(mode, "edit-reopen") || !strcmp(mode, "real-repositories") ||
@@ -3167,7 +3188,7 @@ int main(int argc, char **argv)
 			passed = exerciseGameEdit(io, screen);
 		else if (!strcmp(mode, "game-edit-title-instance"))
 			passed = exerciseGameEditInstanceTitle(io, screen);
-		else if (!strcmp(mode, "metadata-import") || !strcmp(mode, "metadata-import-one"))
+		else if (isMetadataImportMode(mode))
 			passed = exerciseMetadataImport(io, screen, mode);
 		else if (!strcmp(mode, "game-data-backup") || !strcmp(mode, "game-data-backup-empty"))
 			passed = exerciseGameDataBackup(io, screen, mode);

@@ -81,6 +81,15 @@ Games:
       AbandonedPlaces.slave
 @{lindent 3}
 
+If you sort archives into letter drawers from A to Z, you can also unpack an archive straight into its letter drawer. Agony_v2.1_0960.lha under Games:A then gives this layout. If no row matches the path, import then needs exactly one database row with that game drawer and .slave file.
+
+@{lindent 6}
+Games:
+  A/
+    Agony/
+      Agony.slave
+@{lindent 3}
+
 Add Games: as one scan location to pick up the games beneath it.
 
 @{" Scan your first games " LINK "FIRST" 0}
@@ -111,6 +120,8 @@ Choose @{b}Library > Import WHDLoad Database...@{ub} and open the file in @{b}Se
 Import includes hidden scanned games. It fills in empty fields and keeps your current details and fields you cleared on purpose. For example, Abandoned Places can keep the @{b}Publisher:@{ub} you entered and gain ArtGame as its @{b}Developer:@{ub}.
 
 Import uses the last three parts of a game's path, ignoring case. The release drawer must match the archive name without .lha or .lzx, followed by the game drawer and the .slave filename. A game with exactly one matching row uses it, and a game with more than one is skipped. Only when no row matches does import use a single row that differs only in the archive's install version, so Superfrog_v1.9_0035 takes the details of Superfrog_v1.7_0035. The release number and other parts of the name must still match. A game with several such rows is skipped.
+
+When the drawer above the game drawer is a single letter from A to Z, in either case, as in Games:A/Agony/Agony.slave, import first looks for a row that matches the path or differs only in the install version. If there is none, it uses the one row with the same game drawer and .slave filename, ignoring case. A game is skipped when several rows share them, as different releases of a game can. Give such a release its own drawer.
 
 @{" Example game layout " LINK "IMPORT" 0}
 @{" Edit game details " LINK "INFO" 0}

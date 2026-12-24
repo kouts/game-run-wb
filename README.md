@@ -54,7 +54,11 @@ browse and launch games from the keyboard.
    via a storage card or shared drawer in WinUAE. Unpack the full game
    archives, including their icons.
    For CSV import, name each outer drawer after its archive without the
-   extension, as shown for `AbandonedPlaces_v1.3_1000.lha`. To add artwork,
+   extension, as shown for `AbandonedPlaces_v1.3_1000.lha`. If you sort
+   archives into letter drawers from A to Z, you can also unpack one straight
+   into its letter drawer, as shown for `Agony_v2.1_0960.lha`. If no row
+   matches the path, import then needs exactly one database row with that
+   game drawer and `.slave`. To add artwork,
    unpack the image pack and put each `igame.iff` beside its game’s `.slave`.
 
    ```text
@@ -64,6 +68,10 @@ browse and launch games from the keyboard.
          AbandonedPlaces.slave
          AbandonedPlaces.info
          igame.iff
+     A/
+       Agony/
+         Agony.slave
+         Agony.info
    ```
 
 4. **Install GameRunWB and scan.** Use LhA to unpack `GameRunWB.lha`

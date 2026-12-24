@@ -140,6 +140,24 @@ more than one matching database row. Only when no row matches does it use
 one that differs only in the install version, such as `Superfrog_v1.7_0035`
 for `Superfrog_v1.9_0035`. It skips a game with no such row or more than one.
 
+If you sort archives into letter drawers from A to Z, you can also unpack
+an archive straight into its letter drawer, so `A/Agony_v2.1_0960.lha`
+gives this layout.
+
+```text
+Games:
+  A/
+    Agony/
+      Agony.slave
+```
+
+When the drawer above the game drawer is a single letter from A to Z,
+in either case, import first looks for a row that matches the path or
+differs only in the install version, as above. If there is none, it uses
+the one database row with the same game drawer and `.slave` filename,
+ignoring case. It skips the game when several rows share them, as different
+releases of a game can. Give such a release its own drawer as shown above.
+
 ## Back up and restore game data
 
 Rescanning keeps your edits and play history for games that stay in the

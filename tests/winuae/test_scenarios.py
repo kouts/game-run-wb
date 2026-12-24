@@ -31,7 +31,7 @@ class ScenarioTests(unittest.TestCase):
         fixture = Path(smoke.ROOT / 'tests/winuae/fixtures/metadata-import.csv')
         with fixture.open(encoding='latin-1', newline='') as source:
             rows = list(csv.reader(source, delimiter=';', strict=True))
-        self.assertEqual(len(rows), 4)
+        self.assertEqual(len(rows), 9)
         self.assertTrue(all(len(row) == 32 for row in rows))
         self.assertEqual(
             [(row[0], row[4], row[5], row[6], row[8], row[10], row[11]) for row in rows[:3]],
@@ -48,6 +48,11 @@ class ScenarioTests(unittest.TestCase):
                 ('PublisherSolo_v1.0_1000.lha', 'PublisherSolo', 'Run.slave'),
                 ('DeveloperSolo_v1.0_1000.lha', 'DeveloperSolo', 'Run.slave'),
                 ('UnknownValues_v1.0_1000.lha', 'UnknownValues', 'Run.slave'),
+                ('Agony_v2.1_0960.lha', 'Agony', 'Agony.slave'),
+                ('ChuckRock_v1.2_0767.lha', 'ChuckRock', 'ChuckRock.slave'),
+                ('Superfrog_v1.7_0035.lha', 'Superfrog', 'Superfrog.slave'),
+                ('Twin_v1.0_0001.lha', 'Twin', 'Twin.slave'),
+                ('Twin_v1.1_0002.lha', 'Twin', 'Twin.slave'),
             ],
         )
         self.assertEqual((rows[3][8], rows[3][10]), ('19xx', '0'))
