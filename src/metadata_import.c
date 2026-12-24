@@ -80,18 +80,24 @@ static const char *versionEnd(const char *part)
 }
 
 /*
- * Installation versions such as _v1.9 leave the bucket unchanged, so other versions share it.
- * A bucket only groups candidates: every match still compares the whole key or path.
+ * Games group by the last two parts of their path, an installation's game drawer and slave, so an
+ * exact, other-version or letter-drawer match shares the game's bucket. A bucket only groups
+ * candidates: every match still compares the whole key or path.
  */
-static unsigned keyBucket(const char *key)
+static unsigned keyBucket(const char *path)
 {
+	const char *start = path, *part = path;
+	for (const char *p = path; *p; p++)
+		if (*p == '/' || *p == ':')
+		{
+			start = part;
+			part = p + 1;
+		}
 	unsigned hash = 5381;
-	for (const char *end; *key; key++)
-		if (*key == '_' && (end = versionEnd(key + 1)))
-			key = end - 1;
-		else
-			hash = (hash * 33) ^ asciiLower((unsigned char)*key);
-	return hash % IMPORT_BUCKETS;
+	while (*start)
+		hash = (hash * 33) ^ asciiLower((unsigned char)*start++);
+	/* Names such as Agony/Agony.slave repeat, which cancels out in the low bits. */
+	return (hash ^ hash >> 9) % IMPORT_BUCKETS;
 }
 
 /*
@@ -116,6 +122,15 @@ static BOOL otherVersionOnly(const char *game, const char *row)
 		else if (asciiLower((unsigned char)*game) != asciiLower((unsigned char)*row))
 			return FALSE;
 	return equalTextIgnoringCase(game, row);
+}
+
+/*
+ * A game unpacked straight into a one-letter drawer, as in A/Agony/Agony.slave, whose game drawer
+ * and slave match the row's, ignoring case. A letter has no version, so no game takes both fallbacks.
+ */
+static BOOL letterDrawerOnly(const char *game, const char *row)
+{
+	return isAsciiAlpha(*game) && game[1] == '/' && equalTextIgnoringCase(game + 1, strchr(row, '/'));
 }
 
 /* Lengths come from the field boundaries recorded by the splitter. */
@@ -356,11 +371,15 @@ static LONG readCatalogue(struct FileStream *file, struct ImportEntry **buckets,
 			strcpy(credits.metadata.credits, fields[CAT_PUBLISHER]);
 			strcpy(credits.metadata.credits + credits.metadata.developerOffset, fields[CAT_DEVELOPER]);
 		}
-		/* An exact installation takes priority over one that differs only in its version. */
+		/*
+		 * An exact installation takes priority over one that differs only in its version, or only
+		 * in a letter drawer in place of the archive's.
+		 */
 		const struct GameRecord *values = fits ? row : NULL;
 		for (struct ImportEntry *entry = buckets[keyBucket(key)]; entry; entry = entry->next)
 			if (equalTextIgnoringCase(key, entry->key) ? !offerNamedRow(entry, values, FALSE) :
-				entry->exact != NAMED && otherVersionOnly(entry->key, key) && !offerRow(entry, values, FALSE))
+				entry->exact != NAMED && (otherVersionOnly(entry->key, key) || letterDrawerOnly(entry->key, key)) &&
+				!offerRow(entry, values, FALSE))
 				return ERROR_NO_FREE_STORE;
 	}
 	return supported && !streamFailed(file) ? 0 : ERROR_OBJECT_WRONG_TYPE;
@@ -413,7 +432,7 @@ static int restoreBackupRow(struct GameRecord *row, void *context)
 {
 	struct ImportEntry **buckets = context, *entry;
 	const char *key = row->deleted == GAME_SCANNED ? installationKey(row->path) : NULL;
-	struct ImportEntry *first = buckets[keyBucket(key ? key : row->path)];
+	struct ImportEntry *first = buckets[keyBucket(row->path)];
 	int error = 0, exact = 0;
 	for (entry = first; entry; entry = entry->next)
 		if (sameGame(entry, row))
@@ -458,7 +477,7 @@ struct MetadataImportResult importGameData(struct SavedListSession *session, con
 			const char *key = game->deleted == GAME_SCANNED ? installationKey(game->path) : NULL;
 			if (restore ? !gameIsActive(game) : !key)
 				continue;
-			struct ImportEntry **bucket = &buckets[keyBucket(key ? key : game->path)];
+			struct ImportEntry **bucket = &buckets[keyBucket(game->path)];
 			entry = &entries[used++];
 			entry->game = game;
 			entry->key = key;
