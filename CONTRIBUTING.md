@@ -1,10 +1,11 @@
 # Contributing to GameRunWB
 
-After the first public release, preserve compatibility with released game
-lists, scan locations, genres, and preferences. When you change the interface,
-say what you tested and on which AmigaOS version. A small synthetic fixture
-is welcome when it helps reproduce a problem. ROMs, system disks, personal
-libraries, and guest logs stay on your own machine.
+GameRunWB 1.0.0 is the first public release and the compatibility baseline.
+Preserve compatibility with released game lists, scan locations, genres, and
+preferences. When you change the interface, say what you tested and on which
+AmigaOS version. A small synthetic fixture is welcome when it helps
+reproduce a problem. ROMs, system disks, personal libraries, and guest logs
+stay on your own machine.
 
 ## Build and test
 
@@ -602,23 +603,12 @@ scan locations, genres, and preferences.
 - Increment `MINOR` for compatible features or deprecations.
 - Increment `PATCH` for compatible bug fixes.
 
-### First public release
-
-1. Make the reviewed 1.0.0 source the single commit on `main`. Build
-   `GameRunWB.lha` from that commit with the full commit hash as
-   `SOURCE_REVISION`. Include a file named `SOURCE_REVISION` containing the
-   same hash in the matching source archive, so About can identify builds
-   made from an unpacked source tree.
-2. Run the full WinUAE suite against that exact LhA, including packaged
-   Workbench startup on both CPUs. Keep the tested LhA and its SHA-256
-   with the release evidence. [Packaged checks](#packaged-checks)
-3. Publish the exact tested LhA and matching source archive on GitHub in
-   the `v1.0.0` release. Tag the same commit on `main`.
-
 ### Later releases
 
-After 1.0.0, keep the history of `main` and use Conventional Commits for
-incoming changes. Run the [release workflow](.github/workflows/release.yml)
+Keep the history of `main`. Add reviewed changes as Conventional Commits
+and never rewrite, squash or force-push `main`. Keep released game lists,
+scan locations, genres and preferences readable, and record what you tested
+against the released behavior. Run the [release workflow](.github/workflows/release.yml)
 by hand on `main` when you want to publish. It runs the host tests, then
 Semantic Release sets the version in [`src/version.h`](src/version.h), builds the archive, and
 publishes the release. Once it is published, download the LhA, run the
@@ -632,3 +622,15 @@ log shows `-DRELEASE_DATE`, pass the same date with
 `make package RELEASE_DATE=YYYY-MM-DD`. Verify that archive in WinUAE before
 uploading it. On later runs, Semantic Release treats the existing tag as
 already released.
+
+### First public release
+
+The 1.0.0 release was prepared by hand on 23 December 2026. The reviewed
+source was made the single root commit on `main`, and the LhA was built from
+it with the full commit hash as `SOURCE_REVISION`. The matching source
+archive includes a `SOURCE_REVISION` file with the same hash, so About can
+identify builds made from the unpacked source. The full WinUAE suite,
+including packaged Workbench startup on both CPUs, ran against that exact
+LhA. The tested LhA and source archive are the assets of the `v1.0.0` GitHub
+release, and the tag points to the same commit. These were one-off steps for
+the first release. Keep the `v1.0.0` tag and its assets as published.
