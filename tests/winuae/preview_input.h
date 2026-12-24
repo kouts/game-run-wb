@@ -245,6 +245,118 @@ static BOOL selectPreviewRow(struct IOStdReq *io, struct Screen *screen, WORD x,
 	return click(io, screen, x, y);
 }
 
+/* Two-pixel marks in the list below its last row and in the gap above Details. ListBrowser draws over
+ * the list mark whenever its selection changes, in 1.0.0 too. Only a window relayout draws over the
+ * gap mark, and a Details or row update draws over neither. */
+struct RepaintMarkers
+{
+	WORD x[2], y[2];
+	LONG original[2][2], pen[2];
+};
+
+static const char *const markerNames[2] = { "list", "gap" };
+
+static BOOL markerShown(struct Screen *screen, const struct RepaintMarkers *markers, int i)
+{
+	return ReadPixel(&screen->RastPort, markers->x[i], markers->y[i]) == markers->pen[i] &&
+		ReadPixel(&screen->RastPort, markers->x[i] + 1, markers->y[i]) == markers->pen[i];
+}
+
+static BOOL placeRepaintMarkers(struct Screen *screen, struct RepaintMarkers *markers)
+{
+	struct WindowState state;
+	struct NativeGeometry layout;
+	if (!snapshot(screen, &state) || !readNativeGeometry(&state, &layout) || !layout.paneObserved)
+		return FALSE;
+	const WORD listBottom = layout.listTop + layout.listHeight;
+	/* The four fixture rows end below the column titles, well above the list's bottom edge. */
+	if (layout.listHeight - 6 <= 2 * state.fontHeight + 5 + 4 * nativeRowHeight(&state) ||
+	    layout.paneTop - listBottom < 2)
+	{
+		printf("FAIL: no room for repaint markers, list %d+%d, Details top %d\n",
+			layout.listTop, layout.listHeight, layout.paneTop);
+		return FALSE;
+	}
+	markers->x[0] = state.left + layout.listLeft + layout.listWidth / 4;
+	markers->y[0] = state.top + listBottom - 6;
+	markers->x[1] = state.left + layout.paneLeft + layout.paneWidth / 4;
+	markers->y[1] = state.top + listBottom + (layout.paneTop - listBottom) / 2 - 1;
+	struct RastPort raster;
+	InitRastPort(&raster);
+	raster.BitMap = screen->RastPort.BitMap;
+	WaitBlit();
+	for (int i = 0; i < 2; i++)
+	{
+		for (int pixel = 0; pixel < 2; pixel++)
+			if ((markers->original[i][pixel] =
+			     ReadPixel(&screen->RastPort, markers->x[i] + pixel, markers->y[i])) < 0)
+				return FALSE;
+		/* A pen neither pixel had, so a repaint cannot leave it by chance. */
+		LONG pen = 2;
+		while (pen == markers->original[i][0] || pen == markers->original[i][1])
+			pen++;
+		markers->pen[i] = pen;
+		SetAPen(&raster, pen);
+		RectFill(&raster, markers->x[i], markers->y[i], markers->x[i] + 1, markers->y[i]);
+	}
+	WaitBlit();
+	for (int i = 0; i < 2; i++)
+		if (!markerShown(screen, markers, i))
+		{
+			printf("FAIL: the %s repaint marker could not be drawn\n", markerNames[i]);
+			return FALSE;
+		}
+	return TRUE;
+}
+
+/* Report which markers the app drew over, then put back any it left. Bit 0 is the list, bit 1 the gap. */
+static UBYTE takeRepaintMarkers(struct Screen *screen, const struct RepaintMarkers *markers,
+	const char *action)
+{
+	struct RastPort raster;
+	InitRastPort(&raster);
+	raster.BitMap = screen->RastPort.BitMap;
+	WaitBlit();
+	UBYTE redrawn = 0;
+	for (int i = 0; i < 2; i++)
+	{
+		BOOL kept = markerShown(screen, markers, i);
+		if (!kept)
+			redrawn |= 1 << i;
+		/* A partly drawn-over mark leaves no marker pixel behind either. */
+		for (int pixel = 0; pixel < 2; pixel++)
+			if (ReadPixel(&screen->RastPort, markers->x[i] + pixel, markers->y[i]) == markers->pen[i])
+			{
+				SetAPen(&raster, markers->original[i][pixel]);
+				WritePixel(&raster, markers->x[i] + pixel, markers->y[i]);
+			}
+		printf("REPAINT %s %s %s\n", action, markerNames[i], kept ? "kept" : "redrawn");
+	}
+	WaitBlit();
+	return redrawn;
+}
+
+static BOOL expectRepaint(struct Screen *screen, const struct RepaintMarkers *markers, const char *action,
+	UBYTE allowed)
+{
+	UBYTE redrawn = takeRepaintMarkers(screen, markers, action);
+	if (redrawn & ~allowed)
+	{
+		printf("FAIL: %s repainted the %s\n", action, redrawn & ~allowed & 1 ? "whole list" : "window layout");
+		return FALSE;
+	}
+	printf("PASS: %s left the %s unpainted\n", action, allowed ? "window layout" : "list and window layout");
+	return TRUE;
+}
+
+/* Mark after the double-click wait, so only the click itself can draw over the marks. */
+static BOOL selectMarkedRow(struct IOStdReq *io, struct Screen *screen, struct RepaintMarkers *markers,
+	WORD x, WORD y)
+{
+	Delay(50);
+	return placeRepaintMarkers(screen, markers) && click(io, screen, x, y);
+}
+
 static BOOL expectStableDetailsGeometry(const struct WindowState *window, const struct NativeGeometry *before)
 {
 	struct NativeGeometry after;
@@ -265,18 +377,55 @@ static BOOL expectStableDetailsGeometry(const struct WindowState *window, const 
 	return TRUE;
 }
 
+/* The first fit replaces the 16-pixel placeholder slot that the hidden game page starts with. */
+static BOOL expectFittedSlot(void)
+{
+	int left, top, width = 0, height;
+	FILE *file = fopen("LauncherTest:preview-state.txt", "r");
+	if (file)
+	{
+		if (fscanf(file, "missing 0\nbox %d %d %d %d", &left, &top, &width, &height) != 4)
+			width = 0;
+		fclose(file);
+	}
+	if (width <= 16)
+	{
+		printf("FAIL: the first artwork slot is %d pixels wide, not fitted\n", width);
+		return FALSE;
+	}
+	printf("PASS: the first artwork slot was fitted to %d pixels\n", width);
+	return TRUE;
+}
+
 static BOOL checkDetailsTextRedraw(struct IOStdReq *io, struct Screen *screen,
 	WORD listX, WORD shortRow, const struct WindowState *window, const struct NativeGeometry *initial)
 {
 	ULONG clean, afterLongTitle;
+	struct RepaintMarkers markers;
+	/* The first game of the session replaces the prompt with the game page. */
 	if (remove("LauncherTest:preview-state.txt") != 0 ||
-	    !selectPreviewRow(io, screen, listX, shortRow) ||
+	    !selectMarkedRow(io, screen, &markers, listX, shortRow) ||
 	    !expectTitle(screen, APP_DISPLAY_NAME " - C Default") || !expectPreview("missing"))
 		return FALSE;
 	Delay(4);
-	if (!expectStableDetailsGeometry(window, initial) ||
-	    !expectDetailLines(screen, sparseDetails) || !detailTextPixels(screen, &clean) ||
-	    remove("LauncherTest:preview-state.txt") != 0 ||
+	/* ListBrowser draws the whole list itself when it takes a click, in 1.0.0 too. The window keeps
+	 * its layout. */
+	if (!expectRepaint(screen, &markers, "first selection", 1) || !expectFittedSlot() ||
+	    !expectStableDetailsGeometry(window, initial) ||
+	    !expectDetailLines(screen, sparseDetails) || !detailTextPixels(screen, &clean))
+		return FALSE;
+	/* A later click on another game draws as the first one now does. */
+	if (remove("LauncherTest:preview-state.txt") != 0 ||
+	    !selectMarkedRow(io, screen, &markers, listX, shortRow + nativeRowHeight(window)) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME " - D Small Screenshot") || !expectPreview("image"))
+		return FALSE;
+	Delay(4);
+	if (!expectRepaint(screen, &markers, "later click", 1) ||
+	    remove("LauncherTest:preview-state.txt") != 0 || !selectPreviewRow(io, screen, listX, shortRow) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME " - C Default") || !expectPreview("missing"))
+		return FALSE;
+	/* A key move sets the list's selection, which ListBrowser draws in full, as in 1.0.0. */
+	if (remove("LauncherTest:preview-state.txt") != 0 || !placeRepaintMarkers(screen, &markers) ||
 	    !press(io, IECLASS_RAWKEY, 0x4c, FALSE) || !press(io, IECLASS_RAWKEY, 0x4c, TRUE) ||
 	    !expectTitle(screen, APP_DISPLAY_NAME " - B An Unusually Long Game Title That Must Be Cleared Before Selecting Another Game") ||
 	    !expectPreview("icon"))
@@ -285,7 +434,8 @@ static BOOL checkDetailsTextRedraw(struct IOStdReq *io, struct Screen *screen,
 		return FALSE;
 	}
 	Delay(4);
-	if (!expectDetailLines(screen, partialDetails) || !captureLayout("LauncherTest:preview-icon.ppm") ||
+	if (!expectRepaint(screen, &markers, "key selection", 1) ||
+	    !expectDetailLines(screen, partialDetails) || !captureLayout("LauncherTest:preview-icon.ppm") ||
 	    remove("LauncherTest:preview-state.txt") != 0 ||
 	    !press(io, IECLASS_RAWKEY, 0x4d, FALSE) || !press(io, IECLASS_RAWKEY, 0x4d, TRUE) ||
 	    !expectTitle(screen, APP_DISPLAY_NAME " - C Default") || !expectPreview("missing"))
@@ -455,6 +605,55 @@ static BOOL checkDetailsPrompt(struct Screen *screen)
 		layout.paneWidth, layout.paneHeight };
 	return checkCenteredText(screen, &pane, "no-selection prompt") &&
 		captureLayout("LauncherTest:preview-prompt.ppm");
+}
+
+/* Clear All with a game selected returns to the prompt with nothing selected. Text typed in Search
+ * without Return leaves the same rows, so only applied Search text rebuilds the list. */
+static BOOL clearAllToPrompt(struct IOStdReq *io, struct Screen *screen, const char *action, UBYTE allowed)
+{
+	struct WindowState state;
+	struct RepaintMarkers markers;
+	if (!snapshot(screen, &state) || remove("LauncherTest:preview-state.txt") != 0 ||
+	    !placeRepaintMarkers(screen, &markers) ||
+	    !click(io, screen, nativeClearX(&state), nativeClearY(&state)) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME) || !expectPreview("missing"))
+		return FALSE;
+	Delay(10);
+	return expectRepaint(screen, &markers, action, allowed) && checkDetailsPrompt(screen);
+}
+
+static BOOL checkClearAllRedraw(struct IOStdReq *io, struct Screen *screen, WORD listX, WORD firstRow)
+{
+	struct WindowState state;
+	const UWORD pending[] = { 0x32 }; /* x, not applied */
+	const UWORD applied[] = { 0x21, 0x33, 0x13, 0x44 }; /* scr and Return */
+	if (!snapshot(screen, &state) ||
+	    !typeSearchKeys(io, screen, nativeSearchX(&state), nativeSearchY(&state), pending, 1))
+		return FALSE;
+	/* Clear All is enabled on the next tick. */
+	Delay(10);
+	WORD rowHeight = nativeRowHeight(&state);
+	/* scr lists only the two screenshot games, so D follows A. */
+	/* The rows stay, but clearing the highlight draws the list in ListBrowser, as a click does. */
+	if (!clearAllToPrompt(io, screen, "Clear All of unapplied Search text", 1) ||
+	    !enterSearch(io, screen, nativeSearchX(&state), nativeSearchY(&state), applied, 4) ||
+	    remove("LauncherTest:preview-state.txt") != 0 ||
+	    !selectPreviewRow(io, screen, listX, firstRow + rowHeight) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME " - D Small Screenshot") || !expectPreview("image") ||
+	    remove("LauncherTest:preview-state.txt") != 0 ||
+	    !selectPreviewRow(io, screen, listX, firstRow) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME " - A Screenshot") || !expectPreview("image"))
+		return FALSE;
+	/* The rows change, so the list is drawn again, but the window keeps its layout. All four games
+	 * return in title order. The next check starts from D with its artwork settled. */
+	return clearAllToPrompt(io, screen, "Clear All of applied Search text", 1) &&
+		remove("LauncherTest:preview-state.txt") == 0 &&
+		selectPreviewRow(io, screen, listX, firstRow + 2 * rowHeight) &&
+		expectTitle(screen, APP_DISPLAY_NAME " - C Default") && expectPreview("missing") &&
+		remove("LauncherTest:preview-state.txt") == 0 &&
+		selectPreviewRow(io, screen, listX, firstRow + 3 * rowHeight) &&
+		expectTitle(screen, APP_DISPLAY_NAME " - D Small Screenshot") && expectPreview("image") &&
+		remove("LauncherTest:preview-state.txt") == 0;
 }
 
 static BOOL checkPreviewReplacement(struct IOStdReq *io, struct Screen *screen,
@@ -658,6 +857,7 @@ static BOOL exercisePreview(struct IOStdReq *io, struct Screen *screen)
 	struct NativeGeometry initial;
 	if (!readNativeGeometry(&state, &initial) || !initial.paneObserved || initial.detailsShown != 1 ||
 	    !checkDetailsTextRedraw(io, screen, x, y + 2 * rowHeight, &state, &initial) ||
+	    !expectStableDetailsGeometry(&state, &initial) || !checkClearAllRedraw(io, screen, x, y) ||
 	    !expectStableDetailsGeometry(&state, &initial))
 		return FALSE;
 	if (!checkPreviewReplacement(io, screen, x, y, rowHeight))

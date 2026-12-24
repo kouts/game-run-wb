@@ -18,6 +18,7 @@
 #include <proto/button.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <proto/label.h>
 #include <proto/layout.h>
@@ -89,6 +90,14 @@ ULONG gadgetMethod(Object *gadget, struct Window *window, ...)
 	ULONG result = DoGadgetMethodA((struct Gadget *)gadget, window, NULL, (Msg)message);
 	va_end(message);
 	return result;
+}
+
+void redrawNativeLayout(Object *layout, Object *cleared, struct Window *window)
+{
+	const struct Gadget *box = (const struct Gadget *)cleared;
+	EraseRect(window->RPort, box->LeftEdge, box->TopEdge,
+		box->LeftEdge + box->Width - 1, box->TopEdge + box->Height - 1);
+	RethinkLayout((struct Gadget *)layout, window, NULL, TRUE);
 }
 
 Object *newCatalogButton(enum CatalogMessageId message, ULONG id)

@@ -892,6 +892,14 @@ static void cancelSearchPlay(struct NativeWindow *ui)
 	ui->searchHeld = NULL;
 }
 
+/* The rows stayed but none is selected. */
+static void showNoSelection(struct NativeWindow *ui)
+{
+	showStatus(ui, TRUE);
+	showGame(ui, NULL, FALSE);
+	syncClearFilters(ui);
+}
+
 
 /* A live tick applies the Search text unless a choice or a Return launch stands, or Search keys are
  * queued. The hook edits at any time, so the text and the hold decision use one edit count, and an edit
@@ -1046,6 +1054,15 @@ static BOOL clearFilters(struct NativeWindow *ui)
 	if (!ui->clearEnabled)
 		return TRUE;
 	setNativeAttribute(list->search, window, STRINGA_TextVal, (ULONG)"");
+	/* Search text that was never applied enabled Clear All alone. The same rows stay and, as after a
+	 * rebuild, none is selected and the first is at the top. */
+	if (!gameListFiltered(&list->state, "", list->groupIndex, list->choices.genres.selected,
+	    list->choices.chipsets.selected))
+	{
+		SetNativeAttrs(list->games, window, ValueTag(LISTBROWSER_Selected, ~0UL), FixedTag(Top));
+		showNoSelection(ui);
+		return TRUE;
+	}
 	setNativeListGroup(list, LIBRARY_VIEW_ALL);
 	list->choices.genres.selected = list->choices.chipsets.selected = 0;
 	setNativeAttribute(list->group, window, CHOOSER_Selected, 0);
@@ -1069,11 +1086,7 @@ static BOOL settleGame(struct NativeWindow *ui, struct GameRecord *game, BOOL pl
 		BOOL shown = TRUE;
 		/* If the row could not be taken out in place, list the same query again with nothing selected. */
 		if (removeNativeRow(list, ui->window, game))
-		{
-			showStatus(ui, TRUE);
-			showGame(ui, NULL, FALSE);
-			syncClearFilters(ui);
-		}
+			showNoSelection(ui);
 		else
 			shown = refreshList(ui, GAME_LIST_KEEP_QUERY, NULL);
 		/* Search keys typed while the row went meant it too. */
@@ -1180,10 +1193,7 @@ static void syncChoiceWidths(struct NativeWindow *ui)
 	struct Window *window = ui->window;
 	if (!window || !measureChoiceCaptions(ui, window->WScreen))
 		return;
-	const struct Gadget *group = (const struct Gadget *)ui->choosers;
-	EraseRect(window->RPort, group->LeftEdge, group->TopEdge,
-		group->LeftEdge + group->Width - 1, group->TopEdge + group->Height - 1);
-	RethinkLayout((struct Gadget *)ui->choiceRow, window, NULL, TRUE);
+	redrawNativeLayout(ui->choiceRow, ui->choosers, window);
 }
 
 static BOOL searchEdited(const struct SGWork *work)

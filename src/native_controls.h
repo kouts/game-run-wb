@@ -30,6 +30,8 @@ ULONG nextWindowEvent(Object *object, UWORD *code);
 ULONG sendClassMessage(struct IClass *dispatched, Object *object, Msg message);
 /* Send the method and its longword arguments to a gadget in a window. */
 ULONG gadgetMethod(Object *gadget, struct Window *window, ...);
+/* Clear a group's box, then lay out and draw a layout holding it. The rest of the window stays. */
+void redrawNativeLayout(Object *layout, Object *cleared, struct Window *window);
 APTR nativeRowData(struct Node *row);
 void selectNativeRow(Object *browser, struct Window *window, LONG index);
 const char *nativeStringValue(Object *object);

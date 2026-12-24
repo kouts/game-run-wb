@@ -128,7 +128,13 @@ static struct DiskObject *loadMeasuredIcon(const char *path)
 
 '''
     redraw = '\tredrawNativePreviewGadget(preview->area, window);'
-    fit_layout = '\tRethinkLayout((struct Gadget *)root, window, NULL, TRUE);'
+    # From the domain flush to the end of the layout, so any erase and redraw of the page count. Older
+    # revisions always laid out the root and read no box afterwards.
+    fit_start = '\tFlushLayoutDomainCache((struct Gadget *)root);'
+    root_layout = '\tRethinkLayout((struct Gadget *)root, window, NULL, TRUE);\n'
+    fit_end = present(source, '\tbox = (const struct IBox *)nativeAttribute(preview->area, SPACE_AreaBox, 0);\n\t}',
+                      root_layout)
+    fit_record = '\tuiPerfRecord(UI_PREVIEW_LAYOUT, started);\n'
     game_draw = ('\tif (preview->bitmap)\n'
                  '\t\tBltBitMapRastPort(preview->bitmap, 0, 0, render->gpr_RPort, left, top, width, height, 0xc0);')
     icon_calls = source.count('preview->icon = GetDiskObject(')
@@ -152,8 +158,8 @@ static struct DiskObject *loadMeasuredIcon(const char *path)
         ('\tif (!preview->area)\n\t\treturn;\n',
          '\tif (!preview->area)\n\t\treturn;\n\tULONG started = uiPerfStamp();\n'),
         (redraw, redraw + '\n\tuiPerfRecord(UI_PREVIEW, started);'),
-        (fit_layout, '\tULONG started = uiPerfStamp();\n' + fit_layout +
-         '\n\tuiPerfRecord(UI_PREVIEW_LAYOUT, started);'),
+        (fit_start, '\tULONG started = uiPerfStamp();\n\t' + fit_start),
+        (fit_end, fit_end + fit_record if fit_end == root_layout else fit_record + '\t' + fit_end),
     ))
 
 

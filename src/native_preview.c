@@ -465,16 +465,22 @@ BOOL fitNativePreview(struct NativePreview *preview, struct Window *window, Obje
 	BOOL sizeChanged = widthChanged || preview->height != height;
 	BOOL heightLimitChanged = preview->slotHeightLimit != heightLimit;
 	BOOL retry = preview->retryOnGrowth && (width > preview->width || height > preview->height);
+	/* The window keeps the reserved Details box, so a larger slot needs only the game page drawn again.
+	 * A larger slot from before may extend past a smaller window, which only the root layout corrects. */
+	BOOL whole = width < preview->width || height < preview->height;
 	preview->width = width;
 	preview->height = height;
 	preview->slotHeightLimit = heightLimit;
 	if (widthChanged || heightLimitChanged)
 	{
-		SetNativeAttrs(placement, window,
+		SetNativeAttrs(placement, NULL,
 			ValueTag(LAYOUT_ModifyChild, preview->area), ValueTag(MinWidth, width + preview->frameWidth),
 			ValueTag(CHILD_MaxHeight, heightLimit ? heightLimit : ~0UL));
 		FlushLayoutDomainCache((struct Gadget *)root);
-		RethinkLayout((struct Gadget *)root, window, NULL, TRUE);
+		if (whole)
+			RethinkLayout((struct Gadget *)root, window, NULL, TRUE);
+		else
+			redrawNativeLayout(preview->placement, preview->placement, window);
 		box = (const struct IBox *)nativeAttribute(preview->area, SPACE_AreaBox, 0);
 	}
 	if (box)
