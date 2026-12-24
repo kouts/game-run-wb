@@ -1739,8 +1739,14 @@ def instrument_scan_success_requester(build):
     """Record the exact localized arguments passed to the successful scan requester."""
     source = build / 'src/native_main.c'
     text = source.read_text(encoding='utf-8')
-    anchor = 'showNativeMessage(window, catalogMessage(GLMSG_SCAN_DRAWERS_TITLE), message);'
-    observer = '''{\n\t\t\tFILE *file = fopen("LauncherTest:scan-success-requesters.txt", "a");
+    call = 'showNativeMessage(window, catalogMessage(GLMSG_SCAN_DRAWERS_TITLE), '
+    anchor = call + 'message);'
+    declaration = ''
+    if anchor not in text:
+        count = 'countMessage(text, GLMSG_SCAN_STATUS_ADDED_NONE, result.added)'
+        anchor = call + '\n\t\t\t' + count + ');'
+        declaration = f'\n\t\t\tconst char *message = {count};'
+    observer = '{' + declaration + '''\n\t\t\tFILE *file = fopen("LauncherTest:scan-success-requesters.txt", "a");
 			if (file)
 			{
 				fprintf(file, "%s\\n%s\\n%s\\n", catalogMessage(GLMSG_SCAN_DRAWERS_TITLE),
