@@ -107,7 +107,7 @@ static struct FileStream *openPreferences(const char *path)
 	return file ? file : openFileStream(files.paths.previous, FILE_STREAM_READ, PREFERENCES_BUFFER_SIZE);
 }
 
-void loadNativeSettings(struct NativeSettings *settings)
+static void readSettings(struct NativeSettings *settings, struct FileStream *file)
 {
 	/* The table supplies every field before any file overrides are applied. */
 	for (size_t i = 0; i < sizeof(preferences) / sizeof(*preferences); i++)
@@ -115,14 +115,17 @@ void loadNativeSettings(struct NativeSettings *settings)
 		int *field = (int *)((char *)settings + preferences[i].offset);
 		*field = preferences[i].defaultValue;
 	}
-	struct FileStream *file = openPreferences(ENV_PREFS);
-	if (!file)
-		file = openPreferences(LOCAL_PREFS);
 	if (file)
 	{
 		readPreferences(file, settings);
 		closeFileStream(file);
 	}
+}
+
+void loadNativeSettings(struct NativeSettings *settings)
+{
+	struct FileStream *file = openPreferences(ENV_PREFS);
+	readSettings(settings, file ? file : openPreferences(LOCAL_PREFS));
 	/* Without Remember my view, every start uses the default view. */
 	if (!settings->rememberView)
 		settings->view = (struct NativeView){0};
@@ -155,18 +158,23 @@ BOOL saveNativeSettings(const struct NativeSettings *settings, size_t offset, si
 		return FALSE;
 	struct ReplacementResult result = {0};
 	BOOL hasCurrent;
-	struct NativeSettings latest;
 	/* Change only the given fields of the file as it is now, keeping what another running copy saved.
 	 * The view is not saved once that file turns Remember my view off. */
 	if (recoverFileReplacement(&files.paths, &preferenceFiles, FALSE, &hasCurrent))
 	{
-		loadNativeSettings(&latest);
-		memcpy((char *)&latest + offset, (const char *)settings + offset, size);
-		result.replaced = offset == offsetof(struct NativeSettings, view) && !latest.rememberView;
-		if (!result.replaced)
-			result = replaceFileContents(&files.paths, &preferenceFiles,
-				hasCurrent ? REPLACEMENT_BACKUP_REQUIRED : REPLACEMENT_NO_BACKUP,
-				PREFERENCES_BUFFER_SIZE, writePreferences, &latest);
+		struct FileStream *file = hasCurrent ?
+			openFileStream(files.paths.current, FILE_STREAM_READ, PREFERENCES_BUFFER_SIZE) : NULL;
+		if (file || !hasCurrent)
+		{
+			struct NativeSettings latest;
+			readSettings(&latest, file);
+			memcpy((char *)&latest + offset, (const char *)settings + offset, size);
+			result.replaced = offset == offsetof(struct NativeSettings, view) && !latest.rememberView;
+			if (!result.replaced)
+				result = replaceFileContents(&files.paths, &preferenceFiles,
+						hasCurrent ? REPLACEMENT_BACKUP_REQUIRED : REPLACEMENT_NO_BACKUP,
+						PREFERENCES_BUFFER_SIZE, writePreferences, &latest);
+		}
 	}
 	Close(lock);
 	DeleteFile(files.lock);

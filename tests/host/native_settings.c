@@ -229,6 +229,16 @@ static void keeps_another_copys_changes_when_saving_one_choice_or_the_view(void)
 	TEST_ASSERT_TRUE(saveNativeSettings(&first, offsetof(struct NativeSettings, view), sizeof(first.view)));
 	assertFile(global, "filter_use_enter=0\nhide_side_panel=1\nstart_with_favorites=1\nsave_stats_on_exit=0\n"
 		"remember_view=0\nwindow_left=12\nwindow_top=34\nwindow_width=600\nwindow_height=300\n");
+	second.rememberView = 1;
+	TEST_ASSERT_TRUE(saveNativeSettings(&second, offsetof(struct NativeSettings, rememberView), sizeof(int)));
+	loadNativeSettings(&first);
+	TEST_ASSERT_TRUE(first.rememberView);
+	TEST_ASSERT_TRUE(first.view.hideDetails);
+	TEST_ASSERT_TRUE(first.view.favourites);
+	TEST_ASSERT_EQUAL_INT(12, first.view.left);
+	TEST_ASSERT_EQUAL_INT(34, first.view.top);
+	TEST_ASSERT_EQUAL_INT(600, first.view.width);
+	TEST_ASSERT_EQUAL_INT(300, first.view.height);
 }
 
 static void ignores_malformed_integers(void)
