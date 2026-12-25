@@ -39,6 +39,7 @@ test:
 	sh tests/host/repository.sh
 	$(PYTHON) scripts/host-tests.py repository-draft
 	sh tests/host/native-settings.sh
+	$(PYTHON) scripts/host-tests.py native-file-stream
 	$(PYTHON) scripts/host-tests.py native-text-line
 	$(PYTHON) scripts/host-tests.py native-tags
 	$(PYTHON) scripts/host-tests.py native-preview-files

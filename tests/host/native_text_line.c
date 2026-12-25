@@ -4,7 +4,6 @@
 #include <string.h>
 #include <exec/types.h>
 
-typedef unsigned char UBYTE;
 typedef ULONG Object;
 struct Library;
 #include "native_tags.h"

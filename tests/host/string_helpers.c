@@ -106,6 +106,22 @@ static void checkSearch(void)
 	assert(findTextIgnoringCase(fullTitle, fullQuery) == NULL);
 }
 
+static void checkEquality(void)
+{
+	/* Only ASCII letters fold. Every other byte, including 0x80 and up, equals itself alone. */
+	for (int a = 1; a < 256; a++)
+		for (int b = 1; b < 256; b++)
+		{
+			const char left[] = { 'x', (char)a, 'y', '\0' }, right[] = { 'X', (char)b, 'Y', '\0' };
+			BOOL letters = (a >= 'A' && a <= 'Z' && b == a + 32) || (b >= 'A' && b <= 'Z' && a == b + 32);
+			assert(equalTextIgnoringCase(left, right) == (a == b || letters));
+		}
+	assert(equalTextIgnoringCase("", ""));
+	assert(!equalTextIgnoringCase("", "a") && !equalTextIgnoringCase("a", ""));
+	assert(!equalTextIgnoringCase("Agony", "aGONY.slave") && !equalTextIgnoringCase("Agony.slave", "aGONY"));
+	assert(!equalTextIgnoringCase("a", "a\200") && !equalTextIgnoringCase("a\377", "a"));
+}
+
 static void checkDecimalDigits(void)
 {
 	char digits[GAME_PATH_CAPACITY];
@@ -222,8 +238,9 @@ int main(void)
 	checkAppend();
 	checkFieldWidths();
 	checkSearch();
+	checkEquality();
 	checkDecimalDigits();
 	checkNumbers();
-	puts("PASS: shipped string helpers, truncation, field widths, case-insensitive search and number parsing");
+	puts("PASS: shipped string helpers, truncation, field widths, case-insensitive search and equality, and number parsing");
 	return 0;
 }

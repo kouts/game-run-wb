@@ -44,6 +44,7 @@ SUITES = {
                         'src/file_replacement.c', 'src/file_replacement_dos.c',
                         'tests/host/file_stream.c', 'tests/host/dos_files.c',
                         'tests/host/native_settings.c'),
+    'native-file-stream': ('src/file_stream.c', 'tests/host/native_file_stream.c'),
     'native-text-line': ('tests/host/native_text_line.c',),
     'native-tags': ('tests/host/native_tags.c',),
     'native-preview-files': ('tests/host/native_preview_files.c',),

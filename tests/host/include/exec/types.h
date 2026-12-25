@@ -4,6 +4,7 @@
 typedef int BOOL;
 typedef long LONG;
 typedef unsigned long ULONG;
+typedef unsigned char UBYTE;
 typedef char *STRPTR;
 typedef void *APTR;
 
