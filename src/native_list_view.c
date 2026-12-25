@@ -149,7 +149,7 @@ static BOOL refreshChoices(struct NativeListView *view, struct Window *window)
 
 static void sortNativeList(struct NativeListView *view, struct Window *window)
 {
-	view->nativeTitleForward = FALSE;
+	view->nativeTitleForward = view->titleOrdered = FALSE;
 	if (view->sortColumn == COL_RANK)
 	{
 		/* No column holds this order, so none shows a sort arrow. Attaching the rows again draws them. */
@@ -171,6 +171,7 @@ static void attachNativeList(struct NativeListView *view, struct Window *window,
 		SetNativeAttrs(view->games, window, ValueTag(LISTBROWSER_SortColumn, COL_TITLE),
 			ValueTag(LISTBROWSER_Labels, &view->rows), ValueTag(LISTBROWSER_Selected, -1),
 			FixedTag(Top));
+		view->titleOrdered = TRUE;
 		return;
 	}
 	SetNativeAttrs(view->games, NULL,
@@ -277,6 +278,29 @@ ULONG nativeListCount(const struct NativeListView *view)
 	return count;
 }
 
+/* Free the listed rows that no longer match and keep the others in place, as a rebuild would list them. */
+static void narrowNativeList(struct NativeListView *view, struct Window *window)
+{
+	/* A kept row would stay highlighted. */
+	setNativeAttribute(view->games, window, LISTBROWSER_Selected, ~0UL);
+	BOOL detached = FALSE;
+	for (struct Node *row = view->rows.lh_Head, *next; (next = row->ln_Succ); row = next)
+	{
+		char buffer[GAME_TITLE_CAPACITY];
+		if (gameMatchesQuery(&view->state, gameListTitle(nativeRowData(row), buffer, sizeof(buffer))))
+			continue;
+		if (!detached)
+			setNativeAttribute(view->games, window, LISTBROWSER_Labels, ~0UL);
+		detached = TRUE;
+		Remove(row);
+		FreeListBrowserNode(row);
+	}
+	if (detached)
+		attachNativeList(view, window, TRUE);
+	else
+		SetNativeAttrs(view->games, window, FixedTag(Top));
+}
+
 enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Window *window,
 	enum GameListEvent event, const char *search, const struct GameRecord *edited)
 {
@@ -285,7 +309,13 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 		return NATIVE_LIST_UNCHANGED;
 	if (change.reloadChoices && !refreshChoices(view, window))
 		return NATIVE_LIST_ERROR;
+	if (change.narrows && view->titleOrdered)
+	{
+		narrowNativeList(view, window);
+		goto refreshed;
+	}
 
+	view->titleOrdered = FALSE;
 	setNativeAttribute(view->games, window, LISTBROWSER_Labels, ~0UL);
 	FreeListBrowserList(&view->rows);
 	/* Use the native sort when it needs to restore the forward Title arrow. */
@@ -312,6 +342,7 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 		if (index >= 0)
 			selectNativeRow(view->games, window, index);
 	}
+refreshed:
 	return NATIVE_LIST_REFRESHED;
 }
 

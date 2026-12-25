@@ -31,6 +31,11 @@ const char *gameListTitle(const struct GameRecord *game, char *buffer, size_t si
 	return buffer;
 }
 
+BOOL gameMatchesQuery(const struct GameListState *state, const char *title)
+{
+	return !*state->query || findTextIgnoringCase(title, state->query);
+}
+
 struct GameListTransition changeGameList(struct GameListState *state, enum GameListEvent event,
 	const char *search, const struct GameRecord *edited)
 {
@@ -67,8 +72,10 @@ struct GameListTransition changeGameList(struct GameListState *state, enum GameL
 	}
 	if (draft && event != GAME_LIST_SEARCH)
 		return (struct GameListTransition) {0};
+	/* A choice or Clear All can add rows whatever the text does. */
+	BOOL narrows = event <= GAME_LIST_SEARCH_TAB && *state->query && findTextIgnoringCase(search, state->query);
 	copyText(state->query, search, sizeof(state->query));
-	return (struct GameListTransition) { .refresh = TRUE };
+	return (struct GameListTransition) { .refresh = TRUE, .narrows = narrows };
 }
 
 enum GameListStatus gameListStatus(const struct GameListState *state, const char *pending, BOOL libraryEmpty,
@@ -185,7 +192,7 @@ struct GameListRows visitGameList(const struct GameListState *state, const struc
 			continue;
 		char buffer[GAME_TITLE_CAPACITY];
 		const char *title = gameListTitle(game, buffer, sizeof(buffer));
-		if (*state->query && !findTextIgnoringCase(title, state->query))
+		if (!gameMatchesQuery(state, title))
 			continue;
 		if (!visit(context, game, title))
 			return (struct GameListRows) {0};

@@ -60,6 +60,8 @@ BOOL takeStaleInput(unsigned long *remaining, unsigned long idcmpClass, unsigned
 struct GameListTransition
 {
 	BOOL refresh, reloadChoices;
+	/* The query contains the one applied before under the same filters, so rows can only leave. */
+	BOOL narrows;
 	const struct GameRecord *reselect;
 };
 
@@ -122,6 +124,8 @@ typedef BOOL (*GameListVisitor)(void *context, struct GameRecord *game, const ch
 BOOL gameInView(const struct GameRecord *game, enum LibraryView group);
 
 const char *gameListTitle(const struct GameRecord *game, char *buffer, size_t size);
+/* Whether a displayed title matches the applied query. */
+BOOL gameMatchesQuery(const struct GameListState *state, const char *title);
 struct GameListTransition changeGameList(struct GameListState *state, enum GameListEvent event,
 	const char *search, const struct GameRecord *edited);
 struct GameListRows visitGameList(const struct GameListState *state, const struct GameListFilters *filters,

@@ -32,6 +32,8 @@ struct NativeListView
 	char unsetChipsetCaption[CHOICE_CAPTION_SIZE], allChipsetCaption[CHOICE_CAPTION_SIZE];
 	/* The gadget's sort arrow points forward on Title, as it does before the first sort. */
 	BOOL nativeTitleForward;
+	/* The attached rows are complete and follow titleOrder. A native sort can order equal titles differently. */
+	BOOL titleOrdered;
 	/* Borrows the library records until an edit or reload changes the order. */
 	struct GameRecord **titleOrder;
 	size_t titleOrderCount;

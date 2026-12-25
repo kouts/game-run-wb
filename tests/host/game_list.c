@@ -493,8 +493,65 @@ static void checkNumberedTitles(void)
 	assert(!strcmp(gameListTitle(&game, title, sizeof(title)), "Override"));
 }
 
+/* Search matches the displayed title: a custom title replaces the discovered one and an instance adds its suffix. */
+static void checkSearchTitles(void)
+{
+	struct GameRecord games[] = {
+		{ .title = "Discovered", .customTitle = "Turrican" },
+		{ .title = "Turrican", .instance = 2 },
+		{ .title = "Turrican", .instance = 12 },
+		{ .title = "\311lite \377" },
+		{ .title = "Elite" }
+	};
+	linkGames(games, 5);
+	static const struct { const char *query; unsigned rows; } searches[] = {
+		{ "", 0x1f }, { "TURR", 0x07 }, { "discovered", 0 }, { "n [2", 0x02 }, { "2]", 0x06 },
+		{ "\311LITE", 0x08 }, { "\351lite", 0 }, { "\377", 0x08 }, { "lite", 0x18 }, { "elite", 0x10 }
+	};
+	const struct GameListFilters filters = { .group = LIBRARY_VIEW_ALL };
+	for (size_t i = 0; i < sizeof(searches) / sizeof(searches[0]); i++)
+	{
+		struct GameListState state = {0};
+		assert(changeGameList(&state, GAME_LIST_SEARCH, searches[i].query, NULL).refresh);
+		struct Rows rows = {0};
+		assert(visitGameList(&state, &filters, games, NULL, addRow, &rows).complete);
+		unsigned found = 0;
+		for (size_t row = 0; row < rows.count; row++)
+			found |= 1u << (rows.games[row] - games);
+		assert(found == searches[i].rows);
+	}
+}
+
+/* A search that contains the applied one can only drop rows. Every other event may add some. */
+static void checkNarrowing(void)
+{
+	static const struct { enum GameListEvent event; const char *applied, *search; BOOL narrows; } changes[] = {
+		{ GAME_LIST_TICK, "du", "DUN", TRUE }, { GAME_LIST_SEARCH, "un", "dune", TRUE },
+		{ GAME_LIST_SEARCH_TAB, "du", "dune", TRUE }, { GAME_LIST_SEARCH, "dune", "dune", TRUE },
+		{ GAME_LIST_TICK, "", "du", FALSE }, { GAME_LIST_TICK, "dun", "du", FALSE },
+		{ GAME_LIST_TICK, "du", "", FALSE }, { GAME_LIST_SEARCH, "du", "doom", FALSE },
+		{ GAME_LIST_TICK, "\351l", "\311lite", FALSE }, { GAME_LIST_FILTER, "du", "dune", FALSE },
+		{ GAME_LIST_RELOAD, "du", "dune", FALSE }, { GAME_LIST_EDIT, "du", "dune", FALSE },
+		{ GAME_LIST_KEEP_QUERY, "du", "dune", FALSE }, { GAME_LIST_RESET, "du", "", FALSE }
+	};
+	for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); i++)
+	{
+		struct GameListState state = {0};
+		snprintf(state.query, sizeof(state.query), "%s", changes[i].applied);
+		struct GameListTransition change = changeGameList(&state, changes[i].event, changes[i].search, NULL);
+		assert(change.refresh && change.narrows == changes[i].narrows);
+	}
+	/* A chooser that kept the applied query under a short draft leaves the next search narrowing from it. */
+	struct GameListState state = { .query = "du" };
+	assert(!changeGameList(&state, GAME_LIST_FILTER, "d", NULL).narrows);
+	assert(changeGameList(&state, GAME_LIST_TICK, "dun", NULL).narrows);
+	assert(gameMatchesQuery(&state, "The DUNgeon") && !gameMatchesQuery(&state, "Dual"));
+}
+
 int main(void)
 {
+	checkSearchTitles();
+	checkNarrowing();
 	checkNumberedTitles();
 	checkSearch();
 	checkLiveChoiceBelowThreshold();
