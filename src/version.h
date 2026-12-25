@@ -2,7 +2,7 @@
 
 #include "productIdentity.h"
 
-#define APP_VERSION "1.1.0"
+#define APP_VERSION "1.1.1"
 
 #ifndef RELEASE_DATE
 #define RELEASE_DATE 2025
