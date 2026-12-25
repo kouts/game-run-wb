@@ -551,10 +551,40 @@ static void checkNarrowing(void)
 	assert(gameMatchesQuery(&state, "The DUNgeon") && !gameMatchesQuery(&state, "Dual"));
 }
 
+static BOOL failSecondRow(void *context, struct GameRecord *game, const char *title)
+{
+	struct Rows *attempts = context;
+	addRow(attempts, game, title);
+	return attempts->count != 2;
+}
+
+static void checkWideningFailure(void)
+{
+	struct GameRecord games[] = { { .title = "Zool" }, { .title = "Dune" }, { .title = "Exile" } };
+	linkGames(games, 3);
+	struct GameRecord *const order[] = { &games[1], &games[2], &games[0] };
+	const struct GameListFilters filters = { .order = order, .orderCount = 3 };
+	struct GameListState state = { .query = "du" };
+	struct Rows rows = {0};
+	assert(visitGameList(&state, &filters, games, NULL, addRow, &rows).complete);
+	assert(rows.count == 1 && rows.games[0] == &games[1]);
+
+	struct GameListTransition clear = changeGameList(&state, GAME_LIST_RESET, "", NULL);
+	assert(clear.refresh && !clear.narrows && !state.query[0]);
+	struct Rows attempts = {0};
+	assert(!visitGameList(&state, &filters, games, clear.reselect, failSecondRow, &attempts).complete);
+	assert(attempts.count == 2 && attempts.games[0] == &games[1] && attempts.games[1] == &games[2]);
+
+	rows.count = 0;
+	assert(visitGameList(&state, &filters, games, clear.reselect, addRow, &rows).complete);
+	assert(rows.count == 3 && rows.games[0] == &games[1] && rows.games[1] == &games[2] && rows.games[2] == &games[0]);
+}
+
 int main(void)
 {
 	checkSearchTitles();
 	checkNarrowing();
+	checkWideningFailure();
 	checkNumberedTitles();
 	checkSearch();
 	checkLiveChoiceBelowThreshold();
