@@ -1754,16 +1754,24 @@ static void checkMetadataImport(void)
 	struct MetadataImportResult result = runImport(&session);
 	failRead = FALSE;
 	assert(result.error && !result.updated);
-	importAllocationsBeforeFailure = 3;
-	result = runImport(&session);
-	assert(result.error == ERROR_NO_FREE_STORE && !result.updated);
-	expectMoves("");
-	expectFixture(current, before);
-	expectCredits(game, "Manual Publisher", "");
-	assert(!game->year && !game->next->customTitle[0]);
-
+	/* Deny each staging allocation in turn, including the second game using the same
+	 * catalogue row. Stop at the first save attempt and fail its flush. */
 	failFlush = TRUE;
-	result = runImport(&session);
+	for (int allocations = 0; allocations < 32; allocations++)
+	{
+		importAllocationsBeforeFailure = allocations;
+		result = runImport(&session);
+		if (importAllocationsBeforeFailure >= 0) /* No allocation was denied. */
+			break;
+		assert(result.error == ERROR_NO_FREE_STORE && !result.updated);
+		expectMoves("");
+		expectFixture(current, before);
+		expectCredits(game, "Manual Publisher", "");
+		assert(!game->year && !game->next->customTitle[0]);
+		assert(!game->next->metadata && !liveGameLibrary.last->metadata);
+	}
+	importAllocationsBeforeFailure = -1;
+	assert(failedFlush);
 	failFlush = failedFlush = FALSE;
 	assert(!result.error && result.save == SAVED_LIST_SAVE_FAILED && !result.updated);
 	expectMoves("");
@@ -1929,12 +1937,33 @@ static void checkCatalogueGaps(void)
 	assert(importAllocations(&session, 0) == matched);
 	expectFixture(current, before);
 
+	/* Even with the same drawer and slave, a different archive offers nothing.
+	 * An oversized field still counts as skipped, and a valid unmatched row
+	 * still makes the catalogue supported. */
+	char genre[GAME_GENRE_CAPACITY + 1];
+	memset(genre, 'G', sizeof(genre) - 1);
+	genre[sizeof(genre) - 1] = '\0';
 	file = fopen(catalogue, "wb");
+	assert(file);
+	catalogueRow(file, "Other_v1.lha", "S", "S.slave", "Other", genre, "", "", "", "", "", "\n");
+	assert(fclose(file) == 0);
+	struct MetadataImportResult result = runImport(&session);
+	assert(result.error == ERROR_OBJECT_WRONG_TYPE && result.skipped == 1 && !result.updated);
+	file = fopen(catalogue, "ab");
+	assert(file);
+	catalogueRow(file, "Other_v2.lha", "S", "S.slave", "Other", genre + 1, "", "", "1994", "2", "AGA", "\n");
+	assert(fclose(file) == 0);
+	result = runImport(&session);
+	assert(!result.error && result.skipped == 1 && !result.updated && result.save == SAVED_LIST_SAVED);
+	expectMoves("");
+	expectFixture(current, before);
+
+	file = fopen(catalogue, "ab");
 	assert(file);
 	catalogueRow(file, "Same_v1.lha", "S", "S.slave", "Same", "Action", "", "", "", "", "", "\n");
 	assert(fclose(file) == 0);
-	struct MetadataImportResult result = runImport(&session);
-	assert(!result.error && result.updated == 1 && result.save == SAVED_LIST_SAVED);
+	result = runImport(&session);
+	assert(!result.error && result.skipped == 1 && result.updated == 1 && result.save == SAVED_LIST_SAVED);
 	expectMoves("BP");
 	expectFixture(current, EMPTY_HEADER GAPS_ROW("Action", "-2"));
 #undef GAPS_ROW
