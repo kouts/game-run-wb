@@ -2282,7 +2282,7 @@ cleanup:
 		UnlockPubScreen(NULL, screen);
 	closeNativePreview(&ui.preview);
 	freeNativeList(&ui.list);
-	gameLibraryClear(&liveGameLibrary);
+	/* The game records go with the memory pool. */
 	freeNativeRepositories(session.savedList.repositories);
 	closeNativeLocale();
 	closeNativeLibrary(LowLevelBase);
