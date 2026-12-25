@@ -149,10 +149,12 @@ static BOOL refreshChoices(struct NativeListView *view, struct Window *window)
 
 static void sortNativeList(struct NativeListView *view, struct Window *window)
 {
-	view->nativeTitleForward = view->titleOrdered = FALSE;
+	view->titleOrdered = FALSE;
 	if (view->sortColumn == COL_RANK)
 	{
-		/* No column holds this order, so none shows a sort arrow. Attaching the rows again draws them. */
+		/* Hiding the arrow leaves its direction intact. If an edit freed the title order
+		 * or allocation failed, keep the native sort when leaving Recently Played. */
+		view->nativeTitleForward = view->nativeTitleForward && view->titleOrder;
 		SetNativeAttrs(view->games, window, ValueTag(LISTBROWSER_SortColumn, -1),
 			ValueTag(LISTBROWSER_Labels, &view->rows));
 		return;
@@ -384,6 +386,13 @@ static void sortByClickedColumn(struct NativeListView *view, struct Window *wind
 	ULONG column = nativeAttribute(view->games, LISTBROWSER_RelColumn, COL_NONE);
 	if (column >= COLUMN_COUNT)
 		return;
+
+	/* The first Title click asks for the forward order already attached. */
+	if (column == COL_TITLE && view->sortColumn == COL_NONE && view->titleOrdered)
+	{
+		view->sortColumn = COL_TITLE;
+		return;
+	}
 
 	BOOL reverse = column == view->sortColumn && view->sortDirection == LBMSORT_FORWARD;
 	view->sortDirection = reverse ? LBMSORT_REVERSE : LBMSORT_FORWARD;
