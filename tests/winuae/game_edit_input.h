@@ -691,20 +691,25 @@ static BOOL expectGameEditRecord(const char *expected)
 	return FALSE;
 }
 
-static BOOL rejectLaunchPath(struct IOStdReq *io, struct Screen *screen, int positions[GE_COUNT][2],
-	const char *current, const char *collision, const char *capture)
+static BOOL expectOptionsRejection(struct IOStdReq *io, struct Screen *screen, int positions[GE_COUNT][2],
+	const char *alert, const char *capture)
 {
-	if (!replaceGameEditField(io, screen, positions, GE_FIRST, current, collision))
-		return FALSE;
 	remove(editValuesFile);
 	struct WindowState state;
 	return clickGameEditControl(io, screen, positions, GE_SAVE) &&
 		waitForGameEditWindow(screen, APP_DISPLAY_NAME, &state) &&
-		expectGameEditRecord("alert\tThis file is already in your library.\n") &&
-		captureGameEditForm(capture, APP_DISPLAY_NAME) &&
+		expectGameEditRecord(alert) &&
+		(!capture || captureGameEditForm(capture, APP_DISPLAY_NAME)) &&
 		click(io, screen, state.left + state.width / 2,
 			state.top + state.height - state.borderBottom - 8) &&
 		waitForGameEditWindow(screen, editPropertiesTitle, &state);
+}
+
+static BOOL rejectLaunchPath(struct IOStdReq *io, struct Screen *screen, int positions[GE_COUNT][2],
+	const char *current, const char *collision, const char *capture)
+{
+	return replaceGameEditField(io, screen, positions, GE_FIRST, current, collision) &&
+		expectOptionsRejection(io, screen, positions, "alert\tThis file is already in your library.\n", capture);
 }
 
 static BOOL launchCollisionAliasMatches(const char *alias)
@@ -862,7 +867,7 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
 	    !clickGameEditControl(io, screen, infoPositions, GE_INFO_SAVE) ||
 	    !waitForGameEditClose(screen, editInfoTitle))
 		return FALSE;
-	if (!captureSmokeList("rename-save", 7))
+	if (!captureSmokeList("rename-save", 8))
 		return FALSE;
 	if (!waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - renamed"))
 	{
@@ -873,6 +878,85 @@ static BOOL verifyEditedGameView(struct IOStdReq *io, struct Screen *screen)
 	if (!gameEditKey(io, 0x4c, 0) || !expectStableTitle(screen, APP_DISPLAY_NAME " - renamed"))
 		return FALSE;
 	puts("PASS: filtered and sorted edits retained the selected game and its genre filter");
+	return TRUE;
+}
+
+static BOOL startTooltypeLine(struct IOStdReq *io, struct Screen *screen, int controls[GE_COUNT][2])
+{
+	if (!clickGameEditControl(io, screen, controls, GE_SECOND))
+		return FALSE;
+	/* Move to the beginning of the editable text before inserting a line. */
+	for (int i = 0; i < 32; i++)
+		if (!gameEditKey(io, 0x4f, 0))
+			return FALSE;
+	return TRUE;
+}
+
+static BOOL editTiedIcon(struct IOStdReq *io, struct Screen *screen, int controls[GE_COUNT][2])
+{
+	remove(editValuesFile);
+	return openGameEditProbe(io, screen, 0x19, editPropertiesTitle, controls) &&
+		expectGameEditRecord("4\tLauncherTest:edits/tied.slave\n") && startTooltypeLine(io, screen, controls);
+}
+
+static BOOL saveTiedIcon(struct IOStdReq *io, struct Screen *screen, BOOL recent)
+{
+	int controls[GE_COUNT][2];
+	struct WindowState main;
+	/* A rejected edit must leave the previous icon and saved list intact. */
+	if (recent && (!editTiedIcon(io, screen, controls) || !typeGameEditText(io, "IM1=X") ||
+	    !expectOptionsRejection(io, screen, controls,
+		"alert\tRemove reserved image tooltypes from your edits.\n", NULL) ||
+	    !clickGameEditControl(io, screen, controls, GE_CANCEL) ||
+	    !waitForGameEditClose(screen, editPropertiesTitle) ||
+	    !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - tied") ||
+	    !captureSmokeList("reserved-cancel", 6) ||
+	    SystemTagList("LauncherTest:game-edit-fixture VERIFY-TIED", NULL) != 0))
+		return FALSE;
+	if (!editTiedIcon(io, screen, controls) ||
+	    !typeGameEditText(io, recent ? "CUSTOM3=9" : "CUSTOM2=8") ||
+	    (recent && !gameEditKey(io, KEY_RETURN, 0)) ||
+	    !clickGameEditControl(io, screen, controls, GE_SAVE) ||
+	    !waitForGameEditClose(screen, editPropertiesTitle) ||
+	    !captureSmokeList(recent ? "recent-icon" : "tied-icon", recent ? 7 : 6) ||
+	    !waitForGameEditMain(screen, &main, APP_DISPLAY_NAME " - tied"))
+		return FALSE;
+	return SystemTagList(recent ? "LauncherTest:game-edit-fixture VERIFY-RECENT" :
+		"LauncherTest:game-edit-fixture VERIFY-TIED", NULL) == 0;
+}
+
+static BOOL exerciseIconSaves(struct IOStdReq *io, struct Screen *screen, struct WindowState *main)
+{
+	/* From added, Right jumps to the first game of each following initial. */
+	WORD title = nativeHeaderX(main, 20), year = nativeHeaderX(main, 78), y = nativeHeaderY(main);
+	if (!gameEditKey(io, 0x4e, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - beta") ||
+	    !gameEditKey(io, 0x4e, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - scroll 00") ||
+	    !gameEditKey(io, 0x4e, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - tied") ||
+	    !clickListHeader(io, screen, title, y) || !saveTiedIcon(io, screen, FALSE) ||
+	    !gameEditKey(io, 0x4c, 0) || !expectTitle(screen, APP_DISPLAY_NAME " - scroll 39"))
+	{
+		puts("FAIL: scrolled tooltype Save or subsequent Up selected the wrong game");
+		return FALSE;
+	}
+	/* Year reverses the two tied paths. Forward Title keeps that tie until All is rebuilt. */
+	if (!clickListHeader(io, screen, year, y) || !clickListHeader(io, screen, title, y) ||
+	    !chooseGroup(io, screen, main, GROUP_ALL, GROUP_RECENTLY_PLAYED) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME) ||
+	    !selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - added") ||
+	    !chooseGroup(io, screen, main, GROUP_RECENTLY_PLAYED, GROUP_ALL) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME) ||
+	    !selectGameEditFirstRow(io, screen, APP_DISPLAY_NAME " - added") ||
+	    !chooseGroup(io, screen, main, GROUP_ALL, GROUP_RECENTLY_PLAYED) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME) ||
+	    !click(io, screen, nativeGameX(main), nativeFirstRowY(main) + nativeRowHeight(main)) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME " - tied") || !saveTiedIcon(io, screen, TRUE) ||
+	    !chooseGroup(io, screen, main, GROUP_RECENTLY_PLAYED, GROUP_ALL) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME))
+	{
+		puts("FAIL: tied title round trip or Recently Played tooltype Save failed");
+		return FALSE;
+	}
+	puts("PASS: both same-path Saves retained the highlighted game and wrote the expected icon data");
 	return TRUE;
 }
 
@@ -921,7 +1005,8 @@ static BOOL exerciseGameEdit(struct IOStdReq *io, struct Screen *screen)
 	}
 	if (!checkLaunchPathCollision(io, screen) || !launchAddedExecutable(io, screen))
 		return FALSE;
-	if (!captureSmokeList("standalone-launch", 6))
+	if (!captureSmokeList("standalone-launch", 5) || !snapshot(screen, &main) ||
+	    !exerciseIconSaves(io, screen, &main))
 		return FALSE;
 	puts("PASS: playing the manually added executable ran its program and returned to the library");
 	puts("PASS: Add Standalone Game opens ASL and saves the title, executable and genre");
@@ -1021,13 +1106,8 @@ static BOOL exerciseRealIcon(struct IOStdReq *io, struct Screen *screen)
 		return FALSE;
 	puts("PASS: Properties loaded Sqrxz's editable tooltypes and captured the icon after Cancel");
 	if (!openGameEditProbe(io, screen, 0x19, editPropertiesTitle, controls) ||
-	    !clickGameEditControl(io, screen, controls, GE_SECOND))
-		return FALSE;
-	/* Move to the beginning of the editable text before inserting a line. */
-	for (int i = 0; i < 32; i++)
-		if (!gameEditKey(io, 0x4f, 0))
-			return FALSE;
-	if (!typeGameEditText(io, "CUSTOM1=7") || !gameEditKey(io, 0x44, 0) ||
+	    !startTooltypeLine(io, screen, controls) ||
+	    !typeGameEditText(io, "CUSTOM1=7") || !gameEditKey(io, 0x44, 0) ||
 	    !typeGameEditText(io, "IMAGE=foo") || !gameEditKey(io, 0x44, 0) ||
 	    !clickGameEditControl(io, screen, controls, GE_SAVE) ||
 	    !waitForGameEditClose(screen, editPropertiesTitle))

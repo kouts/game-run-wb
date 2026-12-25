@@ -707,8 +707,8 @@ def verify_smoke_library(shared, args):
         return
 
     expected = [normalize_metadata_record(row) for row in read_smoke_records(before.with_suffix('.records'))]
-    # Game edit: the editor save, Add to Favourites and Hide Game, then four more edits and the launch.
-    saves = 1 if args.workflow == 'real-repositories' else 7
+    # Game edit saves pending play history on the first icon Save and again at exit.
+    saves = 1 if args.workflow == 'real-repositories' else 9
     if (shared / LIBRARY_SNAPSHOTS / 'saves.log').read_bytes() != b'S' * saves:
         raise RuntimeError(f'Expected exactly {saves} successful native saved-list replacements')
     if (shared / SAVED_LIST_UPDATE_DRAWER).exists():
@@ -729,9 +729,11 @@ def verify_smoke_library(shared, args):
         print(f'PASS: saved all {len(ordered)} slave paths across both repositories in scan order')
         return
 
+    verify_editor_rows(shared)
     previous = before
     for stage in ('info-cancel', 'info-favourite', 'info-save', 'properties-cancel', 'properties-save',
-                  'add-cancel', 'add-save', 'properties-collision', 'standalone-launch', 'rename-save'):
+                  'add-cancel', 'add-save', 'properties-collision', 'standalone-launch', 'tied-icon',
+                  'reserved-cancel', 'recent-icon', 'rename-save'):
         snapshot = smoke_snapshot(shared, stage)
         if stage.endswith('-cancel'):
             if previous.read_bytes() != snapshot.read_bytes():
@@ -751,9 +753,13 @@ def verify_smoke_library(shared, args):
         elif stage == 'properties-collision':
             if snapshot.read_bytes() != smoke_snapshot(shared, 'add-save').read_bytes():
                 raise RuntimeError('The launch path collision changed the saved library bytes')
-        elif stage == 'standalone-launch':
-            expected[-1][5] = 1
-            expected[-1][6] = 1
+        elif stage in ('standalone-launch', 'recent-icon'):
+            verify_unchanged_saved_list(previous, snapshot)
+        elif stage == 'tied-icon':
+            expected[-1][5:7] = [1, 1]
+            next(row for row in expected if row[3] == b'LauncherTest:edits/tied.slave')[6] = 2
+            if encode_snapshot(decode_snapshot(snapshot.read_bytes())) != snapshot.read_bytes():
+                raise RuntimeError('Tooltype Save changed the canonical title ranks')
         elif stage == 'rename-save':
             expected[1][9] = b'renamed'
         expect_smoke_records(decode_smoke_snapshot(tool, snapshot), expected, stage)
@@ -1667,6 +1673,66 @@ def verify_real_whdload(shared, saved, fixture):
     print(f'PASS: {version} recorded {reads} Sqrxz disk reads, returned and kept the play count')
 
 
+def instrument_editor_rows(build):
+    source = build / 'src/native_list_view.c'
+    text = source.read_text(encoding='utf-8')
+    observer = r'''static void recordEditorRows(const struct NativeListView *view, const char *event)
+{
+	if (view->choices.genres.selected)
+		return;
+	FILE *file = fopen("LauncherTest:editor-rows.txt", "a");
+	if (!file)
+		return;
+	const struct GameRecord *game = nativeListSelection(view);
+	ULONG top = ~0UL;
+	GetAttr(LISTBROWSER_Top, view->games, &top);
+	fprintf(file, "%s %lu %ld %ld %s", event, view->groupIndex, (LONG)top,
+		(LONG)nativeAttribute(view->games, LISTBROWSER_Selected, ~0UL), game ? game->path : "-");
+	for (struct Node *node = view->rows.lh_Head; node->ln_Succ; node = node->ln_Succ)
+	{
+		game = nativeRowData(node);
+		if (!strcmp(game->title, "tied") || !strcmp(game->customTitle, "tied"))
+			fprintf(file, " %s", game->path);
+	}
+	fprintf(file, "\n");
+	fclose(file);
+}
+
+'''
+    for anchor, replacement in (
+        ('enum NativeListUpdate updateNativeList(', observer + 'enum NativeListUpdate updateNativeList('),
+        ('struct GameListTransition change =', 'if (event == GAME_LIST_TOOLTYPES)\n'
+         '\t\trecordEditorRows(view, "before");\n\tstruct GameListTransition change ='),
+        ('refreshed:', 'refreshed:\n\tif (event == GAME_LIST_TOOLTYPES || event == GAME_LIST_FILTER)\n'
+         '\t\trecordEditorRows(view, event == GAME_LIST_TOOLTYPES ? "save" : "filter");'),
+        ('sortByClickedColumn(view, window);', 'sortByClickedColumn(view, window);\n'
+         '\t\trecordEditorRows(view, view->sortColumn == COL_TITLE ? "title" :\n'
+         '\t\t\tview->sortColumn == COL_YEAR ? "year" : "unexpected");'),
+    ):
+        if text.count(anchor) != 1:
+            raise RuntimeError(f'Cannot observe editor rows at {anchor}')
+        text = text.replace(anchor, replacement)
+    source.write_text('#include <stdio.h>\n' + text, encoding='utf-8')
+
+
+def verify_editor_rows(shared):
+    rows = [line.split() for line in (shared / 'editor-rows.txt').read_text('ascii').splitlines()]
+    target = 'LauncherTest:edits/tied.slave'
+    tied = [target, 'LauncherTest:edits/alias.slave']
+    expected = [
+        ('title', '0', tied), ('before', '0', tied), ('save', '0', tied),
+        ('year', '0', tied[::-1]), ('title', '0', tied[::-1]),
+        ('filter', '2', [target]), ('filter', '0', tied), ('filter', '2', [target]),
+        ('before', '2', [target]), ('save', '2', [target]), ('filter', '0', tied),
+    ]
+    if [(r[0], r[1], r[5:]) for r in rows] != expected:
+        raise RuntimeError(f'Unexpected editor sorts, group or tied paths: {rows}')
+    for before, saved, index in ((rows[1], rows[2], 42), (rows[8], rows[9], 1)):
+        if (before[2:] != saved[2:] or saved[3:5] != [str(index), target] or
+                not (0 < int(saved[2]) <= index if index == 42 else int(saved[2]) == 0)):
+            raise RuntimeError(f'Wrong scroll or selection across tooltype Save: {before} -> {saved}')
+
+
 def instrument_title_storage(build):
     source = build / 'src/native_list_view.c'
     text = source.read_text(encoding='utf-8')
@@ -2359,6 +2425,13 @@ def stage_smoke_library(shared, args):
         before.write_bytes(EMPTY_LIBRARY)
     else:
         shutil.copyfile(args.fixture or FIXTURE, before)
+        if args.workflow == 'game-edit':
+            # Leave the shared two-row fixture intact for the other workflows.
+            with before.open('ab') as library:
+                for i in range(40):
+                    library.write(f'"";"Other";"";"";1990;0;"";"scroll {i:02}";"LauncherTest:edits/pad{i}.slave";0;0;0;0;0;0;0\n'.encode())
+                library.write(b'"";"Other";"";"";1999;1;"";"tied";"LauncherTest:edits/tied.slave";0;0;0;0;1;1;0\n'
+                              b'"tied";"Other";"";"";1991;2;"";"alias";"LauncherTest:edits/alias.slave";0;0;0;0;0;0;0\n')
         if args.recover_save:
             set_library_membership(before, -1)
             seed_saved_locations(before, [SCAN_REPOSITORY])
@@ -2704,6 +2777,8 @@ def stage_build(build, shared, plan):
                                capture_import=args.workflow in (*METADATA_IMPORT_WORKFLOWS, GAME_DATA_RESTORE))
     if args.workflow == 'skipped-rows':
         instrument_damaged_library(build)
+    if args.workflow == 'game-edit':
+        instrument_editor_rows(build)
     if args.workflow == 'title-storage':
         instrument_title_storage(build)
     if args.workflow in ('preview', 'settings'):
@@ -2917,12 +2992,15 @@ def stage_test(shared, plan):
             edits.mkdir()
             for slave in ('focus.slave', 'old.slave', 'new.slave'):
                 (edits / slave).touch()
+            if args.workflow == 'game-edit':
+                (edits / 'tied.slave').touch()
             build_probe(shared, 'game-edit-fixture')
             shutil.copyfile(shared / 'game-edit-fixture', edits / 'extra')
             setup = ('LauncherTest:game-edit-fixture SETUP >LauncherTest:game-edit-setup.log\n'
                      'IF WARN\n  C:Echo FAIL >LauncherTest:result.txt\n  Quit 10\nENDIF\n')
             if args.workflow in ('game-edit', 'game-edit-title-instance'):
-                (shared / 'game-edit.prefs').write_text('save_stats_on_exit=0\n', encoding='ascii')
+                deferred = int(args.workflow == 'game-edit')
+                (shared / 'game-edit.prefs').write_text(f'save_stats_on_exit={deferred}\n', encoding='ascii')
                 setup += f'C:Copy LauncherTest:game-edit.prefs ENVARC:{PREFERENCES_FILE}\n'
         if args.workflow == 'skipped-rows':
             repository = shared / 'Protected Scan'

@@ -10,6 +10,7 @@ struct Library *IconBase;
 
 static const char oldIcon[] = "LauncherTest:edits/old";
 static const char newIcon[] = "LauncherTest:edits/new";
+static const char tiedIcon[] = "LauncherTest:edits/tied";
 static const char extraTool[] = "LauncherTest:edits/extra";
 static STRPTR pictureMarker = "*** DON'T EDIT THE FOLLOWING LINES!! ***";
 static STRPTR pictureType = "IM1=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
@@ -36,10 +37,11 @@ static BOOL createTestIcons(void)
 		return FALSE;
 	BOOL savedTool = PutDiskObject(extraTool, tool);
 	FreeDiskObject(tool);
-	return savedTool && writeTestIcon(oldIcon, original) && writeTestIcon(newIcon, target);
+	return savedTool && writeTestIcon(oldIcon, original) && writeTestIcon(newIcon, target) &&
+		writeTestIcon(tiedIcon, target);
 }
 
-static BOOL expectTestIcon(const char *path, const char *value)
+static BOOL expectTestIcon(const char *path, const char *value, const char *second)
 {
 	struct DiskObject *icon = GetDiskObject(path);
 	if (!icon)
@@ -48,9 +50,12 @@ static BOOL expectTestIcon(const char *path, const char *value)
 		return FALSE;
 	}
 	STRPTR *types = icon->do_ToolTypes;
-	BOOL matched = types && types[0] && !strcmp(types[0], value) &&
-		types[1] && !strcmp(types[1], pictureMarker) &&
-		types[2] && !strcmp(types[2], pictureType) && !types[3];
+	BOOL matched = types && types[0] && !strcmp(types[0], value);
+	if (matched && second)
+		matched = types[1] && !strcmp(types[1], second);
+	int image = second ? 2 : 1;
+	matched = matched && types[image] && !strcmp(types[image], pictureMarker) &&
+		types[image + 1] && !strcmp(types[image + 1], pictureType) && !types[image + 2];
 	if (!matched)
 	{
 		printf("FAIL: unexpected tooltypes for icon %s\n", path);
@@ -133,10 +138,14 @@ int main(int argc, char **argv)
 		success = createTestIcons();
 	else if (!strcmp(argv[1], "VERIFY"))
 	{
-		success = expectTestIcon(oldIcon, "PRELOAD") && expectTestIcon(newIcon, "CUSTOM1=7");
+		success = expectTestIcon(oldIcon, "PRELOAD", NULL) && expectTestIcon(newIcon, "CUSTOM1=7", NULL);
 		if (success)
 			puts("PASS: only the selected icon changed and its image tooltypes survived");
 	}
+	else if (!strcmp(argv[1], "VERIFY-TIED"))
+		success = expectTestIcon(tiedIcon, "CUSTOM2=8", NULL);
+	else if (!strcmp(argv[1], "VERIFY-RECENT"))
+		success = expectTestIcon(tiedIcon, "CUSTOM3=9", "CUSTOM2=8");
 	else if (!strcmp(argv[1], "VERIFY-SQRXZ"))
 		success = expectSqrxzIcon();
 	CloseLibrary(IconBase);
