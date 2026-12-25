@@ -111,12 +111,12 @@ int parseInteger(const char *text)
 
 BOOL equalTextIgnoringCase(const char *left, const char *right)
 {
-	while (asciiLower((unsigned char)*left) == asciiLower((unsigned char)*right))
+	for (;; left++, right++)
 	{
-		if (!*left)
+		unsigned char a = *left, b = *right;
+		if (a != b && asciiLower(a) != asciiLower(b))
+			return FALSE;
+		if (!a)
 			return TRUE;
-		left++;
-		right++;
 	}
-	return FALSE;
 }
