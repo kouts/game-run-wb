@@ -1006,6 +1006,16 @@ static BOOL expectFirstHistoryRows(struct IOStdReq *io, struct Screen *screen,
 	return TRUE;
 }
 
+/* Match the pacing of HISTORY_TITLE_SORT below. A row click can replace the
+ * ListBrowser release event before the launcher reads the header click. */
+static BOOL clickHistoryTitle(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y)
+{
+	if (!click(io, screen, x, y))
+		return FALSE;
+	Delay(10);
+	return TRUE;
+}
+
 enum HistoryAction { HISTORY_CHOOSE, HISTORY_PLAYERS_DOWN, HISTORY_TITLE_SORT, HISTORY_HIDDEN_KEY, HISTORY_CLEAR,
 	HISTORY_SEARCH };
 
@@ -1102,25 +1112,31 @@ static BOOL exercisePlayHistory(struct IOStdReq *io, struct Screen *screen, stru
 	static const char *const searchByTitle[] = { "Dune A", "Dune B", "Dune C", "Dune Tie", NULL };
 	WORD titleX = nativeHeaderX(state, 20), headingY = nativeHeaderY(state);
 	/* A temporary reverse Title sort must restore the library's forward Title sort on exit. */
+	const char *stage = "initial All Games forward Title";
 	if (!click(io, screen, nativeClearX(state), nativeClearY(state)) ||
-	    !expectTitle(screen, APP_DISPLAY_NAME) || !click(io, screen, titleX, headingY) ||
-	    !expectFirstHistoryRows(io, screen, state, rowHeight, allByTitle) ||
-	    !chooseGroup(io, screen, state, GROUP_ALL, GROUP_RECENTLY_PLAYED) ||
+	    !expectTitle(screen, APP_DISPLAY_NAME) || !clickHistoryTitle(io, screen, titleX, headingY) ||
+	    !expectFirstHistoryRows(io, screen, state, rowHeight, allByTitle))
+		goto historyFailure;
+	stage = "Recently Played forward Title";
+	if (!chooseGroup(io, screen, state, GROUP_ALL, GROUP_RECENTLY_PLAYED) ||
 	    !expectTitle(screen, APP_DISPLAY_NAME) ||
-	    !click(io, screen, titleX, headingY) ||
-	    !expectHistoryRows(io, screen, state, rowHeight, recentByTitle) ||
-	    !click(io, screen, titleX, headingY) ||
-	    !expectHistoryRows(io, screen, state, rowHeight, recentReverseTitle) ||
-	    !chooseGroup(io, screen, state, GROUP_RECENTLY_PLAYED, GROUP_ALL) ||
+	    !clickHistoryTitle(io, screen, titleX, headingY) ||
+	    !expectHistoryRows(io, screen, state, rowHeight, recentByTitle))
+		goto historyFailure;
+	stage = "Recently Played reverse Title";
+	if (!clickHistoryTitle(io, screen, titleX, headingY) ||
+	    !expectHistoryRows(io, screen, state, rowHeight, recentReverseTitle))
+		goto historyFailure;
+	stage = "restored All Games forward Title";
+	if (!chooseGroup(io, screen, state, GROUP_RECENTLY_PLAYED, GROUP_ALL) ||
 	    !expectTitle(screen, APP_DISPLAY_NAME) ||
-	    !expectFirstHistoryRows(io, screen, state, rowHeight, allByTitle) ||
-	    !searchForDune(io, screen, nativeSearchX(state), nativeSearchY(state)) ||
+	    !expectFirstHistoryRows(io, screen, state, rowHeight, allByTitle))
+		goto historyFailure;
+	stage = "Dune search after restoring forward Title";
+	if (!searchForDune(io, screen, nativeSearchX(state), nativeSearchY(state)) ||
 	    !expectTitle(screen, APP_DISPLAY_NAME) ||
 	    !expectFirstHistoryRows(io, screen, state, rowHeight, searchByTitle))
-	{
-		puts("FAIL: leaving a temporary reverse Title sort did not restore forward Title filtering");
-		return FALSE;
-	}
+		goto historyFailure;
 	puts("PASS: leaving a temporary reverse Title sort restored forward Title filtering");
 	if (!click(io, screen, state->left + 8, state->top + state->borderTop / 2))
 		return FALSE;
@@ -1128,6 +1144,10 @@ static BOOL exercisePlayHistory(struct IOStdReq *io, struct Screen *screen, stru
 	if (!snapshot(screen, state))
 		return TRUE;
 	puts("FAIL: launcher did not close after play-history filtering");
+	return FALSE;
+
+historyFailure:
+	printf("FAIL: play-history stage %s\n", stage);
 	return FALSE;
 }
 
