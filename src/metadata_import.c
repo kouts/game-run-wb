@@ -318,6 +318,27 @@ static void applyImportValues(struct GameRecord *game, const struct ImportValues
 		game->playCount = values->playCount;
 }
 
+/*
+ * The catalogue title offers itself as a title override. A catalogue has no play count.
+ * Values that do not fit offer nothing.
+ */
+static const struct GameRecord *catalogueValues(char **fields, struct GameRecord *row, struct GameMetadata *credits)
+{
+	const char *chipset = fields[CAT_CHIPSET];
+	*row = (struct GameRecord) { .metadata = credits, .playCount = INT_MIN };
+	strcpy(row->customTitle, fields[CAT_TITLE]);
+	strcpy(row->genre, fields[CAT_GENRE]);
+	if (!strcmp(chipset, "OCS") || !strcmp(chipset, "ECS") || !strcmp(chipset, "AGA"))
+		strcpy(row->chipset, chipset);
+	parseGameNumber(fields[CAT_YEAR], &row->year);
+	parseGameNumber(fields[CAT_PLAYERS], &row->players);
+	credits->cleared = 0;
+	credits->developerOffset = strlen(fields[CAT_PUBLISHER]) + 1;
+	strcpy(credits->credits, fields[CAT_PUBLISHER]);
+	strcpy(credits->credits + credits->developerOffset, fields[CAT_DEVELOPER]);
+	return row;
+}
+
 static LONG readCatalogue(struct FileStream *file, struct ImportEntry **buckets, ULONG *skipped)
 {
 	/* A single record fits in memory. Drain an oversized record before continuing. */
@@ -353,34 +374,22 @@ static LONG readCatalogue(struct FileStream *file, struct ImportEntry **buckets,
 		supported |= fits;
 		*skipped += !fits;
 		/*
-		 * The catalogue title offers itself as a title override. A catalogue has no play count.
-		 * Values that do not fit offer nothing.
-		 */
-		const char *chipset = fields[CAT_CHIPSET];
-		if (fits)
-		{
-			*row = (struct GameRecord) { .metadata = &credits.metadata, .playCount = INT_MIN };
-			strcpy(row->customTitle, fields[CAT_TITLE]);
-			strcpy(row->genre, fields[CAT_GENRE]);
-			if (!strcmp(chipset, "OCS") || !strcmp(chipset, "ECS") || !strcmp(chipset, "AGA"))
-				strcpy(row->chipset, chipset);
-			parseGameNumber(fields[CAT_YEAR], &row->year);
-			parseGameNumber(fields[CAT_PLAYERS], &row->players);
-			credits.metadata.cleared = 0;
-			credits.metadata.developerOffset = strlen(fields[CAT_PUBLISHER]) + 1;
-			strcpy(credits.metadata.credits, fields[CAT_PUBLISHER]);
-			strcpy(credits.metadata.credits + credits.metadata.developerOffset, fields[CAT_DEVELOPER]);
-		}
-		/*
 		 * An exact installation takes priority over one that differs only in its version, or only
 		 * in a letter drawer in place of the archive's.
 		 */
-		const struct GameRecord *values = fits ? row : NULL;
+		const struct GameRecord *values = NULL;
 		for (struct ImportEntry *entry = buckets[keyBucket(key)]; entry; entry = entry->next)
-			if (equalTextIgnoringCase(key, entry->key) ? !offerNamedRow(entry, values, FALSE) :
-				entry->exact != NAMED && (otherVersionOnly(entry->key, key) || letterDrawerOnly(entry->key, key)) &&
-				!offerRow(entry, values, FALSE))
+		{
+			BOOL named = equalTextIgnoringCase(key, entry->key);
+			if (!named && (entry->exact == NAMED ||
+				!(otherVersionOnly(entry->key, key) || letterDrawerOnly(entry->key, key))))
+				continue;
+			/* Most rows match no game, so the values wait for the first match. */
+			if (fits && !values)
+				values = catalogueValues(fields, row, &credits.metadata);
+			if (!(named ? offerNamedRow : offerRow)(entry, values, FALSE))
 				return ERROR_NO_FREE_STORE;
+		}
 	}
 	return supported && !streamFailed(file) ? 0 : ERROR_OBJECT_WRONG_TYPE;
 }
