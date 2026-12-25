@@ -1,5 +1,6 @@
-/* Line reads through the shipped AmigaDOS file stream. Other suites replace it with stdio. */
+/* Buffered I/O through the shipped AmigaDOS file stream. Other suites replace it with stdio. */
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,7 @@
 
 static struct { const char *data; LONG size, next, failAt; } file;
 static ULONG largestAllocation;
+static BOOL closed, failClose;
 
 void *AllocVec(ULONG size, ULONG flags)
 {
@@ -20,13 +22,25 @@ void *AllocVec(ULONG size, ULONG flags)
 }
 
 void FreeVec(void *memory) { free(memory); }
-BPTR Open(const char *path, LONG mode) { (void)path; return mode == MODE_OLDFILE; }
-BOOL Close(BPTR handle) { return handle == 1; }
+BPTR Open(const char *path, LONG mode)
+{
+	(void)path;
+	closed = FALSE;
+	return mode == MODE_OLDFILE ? 1 : 2;
+}
+
+BOOL Close(BPTR handle)
+{
+	assert(!closed && (handle == 1 || handle == 2));
+	closed = TRUE;
+	return !failClose;
+}
+
 LONG SetIoErr(LONG error) { return error; }
 
 LONG Read(BPTR handle, void *buffer, LONG length)
 {
-	assert(handle == 1);
+	assert(handle == 1 && (uintptr_t)buffer % 4 == 0);
 	if (file.next == file.failAt)
 		return -1;
 	LONG end = file.failAt > file.next ? file.failAt : file.size;
@@ -37,8 +51,17 @@ LONG Read(BPTR handle, void *buffer, LONG length)
 	return length;
 }
 
-/* Only the read paths run here. */
-LONG Write(BPTR handle, const void *data, LONG length) { (void)handle; (void)data; (void)length; abort(); }
+LONG Write(BPTR handle, const void *data, LONG length)
+{
+	assert(handle == 2 && !closed && (uintptr_t)data % 4 == 0);
+	assert(length > 0 && length <= file.size - file.next);
+	assert(!memcmp(data, file.data + file.next, length));
+	if (file.next == file.failAt)
+		length--;
+	file.next += length;
+	return length;
+}
+
 BPTR OpenFromLock(BPTR lock) { (void)lock; abort(); }
 LONG SetFileSize(BPTR handle, LONG size, LONG mode) { (void)handle; (void)size; (void)mode; abort(); }
 LONG IoErr(void) { abort(); }
@@ -72,6 +95,25 @@ static void checkLines(const char *data, LONG size, LONG failAt, size_t bufferSi
 #define CHECK_TEXT(text, failAt, buffer, capacity, ...) \
 	checkLines(text, sizeof(text) - 1, failAt, buffer, capacity, (const int[]){ __VA_ARGS__ })
 
+/* A full transfer followed by a partial one on close. A short write at either
+ * point must fail the save and still close the DOS handle. */
+static void checkWrites(LONG failAt, BOOL closeError, LONG expectedBytes)
+{
+	static const char data[259] = { [0] = 'a', [255] = 'b', [256] = 'c', [258] = 'd' };
+	file.data = data;
+	file.size = sizeof(data);
+	file.next = 0;
+	file.failAt = failAt;
+	struct FileStream *stream = openFileStream("file", FILE_STREAM_WRITE, 8192);
+	assert(stream);
+	assert(writeStream(stream, data, sizeof(data)) == (failAt != 0));
+	assert(file.next == (failAt == 0 ? 255 : 256));
+	failClose = closeError;
+	assert(closeFileStream(stream) == (failAt < 0 && !closeError));
+	failClose = FALSE;
+	assert(closed && file.next == expectedBytes);
+}
+
 int main(void)
 {
 	largestAllocation = 16384;
@@ -96,8 +138,13 @@ int main(void)
 	text[255] = text[556] = '\n';
 	largestAllocation = 1024;
 	checkLines(text, sizeof(text), -1, 8192, 512, (const int[]){ 256, 301, 43, 0 });
+	/* Writes use the same small fallback buffer. */
+	checkWrites(-1, FALSE, 259);
+	checkWrites(0, FALSE, 255);
+	checkWrites(256, FALSE, 258);
+	checkWrites(-1, TRUE, 259);
 	largestAllocation = 0;
 	assert(!openFileStream("file", FILE_STREAM_READ, 8192));
-	puts("PASS: native line reads across refills, capacities, file ends, raw bytes, read errors and the small buffer");
+	puts("PASS: aligned native stream transfers, line boundaries, fallback, read, write and close failures");
 	return 0;
 }

@@ -1,7 +1,8 @@
 #ifndef TEST_EXEC_TYPES_H
 #define TEST_EXEC_TYPES_H
 
-typedef int BOOL;
+/* The NDK uses a 16-bit BOOL. Three stream flags precede the DMA buffer. */
+typedef short BOOL;
 typedef long LONG;
 typedef unsigned long ULONG;
 typedef unsigned char UBYTE;
