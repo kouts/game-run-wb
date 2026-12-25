@@ -266,7 +266,10 @@ static void checkMembership(void)
 	for (size_t i = 0; i + 1 < sizeof(games) / sizeof(games[0]); i++)
 		games[i].next = &games[i + 1];
 
-	struct GameListTransition transition = changeGameList(&state, GAME_LIST_EDIT, "other", &games[1]);
+	struct GameListTransition transition = changeGameList(&state, GAME_LIST_TOOLTYPES, "other", &games[1]);
+	assert(transition.refresh && transition.reloadChoices && transition.reselect == &games[1]);
+	assert(!transition.narrows && !strcmp(state.query, "DU"));
+	transition = changeGameList(&state, GAME_LIST_EDIT, "other", &games[1]);
 	assert(transition.refresh && transition.reloadChoices);
 	struct Rows rows = {0};
 	struct GameListRows result = visitGameList(&state, &filters, games, transition.reselect, addRow, &rows);

@@ -548,7 +548,7 @@ static BOOL saveTooltypes(struct Window *window, const struct TooltypeEditor *to
 	return saved;
 }
 
-BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
+BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game, BOOL *tooltypesOnly)
 {
 	struct Library *library = OpenLibrary("gadgets/texteditor.gadget", 47);
 	struct PathBuffers buffers = { 0 };
@@ -602,7 +602,9 @@ BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game)
 				}
 				if (changed && !saveTooltypes(editor.window, &tooltypes))
 					continue;
-				saved = changed || strcmp(game->path, resolved) != 0;
+				BOOL pathChanged = strcmp(game->path, resolved) != 0;
+				*tooltypesOnly = changed && !pathChanged;
+				saved = changed || pathChanged;
 				strcpy(game->path, resolved);
 				break;
 			}

@@ -31,6 +31,7 @@ enum GameListEvent {
 	GAME_LIST_FILTER,
 	GAME_LIST_RELOAD,
 	GAME_LIST_EDIT,
+	GAME_LIST_TOOLTYPES,
 	/* List again with the applied query, whatever Search holds: a counted launch reordered play history
 	 * (reselect the played game), or Right Amiga+H changed the view. */
 	GAME_LIST_KEEP_QUERY,

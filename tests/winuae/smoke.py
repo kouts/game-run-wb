@@ -1673,7 +1673,8 @@ def instrument_title_storage(build):
     anchor = '\treturn NATIVE_LIST_REFRESHED;'
     observer = '''	/* The driver removes the previous snapshot before each change.
 	 * Skip the empty startup list so its stale file cannot block the scan writer. */
-	if ((event == GAME_LIST_EDIT || event == GAME_LIST_RELOAD) && view->rows.lh_Head->ln_Succ)
+	if ((event == GAME_LIST_EDIT || event == GAME_LIST_TOOLTYPES || event == GAME_LIST_RELOAD) &&
+	    view->rows.lh_Head->ln_Succ)
 	{
 		struct Node *row = view->rows.lh_Head;
 		ULONG game = 0, title = 0;

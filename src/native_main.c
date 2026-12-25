@@ -986,7 +986,8 @@ static BOOL applyListSearch(struct NativeWindow *ui, enum GameListEvent event, c
 		restoreSearch = keepSearch && !selected;
 	}
 	/* Only these events change a chooser's selection or labels. Search and row updates leave them. */
-	if (event == GAME_LIST_FILTER || event == GAME_LIST_RESET || event == GAME_LIST_EDIT ||
+	if (event == GAME_LIST_FILTER || event == GAME_LIST_RESET ||
+	    event == GAME_LIST_EDIT || event == GAME_LIST_TOOLTYPES ||
 	    event == GAME_LIST_RELOAD)
 		syncChoiceWidths(ui);
 	syncClearFilters(ui);
@@ -1929,7 +1930,7 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 				case CMD_EDIT_GAME_INFO:
 				case CMD_EDIT_LAUNCH_OPTIONS:
 				{
-					BOOL changed;
+					BOOL changed, tooltypesOnly = FALSE;
 					if (action == CMD_ADD_STANDALONE_GAME)
 					{
 						game = addNativeGame(window, &list->choices);
@@ -1938,12 +1939,12 @@ static BOOL runWindow(struct NativeWindow *ui, struct NativeSession *session)
 					else if (action == CMD_EDIT_GAME_INFO)
 						changed = editNativeGameInfo(window, game, &list->choices, &session->savedList);
 					else
-						changed = editNativeGameProperties(window, game);
+						changed = editNativeGameProperties(window, game, &tooltypesOnly);
 					if (changed)
 					{
 						if (action != CMD_EDIT_GAME_INFO)
 							saveGameList(window, &session->savedList);
-						listed = refreshList(ui, GAME_LIST_EDIT, game);
+						listed = refreshList(ui, tooltypesOnly ? GAME_LIST_TOOLTYPES : GAME_LIST_EDIT, game);
 					}
 					break;
 				}

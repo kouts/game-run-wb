@@ -48,11 +48,12 @@ struct GameListTransition changeGameList(struct GameListState *state, enum GameL
 			break;
 		case GAME_LIST_KEEP_QUERY:
 			return (struct GameListTransition) { .refresh = TRUE, .reselect = edited };
+		case GAME_LIST_TOOLTYPES:
 		case GAME_LIST_EDIT:
 		case GAME_LIST_RELOAD:
 			return (struct GameListTransition) {
 				.refresh = TRUE, .reloadChoices = TRUE,
-				.reselect = event == GAME_LIST_EDIT ? edited : NULL
+				.reselect = event == GAME_LIST_RELOAD ? NULL : edited
 			};
 		case GAME_LIST_TICK:
 			if (state->searchOnEnter || !strcmp(search, state->query))

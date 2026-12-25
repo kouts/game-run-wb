@@ -307,6 +307,16 @@ enum NativeListUpdate updateNativeList(struct NativeListView *view, struct Windo
 	struct GameListTransition change = changeGameList(&view->state, event, search, edited);
 	if (!change.refresh)
 		return NATIVE_LIST_UNCHANGED;
+	/* An icon edit leaves every title and choice intact. A native sort, however, can change
+	 * the order of ties on a rebuild. Only reuse rows already in the library's title order. */
+	if (event == GAME_LIST_TOOLTYPES && view->titleOrdered && edited && nativeListSelection(view) == edited)
+	{
+		/* Reproduce a fresh attachment followed by reselecting the edited game. */
+		LONG index = nativeAttribute(view->games, LISTBROWSER_Selected, ~0UL);
+		SetNativeAttrs(view->games, window, ValueTag(LISTBROWSER_Selected, -1), FixedTag(Top));
+		selectNativeRow(view->games, window, index);
+		goto refreshed;
+	}
 	if (change.reloadChoices && !refreshChoices(view, window))
 		return NATIVE_LIST_ERROR;
 	if (change.narrows && view->titleOrdered)
