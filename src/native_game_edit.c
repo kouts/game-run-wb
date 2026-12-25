@@ -280,7 +280,7 @@ BOOL editNativeGameInfo(struct Window *parent, struct GameRecord *game,
 		newTextLine(plays, NATIVE_TEXT_LEFT), editorActions(GLMSG_GAME_EDIT_SAVE, GLMSG_GAME_EDIT_CANCEL) };
 	_Static_assert(sizeof(labels) / sizeof(*labels) == sizeof(fields) / sizeof(*fields), "Game Information fields");
 	Object *layout = editorForm(labels, fields, sizeof(fields) / sizeof(*fields));
-	Object *window = newNativeDialog(parent, catalogMessage(GLMSG_GAME_INFO_TITLE), 380, 180, layout, FALSE);
+	Object *window = newNativeDialog(parent, catalogMessage(GLMSG_GAME_INFO_TITLE), 380, 0, layout, FALSE);
 
 	struct NativeDialog editor;
 	BOOL saved = FALSE;
@@ -635,7 +635,7 @@ struct GameRecord *addNativeGame(struct Window *parent, const struct SessionChoi
 		editorActions(GLMSG_ADD_GAME_ADD, GLMSG_ADD_GAME_CANCEL) };
 	_Static_assert(sizeof(labels) / sizeof(*labels) == sizeof(fields) / sizeof(*fields), "Add Game fields");
 	Object *layout = editorForm(labels, fields, sizeof(fields) / sizeof(*fields));
-	Object *window = newNativeDialog(parent, catalogMessage(GLMSG_ADD_GAME_TITLE), 408, 80, layout, FALSE);
+	Object *window = newNativeDialog(parent, catalogMessage(GLMSG_ADD_GAME_TITLE), 408, 0, layout, FALSE);
 	struct NativeDialog editor;
 	struct GameRecord *added = NULL;
 	if (openEditor(&editor, parent, window))
