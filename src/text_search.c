@@ -13,13 +13,15 @@ const char *findTextIgnoringCase(const char *text, const char *query)
 	if (!*prefix)
 		return text;
 
-	unsigned char first = *prefix++;
-	int foldedFirst = asciiLower(first);
-	unsigned char head;
-	for (; (head = *match) != '\0'; match++)
+	/* Skip to either case of the first letter without folding every byte of the text. */
+	unsigned char lower = asciiLower(*prefix), upper = asciiUpper(*prefix), head;
+	prefix++;
+	for (;; match++)
 	{
-		if (head != first && asciiLower(head) != foldedFirst)
-			continue;
+		while ((head = *match) != lower && head != upper && head)
+			match++;
+		if (!head)
+			return NULL;
 
 		const unsigned char *actual = match + 1;
 		const unsigned char *wanted = prefix;
@@ -33,9 +35,8 @@ const char *findTextIgnoringCase(const char *text, const char *query)
 		if (!need)
 			return (const char *)match;
 		if (!have)
-			break;
+			return NULL;
 	}
-	return NULL;
 }
 
 void formatDirectoryTitle(char *title, int capacity, const char *drawerName)

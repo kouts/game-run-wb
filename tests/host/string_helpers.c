@@ -94,6 +94,16 @@ static void checkSearch(void)
 	assert(findTextIgnoringCase(lastByte, "\377A") == lastByte + 3);
 	assert(findTextIgnoringCase(lastByte, "\376a") == lastByte + 1);
 
+	/* A first byte matches only itself and its other ASCII case. */
+	for (int query = 1; query < 256; query++)
+		for (int byte = 1; byte < 256; byte++)
+		{
+			const char text[] = { '\t', (char)byte, 'z', '\0' }, wanted[] = { (char)query, 'Z', '\0' };
+			const char *found = asciiLower(query) == asciiLower(byte) ? text + 1 : NULL;
+			if (query != '\t')
+				assert(findTextIgnoringCase(text, wanted) == found);
+		}
+
 	char fullTitle[GAME_TITLE_CAPACITY];
 	char fullQuery[GAME_TITLE_CAPACITY];
 	memset(fullTitle, 'x', sizeof(fullTitle) - 1);
