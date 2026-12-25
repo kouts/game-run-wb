@@ -105,6 +105,14 @@ Object *newCatalogButton(enum CatalogMessageId message, ULONG id)
 		FixedTag(GA_RelVerify));
 }
 
+ULONG textWidth(struct Screen *screen, const char *text)
+{
+	struct IntuiText measure = { 0 };
+	measure.ITextFont = screen->Font;
+	measure.IText = (UBYTE *)text;
+	return IntuiTextLength(&measure);
+}
+
 Object *newTextLine(const char *text, enum NativeTextStyle style)
 {
 	return NativeWidget(ButtonBase, NATIVE_TEXT_LINE_TAGS(text, style));

@@ -56,13 +56,14 @@
 	X(GA_TEXTEDITOR_Contents, GA_TEXTEDITOR_Contents) \
 	X(GA_TEXTEDITOR_ReadOnly, GA_TEXTEDITOR_ReadOnly) \
 	X(LABEL_Text, LABEL_Text) \
+	X(BUTTON_DomainString, BUTTON_DomainString) \
 	X(BUTTON_Justification, BUTTON_Justification) \
 	X(PAGE_NoDispose, PAGE_NoDispose) \
 	X(LISTBROWSER_MinVisible, LISTBROWSER_MinVisible) \
 	X(WINDOW_Layout, WINDOW_Layout) \
 	X(Runtime, TAG_IGNORE)
 
-enum { NATIVE_DETAILS_GAP = 5 };
+enum { NATIVE_INNER_GAP = 4, NATIVE_DETAILS_GAP = 5 };
 
 #define NATIVE_FIXED_TAGS(X) \
 	X(NoDisposeOff, CHILD_NoDispose, FALSE) \
@@ -97,7 +98,7 @@ enum { NATIVE_DETAILS_GAP = 5 };
 	X(OuterSpace, LAYOUT_SpaceOuter, TRUE) \
 	X(InnerSpace, LAYOUT_SpaceInner, TRUE) \
 	X(Tight, LAYOUT_SpaceInner, FALSE) \
-	X(InnerGap, LAYOUT_InnerSpacing, 4) \
+	X(InnerGap, LAYOUT_InnerSpacing, NATIVE_INNER_GAP) \
 	X(DetailsInset, LAYOUT_RightSpacing, 4) \
 	X(GA_RelVerify, GA_RelVerify, TRUE) \
 	X(GA_TabCycle, GA_TabCycle, TRUE) \

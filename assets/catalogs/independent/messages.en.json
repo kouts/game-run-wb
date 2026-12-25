@@ -364,9 +364,9 @@
     },
     "library.status.empty": {
       "id": 10066,
-      "text": "No games yet. Choose Library > Scan for Games.",
+      "text": "No games yet. Choose Library > Game Locations.",
       "printf": [],
-      "context": "Empty library status, including when Details is hidden. Match the names of the local Library menu and its scan command."
+      "context": "Empty library status, including when Details is hidden. Match the names of the local Library menu and its Game Locations command."
     },
     "library.status.loading": {
       "id": 10067,
@@ -484,9 +484,9 @@
     },
     "menu.manage_library.scan": {
       "id": 10079,
-      "text": "Scan for Games...",
+      "text": "Game Locations...",
       "printf": [],
-      "context": "Menu command to open the Scan for Games dialog. Right Amiga + R."
+      "context": "Menu command to open the Game Locations dialog. Right Amiga + R."
     },
     "menu.manage_library.title": {
       "id": 10081,
@@ -646,9 +646,9 @@
     },
     "scan_drawers.empty_hint": {
       "id": 10153,
-      "text": "Add a drawer or volume to scan",
+      "text": "Add a location to scan for games.",
       "printf": [],
-      "context": "Prompt displayed separately from the rows when the location list is empty."
+      "context": "Heading above the empty list in Game Locations. A location can be a drawer, volume or assign."
     },
     "scan_drawers.error.operation": {
       "id": 10102,
@@ -660,7 +660,7 @@
       "id": 10152,
       "text": "Locations to scan (including subdrawers)",
       "printf": [],
-      "context": "Label over the scan location list."
+      "context": "Heading above the populated list in Game Locations."
     },
     "scan_drawers.picker.title": {
       "id": 10105,
@@ -672,14 +672,20 @@
       "id": 10106,
       "text": "Remove",
       "printf": [],
-      "context": "Remove the selected location from the current list. Its contents stay on disk.",
+      "context": "Confirmation button for removing a standalone game from the library.",
       "requester_button": true
+    },
+    "scan_drawers.remove_location": {
+      "id": 10197,
+      "text": "Remove Location...",
+      "printf": [],
+      "context": "Open the confirmation requester for removing the selected location from the list."
     },
     "scan_drawers.remove_prompt.title": {
       "id": 10173,
       "text": "Remove scan location?",
       "printf": [],
-      "context": "Title of the requester shown when Remove is chosen in the Scan for Games dialog."
+      "context": "Title of the requester shown when Remove Location... is chosen in the Game Locations dialog."
     },
     "scan_drawers.remove_prompt.leave": {
       "id": 10174,
@@ -733,9 +739,9 @@
     },
     "scan_drawers.title": {
       "id": 10107,
-      "text": "Scan for Games",
+      "text": "Game Locations",
       "printf": [],
-      "context": "Title of the dialog for editing locations and starting a scan, and of its alerts. Match the Scan for Games menu wording without the ellipsis."
+      "context": "Title of the dialog for editing locations and starting a scan, and of its alerts. Match the Game Locations menu wording without the ellipsis."
     },
     "settings.error.save": {
       "id": 10111,
@@ -765,7 +771,7 @@
       "id": 10132,
       "text": "Cancel",
       "printf": [],
-      "context": "Discard unsaved changes in the Scan for Games dialog, or decline a removal confirmation.",
+      "context": "Discard unsaved changes in the Game Locations dialog, or decline a removal confirmation.",
       "requester_button": true
     },
     "standalone.remove.confirm": {

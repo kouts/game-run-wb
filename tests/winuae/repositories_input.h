@@ -258,7 +258,7 @@ static BOOL expectRepositoryState(struct Screen *screen, struct RepositoryState 
 		}
 		Delay(4);
 	}
-	printf("FAIL: repository rows, selection, or Remove state after %s (expected selection %ld)\n",
+	printf("FAIL: repository rows, selection, or Remove Location state after %s (expected selection %ld)\n",
 		stage, (long)selection);
 	return FALSE;
 }
@@ -281,11 +281,16 @@ static BOOL checkRepositoryLayout(struct Screen *screen, const struct Repository
 			return FALSE;
 		}
 	}
+	/* Virtual pixels scale with the bevel settings. Allow an extra margin before
+	 * the actions, but no longer a whole line for the empty-list prompt. */
+	int actionGap = controls[RP_DRAWER].y - (list->y + list->height);
+	int rowGap = controls[RP_SAVE].y - (controls[RP_REMOVE].y + controls[RP_REMOVE].height);
+	printf("Game Locations list %dx%d, gap before actions %d, between rows %d\n",
+		list->width, list->height, actionGap, rowGap);
 	if (list->width < state->window.width - 24 || list->height <= state->window.height / 2 ||
-	    list->y + list->height > controls[RP_DRAWER].y ||
+	    rowGap <= 0 || actionGap <= rowGap || actionGap >= rowGap + state->window.fontHeight ||
 	    controls[RP_DRAWER].y != controls[RP_REMOVE].y ||
 	    controls[RP_DRAWER].x + controls[RP_DRAWER].width > controls[RP_REMOVE].x ||
-	    controls[RP_REMOVE].y + controls[RP_REMOVE].height > controls[RP_SAVE].y ||
 	    controls[RP_SAVE].y != controls[RP_CANCEL].y ||
 	    controls[RP_SAVE].x + controls[RP_SAVE].width > controls[RP_CANCEL].x)
 	{
@@ -317,7 +322,7 @@ static BOOL waitForRepositoryWindow(struct Screen *screen, const char *title, st
 	return FALSE;
 }
 
-/* The approved requester shown when Remove is chosen, in button order. */
+/* The approved requester shown when Remove Location is chosen, in button order. */
 enum LocationRemovalChoice { REMOVAL_BACK_UP, REMOVAL_WITHOUT_BACKUP, REMOVAL_CANCEL, REMOVAL_CHOICES };
 static const char removalTitle[] = "Remove scan location?";
 static const char *const removalLines[] = {
@@ -417,7 +422,7 @@ static BOOL checkRemovalRequester(struct Screen *screen, const struct WindowStat
 	return TRUE;
 }
 
-/* Choose Remove, check the requester and answer it. */
+/* Choose Remove Location, check the requester and answer it. */
 static BOOL answerLocationRemoval(struct IOStdReq *io, struct Screen *screen,
 	const struct RepositoryState *state, enum LocationRemovalChoice choice)
 {
@@ -437,7 +442,7 @@ static BOOL answerLocationRemoval(struct IOStdReq *io, struct Screen *screen,
 	}
 	if (!count)
 	{
-		printf("FAIL: Remove did not open '%s'\n", removalTitle);
+		printf("FAIL: Remove Location did not open '%s'\n", removalTitle);
 		return FALSE;
 	}
 	if (!captured)
@@ -751,7 +756,7 @@ static BOOL exerciseConsolidatedRepositories(struct IOStdReq *io, struct Screen 
 	list = &state->control[RP_LIST];
 	if (!click(io, screen, list->x + list->width / 3,
 	    list->y + 2 + state->window.fontHeight / 2) ||
-	    !expectRepositoryState(screen, state, initialRepositories, 0, FALSE, "select row for Remove") ||
+	    !expectRepositoryState(screen, state, initialRepositories, 0, FALSE, "select row for Remove Location") ||
 	    !answerLocationRemoval(io, screen, state, REMOVAL_WITHOUT_BACKUP) ||
 	    !expectRepositoryState(screen, state, afterRemove, -1, FALSE, "Remove without backup") ||
 	    !useRepositoryPicker(io, screen, state, PICK_FIXTURE_DRAWER) ||

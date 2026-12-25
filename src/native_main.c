@@ -1161,14 +1161,6 @@ static BOOL toggleGameFlag(struct NativeWindow *ui, struct NativeSession *sessio
 	return shown;
 }
 
-static ULONG textWidth(struct Screen *screen, const char *text)
-{
-	struct IntuiText measure = { 0 };
-	measure.ITextFont = screen->Font;
-	measure.IText = (UBYTE *)text;
-	return IntuiTextLength(&measure);
-}
-
 /* A sortable numeric column fits its translated title, four digits, the sort arrow and margins. */
 static WORD numericColumnWidth(struct Screen *screen, enum CatalogMessageId title)
 {

@@ -75,7 +75,7 @@ static ULONG nextEditorAction(const struct NativeDialog *editor)
 
 static Object *editorActions(enum CatalogMessageId save, enum CatalogMessageId cancel)
 {
-	return OwnedLayout(FixedTag(EvenWidth),
+	return OwnedLayout(FixedTag(TopMargin), FixedTag(EvenWidth),
 		LayoutOwnedChild(newCatalogButton(save, EDIT_SAVE)),
 		LayoutOwnedChild(newCatalogButton(cancel, EDIT_CANCEL)));
 }
@@ -83,11 +83,12 @@ static Object *editorActions(enum CatalogMessageId save, enum CatalogMessageId c
 /* Field objects are created for each dialog. The corresponding captions are constant. */
 static Object *editorForm(const CatalogSlot *labels, Object *const *fields, size_t count)
 {
-	struct TagItem tags[4 * count + 4];
+	struct TagItem tags[4 * count + 5];
 	tags[0] = (struct TagItem){ LAYOUT_Orientation, LAYOUT_ORIENT_VERT };
 	tags[1] = (struct TagItem){ LAYOUT_SpaceOuter, TRUE };
 	tags[2] = (struct TagItem){ LAYOUT_SpaceInner, TRUE };
-	struct TagItem *tag = tags + 3;
+	tags[3] = (struct TagItem){ LAYOUT_InnerSpacing, NATIVE_INNER_GAP };
+	struct TagItem *tag = tags + 4;
 	for (size_t i = 0; i < count; i++)
 	{
 		CatalogSlot label = labels[i];
@@ -166,7 +167,7 @@ static BOOL chooseEditorGenre(struct Window *parent, struct GenreChoices *choice
 
 	Object *browser = newNativeDialogList(EDIT_GENRE_LIST, &rows, choices->selected, TRUE);
 	Object *actions = editorActions(GLMSG_ACKNOWLEDGE_OK, GLMSG_GAME_EDIT_CANCEL);
-	Object *layout = browser && actions ? NativeLayout(OuterLayoutFields,
+	Object *layout = browser && actions ? NativeLayout(OuterLayoutFields, FixedTag(InnerGap),
 		LayoutOwnedChild(browser),
 		LayoutOwnedChild(actions), FixedTag(NaturalHeight)) : NULL;
 	Object *window = newNativeDialog(parent, catalogMessage(GLMSG_LIBRARY_GENRE_HEADING), 360, 154, layout, FALSE);
@@ -560,7 +561,7 @@ BOOL editNativeGameProperties(struct Window *parent, struct GameRecord *game, BO
 	if (library)
 		tooltypes.gadget = NativeWidget(library, FixedTag(GA_TabCycle),
 			FixedTag(GA_TEXTEDITOR_WrapBorder), FixedTag(GA_TEXTEDITOR_ReadOnly));
-	Object *layout = OwnedLayout(OuterLayoutFields,
+	Object *layout = OwnedLayout(OuterLayoutFields, FixedTag(InnerGap),
 		LayoutOwnedChild(title), LayoutMinWidth(24), FixedTag(NaturalHeight),
 		LayoutOwnedChild(browse), FixedTag(NaturalHeight),
 		RuntimeTag(library ? LAYOUT_AddChild : TAG_IGNORE, tooltypes.gadget),

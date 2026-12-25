@@ -56,17 +56,16 @@ static BOOL expectScanOutcomeRequesterCount(unsigned expected, const char *stage
 static BOOL acknowledgeScanOutcome(struct IOStdReq *io, struct Screen *screen,
 	const char *message, const char *restoredStatus, unsigned total)
 {
-	static const char expectedTitle[] = "Scan for Games\nOK\n";
 	char expected[512];
-	snprintf(expected, sizeof(expected), "%s%s\n", expectedTitle, message);
+	snprintf(expected, sizeof(expected), "%s\nOK\n%s\n", scanDialogTitle, message);
 	struct WindowState requester = {0};
 	for (int attempt = 0; attempt < GAME_EDIT_POLL_ATTEMPTS; attempt++)
 	{
-		if (snapshotWindow(screen, &requester, "Scan for Games") && requester.active)
+		if (snapshotWindow(screen, &requester, scanDialogTitle) && requester.active)
 			break;
 		Delay(GAME_EDIT_POLL_TICKS);
 	}
-	if (!requester.active || strcmp(requester.title, "Scan for Games") ||
+	if (!requester.active || strcmp(requester.title, scanDialogTitle) ||
 	    !expectScanOutcomeRequesterCount(total, "successful scan"))
 	{
 		printf("FAIL: successful requester state title='%s' active=%d\n",
@@ -176,17 +175,17 @@ static BOOL expectOverlapScanRecords(void)
 	return status == 0 && seen == 7;
 }
 
-/* The dedicated hint line lies between the ListBrowser and Add Location.
- * The repository observer verifies that its text never enters the row data. */
-static BOOL readScanOutcomeHint(struct Screen *screen, const struct RepositoryState *state, ULONG *hash)
+/* Both headings occupy the client area above the ListBrowser.
+ * The repository observer checks the row data separately. */
+static BOOL readScanOutcomeHeading(struct Screen *screen, const struct RepositoryState *state, ULONG *hash)
 {
 	const struct RepositoryControl *list = &state->control[RP_LIST];
 	int left = list->x + 2, right = list->x + list->width - 2;
-	int top = list->y + list->height, bottom = state->control[RP_DRAWER].y;
+	int top = state->window.top + state->window.borderTop, bottom = list->y;
 	if (left < 0 || top < 0 || right > screen->Width || bottom > screen->Height ||
 	    left >= right || top >= bottom)
 	{
-		puts("FAIL: the empty hint strip is outside the dialog");
+		puts("FAIL: the Game Locations heading is outside the dialog");
 		return FALSE;
 	}
 	WaitBlit();
@@ -366,30 +365,31 @@ static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 	static const char plusOverlap[] = SCAN_OUTCOMES_FIRST "\n" SCAN_OUTCOMES_OVERLAP "\n";
 	static const char all[] = SCAN_OUTCOMES_ALL;
 	static const char readded[] = SCAN_OUTCOMES_READDED;
+	static const char emptyStatus[] = "No games yet. Choose Library > Game Locations.\n";
 	struct RepositoryState state;
 	struct WindowState main;
 	ULONG empty, populated, emptied;
-	if (!waitForScanOutcomeStatus("No games yet. Choose Library > Scan for Games.\n") ||
+	if (!waitForScanOutcomeStatus(emptyStatus) ||
 	    !expectRepositoriesFile("", "startup") ||
 	    !expectScanOutcomeSnapshot(EMPTY_SNAPSHOT_BYTES, sizeof(EMPTY_SNAPSHOT_BYTES) - 1, "startup") ||
 	    !waitForRepositoriesMenu(screen) || !openRepositoriesEditor(io, screen) ||
 	    !expectRepositoryState(screen, &state, "", -1, FALSE, "initial empty draft") ||
 	    !expectRepositoryPrimaryState(&state, TRUE, "initial empty draft") ||
-	    !readScanOutcomeHint(screen, &state, &empty) ||
+	    !checkRepositoryLayout(screen, &state) || !readScanOutcomeHeading(screen, &state, &empty) ||
 	    !typeRepositoryPath(io, screen, &state, SCAN_OUTCOMES_FIRST) ||
 	    !expectRepositoryState(screen, &state, first, -1, TRUE, "temporary location") ||
 	    !expectRepositoryPrimaryState(&state, FALSE, "temporary location") ||
-	    !readScanOutcomeHint(screen, &state, &populated) ||
+	    !checkRepositoryLayout(screen, &state) || !readScanOutcomeHeading(screen, &state, &populated) ||
 	    !removeFirstScanOutcomeLocation(io, screen, &state, first) ||
 	    !expectRepositoryPrimaryState(&state, TRUE, "temporary location removed") ||
-	    !readScanOutcomeHint(screen, &state, &emptied))
+	    !readScanOutcomeHeading(screen, &state, &emptied))
 		return FALSE;
 	if (empty == populated || empty != emptied)
 	{
-		puts("FAIL: the empty hint did not disappear and return with the rows");
+		puts("FAIL: the Game Locations heading did not switch and return");
 		return FALSE;
 	}
-	puts("PASS: empty hint and disabled action returned after removing the temporary row");
+	puts("PASS: empty prompt and disabled action returned after removing the temporary row");
 	if (!typeRepositoryPath(io, screen, &state, SCAN_OUTCOMES_FIRST) ||
 	    !expectRepositoryState(screen, &state, first, -1, TRUE, "Cancel draft") ||
 	    !clickRepositoryControl(io, screen, &state, RP_CANCEL) ||
@@ -457,6 +457,11 @@ static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 	for (const char *rows = readded; *rows; rows = strchr(rows, '\n') + 1)
 		if (!removeFirstScanOutcomeLocation(io, screen, &state, rows))
 			return FALSE;
+	if (!readScanOutcomeHeading(screen, &state, &emptied) || empty != emptied)
+	{
+		puts("FAIL: the empty prompt did not return after removing the last saved location");
+		return FALSE;
+	}
 	if (!expectRepositoryPrimaryState(&state, FALSE, "last saved location removed") ||
 	    !gameEditKey(io, 0x43, 0) || !waitForGameEditClose(screen, repositoriesTitle) ||
 	    !expectRepositoriesFile("", "keypad Enter Save Locations") ||
@@ -473,7 +478,7 @@ static BOOL exerciseScanOutcomes(struct IOStdReq *io, struct Screen *screen)
 	return waitForNativeList(screen, &main) &&
 	       click(io, screen, nativeSearchX(&main), nativeSearchY(&main)) &&
 	       typeGameEditText(io, "zznomatch") && gameEditKey(io, KEY_RETURN, 0) &&
-	       waitForScanOutcomeStatus("No games yet. Choose Library > Scan for Games.\n") &&
+	       waitForScanOutcomeStatus(emptyStatus) &&
 	       expectScanOutcomeRequesterCount(5, "empty no-match filter") &&
 	       exitWorkflow(io, screen);
 }

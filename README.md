@@ -77,7 +77,7 @@ browse and launch games from the keyboard.
 4. **Install GameRunWB and scan.** Use LhA to unpack `GameRunWB.lha`
    into a writable location. Open the **GameRunWB** drawer on Workbench and
    double-click **GameRunWB** on a 68020 or newer, or **GameRunWB.000** on a
-   68000. In **Library > Scan for Games...**, choose **Add Location...**
+   68000. In **Library > Game Locations...**, choose **Add Location...**
    and select your games drawer or volume. Choose **Save & Scan**, then
    **OK** when the scan finishes.
 5. **Import game details (optional).** Choose **Library > Import WHDLoad Database...**

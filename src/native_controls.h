@@ -20,6 +20,7 @@
 struct List;
 struct Node;
 struct Requester;
+struct Screen;
 
 #include "native_tags.h"
 
@@ -77,6 +78,7 @@ void showNativeMessage(struct Window *window, const char *title, const char *mes
 BOOL askNativeMessage(struct Window *window, const char *title, const char *buttons, const char *message);
 Object *newCatalogButton(enum CatalogMessageId message, ULONG id);
 BOOL setNativeChildLabel(Object *layout, Object *child, enum CatalogMessageId caption);
+ULONG textWidth(struct Screen *screen, const char *text);
 Object *newTextLine(const char *text, enum NativeTextStyle style);
 
 Object *newNativeDialogList(ULONG id, struct List *rows, LONG selected, BOOL scroller);

@@ -137,13 +137,13 @@ static const char *repositoryPrimaryText(const struct RepositoryDraft *draft)
 	return catalogMessage(draft->first ? GLMSG_SCAN_DRAWERS_SAVE_SCAN : GLMSG_SCAN_DRAWERS_SAVE);
 }
 
-static const char *repositoryHintText(const struct RepositoryDraft *draft)
+static const char *repositoryHeading(const struct RepositoryDraft *draft)
 {
-	return draft->first ? " " : catalogMessage(GLMSG_SCAN_DRAWERS_EMPTY_HINT);
+	return catalogMessage(draft->first ? GLMSG_SCAN_DRAWERS_LOCATIONS : GLMSG_SCAN_DRAWERS_EMPTY_HINT);
 }
 
 static BOOL runRepositoryEditor(const struct NativeDialog *dialog, Object *browser, Object *remove,
-	Object *primary, Object *hint, struct List *rows, struct RepositoryDraft *draft)
+	Object *primary, Object *heading, struct List *rows, struct RepositoryDraft *draft)
 {
 	char lastDrawer[GAME_PATH_CAPACITY] = "";
 	struct Window *window = dialog->window;
@@ -184,7 +184,7 @@ static BOOL runRepositoryEditor(const struct NativeDialog *dialog, Object *brows
 			}
 			SetNativeAttrs(primary, window,
 				ValueTag(GA_Text, repositoryPrimaryText(draft)), ValueTag(GA_Disabled, !repositoryDraftCanAccept(draft)));
-			setNativeAttribute(hint, window, GA_Text, (ULONG)repositoryHintText(draft));
+			setNativeAttribute(heading, window, GA_Text, (ULONG)repositoryHeading(draft));
 		}
 	}
 }
@@ -204,17 +204,21 @@ BOOL chooseNativeScanDrawers(struct Window *parent, struct RepositoryDraft *draf
 		repositoryMessage(parent, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 	else
 	{
-		Object *browser = NULL, *remove = NULL, *primary = NULL, *hint = NULL;
-		Object *layout = OwnedLayout(OuterLayoutFields,
-			LayoutOwnedChild(newTextLine(catalogMessage(GLMSG_SCAN_DRAWERS_LOCATIONS), NATIVE_TEXT_LEFT)),
-			FixedTag(NaturalHeight),
+		Object *browser = NULL, *remove = NULL, *primary = NULL;
+		/* Size the shared heading for both states before the window opens. */
+		struct Screen *screen = parent->WScreen;
+		const char *locations = catalogMessage(GLMSG_SCAN_DRAWERS_LOCATIONS);
+		const char *prompt = catalogMessage(GLMSG_SCAN_DRAWERS_EMPTY_HINT);
+		const char *widest = textWidth(screen, locations) > textWidth(screen, prompt) ? locations : prompt;
+		Object *heading = NativeWidget(ButtonBase, NATIVE_TEXT_LINE_TAGS(repositoryHeading(draft), NATIVE_TEXT_LEFT),
+			ValueTag(BUTTON_DomainString, widest));
+		Object *layout = OwnedLayout(OuterLayoutFields, FixedTag(InnerGap),
+			LayoutOwnedChild(heading), FixedTag(NaturalHeight),
 			LayoutOwnedChild(browser = newNativeDialogList(REPO_LIST, &rows, -1, FALSE)),
-			LayoutOwnedChild(hint = newTextLine(repositoryHintText(draft), NATIVE_TEXT_LEFT)),
-			FixedTag(NaturalHeight),
-			LayoutOwnedChild(OwnedLayout(
+			LayoutOwnedChild(OwnedLayout(FixedTag(TopMargin),
 				LayoutOwnedChild(newCatalogButton(GLMSG_SCAN_DRAWERS_ADD_BROWSE, REPO_DRAWER)), FixedTag(Wide),
 				LayoutOwnedChild(remove = NativeWidget(ButtonBase,
-					ValueTag(GA_Text, catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE)),
+					ValueTag(GA_Text, catalogMessage(GLMSG_SCAN_DRAWERS_REMOVE_LOCATION)),
 					ValueTag(GA_ID, REPO_REMOVE), FixedTag(GA_RelVerify), ValueTag(GA_Disabled, TRUE))))),
 			FixedTag(NaturalHeight),
 			LayoutOwnedChild(OwnedLayout(
@@ -227,7 +231,7 @@ BOOL chooseNativeScanDrawers(struct Window *parent, struct RepositoryDraft *draf
 		struct NativeDialog dialog;
 		if (openNativeDialog(&dialog, parent,
 			newNativeDialog(parent, catalogMessage(GLMSG_SCAN_DRAWERS_TITLE), 388, 180, layout, TRUE)))
-			accepted = runRepositoryEditor(&dialog, browser, remove, primary, hint, &rows, draft);
+			accepted = runRepositoryEditor(&dialog, browser, remove, primary, heading, &rows, draft);
 		else
 			repositoryMessage(parent, catalogMessage(GLMSG_ALERT_RESOURCE_UNAVAILABLE));
 		closeNativeDialog(&dialog);

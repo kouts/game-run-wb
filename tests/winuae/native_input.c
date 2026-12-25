@@ -378,8 +378,8 @@ static BOOL scanRepositories(struct IOStdReq *io, struct Screen *screen, const s
 static BOOL exitWorkflow(struct IOStdReq *io, struct Screen *screen);
 enum ScanStep { SCAN_CANCEL, SCAN_ADD, SCAN_REPEAT };
 static BOOL scanFixtureRepository(struct IOStdReq *io, struct Screen *screen, enum ScanStep step);
-static const char scanDialogMenuLabel[] = "Scan for Games...";
-static const char scanDialogTitle[] = "Scan for Games";
+static const char scanDialogMenuLabel[] = "Game Locations...";
+static const char scanDialogTitle[] = "Game Locations";
 
 /* A visible main window can precede its live menu strip on full-speed startup. */
 static BOOL scanMenuReady(struct Screen *screen)
@@ -1893,7 +1893,7 @@ static BOOL scanFixtureRepository(struct IOStdReq *io, struct Screen *screen, en
 	struct RepositoryState state;
 	if (!openRepositoriesEditor(io, screen) ||
 	    !expectRepositoryState(screen, &state, step == SCAN_REPEAT ? rows : "", -1, FALSE,
-	                           step == SCAN_REPEAT ? "reopen saved location" : "open empty scan dialog"))
+	                           step == SCAN_REPEAT ? "reopen saved location" : "open empty Game Locations dialog"))
 		return FALSE;
 	if (step == SCAN_CANCEL)
 		return clickRepositoryControl(io, screen, &state, RP_CANCEL) &&
@@ -2127,7 +2127,7 @@ static BOOL expectDetailsCenterInactive(struct IOStdReq *io, struct Screen *scre
 	Delay(15);
 	if (snapshotWindow(screen, &dialog, scanDialogTitle))
 	{
-		puts("FAIL: clicking Details opened the Scan for Games dialog");
+		puts("FAIL: clicking Details opened the Game Locations dialog");
 		return FALSE;
 	}
 	return expectStableTitle(screen, APP_DISPLAY_NAME);
@@ -2944,7 +2944,7 @@ static BOOL copyCommittedRemoval(void)
 }
 
 /*
- * On PAL 640x256, Remove asks before changing the draft. Cancel keeps the location.
+ * On PAL 640x256, Remove Location asks before changing the draft. Cancel keeps the location.
  * Remove without backup takes it off at once and the dialog's Cancel discards that draft.
  * In a new draft, a cancelled picker and a failed backup keep the location. A successful
  * backup through the Library command removes it and only Save & Scan commits that draft.

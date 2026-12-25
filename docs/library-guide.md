@@ -14,7 +14,7 @@ its ReadMe tells you which one. See the
 1. Use LhA to unpack `GameRunWB.lha` into a writable drawer.
 2. Open the **GameRunWB** drawer. Run **GameRunWB** on a **68020 or newer**
    or **GameRunWB.000** on a **68000**.
-3. Choose **Library > Scan for Games...** (Right Amiga+R), then **Add
+3. Choose **Library > Game Locations...** (Right Amiga+R), then **Add
    Location...**. Choose your games drawer or volume. You can also type a
    path, volume name or assign in the **Drawer** field.
 4. Choose **Save & Scan**. Once the scan finishes, choose **OK** to see
@@ -27,8 +27,8 @@ If the GameRunWB drawer is missing on Workbench, choose
 launches, keep the full game install, including the icon whose `SLAVE`
 tooltype matches the `.slave` filename.
 
-On the first scan, Return opens **Add Location...** from the empty scan
-dialog. The bundled AmigaGuide walks through the keyboard-only setup.
+When **Game Locations** is empty on the first scan, press Return to open
+**Add Location...**. The bundled AmigaGuide walks through the keyboard-only setup.
 
 Scan again after adding games. [Back up your game data](#back-up-and-restore-game-data)
 before moving or removing games. After removing the last scan location,
@@ -184,10 +184,10 @@ game files stay on disk.
    games. Copy the game drawers separately and keep the release drawer,
    game drawer and `.slave` names so restore can match them.
 2. Check that the new volume is mounted and readable. In
-   **Library > Scan for Games...**, add the new location, remove the old
-   one and choose **Save & Scan**. Removing a location offers another
-   chance to back up. The removal takes effect when you save and affects
-   games found only in that location.
+   **Library > Game Locations...**, add the new location. Select the old
+   one and choose **Remove Location...**. You get another chance to back
+   up. Choose **Save & Scan** to apply the change. Removal affects games
+   found only in the old location.
 3. Once the games are back in the list, choose **Library > Restore Game Data...**
    and open your GameRunWB backup. The result tells you how many
    games were updated.

@@ -47,14 +47,14 @@ Install WHDLoad separately before playing WHDLoad games and demos. Put the WHDLo
 
 @NODE "FIRST" "Scan your first games"
 @{lindent 3}
-1. Choose @{b}Library > Scan for Games...@{ub} (Right Amiga+R).
+1. Choose @{b}Library > Game Locations...@{ub} (Right Amiga+R).
 2. Choose @{b}Add Location...@{ub} and select the drawer or volume that holds your installed WHDLoad games and demos. You can also type a path, volume name or assign in the @{b}Drawer@{ub} field.
 3. Choose @{b}Save & Scan@{ub} to search the location and its subdrawers. When the scan completes successfully, choose @{b}OK@{ub} on the result.
 4. Select a title and choose @{b}Game > Play@{ub}, or double-click the title.
 
 For a keyboard-only first scan, press Right Amiga+R, then Return to open @{b}Add Location...@{ub}. Press Tab to focus @{b}Drawer@{ub}, type your games path and press Return. If the picker remains open, press Right Amiga+O to accept the drawer. Right Amiga+C cancels the picker. Return opens it again.
 
-Press Return in the scan dialog to choose @{b}Save & Scan@{ub}. Use Left Amiga+B or your configured requester OK key to dismiss the result. Press Tab for @{b}Search:@{ub}, type part of a title, then press Return to search, Down to highlight the first match and Return to play it.
+Press Return in @{b}Game Locations@{ub} to choose @{b}Save & Scan@{ub}. Use Left Amiga+B or your configured requester OK key to dismiss the result. Press Tab for @{b}Search:@{ub}, type part of a title, then press Return to search, Down to highlight the first match and Return to play it.
 
 {app_name} opens the saved list next time. Rescan after adding games. Back up your game data before moving or removing games.
 
@@ -211,7 +211,7 @@ The backup holds each game's details and edits, including its genre. It also kee
 
 @{b}Move scanned games to another drive@{ub}
 1. Before moving Games: to a new drive, make a game data backup as above. Copy the game files to NewGames: and keep the release drawers, game drawers and .slave filenames.
-2. Check that NewGames: is mounted and readable. Choose @{b}Library > Scan for Games...@{ub}, add NewGames: with @{b}Add Location...@{ub}, then select Games: and choose @{b}Remove@{ub}. The requester offers another chance to back up.
+2. Check that NewGames: is mounted and readable. Choose @{b}Library > Game Locations...@{ub}, add NewGames: with @{b}Add Location...@{ub}, then select Games: and choose @{b}Remove Location...@{ub}. The requester offers another chance to back up.
 3. Choose @{b}Save & Scan@{ub}. This saves the new locations and scans NewGames:. After the games appear in the library, choose @{b}Library > Restore Game Data...@{ub}. Open the backup in @{b}Select {app_name} Backup@{ub}. The result gives the number of games updated.
 
 @{b}How restore matches games@{ub}
@@ -234,13 +234,13 @@ If {app_name} can't read the whole backup or recognise its format, it leaves you
 
 @NODE "REPOS" "Rescan and change locations"
 @{lindent 3}
-Choose @{b}Library > Scan for Games...@{ub} (Right Amiga+R). The dialog opens with your saved locations. Choose @{b}Save & Scan@{ub} to scan those locations and their subdrawers again.
+Choose @{b}Library > Game Locations...@{ub} (Right Amiga+R). The dialog opens with your saved locations. Choose @{b}Save & Scan@{ub} to scan those locations and their subdrawers again.
 
 To add a location, choose @{b}Add Location...@{ub}. Browse to the drawer or type a path, volume name or assign in @{b}Drawer@{ub}. You can enter a location on a volume that's offline.
 
-To take out a location, select it and choose @{b}Remove@{ub}. @{b}Back up...@{ub} takes it off the dialog's list after the backup succeeds. @{b}Remove without backup@{ub} takes it off the list immediately. @{b}Cancel@{ub} in the requester keeps it.
+To take out a location, select it and choose @{b}Remove Location...@{ub}. @{b}Back up...@{ub} takes it off the dialog's list after the backup succeeds. @{b}Remove without backup@{ub} takes it off the list immediately. @{b}Cancel@{ub} in the requester keeps it.
 
-Location changes take effect when you choose @{b}Save & Scan@{ub} and the save succeeds. After removing the last location, choose @{b}Save Locations@{ub} to save the empty location list and keep your standalone entries. Return or keypad Enter activates the enabled save action. During the first scan, Return opens @{b}Add Location...@{ub} while the location list is empty. Choose @{b}Cancel@{ub}, press Escape or close the scan dialog to discard location changes.
+Location changes take effect when you choose @{b}Save & Scan@{ub} and the save succeeds. After removing the last location, choose @{b}Save Locations@{ub} to save the empty location list and keep your standalone entries. Return or keypad Enter activates the enabled save action. During the first scan, Return opens @{b}Add Location...@{ub} while the location list is empty. Choose @{b}Cancel@{ub}, press Escape or close @{b}Game Locations@{ub} to discard location changes.
 
 @{b}Which games stay in the library@{ub}
 Rescans keep your edits and play history for games that stay in the library. An offline location or incomplete scan leaves unverified games from that location in the list. Even after a scan error, a successful save can still apply location removals you requested and changes from locations scanned in full.
@@ -310,7 +310,7 @@ Hold Right Amiga and press the key shown next to a command. With the game list a
 
 @{b}Library@{ub}
 @{lindent 6}
-* @{b}Scan for Games...@{ub} (R)
+* @{b}Game Locations...@{ub} (R)
 * @{b}Add Standalone Game...@{ub} (A)
 * @{b}Remove Standalone Game...@{ub}
 * @{b}Import WHDLoad Database...@{ub}
