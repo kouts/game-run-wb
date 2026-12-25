@@ -47,12 +47,12 @@ static BOOL addGameRow(void *context, struct GameRecord *game, const char *title
 {
 	/* The row borrows its numbers until it is detached, just as it borrows its title. */
 	_Static_assert(sizeof(game->year) == sizeof(LONG), "ListBrowser integer width");
+	_Static_assert(COL_TITLE == 0, "ListBrowser default column");
 	struct List *rows = context;
 	struct Node *row = AllocListBrowserNode(COLUMN_COUNT,
 		LBNA_UserData, game,
-		LBNA_Column, COL_TITLE,
-		/* Only the per-game title fields outlive this callback. */
-		LBNCA_CopyText, title != game->title && title != game->customTitle,
+		/* ListBrowser starts at column zero. Only formatted titles need a copy. */
+		title == game->title || title == game->customTitle ? TAG_IGNORE : LBNCA_CopyText, TRUE,
 		LBNCA_Text, title,
 		LBNA_Column, COL_YEAR,
 		LBNCA_Integer, &game->year,
