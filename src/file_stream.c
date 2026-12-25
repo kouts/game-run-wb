@@ -15,7 +15,8 @@ struct FileStream
 	UBYTE *next, *end;
 	size_t size;
 	BOOL writing, atEnd, failed;
-	UBYTE buffer[];
+	/* Transfers that miss a partition's longword DMA mask are much slower. */
+	UBYTE buffer[] __attribute__((aligned(4)));
 };
 
 enum { FALLBACK_BUFFER_SIZE = 256 };
