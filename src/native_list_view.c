@@ -354,7 +354,8 @@ BOOL nativeListMovesFirst(const struct NativeListView *view, const struct GameRe
 
 BOOL removeNativeRow(struct NativeListView *view, struct Window *window, const struct GameRecord *game)
 {
-	setNativeAttribute(view->games, window, LISTBROWSER_Selected, ~0UL);
+	/* Without a window this draws nothing. The refresh below, or the caller's new list, shows the change. */
+	setNativeAttribute(view->games, NULL, LISTBROWSER_Selected, ~0UL);
 	for (struct Node *row = view->rows.lh_Head; row->ln_Succ; row = row->ln_Succ)
 		if (nativeRowData(row) == game)
 		{
