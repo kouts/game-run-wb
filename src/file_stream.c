@@ -142,14 +142,14 @@ int readStreamLineLength(struct FileStream *stream, char *line, int capacity)
 		size_t count = stream->end - stream->next;
 		if (count > room)
 			count = room;
-		const UBYTE *newline = memchr(stream->next, '\n', count);
-		if (newline)
-			count = newline + 1 - stream->next;
-		memcpy(out, stream->next, count);
-		out += count;
-		stream->next += count;
 		room -= count;
-		if (newline)
+		UBYTE *in = stream->next;
+		UBYTE byte;
+		do
+			*out++ = byte = *in++;
+		while (byte != '\n' && --count);
+		stream->next = in;
+		if (byte == '\n')
 			break;
 	}
 	if (stream->failed)
