@@ -2713,9 +2713,9 @@ static BOOL exerciseMetadataImport(struct IOStdReq *io, struct Screen *screen, c
 {
 	const BOOL one = !strncmp(mode, "metadata-import-one", 19);
 	const char *messages[3] = {
-		one ? "Updated 1 game.\tGames shown: 8" : "Updated 8 games.\tNo games in this view.",
-		one ? "No games updated.\tGames shown: 8" : "No games updated.\tNo games in this view.",
-		"No games updated.\tGames shown: 8"
+		one ? "Updated 1 game.\tGames shown: 9" : "Updated 9 games.\tNo games in this view.",
+		one ? "No games updated.\tGames shown: 9" : "No games updated.\tNo games in this view.",
+		"No games updated.\tGames shown: 9"
 	};
 	struct WindowState main, requester;
 	if (strstr(mode, "-reopen"))

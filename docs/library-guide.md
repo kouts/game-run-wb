@@ -170,6 +170,12 @@ value. If the rows give different titles, the game keeps its discovered
 title or your title edit. Give a release its own drawer as shown above
 to match its specific row.
 
+For a game such as `Games:0_9/3Demo/3Demo.slave`, import can also use a
+row with the same game drawer and `.slave` filename, ignoring case. This
+fallback requires the literal `0_9` parent, a game drawer starting with a
+digit and exactly one matching database row. An exact installation match
+takes precedence.
+
 ## Back up and restore game data
 
 Rescanning keeps your edits and play history for games that stay in the

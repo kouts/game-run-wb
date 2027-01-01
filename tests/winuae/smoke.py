@@ -69,6 +69,7 @@ METADATA_IMPORT_VALUES = {
     'LauncherTest:A/AddamsFamily/AddamsFamily.Slave':
         ('Platform / Action', 1992, 1, 'ECS', 'Ocean Software', 'Ocean Software'),
     'LauncherTest:T/Twin/Twin.slave': (None, None, None, 'OCS', 'Twin Co', None),
+    'LauncherTest:0_9/3DGalax/3DGalax.Slave': ('Action / Shooter / 3D', 1988, 1, 'OCS', 'Gremlin Graphics', 'Gremlin Graphics'),
 }
 GAME_DATA_BACKUP_WORKFLOWS = ('game-data-backup', 'game-data-backup-empty')
 GAME_DATA_BACKUP_FILENAME = f'{PACKAGE_DRAWER}_Backup.csv'
@@ -686,10 +687,10 @@ def verify_smoke_library(shared, args):
         if (shared / LIBRARY_SNAPSHOTS / 'saves.log').read_bytes() != b'S':
             raise RuntimeError('Metadata import and editor workflow should write the library exactly once')
         result_lines = (shared / 'metadata-import-results.txt').read_text(encoding='ascii').splitlines()
-        status = 'Games shown: 8' if count == 1 else 'No games in this view.'
+        status = 'Games shown: 9' if count == 1 else 'No games in this view.'
         updated = 'Updated 1 game.' if count == 1 else f'Updated {count} games.'
         # The relaunched app repeats the import with no search applied.
-        expected_lines = [f'{updated}\t{status}', f'No games updated.\t{status}', 'No games updated.\tGames shown: 8']
+        expected_lines = [f'{updated}\t{status}', f'No games updated.\t{status}', 'No games updated.\tGames shown: 9']
         if result_lines != expected_lines:
             raise RuntimeError(f'Unexpected metadata import requesters: {result_lines!r}')
         if read_guest_status(shared / 'metadata-first-app-result.txt') != 'PASS':

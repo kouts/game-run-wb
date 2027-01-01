@@ -58,8 +58,10 @@ browse and launch games from the keyboard.
    archives into letter drawers from A to Z, you can also unpack one straight
    into its letter drawer, as shown for `Agony_v2.1_0960.lha`. If no row
    matches the installation, import fills in missing details that all
-   database rows with that game drawer and `.slave` agree on. To add artwork,
-   unpack the image pack and put each `igame.iff` beside its game’s `.slave`.
+   database rows with that game drawer and `.slave` agree on. Games in `0_9`
+   can use a single matching row when their game drawer starts with a digit.
+   To add artwork, unpack the image pack and put each `igame.iff` beside its
+   game’s `.slave`.
 
    ```text
    Games:

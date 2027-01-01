@@ -81,7 +81,7 @@ static const char *versionEnd(const char *part)
 
 /*
  * Games group by the last two parts of their path, an installation's game drawer and slave, so an
- * exact, other-version or letter-drawer match shares the game's bucket. A bucket only groups
+ * exact, other-version or sorting-drawer match shares the game's bucket. A bucket only groups
  * candidates: every match still compares the whole key or path.
  */
 static unsigned keyBucket(const char *path)
@@ -131,6 +131,13 @@ static BOOL otherVersionOnly(const char *game, const char *row)
 static BOOL letterDrawerOnly(const char *game, const char *row)
 {
 	return isAsciiAlpha(*game) && game[1] == '/' && equalTextIgnoringCase(game + 1, strchr(row, '/'));
+}
+
+/* The numeric sorting drawer is literally 0_9, and the game drawer must start with a digit. */
+static BOOL digitDrawerOnly(const char *game, const char *row)
+{
+	return !strncmp(game, "0_9/", 4) && isAsciiDigit(game[4]) &&
+		equalTextIgnoringCase(game + 3, strchr(row, '/'));
 }
 
 /* Lengths come from the field boundaries recorded by the splitter. */
@@ -449,8 +456,8 @@ static LONG readCatalogue(struct FileStream *file, struct ImportEntry **buckets,
 		supported |= fits;
 		*skipped += !fits;
 		/*
-		 * An exact installation takes priority over one that differs only in its version, or only
-		 * in a letter drawer in place of the archive's.
+		 * An exact installation takes priority over one that differs only in its version, or has
+		 * a sorting drawer in place of the archive's.
 		 */
 		const struct GameRecord *values = NULL;
 		for (struct ImportEntry *entry = buckets[keyBucket(key)]; entry; entry = entry->next)
@@ -459,7 +466,7 @@ static LONG readCatalogue(struct FileStream *file, struct ImportEntry **buckets,
 			if (!named && entry->exact == NAMED)
 				continue;
 			BOOL letter = !named && letterDrawerOnly(entry->key, key);
-			if (!named && !letter && !otherVersionOnly(entry->key, key))
+			if (!named && !letter && !otherVersionOnly(entry->key, key) && !digitDrawerOnly(entry->key, key))
 				continue;
 			/* Most rows match no game, so the values wait for the first match. */
 			if (fits && !values)

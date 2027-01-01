@@ -2308,6 +2308,88 @@ static void checkLetterDrawerAgreement(void)
 
 #undef LETTER_GAME
 
+static void checkDigitDrawerFallback(void)
+{
+	static const struct { const char *path, *title; } games[] = {
+		{ "Games:Collection/0_9/3Demo/3Demo.slave", "Three Demo" },
+		{ "Games:0_9/3DEMO/3demo.SLAVE", "Three Demo" },
+		{ "Games:0_9/3Demo/Intro.slave", "" },
+		{ "Games:0_9/3Renamed/3Demo.slave", "" },
+		{ "Games:0_90/3Demo/3Demo.slave", "" },
+		{ "Games:0-9/3Demo/3Demo.slave", "" },
+		{ "Games:9/3Demo/3Demo.slave", "" },
+		{ "Games:0_9/Nested/3Demo/3Demo.slave", "" },
+		{ "Games:0_9/Three/Three.slave", "" },
+		{ "Games:0_9/4Shared/4Shared.slave", "" },
+		{ "Games:0_9/5Exact/5Exact.slave", "Named release" },
+	};
+	static const struct { const char *archive, *drawerName, *slave, *title; } rows[] = {
+		{ "3Demo_v1.lha", "3Demo", "3Demo.slave", "Three Demo" },
+		{ "4Other_v1.lha", "4Other", "Intro.slave", "Game with matching slave only" },
+		{ "Three_v1.lha", "Three", "Three.slave", "Game with nonnumeric drawer" },
+		{ "4Shared_v1.lha", "4Shared", "4Shared.slave", "Shared details" },
+		{ "4Shared_v2.lha", "4Shared", "4Shared.slave", "Shared details" },
+		{ "5Exact_v1.lha", "5Exact", "5Exact.slave", "Numeric fallback" },
+		{ "0_9.lha", "5Exact", "5Exact.slave", "Named release" },
+	};
+	enum { ROWS = sizeof(rows) / sizeof(*rows), GAMES = sizeof(games) / sizeof(*games) };
+	for (int reversed = 0; reversed < 2; reversed++)
+	{
+		struct SavedListSession session = {0};
+		writeFixture(current, EMPTY_HEADER);
+		assert(loadSavedList(&session) == SAVED_LIST_READY);
+		for (size_t i = 0; i < GAMES; i++)
+		{
+			struct GameRecord *game = newGameRecord();
+			assert(game);
+			strcpy(game->title, "Discovered");
+			strcpy(game->path, games[i].path);
+			strcpy(game->genre, "Unknown");
+			gameLibraryAppend(&liveGameLibrary, game);
+		}
+		FILE *file = fopen(catalogue, "wb");
+		assert(file);
+		for (int i = 0; i < ROWS; i++)
+		{
+			int row = reversed ? ROWS - 1 - i : i;
+			catalogueRow(file, rows[row].archive, rows[row].drawerName, rows[row].slave, rows[row].title,
+				"Action", "Publisher", "Developer", "1993", "1", "ECS", "\n");
+		}
+		assert(fclose(file) == 0);
+		struct MetadataImportResult result = runImport(&session);
+		assert(!result.error && result.updated == 3 && !result.skipped && result.save == SAVED_LIST_SAVED);
+		expectMoves("BP");
+		gameLibraryClear(&liveGameLibrary);
+		assert(loadSavedList(&session) == SAVED_LIST_READY);
+		const struct GameRecord *game = liveGameLibrary.first;
+		for (size_t i = 0; i < GAMES; i++, game = game->next)
+		{
+			assert(game && !strcmp(game->path, games[i].path));
+			assert(!strcmp(game->customTitle, games[i].title));
+			if (*games[i].title)
+			{
+				assert(!strcmp(game->genre, "Action") && game->year == 1993 && game->players == 1);
+				assert(!strcmp(game->chipset, "ECS"));
+				expectCredits(game, "Publisher", "Developer");
+			}
+			else
+			{
+				assert(!strcmp(game->genre, "Unknown") && !game->year && !game->players);
+				assert(!game->chipset[0] && !game->metadata);
+			}
+		}
+		assert(!game);
+		result = runImport(&session);
+		assert(!result.error && !result.updated && !result.skipped && result.save == SAVED_LIST_SAVED);
+		expectMoves("");
+		freeNativeRepositories(session.repositories);
+		gameLibraryClear(&liveGameLibrary);
+	}
+	assert(remove(catalogue) == 0 && remove(current) == 0);
+	rowRequests = bufferRequests = 0;
+	puts("PASS: 0_9 import requires a digit-leading drawer and a unique complete drawer/slave pair");
+}
+
 /* An empty library takes nothing from a backup or a catalogue and is not written. */
 static void checkEmptyLibraryImports(void)
 {
@@ -2599,6 +2681,7 @@ int main(void)
 	checkVersionFallback();
 	checkLetterDrawerFallback();
 	checkLetterDrawerAgreement();
+	checkDigitDrawerFallback();
 	checkEmptyLibraryImports();
 	checkGameDataRoundTrip();
 	return 0;

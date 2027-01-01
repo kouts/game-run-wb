@@ -31,7 +31,7 @@ class ScenarioTests(unittest.TestCase):
         fixture = Path(smoke.ROOT / 'tests/winuae/fixtures/metadata-import.csv')
         with fixture.open(encoding='latin-1', newline='') as source:
             rows = list(csv.reader(source, delimiter=';', strict=True))
-        self.assertEqual(len(rows), 11)
+        self.assertEqual(len(rows), 12)
         self.assertTrue(all(len(row) == 32 for row in rows))
         self.assertEqual(
             [(row[0], row[4], row[5], row[6], row[8], row[10], row[11]) for row in rows[:3]],
@@ -55,10 +55,11 @@ class ScenarioTests(unittest.TestCase):
                 ('Twin_v1.1_0002.lha', 'Twin', 'Twin.slave'),
                 ('AddamsFamily_v1.4_BETA_0419.lha', 'AddamsFamily', 'AddamsFamily.Slave'),
                 ('AddamsFamily_v1.3_0419.lha', 'AddamsFamily', 'AddamsFamily.Slave'),
+                ('3DGalax_v1.0_1085.lha', '3DGalax', '3DGalax.Slave'),
             ],
         )
         self.assertEqual((rows[3][8], rows[3][10]), ('19xx', '0'))
-        self.assertEqual([(row[0], row[4], row[5], row[6], row[8], row[10], row[11]) for row in rows[-2:]],
+        self.assertEqual([(row[0], row[4], row[5], row[6], row[8], row[10], row[11]) for row in rows[-3:-1]],
                          [('Addams Family (Beta)', 'Platform / Action', 'Ocean Software', 'Ocean Software', '1992', '1', 'ECS'),
                           ('Addams Family, The', 'Platform / Action', 'Ocean Software', 'Ocean Software', '1992', '1', 'ECS')])
         twin = rows[7:9]
@@ -72,6 +73,9 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(rows[0][20], 'AbandonedPlaces_v1.3_1000.lha')
         snapshot = Path(smoke.ROOT / 'tests/winuae/fixtures/metadata-import-gameslist.csv').read_text()
         self.assertIn('LauncherTest:A/AddamsFamily/AddamsFamily.Slave', snapshot)
+        self.assertIn('LauncherTest:0_9/3DGalax/3DGalax.Slave', snapshot)
+        self.assertEqual((rows[-1][0], rows[-1][14], rows[-1][16], rows[-1][20]),
+                         ('3D Galax', '3DGalax', '3DGalax.Slave', '3DGalax_v1.0_1085.lha'))
 
     def test_metadata_import_workflows_plan_the_synthetic_library(self):
         for workflow in ('metadata-import', 'metadata-import-one'):
