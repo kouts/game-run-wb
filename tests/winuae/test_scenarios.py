@@ -31,7 +31,7 @@ class ScenarioTests(unittest.TestCase):
         fixture = Path(smoke.ROOT / 'tests/winuae/fixtures/metadata-import.csv')
         with fixture.open(encoding='latin-1', newline='') as source:
             rows = list(csv.reader(source, delimiter=';', strict=True))
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), 11)
         self.assertTrue(all(len(row) == 32 for row in rows))
         self.assertEqual(
             [(row[0], row[4], row[5], row[6], row[8], row[10], row[11]) for row in rows[:3]],
@@ -53,10 +53,25 @@ class ScenarioTests(unittest.TestCase):
                 ('Superfrog_v1.7_0035.lha', 'Superfrog', 'Superfrog.slave'),
                 ('Twin_v1.0_0001.lha', 'Twin', 'Twin.slave'),
                 ('Twin_v1.1_0002.lha', 'Twin', 'Twin.slave'),
+                ('AddamsFamily_v1.4_BETA_0419.lha', 'AddamsFamily', 'AddamsFamily.Slave'),
+                ('AddamsFamily_v1.3_0419.lha', 'AddamsFamily', 'AddamsFamily.Slave'),
             ],
         )
         self.assertEqual((rows[3][8], rows[3][10]), ('19xx', '0'))
+        self.assertEqual([(row[0], row[4], row[5], row[6], row[8], row[10], row[11]) for row in rows[-2:]],
+                         [('Addams Family (Beta)', 'Platform / Action', 'Ocean Software', 'Ocean Software', '1992', '1', 'ECS'),
+                          ('Addams Family, The', 'Platform / Action', 'Ocean Software', 'Ocean Software', '1992', '1', 'ECS')])
+        twin = rows[7:9]
+        self.assertEqual([(row[14], row[16]) for row in twin], [('Twin', 'Twin.slave'), ('Twin', 'Twin.slave')])
+        self.assertNotEqual(twin[0][0], twin[1][0])
+        self.assertNotEqual(twin[0][4], twin[1][4])
+        self.assertNotEqual(twin[0][8], twin[1][8])
+        self.assertNotEqual(twin[0][10], twin[1][10])
+        self.assertEqual((twin[0][5], twin[1][5], twin[0][11], twin[1][11]),
+                         ('Twin Co', 'Twin Co', 'OCS', 'OCS'))
         self.assertEqual(rows[0][20], 'AbandonedPlaces_v1.3_1000.lha')
+        snapshot = Path(smoke.ROOT / 'tests/winuae/fixtures/metadata-import-gameslist.csv').read_text()
+        self.assertIn('LauncherTest:A/AddamsFamily/AddamsFamily.Slave', snapshot)
 
     def test_metadata_import_workflows_plan_the_synthetic_library(self):
         for workflow in ('metadata-import', 'metadata-import-one'):

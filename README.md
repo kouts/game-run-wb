@@ -57,8 +57,8 @@ browse and launch games from the keyboard.
    extension, as shown for `AbandonedPlaces_v1.3_1000.lha`. If you sort
    archives into letter drawers from A to Z, you can also unpack one straight
    into its letter drawer, as shown for `Agony_v2.1_0960.lha`. If no row
-   matches the path, import then needs exactly one database row with that
-   game drawer and `.slave`. To add artwork,
+   matches the installation, import fills in missing details that all
+   database rows with that game drawer and `.slave` agree on. To add artwork,
    unpack the image pack and put each `igame.iff` beside its game’s `.slave`.
 
    ```text

@@ -2095,9 +2095,8 @@ static void checkVersionFallback(void)
 
 /*
  * With no exact or other-version match, a game unpacked straight into a one-letter drawer fills
- * gaps from the only row with its game drawer and slave. A second such row, even one with
- * oversized values, or a second game at the same path offers nothing, and an exact installation
- * still wins, even with oversized values, whatever the row order.
+ * gaps from rows with its game drawer and slave. Oversized values or a second game at the
+ * same path block the fallback, and an exact installation still wins, whatever the row order.
  */
 static void checkLetterDrawerFallback(void)
 {
@@ -2134,7 +2133,8 @@ static void checkLetterDrawerFallback(void)
 		{ "Big_v2.lha", "Big", "Big.slave", "Oversized", "Action", tooLong },
 		{ "Dup_v1.lha", "Dup", "Dup.slave", "Dup one", "Action", "" },
 		{ "Dup_v1.lha", "Dup", "Dup.slave", "Dup one", "Action", "" },
-		{ "Named_v1.lha", "Named", "N.slave", "Letter guess", "Puzzle", "" },
+		{ "Named_v1.lha", "Named", "N.slave", "Letter guess", "Puzzle", "Guess Co" },
+		{ "Named_v2.lha", "Named", "N.slave", "Letter guess", "Puzzle", "Guess Co" },
 		{ "N.lha", "Named", "N.slave", "Exact letter", "Action", "" },
 		{ "Two_v1.lha", "Two", "Two.slave", "Two letters", "Action", "" },
 		{ "Digit_v1.lha", "Digit", "Digit.slave", "Digit drawer", "Action", "" },
@@ -2150,10 +2150,10 @@ static void checkLetterDrawerFallback(void)
 	/* The expected values of each game. NULL marks one the import leaves unchanged. */
 	enum { GAMES = 19 };
 	static const char *const titles[GAMES] = {
-		[1] = "Chuck Rock", [5] = "Exact letter", [13] = "Mine"
+		[1] = "Chuck Rock", [4] = "Dup one", [5] = "Exact letter", [13] = "Mine"
 	}, *const genres[GAMES] = {
-		"Action / Shoot'em up", "Platform", [5] = "Action", [8] = "Platform / Action", "Platform / Action",
-		"Action / Shoot'em up", [13] = "Racing"
+		"Action / Shoot'em up", "Platform", "Action", [4] = "Action", "Action",
+		[8] = "Platform / Action", "Platform / Action", "Action / Shoot'em up", [13] = "Racing"
 	}, *const publishers[GAMES] = {
 		"Psygnosis", "Core Design", [8] = "Team 17", "Team 17", "Psygnosis", [13] = "My Publisher"
 	};
@@ -2174,7 +2174,7 @@ static void checkLetterDrawerFallback(void)
 		}
 		assert(fclose(file) == 0);
 		struct MetadataImportResult result = runImport(&session);
-		assert(!result.error && result.save == SAVED_LIST_SAVED && result.updated == 7 && result.skipped == 2);
+		assert(!result.error && result.save == SAVED_LIST_SAVED && result.updated == 9 && result.skipped == 2);
 		expectMoves("BP");
 		/* A repeat finds nothing left to fill and a restart keeps what the import saved. */
 		for (int pass = 0; pass < 2; pass++)
@@ -2190,11 +2190,11 @@ static void checkLetterDrawerFallback(void)
 				assert((game->metadata ? game->metadata->cleared : 0) == (i == 11 ? GAME_CLEAR_ALL : 0));
 			}
 			assert(!game);
+			result = runImport(&session);
+			assert(!result.error && !result.updated && result.skipped == 2 && result.save == SAVED_LIST_SAVED);
+			expectMoves("");
 			if (!pass)
 			{
-				result = runImport(&session);
-				assert(!result.error && !result.updated && result.skipped == 2 && result.save == SAVED_LIST_SAVED);
-				expectMoves("");
 				gameLibraryClear(&liveGameLibrary);
 				assert(loadSavedList(&session) == SAVED_LIST_READY);
 			}
@@ -2216,7 +2216,94 @@ static void checkLetterDrawerFallback(void)
 	}
 	assert(remove(catalogue) == 0 && remove(current) == 0);
 	rowRequests = bufferRequests = 0;
-	puts("PASS: a unique game drawer and slave fills a letter-drawer game, ambiguity offers nothing in any order");
+	puts("PASS: letter-drawer import respects exact precedence, oversized rows and duplicate paths in either row order");
+}
+
+static void checkLetterDrawerAgreement(void)
+{
+	static const char before[] = EMPTY_HEADER
+		LETTER_GAME("", "Unknown", "", "None", "Games:N/None/None.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Twin", "Games:T/Twin/Twin.slave", "0", "0")
+		LETTER_GAME("", "Unknown", "", "Split", "Games:S/Split/Split.slave", "0", "0")
+		LETTER_GAME("My Title", "Racing", "My Publisher", "Mine", "Games:M/Mine/Mine.slave", "0", "8");
+	static const struct {
+		const char *archive, *drawerName, *slave, *title, *genre, *publisher, *developer, *year, *players, *chipset;
+	} rows[] = {
+		{ "None_v1.lha", "None", "None.slave", "One", "Action", "A", "B", "1991", "1", "AGA" },
+		{ "None_v2.lha", "None", "None.slave", "Two", "Puzzle", "C", "D", "1992", "2", "ECS" },
+		{ "Twin_v1.lha", "Twin", "Twin.slave", "Twin", "Action", "Twin Co", "Studio", "1992", "1", "ECS" },
+		{ "Twin_v2.lha", "Twin", "Twin.slave", "Twin Two", "action", "Twin Co", "", "01992", "two", "ECS" },
+		{ "Twin_v3.lha", "Twin", "Twin.slave", "Twin", "Action", "Twin Co", "Studio", "1992", "1", "ECS" },
+		{ "Split_v1.lha", "Split", "Split.slave", "Split Game", "Action", "First", "Split Studio", "", "", "AGA" },
+		{ "Split_v2.lha", "Split", "Split.slave", "Split Game", "", "Second", "Split Studio", "", "", "" },
+		{ "Mine_v1.lha", "Mine", "Mine.slave", "Mine Game", "Action", "Company", "Studio", "1993", "", "" },
+		{ "Mine_v2.lha", "Mine", "Mine.slave", "Mine Game", "Action", "Company", "Studio", "1993", "", "" },
+	};
+	enum { ROWS = sizeof(rows) / sizeof(*rows), NO_OP_ROWS = 2 };
+	for (int run = 0; run < 3; run++)
+	{
+		struct SavedListSession session = {0};
+		writeFixture(current, before);
+		assert(loadSavedList(&session) == SAVED_LIST_READY);
+		FILE *file = fopen(catalogue, "wb");
+		assert(file);
+		for (int i = 0; i < (run == 0 ? NO_OP_ROWS : ROWS); i++)
+		{
+			int row = run == 2 ? ROWS - 1 - i : i;
+			catalogueRow(file, rows[row].archive, rows[row].drawerName, rows[row].slave, rows[row].title,
+				rows[row].genre, rows[row].publisher, rows[row].developer, rows[row].year, rows[row].players,
+				rows[row].chipset, "\n");
+		}
+		assert(fclose(file) == 0);
+		if (run == 1)
+		{
+			failPromotion = TRUE;
+			struct MetadataImportResult result = runImport(&session);
+			failPromotion = FALSE;
+			assert(!result.error && !result.updated && result.save == SAVED_LIST_SAVE_FAILED);
+			expectMoves("BPR");
+			expectFixture(current, before);
+			const struct GameRecord *twin = liveGameLibrary.first->next;
+			assert(!twin->year && !twin->metadata && !twin->chipset[0]);
+			assert(!twin->next->metadata && !twin->next->customTitle[0]);
+			assert(!liveGameLibrary.last->year);
+		}
+		struct MetadataImportResult result = runImport(&session);
+		assert(!result.error && !result.skipped && result.save == SAVED_LIST_SAVED);
+		if (!run)
+		{
+			assert(!result.updated);
+			expectMoves("");
+			expectFixture(current, before);
+		}
+		else
+		{
+			assert(result.updated == 3);
+			expectMoves("BP");
+			gameLibraryClear(&liveGameLibrary);
+			assert(loadSavedList(&session) == SAVED_LIST_READY);
+			const struct GameRecord *none = liveGameLibrary.first, *twin = none->next, *split = twin->next;
+			const struct GameRecord *mine = split->next;
+			assert(!none->metadata && !none->customTitle[0] && !strcmp(none->genre, "Unknown"));
+			assert(!none->year && !none->players && !none->chipset[0]);
+			assert(!twin->customTitle[0] && !strcmp(twin->title, "Twin") && !strcmp(twin->genre, "Unknown"));
+			assert(twin->year == 1992 && !twin->players && !strcmp(twin->chipset, "ECS"));
+			expectCredits(twin, "Twin Co", "");
+			assert(!strcmp(split->customTitle, "Split Game") && !strcmp(split->genre, "Unknown"));
+			assert(!split->year && !split->players && !split->chipset[0]);
+			expectCredits(split, "", "Split Studio");
+			assert(!strcmp(mine->customTitle, "My Title") && !strcmp(mine->genre, "Racing") && mine->year == 1993);
+			assert(expectCredits(mine, "My Publisher", "")->cleared == GAME_CLEAR_DEVELOPER);
+			result = runImport(&session);
+			assert(!result.error && !result.updated && result.save == SAVED_LIST_SAVED);
+			expectMoves("");
+		}
+		freeNativeRepositories(session.repositories);
+		gameLibraryClear(&liveGameLibrary);
+	}
+	assert(remove(catalogue) == 0 && remove(current) == 0);
+	rowRequests = bufferRequests = 0;
+	puts("PASS: unanimous letter-drawer fields persist after restart and conflicting or missing values stay unset");
 }
 
 #undef LETTER_GAME
@@ -2511,6 +2598,7 @@ int main(void)
 	checkCatalogueGaps();
 	checkVersionFallback();
 	checkLetterDrawerFallback();
+	checkLetterDrawerAgreement();
 	checkEmptyLibraryImports();
 	checkGameDataRoundTrip();
 	return 0;

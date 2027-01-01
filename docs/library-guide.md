@@ -163,10 +163,12 @@ Games:
 
 When the drawer above the game drawer is a single letter from A to Z,
 in either case, import first looks for a row that matches the path or
-differs only in the install version, as above. If there is none, it uses
-the one database row with the same game drawer and `.slave` filename,
-ignoring case. It skips the game when several rows share them, as different
-releases of a game can. Give such a release its own drawer as shown above.
+differs only in the install version, as above. If there is none, it looks
+for rows with the same game drawer and `.slave` filename, ignoring case.
+Import fills a missing detail when every matching row supplies the same
+value. If the rows give different titles, the game keeps its discovered
+title or your title edit. Give a release its own drawer as shown above
+to match its specific row.
 
 ## Back up and restore game data
 

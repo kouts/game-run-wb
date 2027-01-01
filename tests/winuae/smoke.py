@@ -53,7 +53,7 @@ SCREENSHOT_FILE = 'preview.iff'
 SAVED_LIST_UPDATE_DRAWER = UPDATE_DRAWER
 SAVED_LIST_TRACE_FAILURE = 'FAIL: could not record a saved-list attempt'
 METADATA_IMPORT_WORKFLOWS = ('metadata-import', 'metadata-import-one')
-# Imported genre, year, players, chipset, publisher and developer by path, the one-row CSV's game first.
+# Per path, fields that reach consensus; None means the field must remain as saved.
 METADATA_IMPORT_VALUES = {
     'LauncherTest:AbandonedPlaces_v1.3_1000/AbandonedPlaces/AbandonedPlaces.slave':
         ('Adventure / 3D', 1992, 2, 'AGA', 'Electronic Zoo', 'ArtGame'),
@@ -66,6 +66,9 @@ METADATA_IMPORT_VALUES = {
     'LauncherTest:c/CHUCKROCK/chuckrock.Slave': ('Platform / Action', 1994, 1, 'ECS', 'Core Design', 'Core Design'),
     'LauncherTest:S/Superfrog_v1.9_0035/Superfrog/Superfrog.slave':
         ('Platform / Action', 1993, 1, 'ECS', 'Team 17', 'Team 17'),
+    'LauncherTest:A/AddamsFamily/AddamsFamily.Slave':
+        ('Platform / Action', 1992, 1, 'ECS', 'Ocean Software', 'Ocean Software'),
+    'LauncherTest:T/Twin/Twin.slave': (None, None, None, 'OCS', 'Twin Co', None),
 }
 GAME_DATA_BACKUP_WORKFLOWS = ('game-data-backup', 'game-data-backup-empty')
 GAME_DATA_BACKUP_FILENAME = f'{PACKAGE_DRAWER}_Backup.csv'
@@ -660,23 +663,33 @@ def verify_smoke_library(shared, args):
     if args.workflow in METADATA_IMPORT_WORKFLOWS:
         expected = [normalize_metadata_record(row) for row in read_smoke_records(before.with_suffix('.records'))]
         count = 1 if args.workflow == 'metadata-import-one' else len(METADATA_IMPORT_VALUES)
-        # The full CSV also updates games unpacked straight into letter drawers. Twin's two rows leave it unchanged.
+        # Shared letter-drawer fields import, while conflicts such as Twin's title, genre, year and players stay saved.
         values = dict(list(METADATA_IMPORT_VALUES.items())[:count])
         for row in expected:
             update = values.pop(row[3].decode('ascii'), None)
             if update:
                 genre, year, players, chipset, publisher, developer = update
-                row[2], row[10], row[11], row[12] = genre.encode('latin-1'), year, players, chipset.encode('ascii')
-                row[13], row[14] = publisher.encode('ascii'), developer.encode('ascii')
+                if genre is not None:
+                    row[2] = genre.encode('latin-1')
+                if year is not None:
+                    row[10] = year
+                if players is not None:
+                    row[11] = players
+                if chipset is not None:
+                    row[12] = chipset.encode('ascii')
+                if publisher is not None:
+                    row[13] = publisher.encode('ascii')
+                if developer is not None:
+                    row[14] = developer.encode('ascii')
         if values:
             raise RuntimeError(f'Metadata import fixture has no games at {sorted(values)!r}')
         if (shared / LIBRARY_SNAPSHOTS / 'saves.log').read_bytes() != b'S':
             raise RuntimeError('Metadata import and editor workflow should write the library exactly once')
         result_lines = (shared / 'metadata-import-results.txt').read_text(encoding='ascii').splitlines()
-        status = 'Games shown: 7' if count == 1 else 'No games in this view.'
+        status = 'Games shown: 8' if count == 1 else 'No games in this view.'
         updated = 'Updated 1 game.' if count == 1 else f'Updated {count} games.'
         # The relaunched app repeats the import with no search applied.
-        expected_lines = [f'{updated}\t{status}', f'No games updated.\t{status}', 'No games updated.\tGames shown: 7']
+        expected_lines = [f'{updated}\t{status}', f'No games updated.\t{status}', 'No games updated.\tGames shown: 8']
         if result_lines != expected_lines:
             raise RuntimeError(f'Unexpected metadata import requesters: {result_lines!r}')
         if read_guest_status(shared / 'metadata-first-app-result.txt') != 'PASS':

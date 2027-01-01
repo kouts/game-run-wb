@@ -295,6 +295,81 @@ static BOOL offerNamedRow(struct ImportEntry *entry, const struct GameRecord *ro
 	return offerRow(entry, row, restoring);
 }
 
+/* Compact the staged strings as disagreements remove them. */
+static void retainAgreedValues(struct ImportEntry *entry, const struct GameRecord *row)
+{
+	struct ImportValues *values = entry->values;
+	if (!values)
+		return;
+	if (values->year != row->year)
+		values->year = 0;
+	if (values->players != row->players)
+		values->players = 0;
+	char *text = values->texts, *out = text;
+	for (size_t i = 0; i < IMPORT_TEXTS; i++)
+	{
+		size_t length = strlen(text) + 1;
+		if (!strcmp(text, (const char *)row + importTexts[i].offset))
+		{
+			memmove(out, text, length);
+			out += length;
+		}
+		else
+			*out++ = '\0';
+		text += length;
+	}
+	if (out == values->texts + IMPORT_TEXTS && !values->year && !values->players)
+	{
+		free(values);
+		entry->values = NULL;
+	}
+}
+
+/* Preserve the game's existing credits in the staged copy. */
+static void retainAgreedCredits(struct ImportEntry *entry, const struct GameRecord *row)
+{
+	struct GameMetadata *credits = entry->credits;
+	if (!credits)
+		return;
+	const struct GameMetadata *existing = entry->game->metadata;
+	BOOL publisherGap = !*metadataPublisher(existing), developerGap = !*metadataDeveloper(existing);
+	char *publisher = credits->credits, *developer = publisher + credits->developerOffset;
+	if (developerGap && strcmp(developer, metadataDeveloper(row->metadata)))
+		*developer = '\0';
+	if (publisherGap && *publisher && strcmp(publisher, metadataPublisher(row->metadata)))
+	{
+		memmove(publisher + 1, developer, strlen(developer) + 1);
+		*publisher = '\0';
+		credits->developerOffset = 1;
+		developer = publisher + 1;
+	}
+	if (!(publisherGap && *publisher) && !(developerGap && *developer))
+	{
+		free(credits);
+		entry->credits = NULL;
+	}
+}
+
+/* The first letter-drawer row offers values. Further rows can only remove them. */
+static BOOL offerLetterRow(struct ImportEntry *entry, const struct GameRecord *row)
+{
+	if (entry->state == AMBIGUOUS)
+		return TRUE;
+	if (!row)
+	{
+		discardImportEntry(entry);
+		entry->state = AMBIGUOUS;
+	}
+	else if (entry->state == NO_MATCH)
+		return offerRow(entry, row, FALSE);
+	else
+	{
+		retainAgreedValues(entry, row);
+		retainAgreedCredits(entry, row);
+	}
+	return TRUE;
+}
+
 static void applyImportValues(struct GameRecord *game, const struct ImportValues *values)
 {
 	if (!values)
@@ -381,13 +456,15 @@ static LONG readCatalogue(struct FileStream *file, struct ImportEntry **buckets,
 		for (struct ImportEntry *entry = buckets[keyBucket(key)]; entry; entry = entry->next)
 		{
 			BOOL named = equalTextIgnoringCase(key, entry->key);
-			if (!named && (entry->exact == NAMED ||
-				!(otherVersionOnly(entry->key, key) || letterDrawerOnly(entry->key, key))))
+			if (!named && entry->exact == NAMED)
+				continue;
+			BOOL letter = !named && letterDrawerOnly(entry->key, key);
+			if (!named && !letter && !otherVersionOnly(entry->key, key))
 				continue;
 			/* Most rows match no game, so the values wait for the first match. */
 			if (fits && !values)
 				values = catalogueValues(fields, row, &credits.metadata);
-			if (!(named ? offerNamedRow : offerRow)(entry, values, FALSE))
+			if (!(letter ? offerLetterRow(entry, values) : (named ? offerNamedRow : offerRow)(entry, values, FALSE)))
 				return ERROR_NO_FREE_STORE;
 		}
 	}
